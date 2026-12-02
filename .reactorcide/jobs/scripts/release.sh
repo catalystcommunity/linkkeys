@@ -16,27 +16,37 @@ tar -xzf /tmp/semver-tags.tar.gz -C /tmp
 chmod +x /tmp/semver-tags
 export PATH="/tmp:$PATH"
 
-# NOTE: the caller (release.yaml) has already put us on the real main tip with
-# full history + tags before invoking this script, so semver-tags sees every
-# release and the version-bump commit below fast-forwards main.
-
-# -------------------------------------------------------------------
-# 2. Determine version bump from conventional commits
-# -------------------------------------------------------------------
-echo "=== Running semver-tags ==="
-semver-tags run --output_json > /tmp/semver-output.txt 2>&1
-OUTPUT=$(tail -1 /tmp/semver-output.txt)
-echo "Output: ${OUTPUT}"
-
-NEW_TAG=$(echo "${OUTPUT}" | grep -o '"New_release_git_tag":"[^"]*"' | cut -d'"' -f4)
-PUBLISHED=$(echo "${OUTPUT}" | grep -o '"New_release_published":"[^"]*"' | cut -d'"' -f4)
-
-if [ "${PUBLISHED}" != "true" ]; then
-  echo "No new release needed."
-  exit 0
+if [ "${SKIP_GITHUB:-false}" != true ]; then
+  . "$(dirname "$0")/release-git.sh"
+  prepare_release_git
 fi
 
-echo "=== New release: ${NEW_TAG} ==="
+# 2. Determine version bump from conventional commits
+# -------------------------------------------------------------------
+if [ -n "${existing_tag:-}" ]; then
+    NEW_TAG=$existing_tag
+else
+    semver-tags run --dry_run --output_json > /tmp/semver-output.txt
+    NEW_TAG=$(python3 - /tmp/semver-output.txt <<'END_PLAN'
+import json
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+plan = json.loads(lines[-1])
+if plan["New_release_published"] == "true":
+    tag = plan["New_release_git_tag"]
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise SystemExit("Unexpected release tag")
+    print(tag)
+END_PLAN
+)
+fi
+if [ -z "$NEW_TAG" ]; then
+    echo "No new release needed."
+    exit 0
+fi
 VERSION="${NEW_TAG#v}"
 
 # The version files this release stamps, kept as one list so the edit and the
@@ -65,38 +75,12 @@ apply_version_files
 if [ "${SKIP_GITHUB:-false}" = "true" ]; then
   echo "=== SKIP_GITHUB=true: skipping version-bump commit and push ==="
 else
-  git config user.name "Catalyst Community (automation)"
-  git config user.email "automation@catalystcommunity.dev"
-  git remote set-url origin "https://x-access-token:${GITHUB_PAT}@github.com/${REACTORCIDE_REPO}.git"
   # shellcheck disable=SC2086
   git add ${VERSION_FILES}
-  git commit -m "ci: bump version to ${VERSION}" || echo "No version changes to commit"
-
-  # Push the bump to main. We synced onto main's tip in step 1.5, so the first
-  # push normally fast-forwards. If a CONCURRENT merge advances main between our
-  # sync and this push, the push is non-fast-forward — re-base our bump onto the
-  # fresh main and retry. Failure after every attempt is FATAL: we must never
-  # `gh release create` for a commit that isn't on main.
-  push_attempts=5
-  n=0
-  while ! git push origin HEAD:main; do
-    n=$((n + 1))
-    if [ "$n" -ge "$push_attempts" ]; then
-      echo "ERROR: could not push the version bump to main after ${push_attempts} attempts — aborting to avoid an orphan release/tag."
-      exit 1
-    fi
-    echo "=== main advanced; re-basing the bump onto the latest main (attempt ${n}/${push_attempts}) ==="
-    git fetch --tags --prune --force origin "+refs/heads/main:refs/remotes/origin/main"
-    git reset --hard origin/main
-    apply_version_files
-    # shellcheck disable=SC2086
-    git add ${VERSION_FILES}
-    if git diff --cached --quiet; then
-      echo "main is already at ${VERSION} (a concurrent release landed it); nothing to push."
-      exit 0
-    fi
-    git commit -m "ci: bump version to ${VERSION}"
-  done
+  if ! git diff --cached --quiet; then git commit -m "ci: bump version to ${VERSION}"; fi
+  if [ -z "${existing_tag:-}" ]; then
+    git push --atomic origin HEAD:refs/heads/main "$REACTORCIDE_SHA:refs/tags/$NEW_TAG"
+  fi
 fi
 
 # -------------------------------------------------------------------
@@ -121,23 +105,13 @@ if [ "${SKIP_GITHUB:-false}" = "true" ]; then
   echo "=== SKIP_GITHUB=true: skipping GitHub release create ==="
   echo "=== Built artifact left in ${RELEASE_DIR} for inspection ==="
 else
-  # NOTE: do NOT guard on "tag already exists" here. `semver-tags run` (step 2)
-  # created and pushed the ${NEW_TAG} tag before we got here, so the tag ALWAYS
-  # exists at this point — guarding on it would skip release creation every time
-  # (which is the bug that left tags without GitHub Releases). semver-tags is also
-  # what makes this idempotent: on a re-run of an already-released version it
-  # reports no new release and we exit back in step 2, so we only reach here for a
-  # genuinely new release. Create the GitHub Release for the tag + attach the binary.
   echo "=== Creating GitHub release ==="
   wget -q "https://github.com/cli/cli/releases/download/v${GHCLI_VERSION}/gh_${GHCLI_VERSION}_linux_amd64.tar.gz" -O /tmp/gh.tar.gz
   tar -xzf /tmp/gh.tar.gz -C /tmp
   export PATH="/tmp/gh_${GHCLI_VERSION}_linux_amd64/bin:$PATH"
 
-  GH_TOKEN="${GITHUB_PAT}" gh release create "${NEW_TAG}" \
-    --repo "${REACTORCIDE_REPO}" \
-    --title "${NEW_TAG}" \
-    --generate-notes \
-    ${RELEASE_DIR}/*
+  wait_for_github_tag "$NEW_TAG"
+  GH_TOKEN="$GITHUB_PAT" publish_github_assets "$NEW_TAG" "$RELEASE_DIR"/*
 
   echo "=== Released ${NEW_TAG} ==="
 fi
