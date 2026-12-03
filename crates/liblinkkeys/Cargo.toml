@@ -17,8 +17,9 @@ serde_bytes = "0.11"
 serde_json = "1"
 
 # Cryptography
-ed25519-dalek = { version = "2", features = ["rand_core"] }
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
 aes-gcm = "0.10"
 # Optional second AEAD suite for negotiated encrypted-payload constructions
 # (dns-less-local-rp-design.md "Wire Precision: AEAD suite registry" —
@@ -41,7 +42,7 @@ subtle = "2"
 # the tree transitively via ed25519-dalek/x25519-dalek; promoted to a direct
 # dependency so `crypto::decrypt_private_key` et al. can return `Zeroizing`.
 # no_std-compatible (default-features = false), so this stays WASM-clean.
-zeroize = { version = "1.8", default-features = false, features = ["zeroize_derive"] }
+zeroize = { version = "1.8", default-features = false, features = ["alloc", "zeroize_derive"] }
 
 # Encoding
 base64ct = { version = "1", features = ["alloc"] }
@@ -54,6 +55,7 @@ time = { version = "0.3.47", default-features = false, features = ["std", "forma
 
 # `OffsetDateTime::now_utc` reads the clock through `js-sys` on browser WASM.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 time = { version = "0.3.47", default-features = false, features = ["std", "formatting", "parsing", "wasm-bindgen"] }
 
 [features]

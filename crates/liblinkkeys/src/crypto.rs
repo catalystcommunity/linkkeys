@@ -1,12 +1,13 @@
 // LINKKEYS-TRUST-CRITICAL: a change to this file needs a trust approval. See docs/trust-change-control.md.
 use aes_gcm::{
-    aead::{Aead, KeyInit, OsRng, Payload},
+    aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce as AesGcmNonce,
 };
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce as ChaChaNonce};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use getrandom::{rand_core::UnwrapErr, SysRng};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -120,7 +121,7 @@ impl From<crate::generated::CsilCborError> for CryptoError {
 }
 
 pub fn generate_ed25519_keypair() -> (VerifyingKey, SigningKey) {
-    let signing_key = SigningKey::generate(&mut OsRng);
+    let signing_key = SigningKey::generate(&mut UnwrapErr(SysRng));
     let verifying_key = signing_key.verifying_key();
     (verifying_key, signing_key)
 }
@@ -198,7 +199,7 @@ pub fn generate_keypair(algorithm: SigningAlgorithm) -> (Vec<u8>, Vec<u8>) {
 /// private_key_bytes), both 32 bytes. Used for sealed-box recipient keys — a
 /// dedicated encryption key, NOT derived from an Ed25519 signing key.
 pub fn generate_x25519_keypair() -> (Vec<u8>, Vec<u8>) {
-    let secret = X25519StaticSecret::random_from_rng(OsRng);
+    let secret = X25519StaticSecret::random_from_rng(&mut UnwrapErr(SysRng));
     let public = X25519PublicKey::from(&secret);
     (public.as_bytes().to_vec(), secret.to_bytes().to_vec())
 }
@@ -593,7 +594,7 @@ pub fn sealed_box_encrypt(
     recipient_x25519_public: &[u8; 32],
     suite: &AeadSuite,
 ) -> Result<SealedBox, CryptoError> {
-    let ephemeral_secret = X25519StaticSecret::random_from_rng(OsRng);
+    let ephemeral_secret = X25519StaticSecret::random_from_rng(&mut UnwrapErr(SysRng));
     let nonce_bytes: [u8; 12] = rand::random();
     sealed_box_encrypt_with_randomness(
         plaintext,
