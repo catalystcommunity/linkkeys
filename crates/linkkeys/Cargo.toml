@@ -65,7 +65,7 @@ num_cpus = "1.16"
 time = { version = "0.3.47", default-features = false, features = ["std", "parsing", "macros"] }
 
 # Cryptography (re-export for CLI key handling)
-ed25519-dalek = { version = "2", features = ["rand_core"] }
+ed25519-dalek = { version = "3", features = ["rand_core"] }
 
 # Zero decrypted private-key material on drop (security review). Already in
 # the tree transitively via ed25519-dalek/x25519-dalek/rustls/chacha20poly1305;

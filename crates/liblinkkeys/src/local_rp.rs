@@ -39,7 +39,7 @@ use crate::generated::types::{
     SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest,
     SignedLocalRpTicketRedemptionRequest,
 };
-use aes_gcm::aead::OsRng;
+use getrandom::{rand_core::UnwrapErr, SysRng};
 use hkdf::Hkdf;
 use sha2::Sha256;
 use std::fmt;
@@ -790,7 +790,7 @@ pub fn seal_local_rp_callback(
     issued_at: OffsetDateTime,
     expires_at: OffsetDateTime,
 ) -> Result<LocalRpEncryptedCallback, LocalRpError> {
-    let ephemeral_secret = X25519StaticSecret::random_from_rng(OsRng);
+    let ephemeral_secret = X25519StaticSecret::random_from_rng(&mut UnwrapErr(SysRng));
     let aead_nonce: [u8; 12] = rand::random();
     seal_local_rp_callback_inner(
         signed_payload,
