@@ -3,6 +3,7 @@ import { plural, t } from "./i18n";
 import type { BrowserSessionInfo, Claim, GetUiConfigurationResponse } from "./generated/types.gen";
 import { passwordLengthError } from "./ui-logic";
 import { h, link } from "./dom";
+import { claimValueText } from "./claim-value";
 
 /** What the app shell gives each page. */
 export type PageProps = {
@@ -24,8 +25,7 @@ export function checkPassword(value: string, configuration: GetUiConfigurationRe
 }
 
 export function claimText(claim: Claim): string {
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(claim.claimValue); }
-  catch { return t("app.account.binary_value"); }
+  return claimValueText(claim.claimValue);
 }
 
 /** A page that explains why it cannot continue, with an optional way out. */

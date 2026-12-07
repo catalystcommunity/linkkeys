@@ -201,6 +201,18 @@ pub static RECOVERY_TOKEN_SOURCE: LazyLock<RateLimiter> =
 pub static TICKET_REDEMPTION: LazyLock<RateLimiter> =
     LazyLock::new(|| RateLimiter::new(20.0, 1.0 / 3.0, 4096, 200.0, 20.0));
 
+/// Stored `Attestation/deposit-claim` claims, keyed by the subject account
+/// UUID. ~20 quickly, then one each minute. This stops a caller that changes
+/// its address from adding an unlimited number of claims to one account.
+///
+/// The subject in a deposit is chosen by the caller, so only a STORED claim
+/// is charged: the dispatch tests with `allows` before the key fetch and
+/// charges with `check` after the claim is stored. A stored claim needs a
+/// valid signature of a trusted issuer, so a caller without one cannot
+/// drain the bucket of an account and block real deposits to it.
+pub static DEPOSIT_CLAIM_SUBJECT: LazyLock<RateLimiter> =
+    LazyLock::new(|| RateLimiter::new(20.0, 1.0 / 60.0, 4096, 500.0, 50.0));
+
 #[cfg(test)]
 mod tests {
     use super::RateLimiter;

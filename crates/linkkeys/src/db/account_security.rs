@@ -1,6 +1,24 @@
 //! Persistence for browser sessions, verified contacts, account challenges, and
 //! durable notification intents.
 
+/// The stored form of the methods of one authentication: unique labels
+/// (`services::auth::METHOD_TYPE_*`), sorted and comma-separated. The flag is
+/// true when the authentication is interactive, that is, it has a method other
+/// than `device`.
+fn authentication_method_list<'a>(methods: impl IntoIterator<Item = &'a str>) -> (String, bool) {
+    let labels = methods
+        .into_iter()
+        .filter(|label| !label.is_empty())
+        .collect::<std::collections::BTreeSet<_>>();
+    let interactive = labels
+        .iter()
+        .any(|label| *label != crate::services::auth::METHOD_TYPE_DEVICE);
+    (
+        labels.into_iter().collect::<Vec<_>>().join(","),
+        interactive,
+    )
+}
+
 #[cfg(feature = "postgres")]
 pub mod pg {
     use diesel::prelude::*;
@@ -439,12 +457,18 @@ pub mod pg {
             .map(|v| v.map(Into::into))
     }
 
-    fn record_authentication_on_conn(
+    /// Record one successful authentication. The method list replaces the
+    /// stored one only when this authentication is the newest one. The
+    /// interactive time moves forward only, and only for an authentication
+    /// that has a method other than `device`.
+    fn record_authentication_on_conn<'a>(
         conn: &mut diesel::PgConnection,
         user_id: uuid::Uuid,
         authenticated_at: time::OffsetDateTime,
         seen_at: time::OffsetDateTime,
+        methods: impl IntoIterator<Item = &'a str>,
     ) -> QueryResult<usize> {
+        let (method_list, interactive) = super::authentication_method_list(methods);
         let row = UserAuthenticationActivityRow {
             user_id,
             last_authenticated_at: authenticated_at,
@@ -452,6 +476,8 @@ pub mod pg {
             successful_authentication_count: 1,
             created_at: seen_at,
             updated_at: seen_at,
+            last_authentication_methods: method_list,
+            last_interactive_authenticated_at: interactive.then_some(authenticated_at),
         };
         diesel::insert_into(user_authentication_activity::table)
             .values(&row)
@@ -475,6 +501,21 @@ pub mod pg {
                 >(
                     "GREATEST(user_authentication_activity.updated_at, EXCLUDED.updated_at)",
                 )),
+                user_authentication_activity::last_authentication_methods.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Varchar,
+                >(
+                    "CASE WHEN EXCLUDED.last_authenticated_at >= user_authentication_activity.last_authenticated_at \
+                     THEN EXCLUDED.last_authentication_methods \
+                     ELSE user_authentication_activity.last_authentication_methods END",
+                )),
+                // GREATEST ignores NULL: a device authentication (NULL) keeps
+                // the stored interactive time.
+                user_authentication_activity::last_interactive_authenticated_at.eq(
+                    diesel::dsl::sql::<diesel::sql_types::Nullable<diesel::sql_types::Timestamptz>>(
+                        "GREATEST(user_authentication_activity.last_interactive_authenticated_at, \
+                         EXCLUDED.last_interactive_authenticated_at)",
+                    ),
+                ),
             ))
             .execute(conn)
     }
@@ -486,7 +527,13 @@ pub mod pg {
         diesel::insert_into(browser_sessions::table)
             .values(&row)
             .execute(conn)?;
-        record_authentication_on_conn(conn, row.user_id, row.authenticated_at, row.last_seen_at)?;
+        record_authentication_on_conn(
+            conn,
+            row.user_id,
+            row.authenticated_at,
+            row.last_seen_at,
+            row.authentication_methods.split(','),
+        )?;
         Ok(row.into())
     }
 
@@ -532,8 +579,15 @@ pub mod pg {
         conn: &mut diesel::PgConnection,
         user_id: uuid::Uuid,
         authenticated_at: time::OffsetDateTime,
+        methods: &[&str],
     ) -> QueryResult<usize> {
-        record_authentication_on_conn(conn, user_id, authenticated_at, authenticated_at)
+        record_authentication_on_conn(
+            conn,
+            user_id,
+            authenticated_at,
+            authenticated_at,
+            methods.iter().copied(),
+        )
     }
 
     pub fn find_authentication_activity(
@@ -567,8 +621,10 @@ pub mod pg {
     pub fn backfill_authentication_activity(conn: &mut diesel::PgConnection) -> QueryResult<usize> {
         diesel::sql_query(
             "INSERT INTO user_authentication_activity \
-             (user_id, last_authenticated_at, last_seen_at, successful_authentication_count, created_at, updated_at) \
-             SELECT user_id, MAX(authenticated_at), MAX(last_seen_at), COUNT(*), MIN(created_at), MAX(updated_at) \
+             (user_id, last_authenticated_at, last_seen_at, successful_authentication_count, created_at, updated_at, \
+              last_interactive_authenticated_at) \
+             SELECT user_id, MAX(authenticated_at), MAX(last_seen_at), COUNT(*), MIN(created_at), MAX(updated_at), \
+              MAX(authenticated_at) \
              FROM browser_sessions GROUP BY user_id ON CONFLICT (user_id) DO NOTHING",
         )
         .execute(conn)
@@ -602,8 +658,9 @@ pub mod pg {
                 .select((
                     browser_sessions::user_id,
                     browser_sessions::authenticated_at,
+                    browser_sessions::authentication_methods,
                 ))
-                .first::<(uuid::Uuid, time::OffsetDateTime)>(conn)?;
+                .first::<(uuid::Uuid, time::OffsetDateTime, String)>(conn)?;
             let changed = diesel::update(
                 browser_sessions::table
                     .find(digest)
@@ -617,13 +674,19 @@ pub mod pg {
             .execute(conn)?;
             if changed > 0 {
                 diesel::insert_into(user_authentication_activity::table)
-                    .values(UserAuthenticationActivityRow {
-                        user_id: session.0,
-                        last_authenticated_at: session.1,
-                        last_seen_at: last_seen,
-                        successful_authentication_count: 1,
-                        created_at: session.1,
-                        updated_at: last_seen,
+                    .values({
+                        let (method_list, interactive) =
+                            super::authentication_method_list(session.2.split(','));
+                        UserAuthenticationActivityRow {
+                            user_id: session.0,
+                            last_authenticated_at: session.1,
+                            last_seen_at: last_seen,
+                            successful_authentication_count: 1,
+                            created_at: session.1,
+                            updated_at: last_seen,
+                            last_authentication_methods: method_list,
+                            last_interactive_authenticated_at: interactive.then_some(session.1),
+                        }
                     })
                     .on_conflict(user_authentication_activity::user_id)
                     .do_update()
@@ -1410,12 +1473,15 @@ pub mod sqlite {
                 .map(Into::into)
         })
     }
-    fn record_authentication_on_conn(
+    /// See the Postgres function of the same name.
+    fn record_authentication_on_conn<'a>(
         conn: &mut diesel::SqliteConnection,
         user_id: &str,
         authenticated_at: &str,
         seen_at: &str,
+        methods: impl IntoIterator<Item = &'a str>,
     ) -> QueryResult<usize> {
+        let (method_list, interactive) = super::authentication_method_list(methods);
         let row = UserAuthenticationActivityRow {
             user_id: user_id.to_string(),
             last_authenticated_at: authenticated_at.to_string(),
@@ -1423,6 +1489,8 @@ pub mod sqlite {
             successful_authentication_count: 1,
             created_at: seen_at.to_string(),
             updated_at: seen_at.to_string(),
+            last_authentication_methods: method_list,
+            last_interactive_authenticated_at: interactive.then(|| authenticated_at.to_string()),
         };
         diesel::insert_into(user_authentication_activity::table)
             .values(&row)
@@ -1446,6 +1514,23 @@ pub mod sqlite {
                 >(
                     "MAX(user_authentication_activity.updated_at, excluded.updated_at)",
                 )),
+                user_authentication_activity::last_authentication_methods.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Text,
+                >(
+                    "CASE WHEN excluded.last_authenticated_at >= user_authentication_activity.last_authenticated_at \
+                     THEN excluded.last_authentication_methods \
+                     ELSE user_authentication_activity.last_authentication_methods END",
+                )),
+                // SQLite's MAX gives NULL when one value is NULL; COALESCE
+                // keeps the value that is not NULL.
+                user_authentication_activity::last_interactive_authenticated_at.eq(
+                    diesel::dsl::sql::<diesel::sql_types::Nullable<diesel::sql_types::Text>>(
+                        "COALESCE(MAX(user_authentication_activity.last_interactive_authenticated_at, \
+                         excluded.last_interactive_authenticated_at), \
+                         user_authentication_activity.last_interactive_authenticated_at, \
+                         excluded.last_interactive_authenticated_at)",
+                    ),
+                ),
             ))
             .execute(conn)
     }
@@ -1462,6 +1547,7 @@ pub mod sqlite {
             &row.user_id,
             &row.authenticated_at,
             &row.last_seen_at,
+            row.authentication_methods.split(','),
         )?;
         Ok(row.into())
     }
@@ -1509,8 +1595,15 @@ pub mod sqlite {
         conn: &mut diesel::SqliteConnection,
         user_id: &str,
         authenticated_at: &str,
+        methods: &[&str],
     ) -> QueryResult<usize> {
-        record_authentication_on_conn(conn, user_id, authenticated_at, authenticated_at)
+        record_authentication_on_conn(
+            conn,
+            user_id,
+            authenticated_at,
+            authenticated_at,
+            methods.iter().copied(),
+        )
     }
 
     pub fn find_authentication_activity(
@@ -1546,8 +1639,10 @@ pub mod sqlite {
     ) -> QueryResult<usize> {
         diesel::sql_query(
             "INSERT INTO user_authentication_activity \
-             (user_id, last_authenticated_at, last_seen_at, successful_authentication_count, created_at, updated_at) \
-             SELECT user_id, MAX(authenticated_at), MAX(last_seen_at), COUNT(*), MIN(created_at), MAX(updated_at) \
+             (user_id, last_authenticated_at, last_seen_at, successful_authentication_count, created_at, updated_at, \
+              last_interactive_authenticated_at) \
+             SELECT user_id, MAX(authenticated_at), MAX(last_seen_at), COUNT(*), MIN(created_at), MAX(updated_at), \
+              MAX(authenticated_at) \
              FROM browser_sessions GROUP BY user_id ON CONFLICT (user_id) DO NOTHING",
         )
         .execute(conn)
@@ -1580,8 +1675,9 @@ pub mod sqlite {
                 .select((
                     browser_sessions::user_id,
                     browser_sessions::authenticated_at,
+                    browser_sessions::authentication_methods,
                 ))
-                .first::<(String, String)>(conn)?;
+                .first::<(String, String, String)>(conn)?;
             let changed = diesel::update(
                 browser_sessions::table
                     .find(digest)
@@ -1595,13 +1691,20 @@ pub mod sqlite {
             .execute(conn)?;
             if changed > 0 {
                 diesel::insert_into(user_authentication_activity::table)
-                    .values(UserAuthenticationActivityRow {
-                        user_id: session.0,
-                        last_authenticated_at: session.1.clone(),
-                        last_seen_at: last_seen.to_string(),
-                        successful_authentication_count: 1,
-                        created_at: session.1,
-                        updated_at: last_seen.to_string(),
+                    .values({
+                        let (method_list, interactive) =
+                            super::authentication_method_list(session.2.split(','));
+                        UserAuthenticationActivityRow {
+                            user_id: session.0,
+                            last_authenticated_at: session.1.clone(),
+                            last_seen_at: last_seen.to_string(),
+                            successful_authentication_count: 1,
+                            last_interactive_authenticated_at: interactive
+                                .then(|| session.1.clone()),
+                            created_at: session.1,
+                            updated_at: last_seen.to_string(),
+                            last_authentication_methods: method_list,
+                        }
                     })
                     .on_conflict(user_authentication_activity::user_id)
                     .do_update()

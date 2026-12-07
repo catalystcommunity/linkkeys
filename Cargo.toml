@@ -3,6 +3,7 @@ members = [
     "crates/csilgen-transport",
     "crates/liblinkkeys",
     "crates/linkkeys",
+    "crates/linkkeys-device",
     "crates/linkkeys-rpc-client",
     "demoappsite",
 ]

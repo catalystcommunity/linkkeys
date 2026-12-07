@@ -5,13 +5,16 @@
 
 pub mod act_as;
 pub mod app_access;
+pub mod application_claims;
 pub mod application_keys;
+pub mod application_session;
 pub mod assertions;
 pub mod auth_request;
 pub mod claim_policy;
 pub mod claims;
 pub mod consent;
 pub mod crypto;
+pub mod device;
 pub mod display_text;
 pub mod dns;
 pub mod domain_claims;

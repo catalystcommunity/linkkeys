@@ -4,6 +4,115 @@ This file collects the steps an operator must do when they upgrade across the
 named versions. Put the applicable entries in the release notes of each
 release.
 
+## Application claims, device sign-in, and the HTTPS carrier (the release after 0.16.14)
+
+This release adds three features:
+
+- Application claims: claims about an application, signed by its home
+  domain. See [Application claims](application-claims.md).
+- Application sessions: one application calls another as itself. The
+  applications do this; the server adds no operation for it. See
+  [Application sessions](application-sessions.md).
+- Device enrollment and sign-in without a browser. See
+  [Device enrollment](device-enrollment.md).
+
+Migrations add the tables `application_claim_types`, `application_claims`,
+`device_enrollment_tokens`, and `device_enrollments`. They run when the
+server starts. You do not have to do a manual step.
+
+At the first start, when `application_claim_types` is empty, the server adds
+four default types: `display_name`, `homepage_url`, `support_contact`, and
+`publisher`. It does this one time for a database. It does not change a
+registry that has entries, and the default types do not come back after an
+administrator removes them. The table `completed_seeds` records that the
+server did this step.
+
+A migration adds two columns to `user_authentication_activity`: the methods
+of the last authentication, and the time of the last authentication that a
+person did (a method other than `device`). Rows that exist get the method
+`password`.
+
+Sign-in consent changes:
+
+- The first sign-in to an application now always shows the consent page, also
+  when the application asks for no claims. The page asks the user to sign in
+  to the application. The server saves the answer as a saved approval with no
+  claims, and the next sign-in to that application is silent. A user who
+  signed in to such an application before this release sees the page one
+  time.
+- A device sign-in (`Device/authorize`) needs a saved approval for the
+  application in all cases. With no saved approval, the answer is a
+  `DeviceAuthorizeRefusal` with the code `consent_required`. A client reads
+  the code, not the message text.
+- A device sign-in gives a saved approval a new expiry only in the renewal
+  period after a browser sign-in to the home domain
+  (`DEVICE_APPROVAL_RENEWAL_SECONDS`, default 30 days).
+- `Device/get-enrollment-status` answers `unknown` for an account that is not
+  active or was purged.
+
+New settings. The server refuses to start when one of the first five values
+is not valid. `HEADLESS_APPLICATION_RPC` is on only for the text `true`:
+
+| Variable | Default |
+| --- | --- |
+| `APPLICATION_CLAIM_LIFETIME_SECONDS` | `86400` |
+| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` |
+| `DEVICE_CLOCK_SKEW_SECONDS` | `300` |
+| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` |
+| `HEADLESS_APPLICATION_RPC` (Helm `server.headlessApplicationRpc`) | `false` |
+
+Changes on `POST /csil/v1/rpc`:
+
+- The route now gives the dispatcher the same outbound context as the TCP
+  carrier. The `Rp` operations (`decrypt-token`, `verify-assertion`,
+  `userinfo-fetch`, `resolve-*`, `verify-claims`, and the others),
+  `ActAs/refresh-grant`, and `Admin/recheck-pins` now work over HTTPS. Earlier
+  release notes in this file that say these operations need the TCP carrier
+  describe the earlier releases.
+- The authentication rules do not change. `Rp` operations still need an API
+  key with the `api_access` relation.
+- `Identity/get-user-info` still needs the TCP carrier with mutual TLS.
+- `Attestation/deposit-claim` is a server-to-server operation. Over HTTPS it
+  does not get the keys of the signing domains from the network, as before.
+  Use the TCP carrier.
+- `Attestation/deposit-claim` has new limits. They are constants, not
+  settings:
+  - A deposited claim has at most 8 different signing domains and at most 32
+    signatures. Each signing domain has 1 to 253 bytes. The server refuses a
+    claim that is not in these limits before it fetches a key. The answer has
+    the status for a malformed request.
+  - The server fetches keys only when at least one signing domain is a
+    trusted issuer for the claim type. Before, it fetched the keys of each
+    signing domain first.
+  - Each peer address has a limit of 20 calls quickly, then 20 calls each
+    minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
+    prefix. All peers together have a limit of 200 calls quickly, then 20
+    calls each second. This limit is separate from the public-read limit.
+  - Each account has a limit of 20 stored deposited claims quickly, then 1
+    each minute. Only a stored claim counts.
+  - A throttled call gets the status `Unavailable` (code 6) and the message
+    `Rate limited. ...`, as the other throttles do. The server checks the
+    peer limit before it decodes the request.
+- Server-to-server calls still use TCP. An RP server must still have outbound
+  TCP to other domains.
+- With `HEADLESS=true` and `HEADLESS_APPLICATION_RPC=true`, a headless server
+  serves `/csil/v1/rpc` for the services that applications call: `Ops`,
+  `Handshake`, `DomainKeys`, `UserKeys`, `Rp`, `ApplicationKeys`,
+  `ApplicationClaims`, and `ActAs`. It refuses each other service.
+
+New permissions for the new `Admin` operations: the application claim-type
+registry needs `admin`; application claim values need `manage_claims`;
+`list-user-devices` needs `manage_users`; `revoke-user-device` needs `admin`.
+
+A purge now also deletes the application claims of the account, deletes its
+device enrollment tokens, and revokes its devices. The portable backup
+includes `application_claim_types`, `application_claims`, and
+`device_enrollments`. It does not include `device_enrollment_tokens`.
+
+A client built on older bindings cannot call the new operations. Update the
+bindings before you use them.
+
 ## Verified claims (the release after 0.16.12)
 
 This release adds two ways for an application to require a claim that a

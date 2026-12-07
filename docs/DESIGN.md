@@ -148,7 +148,7 @@ The protocol is versioned (much less so during initial development phase). The s
 
 ### Device Enrollment
 
-Device keys are not yet implemented, but this is their design.
+A first part of device keys is built: software keys, enrollment with a one-time token, and sign-in without a browser. See [Device enrollment](device-enrollment.md). This section is the full design.
 
 When a user's device is not yet enrolled with their domain:
 

@@ -3,12 +3,15 @@
 package csilgen.generated;
 
 import java.time.Instant;
+import java.util.List;
 
 public record UserAuthenticationActivity(
     String userId /* wire: "user_id" */,
     Instant lastAuthenticatedAt /* wire: "last_authenticated_at" */,
     Instant lastSeenAt /* wire: "last_seen_at" */,
     long successfulAuthenticationCount /* wire: "successful_authentication_count" */,
-    long activeBrowserSessionCount /* wire: "active_browser_session_count" */
+    long activeBrowserSessionCount /* wire: "active_browser_session_count" */,
+    List<AuthenticationMethod> lastAuthenticationMethods /* wire: "last_authentication_methods" */,
+    Instant lastInteractiveAuthenticatedAt /* wire: "last_interactive_authenticated_at" */
 ) {
 }

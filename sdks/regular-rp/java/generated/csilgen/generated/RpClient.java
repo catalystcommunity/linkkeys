@@ -56,4 +56,8 @@ public final class RpClient {
     public RpVerifyClaimsResponse verifyClaims(RpVerifyClaimsRequest req) throws ClientException {
         return CsilCbor.decodeRpVerifyClaimsResponse(transport.call("Rp", "verify-claims", CsilCbor.encodeRpVerifyClaimsRequest(req)));
     }
+
+    public RpVerifyClaimsResponse verifyApplicationClaims(RpVerifyApplicationClaimsRequest req) throws ClientException {
+        return CsilCbor.decodeRpVerifyClaimsResponse(transport.call("Rp", "verify-application-claims", CsilCbor.encodeRpVerifyApplicationClaimsRequest(req)));
+    }
 }

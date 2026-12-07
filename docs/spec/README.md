@@ -18,6 +18,8 @@ statement outside it, this directory wins.
 | [`reserved/device-keys.md`](reserved/device-keys.md) | Device key enrollment, application-key coupling, cascade revocation | Reserved |
 | [`reserved/subdomain-hierarchies.md`](reserved/subdomain-hierarchies.md) | Parent/child domain delegation | Reserved |
 | [`reserved/act-as-grants.md`](reserved/act-as-grants.md) | A user lets one application act for them at another | Reserved |
+| [`reserved/application-claims.md`](reserved/application-claims.md) | Claims about an application, signed by its home domain | Reserved |
+| [`reserved/application-sessions.md`](reserved/application-sessions.md) | One application calls another as itself, with signed requests | Reserved |
 | [`assertions.md`](assertions.md) | Handshake, negotiation, assertion format, verifier obligations, domain separation | Written |
 | [`claims.md`](claims.md) | Claim format, signed payload, multi-signer quorum, verification | Written |
 | [`application-keys.md`](application-keys.md) | Application key attestation, addition, renewal, revocation, proof of possession | Written |
@@ -154,8 +156,10 @@ authority for a privileged action. Authorization is always the domain's signed
 assertion.
 
 > Application keys are Normative ([`application-keys.md`](application-keys.md))
-> and follow this invariant. Device keys are **Reserved**. The invariant is stated here now so that no Normative mechanism
-> is designed in a way that would violate it later.
+> and follow this invariant. Device keys are **Reserved**: the reference
+> implementation has a first part of them, with conformance vectors, but no
+> page specifies them yet. The invariant is stated here now so that no
+> Normative mechanism is designed in a way that would violate it later.
 
 ### I-7 — Revocation is timestamped, never retroactive *(Normative)*
 
@@ -211,10 +215,12 @@ implementation today*, not what is intended.
 | Application key attestation, renewal, revocation, public read | `ApplicationKeys` | Extension | Normative | — |
 | Act-as grant refresh and revocation read | `ActAs` | Extension | **Reserved** | — |
 | DNS-less claim-ticket redemption | `LocalRp` | Extension | Normative | I4, R3 |
+| An application reads its own application claims | `ApplicationClaims` | Extension | **Reserved** | — |
+| Device enrollment, device sign-in, enrollment status | `Device` | Extension | **Reserved** | — |
 | Domain administration | `Admin` | Out of scope | — | — |
 | Account self-service | `Account` | Out of scope | — | — |
 | RP verification obligations | `Rp`: `verify-assertion`, `userinfo-fetch` | Core | Normative | R1 |
-| RP claim verification for applications | `Rp`: `verify-claims` | Deployment profile | — | — |
+| RP claim verification for applications | `Rp`: `verify-claims`, `verify-application-claims` | Deployment profile | — | — |
 | RP-server delegation helpers | `Rp`: `sign-request`, `decrypt-token`, `issue-attestation` | Deployment profile | — | — |
 | Liveness and readiness | `Ops` | Out of scope | — | — |
 | Demo scaffolding | `Hello`, `Guestbook` | Out of scope | — | — |
@@ -240,7 +246,10 @@ normative; the delegation surface itself is this implementation's design.
 | Browser redirect and consent flow | Extension | Normative | I2, R2. |
 | Signing authorities / web of trust | Extension | **Reserved** | No implementation. Raises assurance atop I-3; never replaces it. |
 | Application keys | Extension | Normative | Implemented; conformance vectors in `sdks/regular-rp/conformance/`. Initial enrollment and key-set classification stay Reserved: implemented, no vectors. |
-| Device keys, app-key coupling, cascade revocation | Extension | **Reserved** | No implementation. Governed in advance by I-6. |
+| Device keys | Extension | **Reserved** | A first part is implemented: Ed25519 software keys, enrollment with a one-time token, device proofs, sign-in without a browser, and the status lookup. Conformance vectors exist (`device_*.json`). No specification page yet. Governed by I-6. |
+| App-key coupling, cascade revocation | Extension | **Reserved** | No implementation. Governed in advance by I-6. |
+| Application claims | Extension | **Reserved** | Implemented in the server and the Go SDK, with conformance vectors. Reserved until more implementations consume the vectors. |
+| Application sessions | Extension | **Reserved** | Implemented in the library and the Go SDK, with conformance vectors. The audience application serves the messages; no LinkKeys service carries them. |
 | Local authenticator agent | Extension | **Reserved** | Distinct from Local RP — see naming note below. |
 | Domain migration | Extension | **Reserved** | No implementation. |
 | Act-as grants | Extension | **Reserved** | Implemented in the server and SDKs, with conformance vectors; Reserved until reviewed in use. Scope opaque to LinkKeys; no party in the request path. |

@@ -111,13 +111,14 @@ API key over TCP CSIL-RPC and asks it to do the crypto.
 
 ## The login flow
 
-Six steps, all but the browser redirect happening over **TCP CSIL-RPC
-only** to your own RP server (**not** the user's IDP — your RP server makes
+Six steps, all but the browser redirect happening over **TCP CSIL-RPC**
+to your own RP server (**not** the user's IDP — your RP server makes
 any onward server-to-server calls to the IDP on your behalf). The old
-`POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP, and
-the generic HTTP RPC carrier cannot complete this flow (`verify-assertion`
-and `userinfo-fetch` need the outbound S2S context only the TCP carrier
-has) — see "The deprecated HTTP path" below.
+`POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP. The
+HTTPS carrier `POST /csil/v1/rpc` also completes this flow now. It gives
+`verify-assertion` and `userinfo-fetch` the same outbound context as TCP.
+This example uses TCP. See "An application that can use only HTTPS" in
+`docs/DEPLOYING-RP.md` for the HTTPS carrier.
 
 1. **`Rp/sign-request`** `{callback_url, nonce, ?requested_claims}` ->
    `{signed_request}`. Your app picks a fresh single-use `nonce` and its own
@@ -2275,19 +2276,20 @@ If your app has a domain, use this document's approach. If it doesn't (a LAN
 jukebox, a local dev tool), see this directory's own `README.md` and
 `include/linkkeys_local_rp.h` instead.
 
-## TCP-only + raw-key recap
+## TCP + raw-key recap
 
 Two traps worth restating, since they're the two things most likely to bite
 a first integration:
 
-1. **TCP CSIL-RPC only.** There is no HTTP JSON path for `Rp` operations —
+1. **TCP CSIL-RPC in this example.** There is no HTTP JSON path for `Rp`
+   operations —
    `POST /v1alpha/sign-request.json` and friends were never wired up as
    Rocket routes (`crates/linkkeys/src/web/rp.rs` only contains the core
-   logic functions the TCP dispatch calls, not an HTTP route), and the
-   generic HTTP RPC carrier structurally cannot complete `verify-assertion`
-   or `userinfo-fetch` (they need the outbound S2S context only the TCP
-   carrier has). `rc_rpc_call` above is TCP-and-TLS-pinned end to end; there
-   is no shortcut through an HTTP client library here.
+   logic functions the dispatch calls, not an HTTP route). The HTTPS
+   CSIL-RPC carrier `POST /csil/v1/rpc` also completes `verify-assertion`
+   and `userinfo-fetch` now, because it has the same outbound context as
+   TCP. `rc_rpc_call` above is TCP-and-TLS-pinned end to end, and this
+   example does not use the HTTPS carrier.
 2. **Raw API key, no `"Bearer "` prefix.** The CSIL-RPC envelope's `auth`
    field is a plain CBOR text string of the key itself
    (`rc_encode_rpc_request`'s `if (auth != NULL) rc |= rc_write_text_cstr(&abuf, auth);`).
@@ -2369,5 +2371,5 @@ public header is scoped to the local-RP flow only and no csilgen `c` target
 exists to generate a codec from `csil/linkkeys.csil` directly. No mismatch
 between the documented flow (`docs/DEPLOYING-RP.md`) and the server's actual
 routes was found for the TCP CSIL-RPC path used here — only the already-known,
-separately-documented HTTP-JSON-routes-don't-exist gap (see "TCP-only +
+separately-documented HTTP-JSON-routes-don't-exist gap (see "TCP +
 raw-key recap" above).

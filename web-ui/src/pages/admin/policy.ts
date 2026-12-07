@@ -3,16 +3,29 @@
 import { api } from "../../transport";
 import { t } from "../../i18n";
 import { button, comboBox, fill, form, h, textButton, type Child } from "../../dom";
-import { ClaimValueType, ReleaseDisposition, SetRule, SigningRule, type ClaimTypeLabel, type ClaimTypePolicy, type PreviewIssuerPolicyResponse, type PreviewReleasePolicyResponse, type ReleaseRule, type TrustedIssuer } from "../../generated/types.gen";
+import { ApplicationClaimSetter, ClaimValueType, ReleaseDisposition, SetRule, SigningRule, type ApplicationClaimTypePolicy, type ClaimTypeLabel, type ClaimTypePolicy, type PreviewIssuerPolicyResponse, type PreviewReleasePolicyResponse, type ReleaseRule, type TrustedIssuer } from "../../generated/types.gen";
 import { serviceMessage as message } from "../../ui-logic";
-import { AdminPage, Slot, adminHeader, choices, chosen, claimTypeOptions, dispositionLabel, flagBox, list, numberText, plainField, setOptions, suggestField } from "./common";
+import { setterText } from "../devices";
+import { AdminPage, Messages, Slot, adminHeader, choices, chosen, claimTypeOptions, dispositionLabel, flagBox, list, numberText, plainField, setOptions, suggestField } from "./common";
 
 const VALUE_TYPES: ClaimValueType[] = [ClaimValueType.TEXT, ClaimValueType.URL, ClaimValueType.EMAIL, ClaimValueType.BOOL, ClaimValueType.INT, ClaimValueType.FLOAT, ClaimValueType.DECIMAL, ClaimValueType.DATE, ClaimValueType.TIMESTAMP, ClaimValueType.OPAQUE];
 const SET_RULES: SetRule[] = [SetRule.USER_SELF, SetRule.IDP_ON_REQUEST, SetRule.TRUSTED_ISSUER_ONLY, SetRule.ADMIN_ONLY, SetRule.DENY];
 const SIGNING_RULES: SigningRule[] = [SigningRule.SELF_SIGNED, SigningRule.VERIFIED, SigningRule.ATTESTED, SigningRule.UNSIGNED];
 const DISPOSITIONS: ReleaseDisposition[] = [ReleaseDisposition.FORCED_ALLOW, ReleaseDisposition.FORCED_DENY];
+const SETTERS: ApplicationClaimSetter[] = [ApplicationClaimSetter.ADMINISTRATOR, ApplicationClaimSetter.ACCOUNT_OWNER];
 
 type ClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setRule: SetRule; signingRule: SigningRule; userSettable: boolean; defaultAutoSign: boolean; requiresApproval: boolean; suggested: boolean };
+
+type AppClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setBy: ApplicationClaimSetter };
+
+const emptyAppClaimType = (): AppClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "256", setBy: ApplicationClaimSetter.ADMINISTRATOR });
+
+/** The longest value of a registry form: a whole number above 0, or
+ * undefined. The original `type=number` input refused text that is not a number. */
+export function maxBytesValue(text: string): number | undefined {
+  const value = Number(text);
+  return numberText(text) && Number.isInteger(value) && value > 0 ? value : undefined;
+}
 
 const emptyClaimType = (): ClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "33792", setRule: SetRule.USER_SELF, signingRule: SigningRule.SELF_SIGNED, userSettable: false, defaultAutoSign: false, requiresApproval: false, suggested: false });
 
@@ -53,6 +66,21 @@ export class AdminPolicyPage extends AdminPage {
     suggested: flagBox(t("app.policy.flag_suggested")),
   };
   private typeFormElement!: HTMLFormElement;
+
+  // The application claim type registry. It loads on its own and shows its
+  // own messages, so the rest of the page works when it fails.
+  private appTypes: ApplicationClaimTypePolicy[] = [];
+  private readonly appTypeTable = new Slot();
+  private readonly appTypeMessages = new Messages();
+  private readonly appTypeForm = {
+    claimType: plainField(t("app.policy.field_type"), { required: true, placeholder: "homepage_url" }),
+    label: plainField(t("app.policy.field_name"), { required: true }),
+    description: plainField(t("app.policy.field_description")),
+    valueType: comboBox(t("app.policy.col_value_type"), choices(VALUE_TYPES), { value: ClaimValueType.TEXT }),
+    maxBytes: plainField(t("app.policy.field_max_bytes"), { inputmode: "numeric", required: true, value: "256" }),
+    setBy: comboBox(t("app.app_claims.col_set_by"), choices(SETTERS, (value) => setterText(chosen(SETTERS, value))), { value: ApplicationClaimSetter.ADMINISTRATOR }),
+  };
+  private appTypeFormElement!: HTMLFormElement;
 
   private readonly label = {
     claimType: this.typeBox(t("app.policy.col_type"), true),
@@ -113,6 +141,17 @@ export class AdminPolicyPage extends AdminPage {
       h("h3", null, t("app.policy.type_form_title")),
       this.typeFormElement);
 
+    const app = this.appTypeForm;
+    this.appTypeFormElement = this.busy.form(form({ id: "application-claim-type-form", class: "account-form", onSubmit: () => void this.saveAppType() },
+      app.claimType, app.label, app.description, app.valueType, app.maxBytes, app.setBy,
+      h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillAppTypeForm(emptyAppClaimType())))));
+    const appTypes = h("section", { class: "card", id: "application-claim-types" },
+      h("h2", null, t("app.policy.app_types_title")), h("p", null, t("app.policy.app_types_intro")),
+      this.appTypeTable.anchor,
+      h("h3", null, t("app.policy.app_type_form_title")),
+      this.appTypeFormElement,
+      this.appTypeMessages.element);
+
     const labels = h("section", { class: "card" },
       h("h2", null, t("app.policy.labels_title")), h("p", null, t("app.policy.labels_intro")),
       this.labelTable.anchor,
@@ -142,7 +181,7 @@ export class AdminPolicyPage extends AdminPage {
         release.tempAudience, release.tempClaimType, release.tempDisposition, button(t("app.policy.preview"), { type: "submit" })),
       this.releaseResult.anchor);
 
-    return [...header.nodes, this.messages.element, types, labels, issuers, rules];
+    return [...header.nodes, this.messages.element, types, appTypes, labels, issuers, rules];
   }
 
   protected async start(): Promise<void> {
@@ -150,6 +189,7 @@ export class AdminPolicyPage extends AdminPage {
   }
 
   protected async refresh(): Promise<void> {
+    const appTypes = this.loadAppTypes();
     const [registry, names, trusted, released] = await Promise.all([api.admin.listClaimTypes({}), api.admin.listClaimTypeLabels({}), api.admin.listTrustedIssuers({}), api.admin.listReleaseRules({})]);
     if (!this.isActive()) return;
     this.types = registry.claimTypes;
@@ -159,6 +199,89 @@ export class AdminPolicyPage extends AdminPage {
     this.renderLabels(names.labels);
     this.renderIssuers(trusted.trustedIssuers);
     this.renderRules(released.releaseRules);
+    await appTypes;
+  }
+
+  private appTypeLoads = 0;
+
+  private async loadAppTypes(): Promise<void> {
+    const count = ++this.appTypeLoads;
+    try {
+      const registry = await api.admin.listApplicationClaimTypes({});
+      if (!this.isActive() || count !== this.appTypeLoads) return;
+      this.appTypes = registry.claimTypes;
+      this.appTypeMessages.fail("");
+      this.renderAppTypes();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.appTypeLoads) return;
+      this.appTypeMessages.fail(message(cause, t("app.policy.app_types_load_failed")));
+    }
+  }
+
+  private renderAppTypes(): void {
+    const control = this.busy.region("app-types");
+    if (!this.appTypes.length) { this.appTypeTable.set(h("p", { class: "muted" }, t("app.policy.app_types_empty"))); return; }
+    const headings = [t("app.policy.col_type"), t("app.policy.col_name"), t("app.policy.col_value_type"), t("app.policy.field_max_bytes"), t("app.app_claims.col_set_by"), t("app.account.col_action")];
+    this.appTypeTable.set(table(headings, this.appTypes.map((type) => h("tr", null,
+      h("td", null, h("code", null, type.claimType)),
+      h("td", null, type.label),
+      h("td", null, type.valueType),
+      h("td", null, type.maxBytes),
+      h("td", null, setterText(type.setBy)),
+      h("td", null, h("div", { class: "button-row" },
+        textButton(t("app.policy.edit"), () => this.editAppType(type)),
+        control(textButton(t("app.common.remove"), () => this.removeAppType(type)))))))));
+  }
+
+  private fillAppTypeForm(value: AppClaimTypeForm): void {
+    const fields = this.appTypeForm;
+    fields.claimType.value = value.claimType;
+    fields.label.value = value.label;
+    fields.description.value = value.description;
+    fields.valueType.value = value.valueType;
+    fields.maxBytes.value = value.maxBytes;
+    fields.setBy.value = value.setBy;
+  }
+
+  private editAppType(type: ApplicationClaimTypePolicy): void {
+    this.fillAppTypeForm({ claimType: type.claimType, label: type.label, description: type.description, valueType: type.valueType, maxBytes: String(type.maxBytes), setBy: type.setBy });
+    this.appTypeFormElement.scrollIntoView({ behavior: "smooth" });
+  }
+
+  private async saveAppType(): Promise<void> {
+    const fields = this.appTypeForm;
+    this.appTypeMessages.clear();
+    const maxBytes = maxBytesValue(fields.maxBytes.value);
+    if (maxBytes === undefined) return this.appTypeMessages.fail(t("app.policy.max_bytes_invalid"));
+    const request = {
+      claimType: fields.claimType.value.trim(), label: fields.label.value.trim(), description: fields.description.value.trim() || undefined,
+      valueType: chosen(VALUE_TYPES, fields.valueType.value), maxBytes, setBy: chosen(SETTERS, fields.setBy.value),
+    };
+    if (await this.appTypeAct(() => api.admin.setApplicationClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillAppTypeForm(emptyAppClaimType());
+  }
+
+  private removeAppType(type: ApplicationClaimTypePolicy): void {
+    if (window.confirm(t("app.policy.app_type_remove_confirm", { name: type.claimType }))) void this.appTypeAct(() => api.admin.removeApplicationClaimType({ claimType: type.claimType }), t("app.policy.removed"), t("app.policy.remove_failed"));
+  }
+
+  /** Run one registry change, load the registry again, and tell the result
+   * under the registry. */
+  private async appTypeAct(work: () => Promise<unknown>, done: string, failed: string): Promise<boolean> {
+    this.busy.set(true);
+    this.appTypeMessages.clear();
+    try {
+      await work();
+      if (!this.isActive()) return false;
+      await this.loadAppTypes();
+      if (!this.isActive()) return false;
+      this.appTypeMessages.status(done);
+      return true;
+    } catch (cause) {
+      if (this.isActive()) this.appTypeMessages.fail(message(cause, failed));
+      return false;
+    } finally {
+      if (this.isActive()) this.busy.set(false);
+    }
   }
 
   private flags(type: ClaimTypePolicy): string {
@@ -243,10 +366,8 @@ export class AdminPolicyPage extends AdminPage {
 
   private async saveType(): Promise<void> {
     const fields = this.typeForm;
-    const maxBytesText = fields.maxBytes.value;
-    const maxBytes = Number(maxBytesText);
-    // The original `type=number` input refused text that is not a number.
-    if (!numberText(maxBytesText) || !Number.isInteger(maxBytes) || maxBytes <= 0) return this.messages.fail(t("app.policy.max_bytes_invalid"));
+    const maxBytes = maxBytesValue(fields.maxBytes.value);
+    if (maxBytes === undefined) return this.messages.fail(t("app.policy.max_bytes_invalid"));
     const request = {
       claimType: fields.claimType.value.trim(), label: fields.label.value.trim(), description: fields.description.value.trim() || undefined,
       valueType: chosen(VALUE_TYPES, fields.valueType.value), maxBytes, setRule: chosen(SET_RULES, fields.setRule.value), signingRule: chosen(SIGNING_RULES, fields.signingRule.value),

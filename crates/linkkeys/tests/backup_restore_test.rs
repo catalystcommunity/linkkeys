@@ -137,6 +137,55 @@ fn backup_restore_round_trip_replaces_state() {
         activity_after.successful_authentication_count,
         activity_before.successful_authentication_count
     );
+    assert_eq!(
+        activity_after.last_authentication_methods,
+        vec!["password".to_string()]
+    );
+    assert_eq!(
+        activity_after.last_interactive_authenticated_at,
+        activity_before.last_interactive_authenticated_at
+    );
+    assert!(activity_after.last_interactive_authenticated_at.is_some());
+}
+
+#[test]
+fn restore_keeps_the_application_claim_type_seed_marker() {
+    let Some(pool) = sqlite_pool() else { return };
+    create_domain_key(&pool);
+    use linkkeys::services::application_claims as app_claims;
+    assert_eq!(app_claims::seed_default_claim_types(&pool).unwrap(), 4);
+    for entry in app_claims::list_claim_types(&pool).unwrap().claim_types {
+        app_claims::remove_claim_type(
+            &pool,
+            liblinkkeys::generated::types::RemoveApplicationClaimTypeRequest {
+                claim_type: entry.claim_type,
+            },
+        )
+        .unwrap();
+    }
+    let backup = create_backup(
+        &pool,
+        PASS,
+        BackupOptions {
+            rotate: false,
+            include_passphrase: false,
+        },
+    )
+    .expect("backup");
+    let key = backup.new_key.expect("first backup generates a key");
+    restore_backup(
+        &pool,
+        &backup.ciphertext,
+        RestoreOptions { key, force: true },
+    )
+    .expect("restore");
+    // The restored database records the seed, so the next start does not
+    // bring back the types that the administrator removed.
+    assert_eq!(app_claims::seed_default_claim_types(&pool).unwrap(), 0);
+    assert!(app_claims::list_claim_types(&pool)
+        .unwrap()
+        .claim_types
+        .is_empty());
 }
 
 #[test]

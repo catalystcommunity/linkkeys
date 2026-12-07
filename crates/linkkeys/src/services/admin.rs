@@ -82,6 +82,7 @@ pub(crate) fn user_to_admin_user(user: &models::User) -> AdminUser {
         purged_at: user.purged_at,
         purge_reason: user.purge_reason.clone(),
         password_locked: user.password_locked.then_some(true),
+        is_admin_account: user.is_admin_account.then_some(true),
     }
 }
 
@@ -164,6 +165,19 @@ pub fn get_user_authentication_activity(
                 .as_ref()
                 .map_or(0, |value| value.successful_authentication_count),
             active_browser_session_count,
+            last_authentication_methods: stored.as_ref().map(|value| {
+                // A label that the CSIL enum does not name is not shown.
+                value
+                    .last_authentication_methods
+                    .iter()
+                    .filter_map(|label| {
+                        liblinkkeys::generated::types::AuthenticationMethod::from_label(label)
+                    })
+                    .collect()
+            }),
+            last_interactive_authenticated_at: stored
+                .as_ref()
+                .and_then(|value| value.last_interactive_authenticated_at),
         },
     })
 }
@@ -510,6 +524,7 @@ pub fn authenticate(
             pool.record_user_authentication(
                 &authentication.user.id,
                 authentication.evidence.authenticated_at,
+                &[auth::METHOD_TYPE_PASSWORD],
             )
             .map_err(db_err)?;
             Ok(AuthenticateResponse {

@@ -168,7 +168,8 @@ fn test_user_authentication_activity_survives_session_removal() {
     assert_eq!(current.active_browser_session_count, 1);
 
     let earlier = liblinkkeys::timestamp::now_whole_milliseconds() - time::Duration::days(1);
-    pool.record_user_authentication(&user.id, earlier).unwrap();
+    pool.record_user_authentication(&user.id, earlier, &[auth::METHOD_TYPE_DEVICE])
+        .unwrap();
     let after_earlier_record = pool
         .find_user_authentication_activity(&user.id)
         .unwrap()
@@ -182,6 +183,11 @@ fn test_user_authentication_activity_survives_session_removal() {
         current.last_seen_at
     );
     assert_eq!(after_earlier_record.successful_authentication_count, 3);
+    // An older authentication does not replace the methods of the newest one.
+    assert_eq!(
+        after_earlier_record.last_authentication_methods,
+        vec![auth::METHOD_TYPE_PASSWORD.to_string()]
+    );
 
     match &pool {
         #[cfg(feature = "postgres")]
@@ -1538,4 +1544,108 @@ fn sec04_manage_users_cannot_reset_ordinary_user() {
         None,
     );
     assert_ne!(status, 0, "manage_users must not reset a password");
+}
+
+#[test]
+fn test_authentication_activity_records_methods_and_interactive_time() {
+    let pool = common::create_test_pool();
+    let user = create_user(&pool, &DataMap::new());
+    let activity = |pool: &linkkeys::db::DbPool| {
+        admin::get_user_authentication_activity(
+            pool,
+            GetUserAuthenticationActivityRequest {
+                user_id: user.id.clone(),
+            },
+        )
+        .unwrap()
+        .activity
+    };
+
+    let empty = activity(&pool);
+    assert_eq!(empty.last_authentication_methods, None);
+    assert_eq!(empty.last_interactive_authenticated_at, None);
+
+    let signed_in = liblinkkeys::timestamp::now_whole_milliseconds() - time::Duration::hours(2);
+    pool.record_user_authentication(&user.id, signed_in, &[auth::METHOD_TYPE_PASSWORD])
+        .unwrap();
+    let after_password = activity(&pool);
+    assert_eq!(
+        after_password.last_authentication_methods,
+        Some(vec![AuthenticationMethod::Password])
+    );
+    assert_eq!(
+        after_password.last_interactive_authenticated_at,
+        Some(signed_in)
+    );
+    assert_eq!(after_password.last_authenticated_at, Some(signed_in));
+
+    let device_at = signed_in + time::Duration::hours(1);
+    pool.record_user_authentication(&user.id, device_at, &[auth::METHOD_TYPE_DEVICE])
+        .unwrap();
+    let after_device = activity(&pool);
+    assert_eq!(
+        after_device.last_authentication_methods,
+        Some(vec![AuthenticationMethod::Device])
+    );
+    assert_eq!(after_device.last_authenticated_at, Some(device_at));
+    // A device sign-in does not move the interactive time.
+    assert_eq!(
+        after_device.last_interactive_authenticated_at,
+        Some(signed_in)
+    );
+    assert_eq!(after_device.successful_authentication_count, 2);
+
+    // One authentication with more than one method keeps all of them, and a
+    // label that the CSIL enum does not name is not returned.
+    let both_at = device_at + time::Duration::minutes(5);
+    pool.record_user_authentication(
+        &user.id,
+        both_at,
+        &[
+            auth::METHOD_TYPE_DEVICE,
+            "future_method",
+            auth::METHOD_TYPE_PASSWORD,
+        ],
+    )
+    .unwrap();
+    let after_both = activity(&pool);
+    assert_eq!(
+        after_both.last_authentication_methods,
+        Some(vec![
+            AuthenticationMethod::Device,
+            AuthenticationMethod::Password
+        ])
+    );
+    assert_eq!(after_both.last_interactive_authenticated_at, Some(both_at));
+
+    // An older interactive authentication does not move the time back.
+    pool.record_user_authentication(&user.id, signed_in, &[auth::METHOD_TYPE_PASSWORD])
+        .unwrap();
+    let after_older = activity(&pool);
+    assert_eq!(after_older.last_interactive_authenticated_at, Some(both_at));
+    assert_eq!(after_older.last_authenticated_at, Some(both_at));
+}
+
+#[test]
+fn test_browser_session_records_its_methods_as_interactive() {
+    let pool = common::create_test_pool();
+    let user = create_user(&pool, &DataMap::new());
+    let (_, session) = linkkeys::services::browser_session::create(
+        &pool,
+        &user.id,
+        &auth::AuthenticationEvidence::single(auth::METHOD_TYPE_PASSWORD),
+    )
+    .unwrap();
+    let stored = pool
+        .find_user_authentication_activity(&user.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.last_authentication_methods,
+        vec![auth::METHOD_TYPE_PASSWORD.to_string()]
+    );
+    assert_eq!(
+        stored.last_interactive_authenticated_at,
+        Some(session.authenticated_at)
+    );
 }

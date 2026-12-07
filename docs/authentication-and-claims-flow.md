@@ -240,6 +240,12 @@ This rule also applies when an administrator requires the release. A new forced
 claim opens the disclosure screen once before it can enter the standing grant.
 An explicit claims-update request does not use this shortcut.
 
+A request that asks for no claims follows the same rule. The first login to
+an application shows the consent screen, which asks the user to sign in to
+the application. The IDP saves the answer as a standing grant with no claims.
+The next login to that application is silent. A device sign-in
+(`Device/authorize`) needs this standing grant too.
+
 A claim that the application did not request at the last consent opens the
 consent screen once. This rule applies to optional claims as well as required
 claims. The screen marks each new claim with a "New!" tag. The IDP compares the

@@ -207,6 +207,9 @@ pub fn excluded_ephemeral_table_names() -> &'static [&'static str] {
         // Open RP logins live at most an hour; a restore ends them, and the
         // application starts a new login.
         "rp_login_nonces",
+        // A device enrollment token is a one-time bearer secret that lives
+        // minutes. A restore must not bring one back.
+        "device_enrollment_tokens",
     ]
 }
 
@@ -277,6 +280,16 @@ const SNAPSHOT_TABLES: &[&str] = &[
     // Kept so a restore never drops the claim requirement of a login that
     // `userinfo-fetch` has yet to finish (the RP enforces it there).
     "rp_login_claim_requirements",
+    // Application claims: what this domain signs about applications. A
+    // restore without them would remove every application claim.
+    "application_claim_types",
+    "application_claims",
+    // Device enrollments: the sign-in devices of each account, with the
+    // signed enrollment records.
+    "device_enrollments",
+    // One-time startup seeds that ran. A restore without them would seed
+    // again what an administrator removed.
+    "completed_seeds",
 ];
 
 #[cfg(feature = "sqlite")]
@@ -290,13 +303,18 @@ mod sqlite_backend {
     // (String / Vec<u8> / ints), which is what makes the artifact portable.
 
     macro_rules! backup_row {
-        ($name:ident => $table:ident { $($field:ident : $ty:ty),+ $(,)? }) => {
+        ($name:ident => $table:ident { $($(#[$attr:meta])* $field:ident : $ty:ty),+ $(,)? }) => {
             #[derive(Queryable, Insertable, Serialize, Deserialize)]
             #[diesel(table_name = crate::schema::sqlite::$table)]
             struct $name {
-                $($field: $ty),+
+                $($(#[$attr])* $field: $ty),+
             }
         };
+    }
+
+    /// A backup from before the method column holds only password sign-ins.
+    fn default_authentication_methods() -> String {
+        crate::services::auth::METHOD_TYPE_PASSWORD.to_string()
     }
 
     backup_row!(GuestbookRow => guestbook_entries {
@@ -340,6 +358,13 @@ mod sqlite_backend {
     backup_row!(UserAuthenticationActivityRow => user_authentication_activity {
         user_id: String, last_authenticated_at: String, last_seen_at: String,
         successful_authentication_count: i64, created_at: String, updated_at: String,
+        #[serde(default = "default_authentication_methods")]
+        last_authentication_methods: String,
+        #[serde(default)]
+        last_interactive_authenticated_at: Option<String>,
+    });
+    backup_row!(CompletedSeedBackupRow => completed_seeds {
+        name: String, completed_at: String,
     });
     backup_row!(RelationRow => relations {
         id: String, subject_type: String, subject_id: String, relation: String,
@@ -415,6 +440,21 @@ mod sqlite_backend {
     backup_row!(IssuedRevocationBackupRow => issued_revocations {
         id: String, target_key_id: String, target_fingerprint: String, revoked_at: String,
         cert: Vec<u8>, created_at: String,
+    });
+    backup_row!(ApplicationClaimTypeBackupRow => application_claim_types {
+        claim_type: String, label: String, description: String, value_type: String,
+        max_bytes: i32, set_by: String, created_at: String, updated_at: String,
+    });
+    backup_row!(ApplicationClaimBackupRow => application_claims {
+        id: String, subject_user_id: String, application_id: String, claim_type: String,
+        claim_value: Vec<u8>, signed_claim: Vec<u8>, attested_at: String, expires_at: String,
+        set_by_user_id: Option<String>, created_at: String, updated_at: String,
+    });
+    backup_row!(DeviceEnrollmentBackupRow => device_enrollments {
+        id: String, user_id: String, device_key_id: String, algorithm: String,
+        public_key: Vec<u8>, protection: String, evidence_verified: bool, label: Option<String>,
+        signed_enrollment: Vec<u8>, enrolled_at: String, last_used_at: Option<String>,
+        revoked_at: Option<String>,
     });
     backup_row!(ApplicationInstanceBackupRow => application_instances {
         id: String, subject_user_id: String, application_id: String, instance_id: String,
@@ -554,6 +594,10 @@ mod sqlite_backend {
             $op!("application_users", application_users, ApplicationUserBackupRow, $($arg)*);
             $op!("rp_usage_days", rp_usage_days, RpUsageDayBackupRow, $($arg)*);
             $op!("rp_login_claim_requirements", rp_login_claim_requirements, RpLoginClaimRequirementsBackupRow, $($arg)*);
+            $op!("application_claim_types", application_claim_types, ApplicationClaimTypeBackupRow, $($arg)*);
+            $op!("application_claims", application_claims, ApplicationClaimBackupRow, $($arg)*);
+            $op!("device_enrollments", device_enrollments, DeviceEnrollmentBackupRow, $($arg)*);
+            $op!("completed_seeds", completed_seeds, CompletedSeedBackupRow, $($arg)*);
         };
     }
 
@@ -786,5 +830,37 @@ mod sqlite_backend {
             fingerprints,
             passphrase_in_bundle: bundle.domain_key_passphrase,
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The activity row as a backup from before the method columns wrote it.
+        #[derive(Serialize)]
+        struct OldActivityRow {
+            user_id: String,
+            last_authenticated_at: String,
+            last_seen_at: String,
+            successful_authentication_count: i64,
+            created_at: String,
+            updated_at: String,
+        }
+
+        #[test]
+        fn an_old_activity_row_restores_as_a_password_sign_in() {
+            let old = vec![OldActivityRow {
+                user_id: "u".to_string(),
+                last_authenticated_at: "2026-11-22T10:00:00+00:00".to_string(),
+                last_seen_at: "2026-11-22T10:00:00+00:00".to_string(),
+                successful_authentication_count: 1,
+                created_at: "2026-11-22T10:00:00+00:00".to_string(),
+                updated_at: "2026-11-22T10:00:00+00:00".to_string(),
+            }];
+            let rows: Vec<UserAuthenticationActivityRow> =
+                from_cbor(&to_cbor(&old).unwrap()).unwrap();
+            assert_eq!(rows[0].last_authentication_methods, "password");
+            assert_eq!(rows[0].last_interactive_authenticated_at, None);
+        }
     }
 }

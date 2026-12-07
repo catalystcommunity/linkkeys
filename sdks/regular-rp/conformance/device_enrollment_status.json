@@ -1,0 +1,352 @@
+{
+  "cases": [
+    {
+      "description": "A status signed by a home domain key that is valid at checked_at.",
+      "expected": {
+        "checked_at": "2026-12-03T00:00:00+00:00",
+        "revoked_at": null,
+        "state": "enrolled"
+      },
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": true,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "valid_enrolled",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "5bbf93b5a8cf8b3a10f71c268b99fd9f90422f0bea65806734f4cb18c764969cd5ee618e287d490c5b547361f613a87b703f175e34b8f8e366465b9a7f20ad09",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "A status signed by a home domain key that is valid at checked_at.",
+      "expected": {
+        "checked_at": "2026-12-03T00:00:00+00:00",
+        "revoked_at": "2026-12-02T09:00:00+00:00",
+        "state": "revoked"
+      },
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": true,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "valid_revoked",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "b228c03c5848da0dd84d75f7fbef5c323266bca16e22e9629b751144cd7a576594d7a159b10c0c09391ca51420365c4ed778e51454ad026a1c6734a91d9ef308",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a6657374617465026a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6a7265766f6b65645f6174c074323032362d31322d30325430393a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "A status signed by a home domain key that is valid at checked_at.",
+      "expected": {
+        "checked_at": "2026-12-03T00:00:00+00:00",
+        "revoked_at": null,
+        "state": "unknown"
+      },
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": true,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "valid_unknown",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "fa9bd49f0dce22b89c165f1e4454f6fc0fb12137ee0432632d8b222ffb202b736c9f6cffcdb15b51dad472112ffaab2e5d4c4be6b307475c9448b4e2bcc4e704",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465036a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    }
+  ],
+  "domain_signing_key": {
+    "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+    "name": "domain",
+    "private_key_hex": "5151515151515151515151515151515151515151515151515151515151515151",
+    "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+    "seed_hex": "5151515151515151515151515151515151515151515151515151515151515151"
+  },
+  "negative_cases": [
+    {
+      "description": "A genuine status, but the caller asked about another device.",
+      "expected_device_key_id": "2d3bb9ef976d407955e4188df05c25f511cd1fe3c85fe70fc221c4d8f8e66261",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "other_device",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "5bbf93b5a8cf8b3a10f71c268b99fd9f90422f0bea65806734f4cb18c764969cd5ee618e287d490c5b547361f613a87b703f175e34b8f8e366465b9a7f20ad09",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "A genuine status, but the caller asked about another account.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000043",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "other_subject",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "5bbf93b5a8cf8b3a10f71c268b99fd9f90422f0bea65806734f4cb18c764969cd5ee618e287d490c5b547361f613a87b703f175e34b8f8e366465b9a7f20ad09",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "The domain signed the same status bytes under the enrollment tag.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "signed_under_enrollment_tag",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "9479a0394dc3c464d5ec5de1e2c90f49ed219b4c93d1cb8aa6848e26f37dbf97bf77b032d11fd070f0fc4c0ca45c4c056d4138e63cd54bcc9ba600127b470d0d",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "state unknown must have no revoked_at. The domain signature is genuine.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "unknown_with_revoked_at",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "90036e0e2e480e7801fa6e3540262712dbd3fe69e98c146d8ba84833d756f0596a1a2a2fa789d3fcda2ea0491314b0aac67bae0543957b9c286cce75dcc7a70e",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a6657374617465036a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6a7265766f6b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "state revoked must have revoked_at. The domain signature is genuine.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "revoked_without_revoked_at",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "3841409d9a4f952433b4335ac3e5dba523d5260c50544be23b03b583d5440f417a1dbdbd1af1a6f6b40a3edc1fb5a67b5aaf0291b91eddeb72d04b27e928db08",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465026a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "The enrolled status bytes replaced by revoked bytes; original signature kept.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "tampered_status",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "5bbf93b5a8cf8b3a10f71c268b99fd9f90422f0bea65806734f4cb18c764969cd5ee618e287d490c5b547361f613a87b703f175e34b8f8e366465b9a7f20ad09",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a6657374617465026a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6a7265766f6b65645f6174c074323032362d31322d30325430393a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    },
+    {
+      "description": "The domain key expired at checked_at.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_subject_user_id": "018f3333-0000-7000-8000-000000000042",
+      "expected_valid": false,
+      "home_domain_keys": {
+        "domain": "device-conformance.example",
+        "keys": [
+          {
+            "algorithm": "ed25519",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "expires_at": "2026-12-03T00:00:00+00:00",
+            "fingerprint": "4b735ac174e40636507716ed5c9a8a75fbf6f462357fabb71ac42b7bd502c64a",
+            "key_id": "domain-key-1",
+            "key_usage": "sign",
+            "public_key_hex": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+            "revoked_at": null
+          }
+        ]
+      },
+      "name": "domain_key_expired_at_checked_at",
+      "signed": {
+        "signatures": [
+          {
+            "domain": "device-conformance.example",
+            "signature_hex": "5bbf93b5a8cf8b3a10f71c268b99fd9f90422f0bea65806734f4cb18c764969cd5ee618e287d490c5b547361f613a87b703f175e34b8f8e366465b9a7f20ad09",
+            "signed_by_key_id": "domain-key-1"
+          }
+        ],
+        "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432"
+      }
+    }
+  ],
+  "note": "DeviceEnrollmentStatus: the home domain signs CBOR([tag, status_bytes]). A verifier checks subject_domain equals the home domain, subject_user_id and device_key_id equal what it asked about, state revoked has revoked_at and the other states have none, and at least one signature by a home domain signing key that was valid at checked_at. How old checked_at may be is the decision of the verifier. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
+  "signature_input_cbor_hex": "8278296c696e6b6b6579732d6465766963652d656e726f6c6c6d656e742d7374617475732d7631616c70686158daa5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432",
+  "status_cbor_hex": "a5657374617465016a636865636b65645f6174c074323032362d31322d30335430303a30303a30305a6d6465766963655f6b65795f69647840613363373631653536643535663435653036613331633363376533326637396366626134313764336532653233393737363765663561343533663335666665376e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c656f7375626a6563745f757365725f6964782430313866333333332d303030302d373030302d383030302d303030303030303030303432",
+  "tag": "linkkeys-device-enrollment-status-v1alpha"
+}

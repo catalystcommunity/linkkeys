@@ -100,6 +100,12 @@ server:
   # the browser carrier, and password auth are off, and Admin is served over
   # TCP only. Publish only tcp= in _linkkeys_apis.
   headless: false
+  # true to let a headless relying party serve its applications on
+  # /csil/v1/rpc (HEADLESS_APPLICATION_RPC), for applications that can use
+  # only HTTPS. Only the application services are available there (Rp,
+  # ApplicationKeys, ApplicationClaims, ActAs, and the public key reads);
+  # Admin stays on TCP only. No effect when headless is false.
+  headlessApplicationRpc: false
   # Peers on a private network that this server may reach, as comma-separated
   # host=address entries (LINKKEYS_PRIVATE_PEER_ALLOWLIST), for example
   # "linkkeys.example.com=10.20.1.10". Every other private address stays
