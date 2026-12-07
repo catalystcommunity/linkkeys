@@ -236,3 +236,210 @@ func (e *ActAsError) Error() string {
 		return fmt.Sprintf("act-as: %s", e.Kind)
 	}
 }
+
+// ApplicationSessionErrorKind mirrors
+// `liblinkkeys::application_session::ApplicationSessionError`. The kinds
+// after ErrAppSessionCrypto exist only in this SDK: they come from the
+// stores and the resolver that the Rust module does not have.
+type ApplicationSessionErrorKind string
+
+const (
+	// ErrAppSessionDecode: an embedded CBOR payload or a stored session did
+	// not decode.
+	ErrAppSessionDecode ApplicationSessionErrorKind = "decode"
+	// ErrAppSessionEncode: a value has no CBOR wire form.
+	ErrAppSessionEncode ApplicationSessionErrorKind = "encode"
+	// ErrAppSessionMismatch: a field does not equal the value that the
+	// verifier expects. Field names the field.
+	ErrAppSessionMismatch ApplicationSessionErrorKind = "mismatch"
+	// ErrAppSessionChallengeExpired: the challenge that the audience issued
+	// has expired.
+	ErrAppSessionChallengeExpired ApplicationSessionErrorKind = "challenge_expired"
+	// ErrAppSessionOpenedAtOutOfRange: opened_at is not within the clock
+	// skew of now.
+	ErrAppSessionOpenedAtOutOfRange ApplicationSessionErrorKind = "opened_at_out_of_range"
+	// ErrAppSessionBadLifetime: expires_at is not after opened_at, or the
+	// session already expired.
+	ErrAppSessionBadLifetime ApplicationSessionErrorKind = "bad_lifetime"
+	// ErrAppSessionBadSessionID: the session id is not 16 to 32 bytes.
+	ErrAppSessionBadSessionID ApplicationSessionErrorKind = "bad_session_id"
+	// ErrAppSessionUntrustedKey: the signing key is not a usable signing key
+	// of the caller instance. Cause is the *ApplicationKeyError.
+	ErrAppSessionUntrustedKey ApplicationSessionErrorKind = "untrusted_key"
+	// ErrAppSessionBadSignature: a signature did not verify.
+	ErrAppSessionBadSignature ApplicationSessionErrorKind = "bad_signature"
+	// ErrAppSessionExpired: the session has expired.
+	ErrAppSessionExpired ApplicationSessionErrorKind = "session_expired"
+	// ErrAppSessionCallExpired: called_at is too old or too far in the
+	// future.
+	ErrAppSessionCallExpired ApplicationSessionErrorKind = "call_expired"
+	// ErrAppSessionBadCounter: the counter is less than 1, or too large.
+	ErrAppSessionBadCounter ApplicationSessionErrorKind = "bad_counter"
+	// ErrAppSessionBadAuthText: the text is not an `lkapp1.` auth text.
+	ErrAppSessionBadAuthText ApplicationSessionErrorKind = "bad_auth_text"
+	// ErrAppSessionCrypto: a cryptographic primitive failed.
+	ErrAppSessionCrypto ApplicationSessionErrorKind = "crypto"
+	// ErrAppSessionReplay: the replay window refused the call counter. The
+	// call was accepted before, or it is older than the window.
+	ErrAppSessionReplay ApplicationSessionErrorKind = "replay"
+	// ErrAppSessionStaleKeys: the resolver gave a stale result for the
+	// caller's keys, and the audience does not allow stale keys.
+	ErrAppSessionStaleKeys ApplicationSessionErrorKind = "stale_keys"
+	// ErrAppSessionKeysUnavailable: the resolver could not give the caller's
+	// keys. Cause is the resolver error.
+	ErrAppSessionKeysUnavailable ApplicationSessionErrorKind = "keys_unavailable"
+	// ErrAppSessionStore: a challenge store or a replay store failed. Cause
+	// is the store error.
+	ErrAppSessionStore ApplicationSessionErrorKind = "store"
+)
+
+// ApplicationSessionError is an application session failure. It carries no
+// key material, challenge, session id, or claim value.
+type ApplicationSessionError struct {
+	Kind ApplicationSessionErrorKind
+	// Field is set for ErrAppSessionMismatch.
+	Field string
+	// Detail is a short, non-sensitive explanation.
+	Detail string
+	// Cause is the error under this one, when there is one.
+	Cause error
+}
+
+func (e *ApplicationSessionError) Error() string {
+	switch {
+	case e.Kind == ErrAppSessionMismatch:
+		return fmt.Sprintf("application session: %s does not match the expected value", e.Field)
+	case e.Cause != nil:
+		return fmt.Sprintf("application session: %s: %v", e.Kind, e.Cause)
+	case e.Detail != "":
+		return fmt.Sprintf("application session: %s: %s", e.Kind, e.Detail)
+	default:
+		return fmt.Sprintf("application session: %s", e.Kind)
+	}
+}
+
+// Unwrap gives the cause, for errors.As and errors.Is.
+func (e *ApplicationSessionError) Unwrap() error { return e.Cause }
+
+// ApplicationClaimErrorKind mirrors
+// `liblinkkeys::application_claims::ApplicationClaimError`.
+type ApplicationClaimErrorKind string
+
+const (
+	// ErrAppClaimWrongApplication: the claim is about a different
+	// application. Field names the first field that is different.
+	ErrAppClaimWrongApplication ApplicationClaimErrorKind = "wrong_application"
+	// ErrAppClaimBadTimestamp: a signed time has a fraction of a second.
+	ErrAppClaimBadTimestamp ApplicationClaimErrorKind = "bad_timestamp"
+	// ErrAppClaimBadLifetime: expires_at is not after attested_at, or it is
+	// more than MaxApplicationClaimLifetime after it.
+	ErrAppClaimBadLifetime ApplicationClaimErrorKind = "bad_lifetime"
+	// ErrAppClaimUnsigned: the claim has no signatures.
+	ErrAppClaimUnsigned ApplicationClaimErrorKind = "unsigned"
+	// ErrAppClaimHomeDomainNotSigner: the home domain of the application did
+	// not sign the claim.
+	ErrAppClaimHomeDomainNotSigner ApplicationClaimErrorKind = "home_domain_not_signer"
+	// ErrAppClaimSignature: a signing domain failed the per-domain signature
+	// rule. Cause is the *ClaimSignatureError.
+	ErrAppClaimSignature ApplicationClaimErrorKind = "signature"
+	// ErrAppClaimExpired: the claim is past its expires_at.
+	ErrAppClaimExpired ApplicationClaimErrorKind = "expired"
+	// ErrAppClaimDecode: an embedded CBOR payload did not decode.
+	ErrAppClaimDecode ApplicationClaimErrorKind = "decode"
+	// ErrAppClaimEncode: a value has no CBOR wire form.
+	ErrAppClaimEncode ApplicationClaimErrorKind = "encode"
+	// ErrAppClaimBadRequest: a field of a claims request is empty or out of
+	// range. Field names the field.
+	ErrAppClaimBadRequest ApplicationClaimErrorKind = "bad_request"
+	// ErrAppClaimRequestExpired: requested_at is not within the clock skew
+	// of now.
+	ErrAppClaimRequestExpired ApplicationClaimErrorKind = "request_expired"
+	// ErrAppClaimUntrustedKey: the signing key is not a usable signing key
+	// of the instance.
+	ErrAppClaimUntrustedKey ApplicationClaimErrorKind = "untrusted_key"
+	// ErrAppClaimBadSignature: the request signature did not verify.
+	ErrAppClaimBadSignature ApplicationClaimErrorKind = "bad_signature"
+	// ErrAppClaimCrypto: a cryptographic primitive failed.
+	ErrAppClaimCrypto ApplicationClaimErrorKind = "crypto"
+)
+
+// ApplicationClaimError is an application claim failure. It never carries a
+// claim value.
+type ApplicationClaimError struct {
+	Kind ApplicationClaimErrorKind
+	// Field is set for ErrAppClaimWrongApplication and
+	// ErrAppClaimBadRequest.
+	Field string
+	// Detail is a short, non-sensitive explanation.
+	Detail string
+	// Cause is the error under this one, when there is one.
+	Cause error
+}
+
+func (e *ApplicationClaimError) Error() string {
+	switch {
+	case e.Kind == ErrAppClaimWrongApplication:
+		return fmt.Sprintf("application claim is about a different %s", e.Field)
+	case e.Kind == ErrAppClaimBadRequest:
+		return fmt.Sprintf("application claims request: %s is not valid", e.Field)
+	case e.Cause != nil:
+		return fmt.Sprintf("application claim: %s: %v", e.Kind, e.Cause)
+	case e.Detail != "":
+		return fmt.Sprintf("application claim: %s: %s", e.Kind, e.Detail)
+	default:
+		return fmt.Sprintf("application claim: %s", e.Kind)
+	}
+}
+
+// Unwrap gives the cause, for errors.As and errors.Is.
+func (e *ApplicationClaimError) Unwrap() error { return e.Cause }
+
+// ClaimSignatureErrorKind mirrors `liblinkkeys::claims::ClaimError`, the
+// result of the per-domain signature rule.
+type ClaimSignatureErrorKind string
+
+const (
+	ClaimSigInvalid               ClaimSignatureErrorKind = "signature_invalid"
+	ClaimSigUnsupportedAlgorithm  ClaimSignatureErrorKind = "unsupported_algorithm"
+	ClaimSigKeyNotFound           ClaimSignatureErrorKind = "key_not_found"
+	ClaimSigKeyRevoked            ClaimSignatureErrorKind = "key_revoked"
+	ClaimSigKeyExpired            ClaimSignatureErrorKind = "key_expired"
+	ClaimSigBadTimestamp          ClaimSignatureErrorKind = "bad_timestamp"
+	ClaimSigUnsigned              ClaimSignatureErrorKind = "unsigned"
+	ClaimSigDomainKeysUnavailable ClaimSignatureErrorKind = "domain_keys_unavailable"
+	ClaimSigDomainUnverified      ClaimSignatureErrorKind = "domain_unverified"
+)
+
+// ClaimSignatureError tells why the signatures of one signing domain did
+// not verify. Subject is the key id, the algorithm, or the domain that the
+// kind is about.
+type ClaimSignatureError struct {
+	Kind    ClaimSignatureErrorKind
+	Subject string
+}
+
+// The text is the same as the Display text of the Rust ClaimError.
+func (e *ClaimSignatureError) Error() string {
+	switch e.Kind {
+	case ClaimSigInvalid:
+		return "claim signature verification failed"
+	case ClaimSigUnsupportedAlgorithm:
+		return "unsupported signing algorithm: " + e.Subject
+	case ClaimSigKeyNotFound:
+		return "signing key not found: " + e.Subject
+	case ClaimSigKeyRevoked:
+		return "signing key has been revoked: " + e.Subject
+	case ClaimSigKeyExpired:
+		return "signing key has expired: " + e.Subject
+	case ClaimSigBadTimestamp:
+		return "claim has a timestamp that cannot be signed"
+	case ClaimSigUnsigned:
+		return "claim has no signatures"
+	case ClaimSigDomainKeysUnavailable:
+		return "no public keys available for signing domain: " + e.Subject
+	case ClaimSigDomainUnverified:
+		return "no valid signature for signing domain: " + e.Subject
+	default:
+		return "claim signature: " + string(e.Kind)
+	}
+}

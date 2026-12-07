@@ -61,7 +61,10 @@ port, or more than one `@` character.
 The callback carries a **claim-get ticket**, not the claims themselves — the
 browser round-trip stays small (fits in a GET redirect query parameter), and
 claims move over a direct RP↔IDP channel your SDK opens itself, over TCP.
-Ticket redemption is TCP-only; there is no HTTP fallback.
+The SDKs redeem tickets only over TCP. The server also answers
+`LocalRp/redeem-claim-ticket` on `POST /csil/v1/rpc` when it is not
+headless. The signed redemption request is the authentication on both
+carriers. The SDKs do not use that route.
 
 ## What your app owns that the SDK deliberately does not
 

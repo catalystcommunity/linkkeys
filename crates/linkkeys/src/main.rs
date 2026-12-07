@@ -34,6 +34,14 @@ async fn main() {
                 eprintln!("Act-as grant configuration is unusable: {error}");
                 std::process::exit(1);
             }
+            if let Err(error) = linkkeys::services::application_claims::validate_configuration() {
+                eprintln!("Application claim configuration is unusable: {error}");
+                std::process::exit(1);
+            }
+            if let Err(error) = linkkeys::services::device::validate_configuration() {
+                eprintln!("Device enrollment configuration is unusable: {error}");
+                std::process::exit(1);
+            }
             if let Err(error) = linkkeys::config::display_name_max_chars_from_env() {
                 eprintln!("Display name configuration is unusable: {error}");
                 std::process::exit(1);
@@ -143,6 +151,26 @@ async fn main() {
             reason,
             server,
         }) => user_purge(&user_id, reason.as_deref(), server.as_deref()),
+        Commands::User(UserCommands::ListDevices {
+            user,
+            local,
+            server,
+        }) => {
+            if local {
+                user_list_devices_local(&user, server.as_deref())
+            } else {
+                user_list_devices(&user, server.as_deref())
+            }
+        }
+        Commands::User(UserCommands::RevokeDevice {
+            user_id,
+            device_key_id,
+            server,
+        }) => user_revoke_device(&user_id, &device_key_id, server.as_deref()),
+        Commands::User(UserCommands::RevokeDeviceLocal {
+            user,
+            device_key_id,
+        }) => user_revoke_device_local(&user, &device_key_id),
         Commands::Claim(ClaimCommands::Set {
             user_id,
             claim_type,
@@ -154,11 +182,17 @@ async fn main() {
         Commands::Claim(ClaimCommands::Remove { claim_id, server }) => {
             claim_remove(&claim_id, server.as_deref())
         }
+        Commands::Claim(
+            cmd @ (ClaimCommands::ListApplicationClaims { .. }
+            | ClaimCommands::SetApplicationClaim { .. }
+            | ClaimCommands::RemoveApplicationClaim { .. }),
+        ) => handle_application_claim_command(cmd),
         Commands::Relation(cmd) => handle_relation_command(cmd),
         Commands::Account(cmd) => handle_account_command(cmd),
         Commands::Pins(cmd) => handle_pins_command(cmd).await,
         Commands::LocalRp(cmd) => handle_local_rp_command(cmd),
         Commands::Policy(cmd) => handle_policy_command(cmd),
+        Commands::Device(cmd) => cli::device::handle(cmd).await,
         Commands::Backup {
             out,
             rotate,
@@ -313,6 +347,7 @@ fn run_startup_transforms(pool: &linkkeys::db::DbPool) {
         Ok(_) => {}
         Err(e) => log::error!("Policy seed transform failed: {}", e),
     }
+    linkkeys::services::application_claims::seed_on_startup(pool);
     // Self-heal encryption-key vouches whose tag epoch is stale (they stop
     // verifying on peers after a KEY_VOUCH_TAG change). Idempotent.
     linkkeys::services::domain_keys::revouch_on_startup(pool);
@@ -2355,6 +2390,88 @@ fn handle_policy_command(cmd: PolicyCommands) {
                 if resp.success { "ok" } else { "failed" }
             );
         }
+        PolicyCommands::ListApplicationClaimTypes { server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::EmptyRequest {};
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "list-application-claim-types",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_empty_request,
+                liblinkkeys::generated::decode_list_application_claim_types_response,
+            );
+
+            for ct in &resp.claim_types {
+                print_application_claim_type(ct);
+            }
+            println!("{} application claim type(s)", resp.claim_types.len());
+        }
+        PolicyCommands::SetApplicationClaimType {
+            claim_type,
+            label,
+            description,
+            value_type,
+            max_bytes,
+            set_by,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::SetApplicationClaimTypeRequest {
+                claim_type,
+                label,
+                description,
+                value_type: cli_label(
+                    "value type",
+                    &value_type,
+                    liblinkkeys::claim_policy::ValueType::from_label,
+                ),
+                max_bytes,
+                set_by: cli_label(
+                    "setter",
+                    &set_by,
+                    liblinkkeys::generated::types::ApplicationClaimSetter::from_label,
+                ),
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "set-application-claim-type",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_set_application_claim_type_request,
+                liblinkkeys::generated::decode_set_application_claim_type_response,
+            );
+
+            println!("Application claim type saved:");
+            print_application_claim_type(&resp.claim_type);
+        }
+        PolicyCommands::RemoveApplicationClaimType { claim_type, server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req =
+                liblinkkeys::generated::types::RemoveApplicationClaimTypeRequest { claim_type };
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "remove-application-claim-type",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_remove_application_claim_type_request,
+                liblinkkeys::generated::decode_remove_application_claim_type_response,
+            );
+
+            println!(
+                "Application claim type removed: {}",
+                if resp.removed { "ok" } else { "not found" }
+            );
+        }
         PolicyCommands::IssueAttestation {
             user_id,
             claim_type,
@@ -2611,6 +2728,389 @@ fn handle_account_command(cmd: AccountCommands) {
             println!("Signing request bundle (base64url, carry this to the issuer):");
             println!("{}", Base64UrlUnpadded::encode_string(&cbor));
         }
+        AccountCommands::CreateDeviceToken { label, server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::CreateDeviceEnrollmentTokenRequest { label };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "create-device-enrollment-token",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_create_device_enrollment_token_request,
+                liblinkkeys::generated::decode_create_device_enrollment_token_response,
+            );
+
+            // The token is shown one time. Only the token goes to stdout, so
+            // that it can go through a pipe to `linkkeys device enroll`.
+            println!("{}", resp.token);
+            eprintln!(
+                "The token enrolls one device. It expires at {}.",
+                resp.expires_at.to_rfc3339()
+            );
+        }
+        AccountCommands::ListDevices { server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::EmptyRequest {};
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "list-devices",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_empty_request,
+                liblinkkeys::generated::decode_list_devices_response,
+            );
+
+            print_devices(&resp);
+        }
+        AccountCommands::RevokeDevice {
+            device_key_id,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::RevokeDeviceRequest { device_key_id };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "revoke-device",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_revoke_device_request,
+                liblinkkeys::generated::decode_revoke_device_response,
+            );
+
+            println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+        }
+        AccountCommands::ListApplicationClaimTypes { server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::EmptyRequest {};
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "list-application-claim-types",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_empty_request,
+                liblinkkeys::generated::decode_list_application_claim_types_response,
+            );
+
+            for ct in &resp.claim_types {
+                print_application_claim_type(ct);
+            }
+            println!("{} application claim type(s)", resp.claim_types.len());
+        }
+        AccountCommands::ListApplicationClaims {
+            application_id,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req =
+                liblinkkeys::generated::types::ListMyApplicationClaimsRequest { application_id };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "list-my-application-claims",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_list_my_application_claims_request,
+                liblinkkeys::generated::decode_list_application_claims_response,
+            );
+
+            for c in &resp.claims {
+                print_application_claim(c);
+            }
+            println!("{} application claim(s)", resp.claims.len());
+        }
+        AccountCommands::SetApplicationClaim {
+            application_id,
+            claim_type,
+            claim_value,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::SetMyApplicationClaimRequest {
+                application_id,
+                claim_type,
+                claim_value: claim_value.into_bytes(),
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "set-my-application-claim",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_set_my_application_claim_request,
+                liblinkkeys::generated::decode_set_application_claim_response,
+            );
+
+            println!("Application claim set:");
+            print_application_claim(&resp.claim);
+        }
+        AccountCommands::RemoveApplicationClaim {
+            application_id,
+            claim_type,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::RemoveMyApplicationClaimRequest {
+                application_id,
+                claim_type,
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "remove-my-application-claim",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_remove_my_application_claim_request,
+                liblinkkeys::generated::decode_remove_application_claim_response,
+            );
+
+            println!(
+                "Application claim removed: {}",
+                if resp.removed { "ok" } else { "not found" }
+            );
+        }
+    }
+}
+
+/// Human-readable rendering of a device list (`Account/list-devices` and
+/// `Admin/list-user-devices`).
+fn print_devices(resp: &liblinkkeys::generated::types::ListDevicesResponse) {
+    for d in &resp.devices {
+        println!(
+            "  {} label={} protection={} enrolled_at={} last_used_at={}{}",
+            d.device_key_id,
+            d.label.as_deref().unwrap_or("(none)"),
+            d.protection.as_str(),
+            d.enrolled_at.to_rfc3339(),
+            d.last_used_at
+                .map(|t| t.to_rfc3339())
+                .unwrap_or_else(|| "(never)".to_string()),
+            d.revoked_at
+                .map(|t| format!(" revoked_at={}", t.to_rfc3339()))
+                .unwrap_or_default()
+        );
+    }
+    println!("{} device(s)", resp.devices.len());
+}
+
+/// `user list-devices` (via TCP, `Admin/list-user-devices`).
+fn user_list_devices(user_id: &str, server: Option<&str>) {
+    let addr = cli::tcp_client::get_server_addr(server);
+    let key = cli::tcp_client::get_api_key();
+    let req = liblinkkeys::generated::types::ListUserDevicesRequest {
+        user_id: user_id.to_string(),
+    };
+    let resp = tcp_call(
+        &addr,
+        "Admin",
+        "list-user-devices",
+        &req,
+        &key,
+        liblinkkeys::generated::encode_list_user_devices_request,
+        liblinkkeys::generated::decode_list_devices_response,
+    );
+    print_devices(&resp);
+}
+
+/// `user list-devices --local`: the same service function as
+/// `Admin/list-user-devices`, on the local database.
+fn user_list_devices_local(user_ident: &str, server: Option<&str>) {
+    if server.is_some() {
+        eprintln!("Error: --local cannot be combined with --server");
+        std::process::exit(1);
+    }
+    let db_pool = pool_with_migrations();
+    let user_id = resolve_local_user_id(&db_pool, user_ident);
+    let req = liblinkkeys::generated::types::ListUserDevicesRequest { user_id };
+    let resp =
+        linkkeys::services::device::admin_list_user_devices(&db_pool, req).unwrap_or_else(|e| {
+            eprintln!("Failed to list devices: {}", e.message);
+            std::process::exit(1);
+        });
+    print_devices(&resp);
+}
+
+/// `user revoke-device` (via TCP, `Admin/revoke-user-device`).
+fn user_revoke_device(user_id: &str, device_key_id: &str, server: Option<&str>) {
+    let addr = cli::tcp_client::get_server_addr(server);
+    let key = cli::tcp_client::get_api_key();
+    let req = liblinkkeys::generated::types::RevokeUserDeviceRequest {
+        user_id: user_id.to_string(),
+        device_key_id: device_key_id.to_string(),
+    };
+    let resp = tcp_call(
+        &addr,
+        "Admin",
+        "revoke-user-device",
+        &req,
+        &key,
+        liblinkkeys::generated::encode_revoke_user_device_request,
+        liblinkkeys::generated::decode_revoke_device_response,
+    );
+    println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+}
+
+/// `user revoke-device-local`: the same service function as
+/// `Admin/revoke-user-device`, on the local database.
+fn user_revoke_device_local(user_ident: &str, device_key_id: &str) {
+    let db_pool = pool_with_migrations();
+    let user_id = resolve_local_user_id(&db_pool, user_ident);
+    let req = liblinkkeys::generated::types::RevokeUserDeviceRequest {
+        user_id: user_id.clone(),
+        device_key_id: device_key_id.to_string(),
+    };
+    let resp = linkkeys::services::device::admin_revoke_user_device(
+        &db_pool,
+        req,
+        liblinkkeys::timestamp::now_whole_milliseconds(),
+    )
+    .unwrap_or_else(|e| {
+        eprintln!("Failed to revoke device: {}", e.message);
+        std::process::exit(1);
+    });
+    let _ = db_pool.write_audit(
+        "device.revoked.local",
+        Some(&user_id),
+        Some("local-cli"),
+        Some(device_key_id),
+    );
+    println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+}
+
+/// Human-readable rendering of one application claim-type registry entry.
+fn print_application_claim_type(p: &liblinkkeys::generated::types::ApplicationClaimTypePolicy) {
+    println!(
+        "  {} [{}] value={} set_by={} max_bytes={}",
+        p.claim_type,
+        p.label,
+        p.value_type.as_str(),
+        p.set_by.as_str(),
+        p.max_bytes
+    );
+}
+
+/// Human-readable rendering of one application claim.
+fn print_application_claim(c: &liblinkkeys::generated::types::ApplicationClaim) {
+    let value = String::from_utf8(c.claim_value.clone())
+        .unwrap_or_else(|_| format!("<{} bytes>", c.claim_value.len()));
+    println!(
+        "  {} app={} {}={} signatures={} expires_at={}",
+        c.claim_id,
+        c.application.application_id,
+        c.claim_type,
+        value,
+        c.signatures.len(),
+        c.expires_at.to_rfc3339()
+    );
+}
+
+/// `claim list-application-claims`, `set-application-claim`, and
+/// `remove-application-claim` (via TCP, `Admin` service).
+fn handle_application_claim_command(cmd: ClaimCommands) {
+    match cmd {
+        ClaimCommands::ListApplicationClaims {
+            user_id,
+            application_id,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::ListApplicationClaimsRequest {
+                subject_user_id: user_id,
+                application_id,
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "list-application-claims",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_list_application_claims_request,
+                liblinkkeys::generated::decode_list_application_claims_response,
+            );
+
+            for c in &resp.claims {
+                print_application_claim(c);
+            }
+            println!("{} application claim(s)", resp.claims.len());
+        }
+        ClaimCommands::SetApplicationClaim {
+            user_id,
+            application_id,
+            claim_type,
+            claim_value,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::SetApplicationClaimRequest {
+                subject_user_id: user_id,
+                application_id,
+                claim_type,
+                claim_value: claim_value.into_bytes(),
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "set-application-claim",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_set_application_claim_request,
+                liblinkkeys::generated::decode_set_application_claim_response,
+            );
+
+            println!("Application claim set:");
+            print_application_claim(&resp.claim);
+        }
+        ClaimCommands::RemoveApplicationClaim {
+            user_id,
+            application_id,
+            claim_type,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::RemoveApplicationClaimRequest {
+                subject_user_id: user_id,
+                application_id,
+                claim_type,
+            };
+
+            let resp = tcp_call(
+                &addr,
+                "Admin",
+                "remove-application-claim",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_remove_application_claim_request,
+                liblinkkeys::generated::decode_remove_application_claim_response,
+            );
+
+            println!(
+                "Application claim removed: {}",
+                if resp.removed { "ok" } else { "not found" }
+            );
+        }
+        _ => unreachable!("only application claim commands come here"),
     }
 }
 

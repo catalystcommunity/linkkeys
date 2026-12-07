@@ -125,14 +125,14 @@ languages:
 | `RP_FINGERPRINTS` | Comma-separated fingerprints from step 3 |
 | `RP_API_KEY` | The API key from step 2 — store it with the same care as a database credential, never log it |
 
-## The login flow — TCP CSIL-RPC only
+## The login flow — TCP CSIL-RPC
 
 `docs/DEPLOYING-RP.md` is explicit: the old `POST /v1alpha/*.json` HTTP
 routes for these operations **were removed** when server-to-server traffic
-moved to TCP CSIL-RPC, and the generic HTTP RPC carrier cannot complete this
-flow at all (`verify-assertion` and `userinfo-fetch` need the outbound S2S
-context only the TCP carrier has). The `Rp` service over TCP CSIL-RPC is the
-**only** way to drive these operations today — this document's approach.
+moved to TCP CSIL-RPC. This document drives the `Rp` service over TCP
+CSIL-RPC. The HTTPS carrier `POST /csil/v1/rpc` also completes this flow now.
+It gives `verify-assertion` and `userinfo-fetch` the same outbound context as
+TCP.
 
 Six steps (`csil/linkkeys.csil`'s `Rp` service, lines ~719-786):
 
@@ -1228,14 +1228,15 @@ Exactly parallel to what this SDK's own README documents for local-RP mode:
 | Pinned TLS | Not implemented in this SDK either (`error.PinnedTlsUnavailable`) — same stdlib gap | Same gap; this document's `tlsOpenSslDial` (Option A) or a sidecar (Option B) |
 | Best for | LAN tools, self-hosted apps with no public DNS | Any app that already has (or can get) a domain |
 
-## TCP-only and raw-key callouts, gathered in one place
+## TCP and raw-key callouts, gathered in one place
 
-- **TCP CSIL-RPC only.** The `POST /v1alpha/*.json` HTTP routes this
-  operation set once had were removed; the generic HTTP RPC carrier cannot
-  complete `verify-assertion`/`userinfo-fetch` at all. `Rp/sign-request`,
-  `Rp/decrypt-token`, `Rp/verify-assertion`, `Rp/userinfo-fetch` (and
-  `Rp/issue-attestation`, not covered by this walkthrough's flow) over TCP
-  CSIL-RPC are the only way to drive these operations today.
+- **TCP CSIL-RPC in this document.** The `POST /v1alpha/*.json` HTTP routes
+  this operation set once had were removed. This document drives
+  `Rp/sign-request`, `Rp/decrypt-token`, `Rp/verify-assertion`,
+  `Rp/userinfo-fetch` (and `Rp/issue-attestation`, not covered by this
+  walkthrough's flow) over TCP CSIL-RPC. The HTTPS carrier
+  `POST /csil/v1/rpc` also accepts them now, with the same outbound context
+  as TCP.
 - **Raw API key, no `Bearer` prefix.** The CSIL-RPC envelope's `auth` field
   carries the key exactly as printed by `user create --api-key`. `Bearer `
   is an HTTP-surface convention this transport does not use.

@@ -21,7 +21,7 @@ applications — but doesn't serve a login UI or manage human user accounts.
 │  │              │    │  Decrypts tokens       │  │
 │  └──────────────┘    └────────────────────────┘  │
 │                                                  │
-│  Web app calls RP via bearer-token-authed HTTP.  │
+│  Web app calls RP via CSIL-RPC with an API key.  │
 │  Web app NEVER touches private keys.             │
 └──────────────────────────────────────────────────┘
 ```
@@ -93,8 +93,16 @@ applications apart:
   keys. `Admin/rename-user` renames an account; its id stays.
 - Keep `RP_ISSUE_CLAIMS` empty: `Rp/issue-attestation` signs with the shared
   domain key for every tenant.
-- Set `server.headless: true` when no person signs in at the RP. Then
-  publish only `tcp=` in `_linkkeys_apis`; Admin is served over TCP only.
+- Set `server.headless: true` when no person signs in at the RP. Then the
+  browser UI, password sign-in, and `/csil/v1/rpc` are off. Publish only
+  `tcp=` in `_linkkeys_apis`. Admin is served over TCP only.
+- Also set `server.headlessApplicationRpc: true` (`HEADLESS_APPLICATION_RPC`)
+  when an application of a headless RP can use only HTTPS. Then
+  `/csil/v1/rpc` is on, but it serves only these services: `Ops`,
+  `Handshake`, `DomainKeys`, `UserKeys`, `Rp`, `ApplicationKeys`,
+  `ApplicationClaims`, and `ActAs`. It refuses `Admin`, `Account`, `Device`,
+  `LocalRp`, and the browser services. This setting has no effect when
+  `server.headless` is false.
 - To reach a peer LinkKeys server on a private network, list it in
   `server.privatePeerAllowlist` as `host=address`.
 
@@ -108,10 +116,13 @@ Publish the printed TXT record at `_linkkeys.linkidspec.com` in your DNS.
 
 ## Web App Integration
 
-Your web app drives the RP server's `Rp` service over **TCP CSIL-RPC** (the
-old `POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP, and
-the generic HTTP RPC carrier cannot complete this flow — `verify-assertion`
-and `userinfo-fetch` need the outbound S2S context only the TCP carrier has):
+Your web app drives the RP server's `Rp` service with CSIL-RPC. It can use
+the TCP carrier or the HTTPS carrier (`POST /csil/v1/rpc`). Both carriers
+give the operations the same outbound context, so the full flow completes on
+each. The old `POST /v1alpha/*.json` HTTP routes are removed.
+
+Each `Rp` operation needs an API key with the `api_access` relation in the
+envelope `auth` field. A browser session cookie does not satisfy it.
 
 ```
 Rp/sign-request      — sign an auth request before redirecting the user
@@ -120,6 +131,28 @@ Rp/verify-assertion  — verify the decrypted assertion against the IDP
 Rp/userinfo-fetch    — (optional) fetch the user's claims from the IDP
 Rp/verify-claims     — (optional) verify claims, with a result for each signing domain
 ```
+
+### An application that can use only HTTPS
+
+Some applications cannot open a TCP connection, for example because of a
+firewall or a platform limit. Such an application talks HTTPS to its own RP
+server:
+
+```
+Application ──HTTPS /csil/v1/rpc──► RP server ──TCP CSIL-RPC──► other domains
+            (API key, api_access)            (server-to-server)
+```
+
+- The application sends each `Rp` call to `POST /csil/v1/rpc` of its RP
+  server. The `Rp` operations, `ActAs/refresh-grant`, and
+  `Admin/recheck-pins` work there, as on TCP.
+- The RP server makes the server-to-server calls. Server-to-server traffic
+  stays on TCP. The RP server itself must have outbound TCP to other domains.
+- `Identity/get-user-info` still needs the TCP carrier with mutual TLS,
+  because HTTPS cannot prove the domain of the caller. An application uses
+  `Rp/userinfo-fetch` instead.
+- On a headless RP server, set `server.headlessApplicationRpc: true` (see
+  "A relying party shared by many applications").
 
 ### Claims that the home domain must verify
 
@@ -172,9 +205,9 @@ Worked, compile-verified examples per language live beside the local-RP SDKs:
 java, kotlin, ...). Rust apps can use the packaged `linkkeys-rpc-client`
 crate; `demoappsite/` is the reference integration.
 
-The RP server still serves `GET /v1alpha/domain-keys` and
-`GET /v1alpha/domain-keys.json` publicly (no auth), so identity providers can
-fetch the RP's public keys for token encryption.
+Identity providers get the public keys of the RP server for token encryption
+with `DomainKeys/get-domain-keys` over TCP. The server removed the
+`/v1alpha/domain-keys` HTTP routes.
 
 ## Demoappsite Example
 
@@ -224,8 +257,9 @@ _linkkeys_apis.linkidspec.com TXT "v=lk1 tcp=linkidspec.com https=linkidspec.com
 
 The `tcp=` host (port defaults to 4987) is what peer IDPs/RPs dial — and, behind
 a gateway, the SNI hostname they present. Server-to-server traffic
-(domain-key fetch, userinfo redemption, attestation deposit, and an RP delegating
-to its RP server) flows over `tcp=`; only browsers use the `https=` web API.
+(domain-key fetch, userinfo redemption, attestation deposit) flows over `tcp=`.
+Browsers use the `https=` web API. An application can call its own RP server
+on either carrier; see "An application that can use only HTTPS".
 
 ## Gateway: TLS passthrough for the protocol port
 

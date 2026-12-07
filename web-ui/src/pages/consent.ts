@@ -320,17 +320,21 @@ class ConsentPage extends Page {
 
   private refresh(): void {
     const context = this.consentContext;
+    // A request for no claims asks one thing: sign in to this application.
+    const signInOnly = context?.claims.length === 0;
     const title = context
-      ? (hasNewlyRequestedClaim(context.claims) ? t("app.consent.new_title", { app: context.application?.displayName ?? context.relyingParty }) : t("app.consent.title"))
+      ? (hasNewlyRequestedClaim(context.claims) ? t("app.consent.new_title", { app: context.application?.displayName ?? context.relyingParty })
+        : signInOnly ? t("app.consent.sign_in_title") : t("app.consent.title"))
       : this.error ? t("app.consent.stopped_title") : t("app.consent.checking_title");
-    const intro = context && (context.application
-      ? t("app.consent.intro_application", {
-        app: context.application.displayName,
-        application_id: context.application.application.applicationId,
-        domain: context.relyingParty,
-        host: context.returnHost ?? context.relyingParty,
-      })
-      : t("app.consent.intro", { app: context.relyingParty }));
+    const application = context?.application && {
+      app: context.application.displayName,
+      application_id: context.application.application.applicationId,
+      domain: context.relyingParty,
+      host: context.returnHost ?? context.relyingParty,
+    };
+    const intro = context && (application
+      ? (signInOnly ? t("app.consent.sign_in_intro_application", application) : t("app.consent.intro_application", application))
+      : (signInOnly ? t("app.consent.sign_in_intro", { app: context.relyingParty }) : t("app.consent.intro", { app: context.relyingParty })));
     fill(this.hero, h("p", { class: "eyebrow" }, t("app.consent.eyebrow")), h("h1", null, title), intro && h("p", null, intro));
     if (context && this.claimForm) {
       this.content = swap(this.content, this.claimForm.element);

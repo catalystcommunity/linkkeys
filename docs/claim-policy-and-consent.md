@@ -172,7 +172,10 @@ Env:
    (the one‑click verify). The issuer's signature is **kept and exposed** per
    `docs/claim-trust-verification.md`. Deposit is a **CBOR-RPC op**
    (`Attestation/deposit-claim`, server-to-server, dispatched like the other
-   protocol services — not a REST route). The user-initiated **signing request**
+   protocol services — not a REST route). The operation is anonymous, so it
+   has limits: at most 8 signing domains and 32 signatures in one claim, a
+   per-peer rate limit, and a per-account limit on stored claims. See
+   [`UPGRADING.md`](UPGRADING.md). The user-initiated **signing request**
    is `liblinkkeys::signing_request` + the CSIL `SigningRequest` envelope;
    `attestation::mint_signing_request` produces it (TTL `SIGNING_REQUEST_TTL_SECONDS`,
    default 2 days for non-portable-device logistics). The full loop has UIs:

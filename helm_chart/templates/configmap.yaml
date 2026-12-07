@@ -95,6 +95,11 @@ data:
   # A relying party that serves no person: no browser UI, browser carrier, or
   # password auth; Admin over TCP only.
   HEADLESS: "true"
+  {{- if .Values.server.headlessApplicationRpc }}
+  # Applications that can use only HTTPS reach this relying party on
+  # /csil/v1/rpc. Admin stays on TCP only.
+  HEADLESS_APPLICATION_RPC: "true"
+  {{- end }}
   {{- end }}
   {{- if .Values.server.privatePeerAllowlist }}
   LINKKEYS_PRIVATE_PEER_ALLOWLIST: {{ .Values.server.privatePeerAllowlist | quote }}

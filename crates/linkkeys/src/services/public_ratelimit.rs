@@ -670,6 +670,47 @@ pub fn source_key_from_str(source: &str) -> SourceKey {
     }
 }
 
+// `Attestation/deposit-claim` limits. That operation is anonymous, like the
+// public reads, but one call can make this server fetch the keys of up to
+// `services::attestation::MAX_DEPOSIT_SIGNER_DOMAINS` other domains (DNS and
+// a TCP call each). So it has its own, smaller budget, and it does not share
+// the public-read budget: a burst of deposits must not lock out key reads,
+// and key reads must not lock out an issuer that deposits.
+//
+// These are constants, not settings, as are the limits in
+// `services::ratelimit`. A real issuer deposits a few claims for each person
+// it attests; 20 quickly and then 20 each minute from one source is more than
+// that. Each other domain that a deposit names costs at most one key fetch,
+// so one source can cause at most 8 x 20 = 160 key fetches each minute.
+const DEPOSIT_CLAIM_BURST: u64 = 20;
+const DEPOSIT_CLAIM_RATE_PER_MINUTE: u64 = 20;
+const DEPOSIT_CLAIM_GLOBAL_RATE_PER_SECOND: f64 = 20.0;
+const DEPOSIT_CLAIM_GLOBAL_BURST: u64 = 200;
+const DEPOSIT_CLAIM_OVERFLOW_RATE_PER_SECOND: f64 = 2.0;
+const DEPOSIT_CLAIM_OVERFLOW_BURST: u64 = 20;
+
+/// The configuration of [`DEPOSIT_CLAIMS`]. The IPv6 prefix is the prefix of
+/// [`PUBLIC_READS`], because [`source_key_from_str`] normalizes with it.
+pub fn deposit_claim_limiter_config() -> PublicReadLimiterConfig {
+    PublicReadLimiterConfig {
+        per_source_capacity: DEPOSIT_CLAIM_BURST as f64,
+        per_source_refill_per_sec: DEPOSIT_CLAIM_RATE_PER_MINUTE as f64 / 60.0,
+        global_capacity: DEPOSIT_CLAIM_GLOBAL_BURST as f64,
+        global_refill_per_sec: DEPOSIT_CLAIM_GLOBAL_RATE_PER_SECOND,
+        overflow_capacity: DEPOSIT_CLAIM_OVERFLOW_BURST as f64,
+        overflow_refill_per_sec: DEPOSIT_CLAIM_OVERFLOW_RATE_PER_SECOND,
+        ipv6_prefix_len: PUBLIC_READS.ipv6_prefix_len(),
+        ..PublicReadLimiterConfig::default()
+    }
+}
+
+/// Per-source limit of `Attestation/deposit-claim`, keyed by the peer
+/// address of the connection (see [`source_key_from_str`]). The dispatch
+/// checks it before it decodes the request, so a throttled peer causes no
+/// signature work and no key fetch.
+pub static DEPOSIT_CLAIMS: LazyLock<PublicReadLimiter> =
+    LazyLock::new(|| PublicReadLimiter::new(deposit_claim_limiter_config()));
+
 // The full behavioral test suite (bucket, distinct-source, protection-mode,
 // global, concurrency, etc.) lives in `crates/linkkeys/tests/
 // public_ratelimit_test.rs` as a black-box integration test, exercising only

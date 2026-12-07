@@ -1,7 +1,9 @@
 # Device enrollment and attestation (design)
 
-> **Status: Design, decisions settled (§10).** Not implemented. Non-normative.
-> The protocol parts move into
+> **Status: Design, decisions settled (§10). A first slice is built.**
+> Non-normative. See "Built so far" for what is built, what is not built, and
+> what changed. The guide for people, operators, and application developers is
+> [Device enrollment](device-enrollment.md). The protocol parts move into
 > [`spec/reserved/device-keys.md`](spec/reserved/device-keys.md), and that page
 > replaces its sketch.
 
@@ -29,16 +31,49 @@
 
 | Item | State |
 | --- | --- |
-| Reserved sketch | `spec/reserved/device-keys.md`, `spec/keys.md` §6. Enrollment, coupling, and cascade revocation are named. No wire format. |
+| Reserved sketch | `spec/reserved/device-keys.md`, `spec/keys.md` §6. Enrollment, coupling, and cascade revocation are named. The pages point to the built slice. They do not specify a wire format. |
+| Device enrollment, first slice | Built. CSIL `Device` service and types. `liblinkkeys::device`, the server (`services/device.rs`, `db/devices.rs`, `tcp/device_dispatch.rs`, `web/device_login.rs`), tables `device_enrollment_tokens` and `device_enrollments`, conformance vectors `device_*.json`. See "Built so far". |
 | Invariant I-6 | Normative. A device key proves origin. It never authorizes by itself. |
 | Application keys | Normative and built. Instance enrollment, 24 h attestations, sibling quorum add and revoke, public lookup, RP cache resolve. Device enrollment copies the user-approved enrollment and the public lookup. It does not copy the short-lived attestation: a device is enrolled, not given a renewable permission. |
 | Act-as grants | Built. CSIL has `ActAsGrant.? device_fingerprint`. The "Device binding" section is reserved and not built. |
-| Auth factors | `AuthenticationEvidence.method_types` already counts distinct methods. A test uses `"device"` as a method type. No device credential exists. |
-| Algorithms | `liblinkkeys::crypto::SigningAlgorithm` has Ed25519 only. |
+| Auth factors | `AuthenticationEvidence.method_types` counts distinct methods. `Device/authorize` gives the method `device`, one factor. |
+| Algorithms | `liblinkkeys::crypto::SigningAlgorithm` has Ed25519 only. Device keys are Ed25519 only. |
+| TPM trust anchors | `crates/linkkeys/assets/tpm-trust/` holds a manufacturer root set. No code reads it yet. |
 | Kerberos notes | `kerberos_comparison.md`: "LinkKeys enrolls the device once. After that, apps ride the trust chain down." |
 
-The gap: there is no device key, no enrollment, no device proof, and no
-algorithm that hardware key stores support.
+Before the first slice, there was no device key, no enrollment, and no device
+proof. The gap now: no algorithm that hardware key stores support, no
+evidence check, and no use of a device proof outside the home domain.
+
+## Built so far
+
+This table maps each section of the design to the code. "Changed" means the
+code does a different thing from the design text.
+
+| Section | State | Notes |
+| --- | --- | --- |
+| §4.1 One key per enrollment | Built | Each enrollment has its own key. `device_key_id` must be unique. |
+| §4.2 Device identity | Built | `device_key_id` is the key fingerprint. The label is private to the account and is not in a signed record. |
+| §4.3 Key protection | Partly built | The device states `protection`. The server stores it and does not check it. `evidence_verified` is always false. No `tpm2-certify` check, no `device::evidence` module. |
+| §4.4 Algorithms | Partly built | `ed25519` only. No `p256`, no P-256 dependency. |
+| §5 Enrollment | Changed | A one-time enrollment token replaces the user code. See below. No `start-enrollment`, no `complete-enrollment`, no polling, no `device_enrollment_requests` table. |
+| §6.1 Enrollment record | Built | Signed one time under `linkkeys-device-enrollment-v1alpha`, stored and sent without a change. A domain key counts when it was valid at `enrolled_at`. |
+| §6.2 Status lookup | Built | `Device/get-enrollment-status`, anonymous, rate limited, signed. It is also available on `/csil/v1/rpc` of a server that is not headless. |
+| §7 Device proofs | Built | `DeviceProof`, default and maximum life 120 seconds. For the `Device` operations, the audience is the home domain and the challenge is SHA-256 of `["Device", op, body]`. |
+| §7.1 Device SDK and agent | Partly built | `crates/linkkeys-device`: a library with a software key file. No agent process, no hardware key store backends. |
+| §8.1 Login factor at the home domain | Partly built | `Device/authorize` signs in at an application with method `device`, one factor. A device proof does not combine with a password in one sign-in. There is no consent page; only a saved approval releases claims. |
+| §8.2 Login at a third-party application | Not built (steps 2 to 4) | Step 1 is built in part: the home domain checks the proof against its live table. The assertion has no `device_key_id`. The relying party does not check a device proof and does not remember devices. |
+| §8.3 Request signing | Not built | |
+| §8.4 Application-key coupling and cascade revocation | Not built | |
+| §8.5 Act-as device binding | Not built | `device_fingerprint` stays unset. |
+| §9 Revocation and unenrollment | Built, without coupling | Account, administrator, and `Device/unenroll`. A purge revokes each enrollment. No coupled keys exist to revoke. |
+| WebAuthn (§7.1, P6) | Not built | |
+
+**Why the token replaces the user code (§5).** The project owner decided this.
+The token goes from a party that is already authenticated (a browser session,
+an API key, or an enrolled device) to the new device. A remote attacker cannot
+start this flow. In a user-code flow the new device starts the flow, so an
+attacker can start it and send the code to a victim to approve.
 
 ## 4. Model
 
@@ -415,12 +450,12 @@ the device) or at their next status lookup.
 Each phase ends with tests green on Postgres and SQLite, and conformance vectors
 for every new signed structure.
 
-| Phase | Work |
-| --- | --- |
-| **P0** | Rewrite `spec/reserved/device-keys.md` from this page. |
-| **P1 — library** | `liblinkkeys`: P-256 verify (+ sign for the SDK), `device` module (enrollment record, status, proof, unenroll payloads and verifiers), `device::evidence` (`tpm2-certify`, roots passed in), domain-separation tags, vectors. The evidence and anchor-loading files carry the trust-critical marker and return capability types (`docs/trust-change-control.md` §3.1). |
-| **P2 — CSIL + server** | CSIL `Device` service and types; regenerate. Tables `device_enrollments` (with the signed record bytes) and `device_enrollment_requests` (both backends, single migration each). Enrollment with user code, status lookup, unenroll. Account page: list, approve, rename, remove. |
-| **P3 — device SDK** | `crates/linkkeys-device`: enrollment store, library path with `tpm2` and `software` backends, CLI (`enroll`, `list`, `prove`, `unenroll`). Then the device agent for software keys, `windows-cng`, and `secure-enclave`. |
-| **P4 — use** | `device` credential type and login factor (§8.1). Third-party login with `device_key_id` in assertions (§8.2). RP SDK `verifyDeviceProof`, known-device memory, and `getEnrollmentStatus` (Go and TypeScript first, then the rest). |
-| **P5 — coupling** | Application-key coupling and cascade revocation (§8.4). Act-as device binding (§8.5). |
-| **P6 — reach** | WebAuthn browser path. Android agent app. `android-key-attestation` evidence. |
+| Phase | Status | Work |
+| --- | --- | --- |
+| **P0** | Not done. The page has a status block that points to the built slice. | Rewrite `spec/reserved/device-keys.md` from this page. |
+| **P1 — library** | Partly done: the `device` module, tags, and vectors (Ed25519). No P-256, no `device::evidence`. | `liblinkkeys`: P-256 verify (+ sign for the SDK), `device` module (enrollment record, status, proof, unenroll payloads and verifiers), `device::evidence` (`tpm2-certify`, roots passed in), domain-separation tags, vectors. The evidence and anchor-loading files carry the trust-critical marker and return capability types (`docs/trust-change-control.md` §3.1). |
+| **P2 — CSIL + server** | Done, changed: enrollment uses a one-time token, not a user code, and the table is `device_enrollment_tokens`, not `device_enrollment_requests`. The account and admin pages list and remove devices. There is no rename. | CSIL `Device` service and types; regenerate. Tables `device_enrollments` (with the signed record bytes) and `device_enrollment_requests` (both backends, single migration each). Enrollment with user code, status lookup, unenroll. Account page: list, approve, rename, remove. |
+| **P3 — device SDK** | Partly done: `crates/linkkeys-device` with a software key file, and the `linkkeys device` commands (`enroll`, `list`, `token`, `authorize`, `status`, `unenroll`, `remove`; no `prove`). No device agent, no `tpm2`, `windows-cng`, or `secure-enclave` backend. | `crates/linkkeys-device`: enrollment store, library path with `tpm2` and `software` backends, CLI (`enroll`, `list`, `prove`, `unenroll`). Then the device agent for software keys, `windows-cng`, and `secure-enclave`. |
+| **P4 — use** | Partly done: the `device` method and `Device/authorize` (one factor, no consent page). Not done: `device_key_id` in assertions, RP SDK `verifyDeviceProof`, known-device memory, `getEnrollmentStatus` in the RP SDKs. | `device` credential type and login factor (§8.1). Third-party login with `device_key_id` in assertions (§8.2). RP SDK `verifyDeviceProof`, known-device memory, and `getEnrollmentStatus` (Go and TypeScript first, then the rest). |
+| **P5 — coupling** | Not started. | Application-key coupling and cascade revocation (§8.4). Act-as device binding (§8.5). |
+| **P6 — reach** | Not started. | WebAuthn browser path. Android agent app. `android-key-attestation` evidence. |

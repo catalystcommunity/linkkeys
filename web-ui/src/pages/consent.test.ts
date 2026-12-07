@@ -96,7 +96,7 @@ describe("consent page", () => {
     sessionStorage.setItem("linkkeys-authorization-request", "signed");
     api.browserAuthorization.inspect.mockResolvedValue({
       relyingParty: "todandlorna.com",
-      claims: [],
+      claims,
       application: { application: { subjectUserId: "acct-1", subjectDomain: "todandlorna.com", applicationId: "homegrafana" }, displayName: "Home Grafana" },
       callbackHost: "homegrafana.catalystsquad.com",
       returnHost: "homegrafana.catalystsquad.com",
@@ -109,11 +109,36 @@ describe("consent page", () => {
 
   it("shows no callback host notice for a callback in the RP domain", async () => {
     sessionStorage.setItem("linkkeys-authorization-request", "signed");
-    api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims: [] });
+    api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims });
     const page = mount(consentPage(context()));
     await settle();
     expect(page.textContent).toContain(t("app.consent.intro", { app: "app.test" }));
     expect(page.querySelector(".notice code")).toBeNull();
+  });
+
+  it("asks the user to sign in when the application requests no claims", async () => {
+    sessionStorage.setItem("linkkeys-authorization-request", "signed");
+    api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims: [] });
+    api.browserAuthorization.complete.mockResolvedValue({ redirectUrl: "https://app.test/done" });
+    const page = mount(consentPage(context()));
+    await settle();
+    expect(page.querySelector("h1")!.textContent).toBe(t("app.consent.sign_in_title"));
+    expect(page.textContent).toContain(t("app.consent.sign_in_intro", { app: "app.test" }));
+    // The first sign-in waits for the user. It does not continue by itself.
+    expect(api.browserAuthorization.complete).not.toHaveBeenCalled();
+    page.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+    expect(api.browserAuthorization.complete).toHaveBeenCalledWith({ signedRequest: "signed", authorizedClaims: [], claimTypesToSet: [], claimValuesToSet: [] });
+  });
+
+  it("continues with no page when a saved approval covers a sign-in with no claims", async () => {
+    sessionStorage.setItem("linkkeys-authorization-request", "signed");
+    api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims: [], alreadyConsented: true, authorizedClaims: [] });
+    api.browserAuthorization.complete.mockResolvedValue({ redirectUrl: "https://app.test/done" });
+    mount(consentPage(context()));
+    await settle();
+    expect(api.browserAuthorization.complete).toHaveBeenCalledWith({ signedRequest: "signed", authorizedClaims: [], claimTypesToSet: [], claimValuesToSet: [], useStandingGrant: true });
+    expect(assign).toHaveBeenCalledWith("https://app.test/done");
   });
 
   it("asks the user to confirm a claim that the application needs the home domain to verify", async () => {

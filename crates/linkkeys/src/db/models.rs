@@ -480,6 +480,20 @@ pub struct UserAuthenticationActivity {
     pub last_authenticated_at: time::OffsetDateTime,
     pub last_seen_at: time::OffsetDateTime,
     pub successful_authentication_count: i64,
+    /// The method labels of the newest authentication
+    /// (`services::auth::METHOD_TYPE_*`), sorted.
+    pub last_authentication_methods: Vec<String>,
+    /// The newest authentication that had a method other than `device`.
+    pub last_interactive_authenticated_at: Option<time::OffsetDateTime>,
+}
+
+/// Split a stored comma-separated method list.
+fn split_methods(stored: &str) -> Vec<String> {
+    stored
+        .split(',')
+        .filter(|label| !label.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// A signed claim that is ready for one database transaction.
@@ -1755,6 +1769,8 @@ pub mod pg {
         pub successful_authentication_count: i64,
         pub created_at: time::OffsetDateTime,
         pub updated_at: time::OffsetDateTime,
+        pub last_authentication_methods: String,
+        pub last_interactive_authenticated_at: Option<time::OffsetDateTime>,
     }
 
     impl From<UserAuthenticationActivityRow> for super::UserAuthenticationActivity {
@@ -1764,6 +1780,8 @@ pub mod pg {
                 last_authenticated_at: row.last_authenticated_at,
                 last_seen_at: row.last_seen_at,
                 successful_authentication_count: row.successful_authentication_count,
+                last_authentication_methods: super::split_methods(&row.last_authentication_methods),
+                last_interactive_authenticated_at: row.last_interactive_authenticated_at,
             }
         }
     }
@@ -3145,6 +3163,8 @@ pub mod sqlite {
         pub successful_authentication_count: i64,
         pub created_at: String,
         pub updated_at: String,
+        pub last_authentication_methods: String,
+        pub last_interactive_authenticated_at: Option<String>,
     }
 
     impl From<UserAuthenticationActivityRow> for super::UserAuthenticationActivity {
@@ -3154,6 +3174,10 @@ pub mod sqlite {
                 last_authenticated_at: crate::db::db_time::load(&row.last_authenticated_at),
                 last_seen_at: crate::db::db_time::load(&row.last_seen_at),
                 successful_authentication_count: row.successful_authentication_count,
+                last_authentication_methods: super::split_methods(&row.last_authentication_methods),
+                last_interactive_authenticated_at: crate::db::db_time::load_opt(
+                    row.last_interactive_authenticated_at.as_deref(),
+                ),
             }
         }
     }

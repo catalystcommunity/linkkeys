@@ -661,11 +661,11 @@ fn signed_app_request(
     nonce: &str,
     application_id: &str,
 ) -> String {
-    let mut request = build_auth_request(
-        TEST_DOMAIN,
-        "https://homegrafana.catalystsquad.com/login/callback",
-        nonce,
+    signed_app_request_for(
         signing_key_id,
+        signing_key,
+        nonce,
+        application_id,
         Some(ClaimRequest {
             required: vec![RequestedClaim {
                 claim_type: "email".to_string(),
@@ -674,6 +674,23 @@ fn signed_app_request(
             }],
             optional: Vec::new(),
         }),
+    )
+}
+
+/// The same request with the claims the caller gives. `None`: sign-in only.
+fn signed_app_request_for(
+    signing_key_id: &str,
+    signing_key: &[u8],
+    nonce: &str,
+    application_id: &str,
+    claims: Option<ClaimRequest>,
+) -> String {
+    let mut request = build_auth_request(
+        TEST_DOMAIN,
+        "https://homegrafana.catalystsquad.com/login/callback",
+        nonce,
+        signing_key_id,
+        claims,
         None,
         liblinkkeys::generated::types::RelyingPartyApplication {
             application: liblinkkeys::generated::types::ApplicationRef {
@@ -896,4 +913,62 @@ async fn off_domain_application_signs_in_with_per_application_consent() {
         None,
         "a sibling application does not inherit the grant"
     );
+
+    // An application that asks for no claims. The first sign-in still asks
+    // the user, and the answer is saved as an approval with no claims.
+    let plain_app = liblinkkeys::generated::types::ApplicationRef {
+        subject_user_id: "00000000-0000-0000-0000-0000000000aa".to_string(),
+        subject_domain: TEST_DOMAIN.to_string(),
+        application_id: "plain".to_string(),
+    };
+    let plain =
+        |nonce: &str| signed_app_request_for(&signing.id, &signing_key_bytes, nonce, "plain", None);
+    let complete = |signed_request: String, use_standing_grant: Option<bool>| {
+        let client = &client;
+        async move {
+            rpc(
+                client,
+                "BrowserAuthorization",
+                "complete",
+                liblinkkeys::generated::encode_browser_authorization_complete_request(
+                    &BrowserAuthorizationCompleteRequest {
+                        signed_request,
+                        authorized_claims: Vec::new(),
+                        claim_types_to_set: Vec::new(),
+                        claim_values_to_set: Vec::new(),
+                        use_standing_grant,
+                    },
+                )
+                .unwrap(),
+            )
+            .await
+        }
+    };
+    let first = plain("plain-nonce-1");
+    let inspection = inspect(&client, &first).await;
+    assert!(inspection.claims.is_empty());
+    assert_eq!(
+        inspection.already_consented, None,
+        "the first sign-in to an application shows the consent page"
+    );
+    // A silent completion cannot make the first approval.
+    let refused = complete(first.clone(), Some(true)).await;
+    assert_ne!(refused.status, RpcStatus::Ok);
+    assert!(pool
+        .find_active_consent_grant(&user.id, TEST_DOMAIN, Some(&plain_app))
+        .expect("query")
+        .is_none());
+    // The user says yes.
+    assert_eq!(complete(first, None).await.status, RpcStatus::Ok);
+    let grant = pool
+        .find_active_consent_grant(&user.id, TEST_DOMAIN, Some(&plain_app))
+        .expect("query")
+        .expect("the approval of a sign-in with no claims is saved");
+    assert!(grant.claim_types.is_empty());
+    // The next sign-in is silent and releases nothing.
+    let second = plain("plain-nonce-2");
+    let inspection = inspect(&client, &second).await;
+    assert_eq!(inspection.already_consented, Some(true));
+    assert_eq!(inspection.authorized_claims, Some(Vec::new()));
+    assert_eq!(complete(second, Some(true)).await.status, RpcStatus::Ok);
 }

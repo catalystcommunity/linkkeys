@@ -366,6 +366,95 @@ returns, for each type, a claim that `domain` verified. It fails with a
 `*ClaimCheckError` for the first type that has none. Take `domain` and
 `userID` from the verified assertion, never from the claims.
 
+## Application sessions
+
+An application session lets one application instance (the caller) sign
+calls to another application (the audience). The caller signs one session
+open with an attested `sign` key. Then it signs each call with the same key,
+with a counter and a digest of the request. The audience resolves the
+caller's keys one time, at the open. The protocol is in
+`crates/liblinkkeys/src/application_session.rs`.
+
+A session proves the origin of a call. It gives no authority. The audience
+decides with its own policy what the caller (`session.Caller()`,
+`session.InstanceID()`) can do.
+
+### Caller
+
+```go
+// 1. Get a challenge from the audience (your own transport).
+challenge := askAudienceForChallenge()
+
+// 2. Select the claims to give, and sign the open. `audience` comes from
+//    your configuration. The SDK refuses a challenge for another audience.
+var give []api.ApplicationClaim
+if challenge.RequestedClaims != nil {
+	give = regularrp.SelectClaimsForRequest(*challenge.RequestedClaims, held, allowedTypes).Claims
+}
+session, signed, err := regularrp.OpenCallerSession(challenge, audience, me, instanceID,
+	signer, 30*time.Minute, give, time.Now())
+
+// 3. Send `signed`, and apply the answer.
+err = session.Accept(accepted)
+
+// 4. Sign each CSIL-RPC call. Put the text in the envelope's `auth` field.
+auth, err := session.AuthText("Billing", "charge", payload, time.Now())
+```
+
+`CallerSession` is safe for concurrent use. The counter starts at 1 and
+each call gets a new value. Use one `CallerSession` for each session.
+
+### Audience
+
+```go
+aud, err := regularrp.NewAudience(regularrp.AudienceOptions{
+	OwnApplication: me,       // from your configuration
+	Keys:           resolver, // a *CachedResolver over your RP
+})
+
+challenge, err := aud.Challenge(ctx, &api.ApplicationClaimRequest{Required: []string{"tier"}})
+// ... send the challenge, receive `signed` ...
+session, err := aud.OpenSession(ctx, signed)
+// send session.Accepted() to the caller.
+
+// Check the claims of the open through your RP, for the session's caller.
+checks, err := regularrp.VerifyApplicationClaims(ctx, rpTransport, session.Caller(), signed.Claims)
+tier, ok := regularrp.ApplicationClaimVerified(checks, signed.Claims, session.Caller(), "tier")
+
+// For each call:
+call, err := aud.VerifyCall(ctx, session, envelope.Auth, envelope.Service, envelope.Op, envelope.Payload)
+```
+
+`OpenSession` does the checks that need no keys first. Thus an open with a
+bad audience, challenge, time, or session id causes no RP call.
+
+Stale keys: when the RP cannot refresh the caller's keys, `CachedResolver`
+gives the last verified keys with `FreshnessStale`. A key that the home
+domain revoked since the last fetch can be in that result. Thus
+`OpenSession` refuses a stale result (`ErrAppSessionStaleKeys`). Set
+`AllowStaleKeys` only when you accept that risk.
+
+What the audience must store:
+
+- Each issued challenge, until it is used or expires (`ChallengeStore`).
+  `OpenSession` takes the challenge from the store before it checks
+  anything else, so each challenge is used one time.
+- A replay window for each session (`ReplayStore`), keyed by
+  `session.ReplayKey()`. The key includes the caller and the instance. A
+  database store keeps the two values of `ReplayWindow.Parts()` and updates
+  them in one transaction.
+- The verified session, if you need it in more than one request:
+  `session.ToAudienceStorage()` and `RestoreSessionFromAudienceStorage`.
+  The bytes are the same as the Rust stored form.
+
+Warning: `RestoreSessionFromAudienceStorage` does not verify a signature.
+It trusts the stored bytes. Keep them only in storage that you control.
+Never take them from a request.
+
+The in-memory stores (`MemoryChallengeStore`, `MemoryReplayStore`) work for
+one process. When more than one process serves the audience, use stores
+that all processes share.
+
 ## What this package does not do
 
 It never submits an addition, renewal, or revocation request over the
@@ -415,10 +504,21 @@ gofmt -l .
   multi-signature scope sets, the refusal text, both revoked-key policies,
   `AttestedKeyRefs`, handle claims, and `RefreshGrant` and
   `ResolveGrantRevocations` against a fake transport.
+- `appsession_conformance_test.go` replays every case of
+  `application_session.json` and `application_claims.json`: the signed
+  bytes, each positive and negative case, the request digest, the auth
+  text, the replay window, application-claim verification and the
+  claims request, the user-claim cross-check, and claim selection.
+- `appsession_test.go` signs and verifies with this package only: each
+  open and call refusal, the stored form, the replay window, the auth text,
+  and the caller counter under concurrent use.
+- `appsession_roundtrip_test.go` opens a session from a Go caller to a Go
+  audience through a `CachedResolver` over a fake RP. It also tests the
+  stale-key rule, the stores, and `VerifyApplicationClaims`.
   No test opens a network connection.
 
-Run `go test ./... -race` for the concurrency-sensitive resolver tests. It
-passes clean.
+Run `go test ./... -race` for the concurrency-sensitive resolver and
+session tests. It passes clean.
 
 ## `tools.sh` wiring
 

@@ -1911,6 +1911,7 @@ class AdminUser
     csil_map["purge_reason"] = purge_reason unless purge_reason.nil?
     csil_map["application_id"] = application_id unless application_id.nil?
     csil_map["password_locked"] = password_locked unless password_locked.nil?
+    csil_map["is_admin_account"] = is_admin_account unless is_admin_account.nil?
     csil_map
   end
 
@@ -1931,7 +1932,8 @@ class AdminUser
       updated_at: CsilCbor.as_timestamp(CsilCbor.required(node, "updated_at")),
       purged_at: (node.key?("purged_at") ? CsilCbor.as_timestamp(node["purged_at"]) : nil),
       purge_reason: (node.key?("purge_reason") ? CsilCbor.dec_text(node["purge_reason"]) : nil),
-      password_locked: (node.key?("password_locked") ? CsilCbor.dec_bool(node["password_locked"]) : nil)
+      password_locked: (node.key?("password_locked") ? CsilCbor.dec_bool(node["password_locked"]) : nil),
+      is_admin_account: (node.key?("is_admin_account") ? CsilCbor.dec_bool(node["is_admin_account"]) : nil)
     )
   end
 end
@@ -2052,8 +2054,10 @@ class UserAuthenticationActivity
     csil_map["user_id"] = user_id
     csil_map["last_seen_at"] = CsilCbor.enc_timestamp(last_seen_at) unless last_seen_at.nil?
     csil_map["last_authenticated_at"] = CsilCbor.enc_timestamp(last_authenticated_at) unless last_authenticated_at.nil?
+    csil_map["last_authentication_methods"] = (last_authentication_methods).map { |csil_e| AuthenticationMethod.to_number(csil_e) } unless last_authentication_methods.nil?
     csil_map["active_browser_session_count"] = active_browser_session_count
     csil_map["successful_authentication_count"] = successful_authentication_count
+    csil_map["last_interactive_authenticated_at"] = CsilCbor.enc_timestamp(last_interactive_authenticated_at) unless last_interactive_authenticated_at.nil?
     csil_map
   end
 
@@ -2068,7 +2072,9 @@ class UserAuthenticationActivity
       last_authenticated_at: (node.key?("last_authenticated_at") ? CsilCbor.as_timestamp(node["last_authenticated_at"]) : nil),
       last_seen_at: (node.key?("last_seen_at") ? CsilCbor.as_timestamp(node["last_seen_at"]) : nil),
       successful_authentication_count: CsilCbor.dec_int(CsilCbor.required(node, "successful_authentication_count")),
-      active_browser_session_count: CsilCbor.dec_int(CsilCbor.required(node, "active_browser_session_count"))
+      active_browser_session_count: CsilCbor.dec_int(CsilCbor.required(node, "active_browser_session_count")),
+      last_authentication_methods: (node.key?("last_authentication_methods") ? (node["last_authentication_methods"]).map { |csil_e| AuthenticationMethod.from_number(csil_e) } : nil),
+      last_interactive_authenticated_at: (node.key?("last_interactive_authenticated_at") ? CsilCbor.as_timestamp(node["last_interactive_authenticated_at"]) : nil)
     )
   end
 end
@@ -9730,6 +9736,1482 @@ class RevokeActAsGrantResponse
   end
 end
 
+# CBOR codec for ApplicationClaim: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationClaim
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_id"] = claim_id
+    csil_map["claim_type"] = claim_type
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["signatures"] = (signatures).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["application"] = (application).csil_to_tree
+    csil_map["attested_at"] = CsilCbor.enc_timestamp(attested_at)
+    csil_map["claim_value"] = (claim_value).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationClaim")
+    new(
+      claim_id: CsilCbor.dec_text(CsilCbor.required(node, "claim_id")),
+      application: ApplicationRef.csil_from_tree(CsilCbor.required(node, "application")),
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type")),
+      claim_value: CsilCbor.dec_bytes(CsilCbor.required(node, "claim_value")),
+      signatures: (CsilCbor.required(node, "signatures")).map { |csil_e| ClaimSignature.csil_from_tree(csil_e) },
+      attested_at: CsilCbor.as_timestamp(CsilCbor.required(node, "attested_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for ApplicationClaimRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationClaimRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["optional"] = (optional).map { |csil_e| csil_e }
+    csil_map["required"] = (required).map { |csil_e| csil_e }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationClaimRequest")
+    new(
+      required: (CsilCbor.required(node, "required")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      optional: (CsilCbor.required(node, "optional")).map { |csil_e| CsilCbor.dec_text(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for ApplicationClaimTypePolicy: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationClaimTypePolicy
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["label"] = label
+    csil_map["set_by"] = ApplicationClaimSetter.to_number(set_by)
+    csil_map["max_bytes"] = max_bytes
+    csil_map["claim_type"] = claim_type
+    csil_map["value_type"] = ClaimValueType.to_number(value_type)
+    csil_map["description"] = description
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationClaimTypePolicy")
+    new(
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type")),
+      label: CsilCbor.dec_text(CsilCbor.required(node, "label")),
+      description: CsilCbor.dec_text(CsilCbor.required(node, "description")),
+      value_type: ClaimValueType.from_number(CsilCbor.required(node, "value_type")),
+      max_bytes: CsilCbor.dec_int(CsilCbor.required(node, "max_bytes")),
+      set_by: ApplicationClaimSetter.from_number(CsilCbor.required(node, "set_by"))
+    )
+  end
+end
+
+# CBOR codec for ListApplicationClaimTypesResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListApplicationClaimTypesResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_types"] = (claim_types).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListApplicationClaimTypesResponse")
+    new(
+      claim_types: (CsilCbor.required(node, "claim_types")).map { |csil_e| ApplicationClaimTypePolicy.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for SetApplicationClaimTypeRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SetApplicationClaimTypeRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["label"] = label
+    csil_map["set_by"] = ApplicationClaimSetter.to_number(set_by)
+    csil_map["max_bytes"] = max_bytes
+    csil_map["claim_type"] = claim_type
+    csil_map["value_type"] = ClaimValueType.to_number(value_type)
+    csil_map["description"] = description unless description.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SetApplicationClaimTypeRequest")
+    new(
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type")),
+      label: CsilCbor.dec_text(CsilCbor.required(node, "label")),
+      description: (node.key?("description") ? CsilCbor.dec_text(node["description"]) : nil),
+      value_type: ClaimValueType.from_number(CsilCbor.required(node, "value_type")),
+      max_bytes: CsilCbor.dec_int(CsilCbor.required(node, "max_bytes")),
+      set_by: ApplicationClaimSetter.from_number(CsilCbor.required(node, "set_by"))
+    )
+  end
+end
+
+# CBOR codec for SetApplicationClaimTypeResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SetApplicationClaimTypeResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = (claim_type).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SetApplicationClaimTypeResponse")
+    new(
+      claim_type: ApplicationClaimTypePolicy.csil_from_tree(CsilCbor.required(node, "claim_type"))
+    )
+  end
+end
+
+# CBOR codec for RemoveApplicationClaimTypeRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RemoveApplicationClaimTypeRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = claim_type
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RemoveApplicationClaimTypeRequest")
+    new(
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type"))
+    )
+  end
+end
+
+# CBOR codec for RemoveApplicationClaimTypeResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RemoveApplicationClaimTypeResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["removed"] = removed
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RemoveApplicationClaimTypeResponse")
+    new(
+      removed: CsilCbor.dec_bool(CsilCbor.required(node, "removed"))
+    )
+  end
+end
+
+# CBOR codec for ListApplicationClaimsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListApplicationClaimsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["application_id"] = application_id unless application_id.nil?
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListApplicationClaimsRequest")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      application_id: (node.key?("application_id") ? CsilCbor.dec_text(node["application_id"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for ListApplicationClaimsResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListApplicationClaimsResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claims"] = (claims).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListApplicationClaimsResponse")
+    new(
+      claims: (CsilCbor.required(node, "claims")).map { |csil_e| ApplicationClaim.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for SetApplicationClaimRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SetApplicationClaimRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = claim_type
+    csil_map["claim_value"] = (claim_value).b
+    csil_map["application_id"] = application_id
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SetApplicationClaimRequest")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      application_id: CsilCbor.dec_text(CsilCbor.required(node, "application_id")),
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type")),
+      claim_value: CsilCbor.dec_bytes(CsilCbor.required(node, "claim_value"))
+    )
+  end
+end
+
+# CBOR codec for SetApplicationClaimResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SetApplicationClaimResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim"] = (claim).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SetApplicationClaimResponse")
+    new(
+      claim: ApplicationClaim.csil_from_tree(CsilCbor.required(node, "claim"))
+    )
+  end
+end
+
+# CBOR codec for RemoveApplicationClaimRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RemoveApplicationClaimRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = claim_type
+    csil_map["application_id"] = application_id
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RemoveApplicationClaimRequest")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      application_id: CsilCbor.dec_text(CsilCbor.required(node, "application_id")),
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type"))
+    )
+  end
+end
+
+# CBOR codec for RemoveApplicationClaimResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RemoveApplicationClaimResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["removed"] = removed
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RemoveApplicationClaimResponse")
+    new(
+      removed: CsilCbor.dec_bool(CsilCbor.required(node, "removed"))
+    )
+  end
+end
+
+# CBOR codec for ListMyApplicationClaimsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListMyApplicationClaimsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["application_id"] = application_id unless application_id.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListMyApplicationClaimsRequest")
+    new(
+      application_id: (node.key?("application_id") ? CsilCbor.dec_text(node["application_id"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for SetMyApplicationClaimRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SetMyApplicationClaimRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = claim_type
+    csil_map["claim_value"] = (claim_value).b
+    csil_map["application_id"] = application_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SetMyApplicationClaimRequest")
+    new(
+      application_id: CsilCbor.dec_text(CsilCbor.required(node, "application_id")),
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type")),
+      claim_value: CsilCbor.dec_bytes(CsilCbor.required(node, "claim_value"))
+    )
+  end
+end
+
+# CBOR codec for RemoveMyApplicationClaimRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RemoveMyApplicationClaimRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claim_type"] = claim_type
+    csil_map["application_id"] = application_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RemoveMyApplicationClaimRequest")
+    new(
+      application_id: CsilCbor.dec_text(CsilCbor.required(node, "application_id")),
+      claim_type: CsilCbor.dec_text(CsilCbor.required(node, "claim_type"))
+    )
+  end
+end
+
+# CBOR codec for ApplicationClaimsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationClaimsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["nonce"] = (nonce).b
+    csil_map["application"] = (application).csil_to_tree
+    csil_map["instance_id"] = instance_id
+    csil_map["requested_at"] = CsilCbor.enc_timestamp(requested_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationClaimsRequest")
+    new(
+      application: ApplicationRef.csil_from_tree(CsilCbor.required(node, "application")),
+      instance_id: CsilCbor.dec_text(CsilCbor.required(node, "instance_id")),
+      requested_at: CsilCbor.as_timestamp(CsilCbor.required(node, "requested_at")),
+      nonce: CsilCbor.dec_bytes(CsilCbor.required(node, "nonce"))
+    )
+  end
+end
+
+# CBOR codec for SignedApplicationClaimsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedApplicationClaimsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["request"] = (request).b
+    csil_map["signature"] = (signature).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedApplicationClaimsRequest")
+    new(
+      request: CsilCbor.dec_bytes(CsilCbor.required(node, "request")),
+      signature: ApplicationKeySignature.csil_from_tree(CsilCbor.required(node, "signature"))
+    )
+  end
+end
+
+# CBOR codec for ApplicationClaimsResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationClaimsResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claims"] = (claims).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationClaimsResponse")
+    new(
+      claims: (CsilCbor.required(node, "claims")).map { |csil_e| ApplicationClaim.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for RpVerifyApplicationClaimsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RpVerifyApplicationClaimsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["claims"] = (claims).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["application"] = (application).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RpVerifyApplicationClaimsRequest")
+    new(
+      application: ApplicationRef.csil_from_tree(CsilCbor.required(node, "application")),
+      claims: (CsilCbor.required(node, "claims")).map { |csil_e| ApplicationClaim.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for ApplicationSessionChallenge: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationSessionChallenge
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["audience"] = (audience).csil_to_tree
+    csil_map["challenge"] = (challenge).b
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["requested_claims"] = (requested_claims).csil_to_tree unless requested_claims.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationSessionChallenge")
+    new(
+      audience: ApplicationRef.csil_from_tree(CsilCbor.required(node, "audience")),
+      challenge: CsilCbor.dec_bytes(CsilCbor.required(node, "challenge")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at")),
+      requested_claims: (node.key?("requested_claims") ? ApplicationClaimRequest.csil_from_tree(node["requested_claims"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for ApplicationSessionOpen: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationSessionOpen
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["caller"] = (caller_).csil_to_tree
+    csil_map["audience"] = (audience).csil_to_tree
+    csil_map["challenge"] = (challenge).b
+    csil_map["opened_at"] = CsilCbor.enc_timestamp(opened_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["session_id"] = (session_id).b
+    csil_map["instance_id"] = instance_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationSessionOpen")
+    new(
+      caller_: ApplicationRef.csil_from_tree(CsilCbor.required(node, "caller")),
+      instance_id: CsilCbor.dec_text(CsilCbor.required(node, "instance_id")),
+      audience: ApplicationRef.csil_from_tree(CsilCbor.required(node, "audience")),
+      challenge: CsilCbor.dec_bytes(CsilCbor.required(node, "challenge")),
+      session_id: CsilCbor.dec_bytes(CsilCbor.required(node, "session_id")),
+      opened_at: CsilCbor.as_timestamp(CsilCbor.required(node, "opened_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedApplicationSessionOpen: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedApplicationSessionOpen
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["open"] = (open_).b
+    csil_map["claims"] = (claims).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["signature"] = (signature).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedApplicationSessionOpen")
+    new(
+      open_: CsilCbor.dec_bytes(CsilCbor.required(node, "open")),
+      signature: ApplicationKeySignature.csil_from_tree(CsilCbor.required(node, "signature")),
+      claims: (CsilCbor.required(node, "claims")).map { |csil_e| ApplicationClaim.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for ApplicationSessionAccepted: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationSessionAccepted
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationSessionAccepted")
+    new(
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for ApplicationCall: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ApplicationCall
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["counter"] = counter
+    csil_map["called_at"] = CsilCbor.enc_timestamp(called_at)
+    csil_map["session_id"] = (session_id).b
+    csil_map["request_digest"] = (request_digest).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ApplicationCall")
+    new(
+      session_id: CsilCbor.dec_bytes(CsilCbor.required(node, "session_id")),
+      counter: CsilCbor.dec_int(CsilCbor.required(node, "counter")),
+      request_digest: CsilCbor.dec_bytes(CsilCbor.required(node, "request_digest")),
+      called_at: CsilCbor.as_timestamp(CsilCbor.required(node, "called_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedApplicationCall: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedApplicationCall
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["call"] = (call).b
+    csil_map["signature"] = (signature).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedApplicationCall")
+    new(
+      call: CsilCbor.dec_bytes(CsilCbor.required(node, "call")),
+      signature: ApplicationKeySignature.csil_from_tree(CsilCbor.required(node, "signature"))
+    )
+  end
+end
+
+# CBOR codec for CreateDeviceEnrollmentTokenRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class CreateDeviceEnrollmentTokenRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["label"] = label unless label.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "CreateDeviceEnrollmentTokenRequest")
+    new(
+      label: (node.key?("label") ? CsilCbor.dec_text(node["label"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for CreateDeviceEnrollmentTokenResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class CreateDeviceEnrollmentTokenResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["token"] = token
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "CreateDeviceEnrollmentTokenResponse")
+    new(
+      token: CsilCbor.dec_text(CsilCbor.required(node, "token")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for DeviceEnrollmentRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceEnrollmentRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["algorithm"] = KeyAlgorithm.to_number(algorithm)
+    csil_map["protection"] = DeviceKeyProtection.to_number(protection)
+    csil_map["public_key"] = (public_key).b
+    csil_map["requested_at"] = CsilCbor.enc_timestamp(requested_at)
+    csil_map["token_digest"] = (token_digest).b
+    csil_map["subject_domain"] = subject_domain
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceEnrollmentRequest")
+    new(
+      subject_domain: CsilCbor.dec_text(CsilCbor.required(node, "subject_domain")),
+      algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "algorithm")),
+      public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "public_key")),
+      protection: DeviceKeyProtection.from_number(CsilCbor.required(node, "protection")),
+      token_digest: CsilCbor.dec_bytes(CsilCbor.required(node, "token_digest")),
+      requested_at: CsilCbor.as_timestamp(CsilCbor.required(node, "requested_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedDeviceEnrollmentRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedDeviceEnrollmentRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["request"] = (request).b
+    csil_map["signature"] = (signature).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedDeviceEnrollmentRequest")
+    new(
+      request: CsilCbor.dec_bytes(CsilCbor.required(node, "request")),
+      signature: CsilCbor.dec_bytes(CsilCbor.required(node, "signature"))
+    )
+  end
+end
+
+# CBOR codec for EnrollDeviceRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class EnrollDeviceRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["token"] = token
+    csil_map["signed_request"] = (signed_request).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "EnrollDeviceRequest")
+    new(
+      signed_request: SignedDeviceEnrollmentRequest.csil_from_tree(CsilCbor.required(node, "signed_request")),
+      token: CsilCbor.dec_text(CsilCbor.required(node, "token"))
+    )
+  end
+end
+
+# CBOR codec for DeviceEnrollment: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceEnrollment
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["algorithm"] = KeyAlgorithm.to_number(algorithm)
+    csil_map["protection"] = DeviceKeyProtection.to_number(protection)
+    csil_map["public_key"] = (public_key).b
+    csil_map["enrolled_at"] = CsilCbor.enc_timestamp(enrolled_at)
+    csil_map["device_key_id"] = device_key_id
+    csil_map["subject_domain"] = subject_domain
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map["evidence_verified"] = evidence_verified
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceEnrollment")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      subject_domain: CsilCbor.dec_text(CsilCbor.required(node, "subject_domain")),
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "algorithm")),
+      public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "public_key")),
+      protection: DeviceKeyProtection.from_number(CsilCbor.required(node, "protection")),
+      evidence_verified: CsilCbor.dec_bool(CsilCbor.required(node, "evidence_verified")),
+      enrolled_at: CsilCbor.as_timestamp(CsilCbor.required(node, "enrolled_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedDeviceEnrollment: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedDeviceEnrollment
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["enrollment"] = (enrollment).b
+    csil_map["signatures"] = (signatures).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedDeviceEnrollment")
+    new(
+      enrollment: CsilCbor.dec_bytes(CsilCbor.required(node, "enrollment")),
+      signatures: (CsilCbor.required(node, "signatures")).map { |csil_e| ClaimSignature.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for EnrollDeviceResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class EnrollDeviceResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["enrollment"] = (enrollment).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "EnrollDeviceResponse")
+    new(
+      enrollment: SignedDeviceEnrollment.csil_from_tree(CsilCbor.required(node, "enrollment"))
+    )
+  end
+end
+
+# CBOR codec for DeviceProof: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceProof
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["audience"] = audience
+    csil_map["challenge"] = (challenge).b
+    csil_map["issued_at"] = CsilCbor.enc_timestamp(issued_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["device_key_id"] = device_key_id
+    csil_map["subject_domain"] = subject_domain
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceProof")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      subject_domain: CsilCbor.dec_text(CsilCbor.required(node, "subject_domain")),
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      audience: CsilCbor.dec_text(CsilCbor.required(node, "audience")),
+      challenge: CsilCbor.dec_bytes(CsilCbor.required(node, "challenge")),
+      issued_at: CsilCbor.as_timestamp(CsilCbor.required(node, "issued_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedDeviceProof: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedDeviceProof
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["proof"] = (proof).b
+    csil_map["signature"] = (signature).b
+    csil_map["enrollment"] = (enrollment).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedDeviceProof")
+    new(
+      proof: CsilCbor.dec_bytes(CsilCbor.required(node, "proof")),
+      signature: CsilCbor.dec_bytes(CsilCbor.required(node, "signature")),
+      enrollment: SignedDeviceEnrollment.csil_from_tree(CsilCbor.required(node, "enrollment"))
+    )
+  end
+end
+
+# CBOR codec for DeviceCreateEnrollmentTokenRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceCreateEnrollmentTokenRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["label"] = label unless label.nil?
+    csil_map["proof"] = (proof).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceCreateEnrollmentTokenRequest")
+    new(
+      proof: SignedDeviceProof.csil_from_tree(CsilCbor.required(node, "proof")),
+      label: (node.key?("label") ? CsilCbor.dec_text(node["label"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for DeviceAuthorizeRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceAuthorizeRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["proof"] = (proof).csil_to_tree
+    csil_map["signed_request"] = signed_request
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceAuthorizeRequest")
+    new(
+      signed_request: CsilCbor.dec_text(CsilCbor.required(node, "signed_request")),
+      proof: SignedDeviceProof.csil_from_tree(CsilCbor.required(node, "proof"))
+    )
+  end
+end
+
+# CBOR codec for DeviceAuthorizeResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceAuthorizeResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["redirect_url"] = redirect_url
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceAuthorizeResponse")
+    new(
+      redirect_url: CsilCbor.dec_text(CsilCbor.required(node, "redirect_url"))
+    )
+  end
+end
+
+# CBOR codec for DeviceAuthorizeRefusal: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceAuthorizeRefusal
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["code"] = DeviceAuthorizeRefusalCode.to_number(code)
+    csil_map["message"] = message
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceAuthorizeRefusal")
+    new(
+      code: DeviceAuthorizeRefusalCode.from_number(CsilCbor.required(node, "code")),
+      message: CsilCbor.dec_text(CsilCbor.required(node, "message"))
+    )
+  end
+end
+
+# CBOR codec for DeviceUnenrollRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceUnenrollRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["proof"] = (proof).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceUnenrollRequest")
+    new(
+      proof: SignedDeviceProof.csil_from_tree(CsilCbor.required(node, "proof"))
+    )
+  end
+end
+
+# CBOR codec for DeviceUnenrollResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceUnenrollResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceUnenrollResponse")
+    new(
+      revoked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "revoked_at"))
+    )
+  end
+end
+
+# CBOR codec for GetDeviceEnrollmentStatusRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class GetDeviceEnrollmentStatusRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["device_key_id"] = device_key_id
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "GetDeviceEnrollmentStatusRequest")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+    )
+  end
+end
+
+# CBOR codec for DeviceEnrollmentStatus: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceEnrollmentStatus
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["state"] = DeviceEnrollmentState.to_number(state)
+    csil_map["checked_at"] = CsilCbor.enc_timestamp(checked_at)
+    csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at) unless revoked_at.nil?
+    csil_map["device_key_id"] = device_key_id
+    csil_map["subject_domain"] = subject_domain
+    csil_map["subject_user_id"] = subject_user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceEnrollmentStatus")
+    new(
+      subject_user_id: CsilCbor.dec_text(CsilCbor.required(node, "subject_user_id")),
+      subject_domain: CsilCbor.dec_text(CsilCbor.required(node, "subject_domain")),
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      state: DeviceEnrollmentState.from_number(CsilCbor.required(node, "state")),
+      revoked_at: (node.key?("revoked_at") ? CsilCbor.as_timestamp(node["revoked_at"]) : nil),
+      checked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "checked_at"))
+    )
+  end
+end
+
+# CBOR codec for SignedDeviceEnrollmentStatus: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedDeviceEnrollmentStatus
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["status"] = (status).b
+    csil_map["signatures"] = (signatures).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedDeviceEnrollmentStatus")
+    new(
+      status: CsilCbor.dec_bytes(CsilCbor.required(node, "status")),
+      signatures: (CsilCbor.required(node, "signatures")).map { |csil_e| ClaimSignature.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for DeviceSummary: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class DeviceSummary
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["label"] = label unless label.nil?
+    csil_map["algorithm"] = KeyAlgorithm.to_number(algorithm)
+    csil_map["protection"] = DeviceKeyProtection.to_number(protection)
+    csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at) unless revoked_at.nil?
+    csil_map["enrolled_at"] = CsilCbor.enc_timestamp(enrolled_at)
+    csil_map["last_used_at"] = CsilCbor.enc_timestamp(last_used_at) unless last_used_at.nil?
+    csil_map["device_key_id"] = device_key_id
+    csil_map["evidence_verified"] = evidence_verified
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "DeviceSummary")
+    new(
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      label: (node.key?("label") ? CsilCbor.dec_text(node["label"]) : nil),
+      algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "algorithm")),
+      protection: DeviceKeyProtection.from_number(CsilCbor.required(node, "protection")),
+      evidence_verified: CsilCbor.dec_bool(CsilCbor.required(node, "evidence_verified")),
+      enrolled_at: CsilCbor.as_timestamp(CsilCbor.required(node, "enrolled_at")),
+      last_used_at: (node.key?("last_used_at") ? CsilCbor.as_timestamp(node["last_used_at"]) : nil),
+      revoked_at: (node.key?("revoked_at") ? CsilCbor.as_timestamp(node["revoked_at"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for ListDevicesResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListDevicesResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["devices"] = (devices).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListDevicesResponse")
+    new(
+      devices: (CsilCbor.required(node, "devices")).map { |csil_e| DeviceSummary.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for RevokeDeviceRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeDeviceRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["device_key_id"] = device_key_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeDeviceRequest")
+    new(
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+    )
+  end
+end
+
+# CBOR codec for RevokeDeviceResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeDeviceResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeDeviceResponse")
+    new(
+      revoked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "revoked_at"))
+    )
+  end
+end
+
+# CBOR codec for ListUserDevicesRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListUserDevicesRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["user_id"] = user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListUserDevicesRequest")
+    new(
+      user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id"))
+    )
+  end
+end
+
+# CBOR codec for RevokeUserDeviceRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeUserDeviceRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["user_id"] = user_id
+    csil_map["device_key_id"] = device_key_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeUserDeviceRequest")
+    new(
+      user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id")),
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+    )
+  end
+end
+
 # CBOR codec for PreviewReleasePolicyRequest: a map keyed by the verbatim CSIL field names in
 # canonical RFC 8949 order.
 class PreviewReleasePolicyRequest
@@ -10086,6 +11568,22 @@ module CsilCbor
     ["RpError", encode((refusal.value).csil_to_tree)]
   end
 
+  class DeviceAuthorizeRefusalRefusal < StandardError
+    attr_reader :value
+
+    def initialize(value)
+      @value = value
+      super("DeviceAuthorizeRefusal")
+    end
+  end
+
+  def encode_device_authorize_reply
+    value = yield
+    ["DeviceAuthorizeResponse", encode((value).csil_to_tree)]
+  rescue DeviceAuthorizeRefusalRefusal => refusal
+    ["DeviceAuthorizeRefusal", encode((refusal.value).csil_to_tree)]
+  end
+
   def resolve_rpc_reply(service, op, variant, payload)
     if service == "Rp" && op == "sign-request"
       case variant
@@ -10112,6 +11610,13 @@ module CsilCbor
       case variant
       when "UserInfo" then return payload
       when "RpError" then raise RpErrorRefusal.new(RpError.csil_from_tree(decode(payload)))
+      else raise ArgumentError, "invalid RPC reply variant: #{variant.inspect}"
+      end
+    end
+    if service == "Device" && op == "authorize"
+      case variant
+      when "DeviceAuthorizeResponse" then return payload
+      when "DeviceAuthorizeRefusal" then raise DeviceAuthorizeRefusalRefusal.new(DeviceAuthorizeRefusal.csil_from_tree(decode(payload)))
       else raise ArgumentError, "invalid RPC reply variant: #{variant.inspect}"
       end
     end

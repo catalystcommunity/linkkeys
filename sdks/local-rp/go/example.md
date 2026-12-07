@@ -895,18 +895,17 @@ If your app has a domain, use this document's approach. If it doesn't (a LAN
 jukebox, a local dev tool), see this package's own `doc.go`/README.md
 instead.
 
-## No HTTP path for these calls
+## No JSON HTTP path for these calls
 
 There is no JSON-over-HTTPS integration API for these operations: the old
 `POST /v1alpha/*.json` RP routes were removed when the server-to-server
 surface moved to TCP CSIL-RPC (the remaining `/v1alpha/*` S2S routes in
-`crates/linkkeys/src/web/mod.rs` are marked deprecated for the same reason,
-and the generic HTTP RPC carrier can't complete this flow anyway —
-`verify-assertion` and `userinfo-fetch` need the outbound S2S context only
-the TCP carrier has). **`Rp/sign-request`, `Rp/decrypt-token`,
+`crates/linkkeys/src/web/mod.rs` are marked deprecated for the same reason).
+**This document drives `Rp/sign-request`, `Rp/decrypt-token`,
 `Rp/verify-assertion`, `Rp/userinfo-fetch`, and `Rp/issue-attestation` over
-TCP CSIL-RPC — this document's approach — are the only way to drive these
-operations.** `docs/DEPLOYING-RP.md` documents the same TCP integration; if
+TCP CSIL-RPC.** The same CSIL-RPC envelope also works on the HTTPS carrier
+`POST /csil/v1/rpc`. That carrier gives the `Rp` ops the same outbound
+context as TCP. `docs/DEPLOYING-RP.md` documents both carriers; if
 you find older material referencing `/v1alpha/sign-request.json` and
 friends, it predates the TCP migration.
 
