@@ -91,4 +91,6 @@ The user's LinkKeys identity provider maintains the login credentials. Your appl
 
 If your desktop, LAN, or self-hosted app has no public DNS, use the [local-RP app guide](docs/local-rp-app-developer-guide.md). Its language table links to each SDK quickstart. This mode does not need a separate RP server. The user's LinkKeys domain must approve the app identity.
 
+For one application that calls another as itself, see [application sessions](docs/application-sessions.md) and [application claims](docs/application-claims.md). For a command-line tool or other device that signs in without a browser, see [device enrollment](docs/device-enrollment.md).
+
 See the [`docs/` index](docs/README.md) for more guides. To change LinkKeys itself, see [`contributing.md`](contributing.md).

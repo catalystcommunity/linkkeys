@@ -64,6 +64,9 @@ and rp_error_code =
   | Required_claim_unverified
 
 and issued_claim_outcome = Deposited | Handoff | Skipped | Failed
+and application_claim_setter = Administrator | Account_owner
+and device_key_protection = Hardware | Os_keystore | Software
+and device_enrollment_state = Enrolled | Revoked | Unknown
 and hello_request = { name : string option }
 and hello_response = { greeting : string }
 
@@ -1643,6 +1646,278 @@ and revoke_act_as_grant_response = {
   revoked_at : string;
 }
 
+and application_claim = {
+  claim_id : string;
+  application : application_ref;
+  claim_type : string;
+  claim_value : bytes;
+  signatures : claim_signature list;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  attested_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and application_claim_request = {
+  required : string list;
+  optional : string list;
+}
+
+and application_claim_type_policy = {
+  claim_type : string;
+  label : string;
+  description : string;
+  value_type : claim_value_type;
+  max_bytes : int64;
+  set_by : application_claim_setter;
+}
+
+and list_application_claim_types_response = {
+  claim_types : application_claim_type_policy list;
+}
+
+and set_application_claim_type_request = {
+  claim_type : string;
+  label : string;
+  description : string option;
+  value_type : claim_value_type;
+  max_bytes : int64;
+  set_by : application_claim_setter;
+}
+
+and set_application_claim_type_response = {
+  claim_type : application_claim_type_policy;
+}
+
+and remove_application_claim_type_request = { claim_type : string }
+and remove_application_claim_type_response = { removed : bool }
+
+and list_application_claims_request = {
+  subject_user_id : string;
+  application_id : string option;
+}
+
+and list_application_claims_response = { claims : application_claim list }
+
+and set_application_claim_request = {
+  subject_user_id : string;
+  application_id : string;
+  claim_type : string;
+  claim_value : bytes;
+}
+
+and set_application_claim_response = { claim : application_claim }
+
+and remove_application_claim_request = {
+  subject_user_id : string;
+  application_id : string;
+  claim_type : string;
+}
+
+and remove_application_claim_response = { removed : bool }
+and list_my_application_claims_request = { application_id : string option }
+
+and set_my_application_claim_request = {
+  application_id : string;
+  claim_type : string;
+  claim_value : bytes;
+}
+
+and remove_my_application_claim_request = {
+  application_id : string;
+  claim_type : string;
+}
+
+and application_claims_request = {
+  application : application_ref;
+  instance_id : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  requested_at : string;
+  nonce : bytes;
+}
+
+and signed_application_claims_request = {
+  request : bytes;
+  signature : application_key_signature;
+}
+
+and application_claims_response = { claims : application_claim list }
+
+and rp_verify_application_claims_request = {
+  application : application_ref;
+  claims : application_claim list;
+}
+
+and application_session_challenge = {
+  audience : application_ref;
+  challenge : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+  requested_claims : application_claim_request option;
+}
+
+and application_session_open = {
+  caller : application_ref;
+  instance_id : string;
+  audience : application_ref;
+  challenge : bytes;
+  session_id : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  opened_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and signed_application_session_open = {
+  open_ : bytes;
+  signature : application_key_signature;
+  claims : application_claim list;
+}
+
+and application_session_accepted = {
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and application_call = {
+  session_id : bytes;
+  counter : int64;
+  request_digest : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  called_at : string;
+}
+
+and signed_application_call = {
+  call : bytes;
+  signature : application_key_signature;
+}
+
+and create_device_enrollment_token_request = { label : string option }
+
+and create_device_enrollment_token_response = {
+  token : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and device_enrollment_request = {
+  subject_domain : string;
+  algorithm : key_algorithm;
+  public_key : bytes;
+  protection : device_key_protection;
+  token_digest : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  requested_at : string;
+}
+
+and signed_device_enrollment_request = { request : bytes; signature : bytes }
+
+and enroll_device_request = {
+  signed_request : signed_device_enrollment_request;
+  token : string;
+}
+
+and device_enrollment = {
+  subject_user_id : string;
+  subject_domain : string;
+  device_key_id : string;
+  algorithm : key_algorithm;
+  public_key : bytes;
+  protection : device_key_protection;
+  evidence_verified : bool;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  enrolled_at : string;
+}
+
+and signed_device_enrollment = {
+  enrollment : bytes;
+  signatures : claim_signature list;
+}
+
+and enroll_device_response = { enrollment : signed_device_enrollment }
+
+and device_proof = {
+  subject_user_id : string;
+  subject_domain : string;
+  device_key_id : string;
+  audience : string;
+  challenge : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  issued_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and signed_device_proof = {
+  proof : bytes;
+  signature : bytes;
+  enrollment : signed_device_enrollment;
+}
+
+and device_create_enrollment_token_request = {
+  proof : signed_device_proof;
+  label : string option;
+}
+
+and device_authorize_request = {
+  signed_request : string;
+  proof : signed_device_proof;
+}
+
+and device_authorize_response = { redirect_url : string }
+and device_unenroll_request = { proof : signed_device_proof }
+
+and device_unenroll_response = {
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  revoked_at : string;
+}
+
+and get_device_enrollment_status_request = {
+  subject_user_id : string;
+  device_key_id : string;
+}
+
+and device_enrollment_status = {
+  subject_user_id : string;
+  subject_domain : string;
+  device_key_id : string;
+  state : device_enrollment_state;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  revoked_at : string option;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  checked_at : string;
+}
+
+and signed_device_enrollment_status = {
+  status : bytes;
+  signatures : claim_signature list;
+}
+
+and device_summary = {
+  device_key_id : string;
+  label : string option;
+  algorithm : key_algorithm;
+  protection : device_key_protection;
+  evidence_verified : bool;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  enrolled_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  last_used_at : string option;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  revoked_at : string option;
+}
+
+and list_devices_response = { devices : device_summary list }
+and revoke_device_request = { device_key_id : string }
+
+and revoke_device_response = {
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  revoked_at : string;
+}
+
+and list_user_devices_request = { user_id : string }
+and revoke_user_device_request = { user_id : string; device_key_id : string }
+
 and preview_release_policy_request = {
   audience : string;
   required_claims : string list;
@@ -1816,6 +2091,18 @@ val rp_error_code_of_number : int64 -> rp_error_code option
 val issued_claim_outcome_label : issued_claim_outcome -> string
 val issued_claim_outcome_to_number : issued_claim_outcome -> int64
 val issued_claim_outcome_of_number : int64 -> issued_claim_outcome option
+
+val application_claim_setter_label : application_claim_setter -> string
+val application_claim_setter_to_number : application_claim_setter -> int64
+val application_claim_setter_of_number : int64 -> application_claim_setter option
+
+val device_key_protection_label : device_key_protection -> string
+val device_key_protection_to_number : device_key_protection -> int64
+val device_key_protection_of_number : int64 -> device_key_protection option
+
+val device_enrollment_state_label : device_enrollment_state -> string
+val device_enrollment_state_to_number : device_enrollment_state -> int64
+val device_enrollment_state_of_number : int64 -> device_enrollment_state option
 
 val verifying_party_label : verifying_party -> string
 val verifying_party_to_number : verifying_party -> int64

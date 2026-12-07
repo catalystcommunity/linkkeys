@@ -711,6 +711,73 @@ _IssuedClaimOutcome_by_number = {
 }
 _IssuedClaimOutcome_numbers = {member: n for n, member in _IssuedClaimOutcome_by_number.items()}
 
+class ApplicationClaimSetter(str, _Enum):
+    __str__ = str.__str__
+    ADMINISTRATOR = "administrator"
+    ACCOUNT_OWNER = "account_owner"
+
+    @property
+    def wire_number(self) -> int:
+        return _ApplicationClaimSetter_numbers[self]
+
+    @classmethod
+    def from_number(cls, number: int) -> 'ApplicationClaimSetter':
+        if type(number) is not int or number not in _ApplicationClaimSetter_by_number:
+            raise ValueError(f'unknown ApplicationClaimSetter number: {number!r}')
+        return _ApplicationClaimSetter_by_number[number]
+
+_ApplicationClaimSetter_by_number = {
+    1: ApplicationClaimSetter("administrator"),
+    2: ApplicationClaimSetter("account_owner"),
+}
+_ApplicationClaimSetter_numbers = {member: n for n, member in _ApplicationClaimSetter_by_number.items()}
+
+class DeviceKeyProtection(str, _Enum):
+    __str__ = str.__str__
+    HARDWARE = "hardware"
+    OS_KEYSTORE = "os_keystore"
+    SOFTWARE = "software"
+
+    @property
+    def wire_number(self) -> int:
+        return _DeviceKeyProtection_numbers[self]
+
+    @classmethod
+    def from_number(cls, number: int) -> 'DeviceKeyProtection':
+        if type(number) is not int or number not in _DeviceKeyProtection_by_number:
+            raise ValueError(f'unknown DeviceKeyProtection number: {number!r}')
+        return _DeviceKeyProtection_by_number[number]
+
+_DeviceKeyProtection_by_number = {
+    1: DeviceKeyProtection("hardware"),
+    2: DeviceKeyProtection("os_keystore"),
+    3: DeviceKeyProtection("software"),
+}
+_DeviceKeyProtection_numbers = {member: n for n, member in _DeviceKeyProtection_by_number.items()}
+
+class DeviceEnrollmentState(str, _Enum):
+    __str__ = str.__str__
+    ENROLLED = "enrolled"
+    REVOKED = "revoked"
+    UNKNOWN = "unknown"
+
+    @property
+    def wire_number(self) -> int:
+        return _DeviceEnrollmentState_numbers[self]
+
+    @classmethod
+    def from_number(cls, number: int) -> 'DeviceEnrollmentState':
+        if type(number) is not int or number not in _DeviceEnrollmentState_by_number:
+            raise ValueError(f'unknown DeviceEnrollmentState number: {number!r}')
+        return _DeviceEnrollmentState_by_number[number]
+
+_DeviceEnrollmentState_by_number = {
+    1: DeviceEnrollmentState("enrolled"),
+    2: DeviceEnrollmentState("revoked"),
+    3: DeviceEnrollmentState("unknown"),
+}
+_DeviceEnrollmentState_numbers = {member: n for n, member in _DeviceEnrollmentState_by_number.items()}
+
 class VerifyingParty(str, _Enum):
     __str__ = str.__str__
     HOME_DOMAIN = "home_domain"
@@ -10693,6 +10760,1542 @@ class RevokeActAsGrantResponse:
 
     @classmethod
     def from_json(cls, json_str: str) -> 'RevokeActAsGrantResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationClaim:
+    claim_id: str
+    application: ApplicationRef
+    claim_type: str
+    claim_value: bytes
+    signatures: List[ClaimSignature]
+    attested_at: datetime
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_id') and self.claim_id is not None:
+            result['claim_id'] = self.claim_id
+        if hasattr(self, 'application') and self.application is not None:
+            result['application'] = self.application.to_dict()
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        if hasattr(self, 'claim_value') and self.claim_value is not None:
+            result['claim_value'] = _csil_json_bytes_out(self.claim_value)
+        if hasattr(self, 'signatures') and self.signatures is not None:
+            result['signatures'] = [item0.to_dict() for item0 in self.signatures]
+        if hasattr(self, 'attested_at') and self.attested_at is not None:
+            result['attested_at'] = _csil_json_timestamp_out(self.attested_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationClaim':
+        """Create instance from dictionary."""
+        return cls(claim_id=data.get('claim_id'), application=(None if data.get('application') is None else ApplicationRef.from_dict(data['application'])), claim_type=data.get('claim_type'), claim_value=(None if data.get('claim_value') is None else _csil_json_bytes_in(data['claim_value'])), signatures=(None if data.get('signatures') is None else [ClaimSignature.from_dict(item0) for item0 in data['signatures']]), attested_at=(None if data.get('attested_at') is None else _csil_json_timestamp_in(data['attested_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationClaim':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationClaimRequest:
+    required: List[str]
+    optional: List[str]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'required') and self.required is not None:
+            result['required'] = self.required
+        if hasattr(self, 'optional') and self.optional is not None:
+            result['optional'] = self.optional
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationClaimRequest':
+        """Create instance from dictionary."""
+        return cls(required=data.get('required'), optional=data.get('optional'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationClaimRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationClaimTypePolicy:
+    claim_type: str
+    label: str
+    description: str
+    value_type: ClaimValueType
+    max_bytes: int
+    set_by: ApplicationClaimSetter
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        if hasattr(self, 'label') and self.label is not None:
+            result['label'] = self.label
+        if hasattr(self, 'description') and self.description is not None:
+            result['description'] = self.description
+        if hasattr(self, 'value_type') and self.value_type is not None:
+            result['value_type'] = self.value_type
+        if hasattr(self, 'max_bytes') and self.max_bytes is not None:
+            result['max_bytes'] = self.max_bytes
+        if hasattr(self, 'set_by') and self.set_by is not None:
+            result['set_by'] = self.set_by
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationClaimTypePolicy':
+        """Create instance from dictionary."""
+        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_by=(None if data.get('set_by') is None else ApplicationClaimSetter(data['set_by'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationClaimTypePolicy':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListApplicationClaimTypesResponse:
+    claim_types: List[ApplicationClaimTypePolicy]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_types') and self.claim_types is not None:
+            result['claim_types'] = [item0.to_dict() for item0 in self.claim_types]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListApplicationClaimTypesResponse':
+        """Create instance from dictionary."""
+        return cls(claim_types=(None if data.get('claim_types') is None else [ApplicationClaimTypePolicy.from_dict(item0) for item0 in data['claim_types']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListApplicationClaimTypesResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SetApplicationClaimTypeRequest:
+    claim_type: str
+    label: str
+    value_type: ClaimValueType
+    max_bytes: int
+    set_by: ApplicationClaimSetter
+    description: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        if hasattr(self, 'label') and self.label is not None:
+            result['label'] = self.label
+        if hasattr(self, 'description') and self.description is not None:
+            result['description'] = self.description
+        if hasattr(self, 'value_type') and self.value_type is not None:
+            result['value_type'] = self.value_type
+        if hasattr(self, 'max_bytes') and self.max_bytes is not None:
+            result['max_bytes'] = self.max_bytes
+        if hasattr(self, 'set_by') and self.set_by is not None:
+            result['set_by'] = self.set_by
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SetApplicationClaimTypeRequest':
+        """Create instance from dictionary."""
+        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_by=(None if data.get('set_by') is None else ApplicationClaimSetter(data['set_by'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SetApplicationClaimTypeRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SetApplicationClaimTypeResponse:
+    claim_type: ApplicationClaimTypePolicy
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SetApplicationClaimTypeResponse':
+        """Create instance from dictionary."""
+        return cls(claim_type=(None if data.get('claim_type') is None else ApplicationClaimTypePolicy.from_dict(data['claim_type'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SetApplicationClaimTypeResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RemoveApplicationClaimTypeRequest:
+    claim_type: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RemoveApplicationClaimTypeRequest':
+        """Create instance from dictionary."""
+        return cls(claim_type=data.get('claim_type'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RemoveApplicationClaimTypeRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RemoveApplicationClaimTypeResponse:
+    removed: bool
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'removed') and self.removed is not None:
+            result['removed'] = self.removed
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RemoveApplicationClaimTypeResponse':
+        """Create instance from dictionary."""
+        return cls(removed=data.get('removed'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RemoveApplicationClaimTypeResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListApplicationClaimsRequest:
+    subject_user_id: str
+    application_id: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListApplicationClaimsRequest':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), application_id=data.get('application_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListApplicationClaimsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListApplicationClaimsResponse:
+    claims: List[ApplicationClaim]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claims') and self.claims is not None:
+            result['claims'] = [item0.to_dict() for item0 in self.claims]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListApplicationClaimsResponse':
+        """Create instance from dictionary."""
+        return cls(claims=(None if data.get('claims') is None else [ApplicationClaim.from_dict(item0) for item0 in data['claims']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListApplicationClaimsResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SetApplicationClaimRequest:
+    subject_user_id: str
+    application_id: str
+    claim_type: str
+    claim_value: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        if hasattr(self, 'claim_value') and self.claim_value is not None:
+            result['claim_value'] = _csil_json_bytes_out(self.claim_value)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SetApplicationClaimRequest':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), application_id=data.get('application_id'), claim_type=data.get('claim_type'), claim_value=(None if data.get('claim_value') is None else _csil_json_bytes_in(data['claim_value'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SetApplicationClaimRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SetApplicationClaimResponse:
+    claim: ApplicationClaim
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claim') and self.claim is not None:
+            result['claim'] = self.claim.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SetApplicationClaimResponse':
+        """Create instance from dictionary."""
+        return cls(claim=(None if data.get('claim') is None else ApplicationClaim.from_dict(data['claim'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SetApplicationClaimResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RemoveApplicationClaimRequest:
+    subject_user_id: str
+    application_id: str
+    claim_type: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RemoveApplicationClaimRequest':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), application_id=data.get('application_id'), claim_type=data.get('claim_type'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RemoveApplicationClaimRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RemoveApplicationClaimResponse:
+    removed: bool
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'removed') and self.removed is not None:
+            result['removed'] = self.removed
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RemoveApplicationClaimResponse':
+        """Create instance from dictionary."""
+        return cls(removed=data.get('removed'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RemoveApplicationClaimResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListMyApplicationClaimsRequest:
+    application_id: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListMyApplicationClaimsRequest':
+        """Create instance from dictionary."""
+        return cls(application_id=data.get('application_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListMyApplicationClaimsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SetMyApplicationClaimRequest:
+    application_id: str
+    claim_type: str
+    claim_value: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        if hasattr(self, 'claim_value') and self.claim_value is not None:
+            result['claim_value'] = _csil_json_bytes_out(self.claim_value)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SetMyApplicationClaimRequest':
+        """Create instance from dictionary."""
+        return cls(application_id=data.get('application_id'), claim_type=data.get('claim_type'), claim_value=(None if data.get('claim_value') is None else _csil_json_bytes_in(data['claim_value'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SetMyApplicationClaimRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RemoveMyApplicationClaimRequest:
+    application_id: str
+    claim_type: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'application_id') and self.application_id is not None:
+            result['application_id'] = self.application_id
+        if hasattr(self, 'claim_type') and self.claim_type is not None:
+            result['claim_type'] = self.claim_type
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RemoveMyApplicationClaimRequest':
+        """Create instance from dictionary."""
+        return cls(application_id=data.get('application_id'), claim_type=data.get('claim_type'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RemoveMyApplicationClaimRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationClaimsRequest:
+    application: ApplicationRef
+    instance_id: str
+    requested_at: datetime
+    nonce: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'application') and self.application is not None:
+            result['application'] = self.application.to_dict()
+        if hasattr(self, 'instance_id') and self.instance_id is not None:
+            result['instance_id'] = self.instance_id
+        if hasattr(self, 'requested_at') and self.requested_at is not None:
+            result['requested_at'] = _csil_json_timestamp_out(self.requested_at)
+        if hasattr(self, 'nonce') and self.nonce is not None:
+            result['nonce'] = _csil_json_bytes_out(self.nonce)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationClaimsRequest':
+        """Create instance from dictionary."""
+        return cls(application=(None if data.get('application') is None else ApplicationRef.from_dict(data['application'])), instance_id=data.get('instance_id'), requested_at=(None if data.get('requested_at') is None else _csil_json_timestamp_in(data['requested_at'])), nonce=(None if data.get('nonce') is None else _csil_json_bytes_in(data['nonce'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationClaimsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedApplicationClaimsRequest:
+    request: bytes
+    signature: ApplicationKeySignature
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'request') and self.request is not None:
+            result['request'] = _csil_json_bytes_out(self.request)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = self.signature.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedApplicationClaimsRequest':
+        """Create instance from dictionary."""
+        return cls(request=(None if data.get('request') is None else _csil_json_bytes_in(data['request'])), signature=(None if data.get('signature') is None else ApplicationKeySignature.from_dict(data['signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedApplicationClaimsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationClaimsResponse:
+    claims: List[ApplicationClaim]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'claims') and self.claims is not None:
+            result['claims'] = [item0.to_dict() for item0 in self.claims]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationClaimsResponse':
+        """Create instance from dictionary."""
+        return cls(claims=(None if data.get('claims') is None else [ApplicationClaim.from_dict(item0) for item0 in data['claims']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationClaimsResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RpVerifyApplicationClaimsRequest:
+    application: ApplicationRef
+    claims: List[ApplicationClaim]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'application') and self.application is not None:
+            result['application'] = self.application.to_dict()
+        if hasattr(self, 'claims') and self.claims is not None:
+            result['claims'] = [item0.to_dict() for item0 in self.claims]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RpVerifyApplicationClaimsRequest':
+        """Create instance from dictionary."""
+        return cls(application=(None if data.get('application') is None else ApplicationRef.from_dict(data['application'])), claims=(None if data.get('claims') is None else [ApplicationClaim.from_dict(item0) for item0 in data['claims']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RpVerifyApplicationClaimsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationSessionChallenge:
+    audience: ApplicationRef
+    challenge: bytes
+    expires_at: datetime
+    requested_claims: Optional[ApplicationClaimRequest] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'audience') and self.audience is not None:
+            result['audience'] = self.audience.to_dict()
+        if hasattr(self, 'challenge') and self.challenge is not None:
+            result['challenge'] = _csil_json_bytes_out(self.challenge)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        if hasattr(self, 'requested_claims') and self.requested_claims is not None:
+            result['requested_claims'] = self.requested_claims.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationSessionChallenge':
+        """Create instance from dictionary."""
+        return cls(audience=(None if data.get('audience') is None else ApplicationRef.from_dict(data['audience'])), challenge=(None if data.get('challenge') is None else _csil_json_bytes_in(data['challenge'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])), requested_claims=(None if data.get('requested_claims') is None else ApplicationClaimRequest.from_dict(data['requested_claims'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationSessionChallenge':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationSessionOpen:
+    caller: ApplicationRef
+    instance_id: str
+    audience: ApplicationRef
+    challenge: bytes
+    session_id: bytes
+    opened_at: datetime
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'caller') and self.caller is not None:
+            result['caller'] = self.caller.to_dict()
+        if hasattr(self, 'instance_id') and self.instance_id is not None:
+            result['instance_id'] = self.instance_id
+        if hasattr(self, 'audience') and self.audience is not None:
+            result['audience'] = self.audience.to_dict()
+        if hasattr(self, 'challenge') and self.challenge is not None:
+            result['challenge'] = _csil_json_bytes_out(self.challenge)
+        if hasattr(self, 'session_id') and self.session_id is not None:
+            result['session_id'] = _csil_json_bytes_out(self.session_id)
+        if hasattr(self, 'opened_at') and self.opened_at is not None:
+            result['opened_at'] = _csil_json_timestamp_out(self.opened_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationSessionOpen':
+        """Create instance from dictionary."""
+        return cls(caller=(None if data.get('caller') is None else ApplicationRef.from_dict(data['caller'])), instance_id=data.get('instance_id'), audience=(None if data.get('audience') is None else ApplicationRef.from_dict(data['audience'])), challenge=(None if data.get('challenge') is None else _csil_json_bytes_in(data['challenge'])), session_id=(None if data.get('session_id') is None else _csil_json_bytes_in(data['session_id'])), opened_at=(None if data.get('opened_at') is None else _csil_json_timestamp_in(data['opened_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationSessionOpen':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedApplicationSessionOpen:
+    open: bytes
+    signature: ApplicationKeySignature
+    claims: List[ApplicationClaim]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'open') and self.open is not None:
+            result['open'] = _csil_json_bytes_out(self.open)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = self.signature.to_dict()
+        if hasattr(self, 'claims') and self.claims is not None:
+            result['claims'] = [item0.to_dict() for item0 in self.claims]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedApplicationSessionOpen':
+        """Create instance from dictionary."""
+        return cls(open=(None if data.get('open') is None else _csil_json_bytes_in(data['open'])), signature=(None if data.get('signature') is None else ApplicationKeySignature.from_dict(data['signature'])), claims=(None if data.get('claims') is None else [ApplicationClaim.from_dict(item0) for item0 in data['claims']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedApplicationSessionOpen':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationSessionAccepted:
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationSessionAccepted':
+        """Create instance from dictionary."""
+        return cls(expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationSessionAccepted':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ApplicationCall:
+    session_id: bytes
+    counter: int
+    request_digest: bytes
+    called_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'session_id') and self.session_id is not None:
+            result['session_id'] = _csil_json_bytes_out(self.session_id)
+        if hasattr(self, 'counter') and self.counter is not None:
+            result['counter'] = self.counter
+        if hasattr(self, 'request_digest') and self.request_digest is not None:
+            result['request_digest'] = _csil_json_bytes_out(self.request_digest)
+        if hasattr(self, 'called_at') and self.called_at is not None:
+            result['called_at'] = _csil_json_timestamp_out(self.called_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ApplicationCall':
+        """Create instance from dictionary."""
+        return cls(session_id=(None if data.get('session_id') is None else _csil_json_bytes_in(data['session_id'])), counter=data.get('counter'), request_digest=(None if data.get('request_digest') is None else _csil_json_bytes_in(data['request_digest'])), called_at=(None if data.get('called_at') is None else _csil_json_timestamp_in(data['called_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ApplicationCall':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedApplicationCall:
+    call: bytes
+    signature: ApplicationKeySignature
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'call') and self.call is not None:
+            result['call'] = _csil_json_bytes_out(self.call)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = self.signature.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedApplicationCall':
+        """Create instance from dictionary."""
+        return cls(call=(None if data.get('call') is None else _csil_json_bytes_in(data['call'])), signature=(None if data.get('signature') is None else ApplicationKeySignature.from_dict(data['signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedApplicationCall':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class CreateDeviceEnrollmentTokenRequest:
+    label: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'label') and self.label is not None:
+            result['label'] = self.label
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'CreateDeviceEnrollmentTokenRequest':
+        """Create instance from dictionary."""
+        return cls(label=data.get('label'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'CreateDeviceEnrollmentTokenRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class CreateDeviceEnrollmentTokenResponse:
+    token: str
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'token') and self.token is not None:
+            result['token'] = self.token
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'CreateDeviceEnrollmentTokenResponse':
+        """Create instance from dictionary."""
+        return cls(token=data.get('token'), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'CreateDeviceEnrollmentTokenResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceEnrollmentRequest:
+    subject_domain: str
+    algorithm: KeyAlgorithm
+    public_key: bytes
+    protection: DeviceKeyProtection
+    token_digest: bytes
+    requested_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_domain') and self.subject_domain is not None:
+            result['subject_domain'] = self.subject_domain
+        if hasattr(self, 'algorithm') and self.algorithm is not None:
+            result['algorithm'] = self.algorithm
+        if hasattr(self, 'public_key') and self.public_key is not None:
+            result['public_key'] = _csil_json_bytes_out(self.public_key)
+        if hasattr(self, 'protection') and self.protection is not None:
+            result['protection'] = self.protection
+        if hasattr(self, 'token_digest') and self.token_digest is not None:
+            result['token_digest'] = _csil_json_bytes_out(self.token_digest)
+        if hasattr(self, 'requested_at') and self.requested_at is not None:
+            result['requested_at'] = _csil_json_timestamp_out(self.requested_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceEnrollmentRequest':
+        """Create instance from dictionary."""
+        return cls(subject_domain=data.get('subject_domain'), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), public_key=(None if data.get('public_key') is None else _csil_json_bytes_in(data['public_key'])), protection=(None if data.get('protection') is None else DeviceKeyProtection(data['protection'])), token_digest=(None if data.get('token_digest') is None else _csil_json_bytes_in(data['token_digest'])), requested_at=(None if data.get('requested_at') is None else _csil_json_timestamp_in(data['requested_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceEnrollmentRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedDeviceEnrollmentRequest:
+    request: bytes
+    signature: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'request') and self.request is not None:
+            result['request'] = _csil_json_bytes_out(self.request)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = _csil_json_bytes_out(self.signature)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedDeviceEnrollmentRequest':
+        """Create instance from dictionary."""
+        return cls(request=(None if data.get('request') is None else _csil_json_bytes_in(data['request'])), signature=(None if data.get('signature') is None else _csil_json_bytes_in(data['signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedDeviceEnrollmentRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class EnrollDeviceRequest:
+    signed_request: SignedDeviceEnrollmentRequest
+    token: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'signed_request') and self.signed_request is not None:
+            result['signed_request'] = self.signed_request.to_dict()
+        if hasattr(self, 'token') and self.token is not None:
+            result['token'] = self.token
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'EnrollDeviceRequest':
+        """Create instance from dictionary."""
+        return cls(signed_request=(None if data.get('signed_request') is None else SignedDeviceEnrollmentRequest.from_dict(data['signed_request'])), token=data.get('token'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'EnrollDeviceRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceEnrollment:
+    subject_user_id: str
+    subject_domain: str
+    device_key_id: str
+    algorithm: KeyAlgorithm
+    public_key: bytes
+    protection: DeviceKeyProtection
+    evidence_verified: bool
+    enrolled_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'subject_domain') and self.subject_domain is not None:
+            result['subject_domain'] = self.subject_domain
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'algorithm') and self.algorithm is not None:
+            result['algorithm'] = self.algorithm
+        if hasattr(self, 'public_key') and self.public_key is not None:
+            result['public_key'] = _csil_json_bytes_out(self.public_key)
+        if hasattr(self, 'protection') and self.protection is not None:
+            result['protection'] = self.protection
+        if hasattr(self, 'evidence_verified') and self.evidence_verified is not None:
+            result['evidence_verified'] = self.evidence_verified
+        if hasattr(self, 'enrolled_at') and self.enrolled_at is not None:
+            result['enrolled_at'] = _csil_json_timestamp_out(self.enrolled_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceEnrollment':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), subject_domain=data.get('subject_domain'), device_key_id=data.get('device_key_id'), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), public_key=(None if data.get('public_key') is None else _csil_json_bytes_in(data['public_key'])), protection=(None if data.get('protection') is None else DeviceKeyProtection(data['protection'])), evidence_verified=data.get('evidence_verified'), enrolled_at=(None if data.get('enrolled_at') is None else _csil_json_timestamp_in(data['enrolled_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceEnrollment':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedDeviceEnrollment:
+    enrollment: bytes
+    signatures: List[ClaimSignature]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'enrollment') and self.enrollment is not None:
+            result['enrollment'] = _csil_json_bytes_out(self.enrollment)
+        if hasattr(self, 'signatures') and self.signatures is not None:
+            result['signatures'] = [item0.to_dict() for item0 in self.signatures]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedDeviceEnrollment':
+        """Create instance from dictionary."""
+        return cls(enrollment=(None if data.get('enrollment') is None else _csil_json_bytes_in(data['enrollment'])), signatures=(None if data.get('signatures') is None else [ClaimSignature.from_dict(item0) for item0 in data['signatures']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedDeviceEnrollment':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class EnrollDeviceResponse:
+    enrollment: SignedDeviceEnrollment
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'enrollment') and self.enrollment is not None:
+            result['enrollment'] = self.enrollment.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'EnrollDeviceResponse':
+        """Create instance from dictionary."""
+        return cls(enrollment=(None if data.get('enrollment') is None else SignedDeviceEnrollment.from_dict(data['enrollment'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'EnrollDeviceResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceProof:
+    subject_user_id: str
+    subject_domain: str
+    device_key_id: str
+    audience: str
+    challenge: bytes
+    issued_at: datetime
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'subject_domain') and self.subject_domain is not None:
+            result['subject_domain'] = self.subject_domain
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'audience') and self.audience is not None:
+            result['audience'] = self.audience
+        if hasattr(self, 'challenge') and self.challenge is not None:
+            result['challenge'] = _csil_json_bytes_out(self.challenge)
+        if hasattr(self, 'issued_at') and self.issued_at is not None:
+            result['issued_at'] = _csil_json_timestamp_out(self.issued_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceProof':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), subject_domain=data.get('subject_domain'), device_key_id=data.get('device_key_id'), audience=data.get('audience'), challenge=(None if data.get('challenge') is None else _csil_json_bytes_in(data['challenge'])), issued_at=(None if data.get('issued_at') is None else _csil_json_timestamp_in(data['issued_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceProof':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedDeviceProof:
+    proof: bytes
+    signature: bytes
+    enrollment: SignedDeviceEnrollment
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'proof') and self.proof is not None:
+            result['proof'] = _csil_json_bytes_out(self.proof)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = _csil_json_bytes_out(self.signature)
+        if hasattr(self, 'enrollment') and self.enrollment is not None:
+            result['enrollment'] = self.enrollment.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedDeviceProof':
+        """Create instance from dictionary."""
+        return cls(proof=(None if data.get('proof') is None else _csil_json_bytes_in(data['proof'])), signature=(None if data.get('signature') is None else _csil_json_bytes_in(data['signature'])), enrollment=(None if data.get('enrollment') is None else SignedDeviceEnrollment.from_dict(data['enrollment'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedDeviceProof':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceCreateEnrollmentTokenRequest:
+    proof: SignedDeviceProof
+    label: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'proof') and self.proof is not None:
+            result['proof'] = self.proof.to_dict()
+        if hasattr(self, 'label') and self.label is not None:
+            result['label'] = self.label
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceCreateEnrollmentTokenRequest':
+        """Create instance from dictionary."""
+        return cls(proof=(None if data.get('proof') is None else SignedDeviceProof.from_dict(data['proof'])), label=data.get('label'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceCreateEnrollmentTokenRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceAuthorizeRequest:
+    signed_request: str
+    proof: SignedDeviceProof
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'signed_request') and self.signed_request is not None:
+            result['signed_request'] = self.signed_request
+        if hasattr(self, 'proof') and self.proof is not None:
+            result['proof'] = self.proof.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceAuthorizeRequest':
+        """Create instance from dictionary."""
+        return cls(signed_request=data.get('signed_request'), proof=(None if data.get('proof') is None else SignedDeviceProof.from_dict(data['proof'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceAuthorizeRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceAuthorizeResponse:
+    redirect_url: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'redirect_url') and self.redirect_url is not None:
+            result['redirect_url'] = self.redirect_url
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceAuthorizeResponse':
+        """Create instance from dictionary."""
+        return cls(redirect_url=data.get('redirect_url'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceAuthorizeResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceUnenrollRequest:
+    proof: SignedDeviceProof
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'proof') and self.proof is not None:
+            result['proof'] = self.proof.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceUnenrollRequest':
+        """Create instance from dictionary."""
+        return cls(proof=(None if data.get('proof') is None else SignedDeviceProof.from_dict(data['proof'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceUnenrollRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceUnenrollResponse:
+    revoked_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'revoked_at') and self.revoked_at is not None:
+            result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceUnenrollResponse':
+        """Create instance from dictionary."""
+        return cls(revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceUnenrollResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class GetDeviceEnrollmentStatusRequest:
+    subject_user_id: str
+    device_key_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'GetDeviceEnrollmentStatusRequest':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), device_key_id=data.get('device_key_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'GetDeviceEnrollmentStatusRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceEnrollmentStatus:
+    subject_user_id: str
+    subject_domain: str
+    device_key_id: str
+    state: DeviceEnrollmentState
+    checked_at: datetime
+    revoked_at: Optional[datetime] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'subject_user_id') and self.subject_user_id is not None:
+            result['subject_user_id'] = self.subject_user_id
+        if hasattr(self, 'subject_domain') and self.subject_domain is not None:
+            result['subject_domain'] = self.subject_domain
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'state') and self.state is not None:
+            result['state'] = self.state
+        if hasattr(self, 'revoked_at') and self.revoked_at is not None:
+            result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        if hasattr(self, 'checked_at') and self.checked_at is not None:
+            result['checked_at'] = _csil_json_timestamp_out(self.checked_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceEnrollmentStatus':
+        """Create instance from dictionary."""
+        return cls(subject_user_id=data.get('subject_user_id'), subject_domain=data.get('subject_domain'), device_key_id=data.get('device_key_id'), state=(None if data.get('state') is None else DeviceEnrollmentState(data['state'])), revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])), checked_at=(None if data.get('checked_at') is None else _csil_json_timestamp_in(data['checked_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceEnrollmentStatus':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedDeviceEnrollmentStatus:
+    status: bytes
+    signatures: List[ClaimSignature]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'status') and self.status is not None:
+            result['status'] = _csil_json_bytes_out(self.status)
+        if hasattr(self, 'signatures') and self.signatures is not None:
+            result['signatures'] = [item0.to_dict() for item0 in self.signatures]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedDeviceEnrollmentStatus':
+        """Create instance from dictionary."""
+        return cls(status=(None if data.get('status') is None else _csil_json_bytes_in(data['status'])), signatures=(None if data.get('signatures') is None else [ClaimSignature.from_dict(item0) for item0 in data['signatures']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedDeviceEnrollmentStatus':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class DeviceSummary:
+    device_key_id: str
+    algorithm: KeyAlgorithm
+    protection: DeviceKeyProtection
+    evidence_verified: bool
+    enrolled_at: datetime
+    label: Optional[str] = None
+    last_used_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'label') and self.label is not None:
+            result['label'] = self.label
+        if hasattr(self, 'algorithm') and self.algorithm is not None:
+            result['algorithm'] = self.algorithm
+        if hasattr(self, 'protection') and self.protection is not None:
+            result['protection'] = self.protection
+        if hasattr(self, 'evidence_verified') and self.evidence_verified is not None:
+            result['evidence_verified'] = self.evidence_verified
+        if hasattr(self, 'enrolled_at') and self.enrolled_at is not None:
+            result['enrolled_at'] = _csil_json_timestamp_out(self.enrolled_at)
+        if hasattr(self, 'last_used_at') and self.last_used_at is not None:
+            result['last_used_at'] = _csil_json_timestamp_out(self.last_used_at)
+        if hasattr(self, 'revoked_at') and self.revoked_at is not None:
+            result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'DeviceSummary':
+        """Create instance from dictionary."""
+        return cls(device_key_id=data.get('device_key_id'), label=data.get('label'), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), protection=(None if data.get('protection') is None else DeviceKeyProtection(data['protection'])), evidence_verified=data.get('evidence_verified'), enrolled_at=(None if data.get('enrolled_at') is None else _csil_json_timestamp_in(data['enrolled_at'])), last_used_at=(None if data.get('last_used_at') is None else _csil_json_timestamp_in(data['last_used_at'])), revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'DeviceSummary':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListDevicesResponse:
+    devices: List[DeviceSummary]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'devices') and self.devices is not None:
+            result['devices'] = [item0.to_dict() for item0 in self.devices]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListDevicesResponse':
+        """Create instance from dictionary."""
+        return cls(devices=(None if data.get('devices') is None else [DeviceSummary.from_dict(item0) for item0 in data['devices']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListDevicesResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeDeviceRequest:
+    device_key_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeDeviceRequest':
+        """Create instance from dictionary."""
+        return cls(device_key_id=data.get('device_key_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeDeviceRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeDeviceResponse:
+    revoked_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'revoked_at') and self.revoked_at is not None:
+            result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeDeviceResponse':
+        """Create instance from dictionary."""
+        return cls(revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeDeviceResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListUserDevicesRequest:
+    user_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'user_id') and self.user_id is not None:
+            result['user_id'] = self.user_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListUserDevicesRequest':
+        """Create instance from dictionary."""
+        return cls(user_id=data.get('user_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListUserDevicesRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeUserDeviceRequest:
+    user_id: str
+    device_key_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'user_id') and self.user_id is not None:
+            result['user_id'] = self.user_id
+        if hasattr(self, 'device_key_id') and self.device_key_id is not None:
+            result['device_key_id'] = self.device_key_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeUserDeviceRequest':
+        """Create instance from dictionary."""
+        return cls(user_id=data.get('user_id'), device_key_id=data.get('device_key_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeUserDeviceRequest':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
 

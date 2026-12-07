@@ -20,13 +20,16 @@ docs/trust-change-control.md
 
 # Files that carry the trust-critical marker.
 crates/liblinkkeys/src/act_as.rs
+crates/liblinkkeys/src/application_claims.rs
 crates/liblinkkeys/src/application_keys.rs
+crates/liblinkkeys/src/application_session.rs
 crates/liblinkkeys/src/assertions.rs
 crates/liblinkkeys/src/auth_request.rs
 crates/liblinkkeys/src/claim_policy.rs
 crates/liblinkkeys/src/claims.rs
 crates/liblinkkeys/src/consent.rs
 crates/liblinkkeys/src/crypto.rs
+crates/liblinkkeys/src/device.rs
 crates/liblinkkeys/src/dns.rs
 crates/liblinkkeys/src/domain_claims.rs
 crates/liblinkkeys/src/legacy_signatures.rs
@@ -38,7 +41,9 @@ crates/liblinkkeys/src/timestamp.rs
 crates/liblinkkeys/src/userinfo.rs
 crates/linkkeys-rpc-client/src/tls.rs
 crates/linkkeys/src/dns.rs
+crates/linkkeys/src/services/application_claims.rs
 crates/linkkeys/src/services/attestation.rs
+crates/linkkeys/src/services/device.rs
 crates/linkkeys/src/services/domain_keys.rs
 crates/linkkeys/src/services/pins.rs
 crates/linkkeys/src/services/pubkey_cache.rs

@@ -57,16 +57,17 @@ var errClaimBadTimestamp = errors.New("claim has a timestamp that cannot be sign
 // revocation nor expiry is retroactive (invariant I-7).
 func claimKeyValidAt(key api.DomainPublicKey, at time.Time) error {
 	if key.RevokedAt != nil && !at.Before(*key.RevokedAt) {
-		return fmt.Errorf("signing key has been revoked: %s", key.KeyId)
+		return &ClaimSignatureError{Kind: ClaimSigKeyRevoked, Subject: key.KeyId}
 	}
 	if !at.Before(key.ExpiresAt) {
-		return fmt.Errorf("signing key has expired: %s", key.KeyId)
+		return &ClaimSignatureError{Kind: ClaimSigKeyExpired, Subject: key.KeyId}
 	}
 	return nil
 }
 
 // verifyOneClaimSignature mirrors `liblinkkeys::claims::verify_one_signature`
-// for a stored attestation (attested_at given).
+// for a stored attestation (attested_at given). Each error is a
+// *ClaimSignatureError.
 func verifyOneClaimSignature(sig api.ClaimSignature, payload []byte, keys []api.DomainPublicKey, attestedAt time.Time) error {
 	var key *api.DomainPublicKey
 	for i := range keys {
@@ -76,19 +77,19 @@ func verifyOneClaimSignature(sig api.ClaimSignature, payload []byte, keys []api.
 		}
 	}
 	if key == nil {
-		return fmt.Errorf("signing key not found: %s", sig.SignedByKeyId)
+		return &ClaimSignatureError{Kind: ClaimSigKeyNotFound, Subject: sig.SignedByKeyId}
 	}
 	if key.KeyUsage != KeyUsageSign {
-		return errors.New("claim signature verification failed")
+		return &ClaimSignatureError{Kind: ClaimSigInvalid}
 	}
 	if err := claimKeyValidAt(*key, attestedAt); err != nil {
 		return err
 	}
 	if key.Algorithm != algorithmEd25519 {
-		return fmt.Errorf("unsupported signing algorithm: %s", enumLabel(key.Algorithm))
+		return &ClaimSignatureError{Kind: ClaimSigUnsupportedAlgorithm, Subject: enumLabel(key.Algorithm)}
 	}
 	if resolveAndVerify(key.Algorithm, payload, sig.Signature, key.PublicKey) != nil {
-		return errors.New("claim signature verification failed")
+		return &ClaimSignatureError{Kind: ClaimSigInvalid}
 	}
 	return nil
 }

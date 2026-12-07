@@ -116,13 +116,12 @@ by a certificate authority.
 
 ## The login flow, wire-level
 
-Everything below is TCP CSIL-RPC (`csil/linkkeys.csil`'s `Rp` service),
-**never HTTP** — the old `POST /v1alpha/*.json` routes were removed when
-S2S moved to TCP, and the generic HTTP RPC carrier that remains cannot
-complete this flow: `verify-assertion` and `userinfo-fetch` need the
-onward server-to-server context (to the *issuing* IDP) that only the TCP
-carrier has. `docs/DEPLOYING-RP.md`'s "Web App Integration" section
-documents this accurately; `demoappsite/src/main.rs` is the Rust reference
+Everything below is TCP CSIL-RPC (`csil/linkkeys.csil`'s `Rp` service).
+The old `POST /v1alpha/*.json` routes were removed when S2S moved to TCP.
+The HTTPS carrier `POST /csil/v1/rpc` also completes this flow now. It gives
+`verify-assertion` and `userinfo-fetch` the same onward server-to-server
+context (to the *issuing* IDP) as TCP. `docs/DEPLOYING-RP.md`'s "Web App
+Integration" section describes both carriers; `demoappsite/src/main.rs` is the Rust reference
 integration this document mirrors.
 
 ```

@@ -151,10 +151,10 @@ reproduced in the app code below.
 
 ## The flow
 
-Regular login is TCP CSIL-RPC end to end. **The `/v1alpha/*.json` HTTP
-routes are DEPRECATED** — `docs/DEPLOYING-RP.md` still lists them for
-compatibility, but new integrations should not use them; see "A note on the
-deprecated HTTP routes" at the end of this document.
+This example uses TCP CSIL-RPC end to end. The server removed the old
+`/v1alpha/*.json` HTTP routes. An application that can use only HTTPS sends
+the same `Rp` calls to `POST /csil/v1/rpc`; see "A note on HTTPS" at the end
+of this document.
 
 1. Your app calls `Rp/sign-request` on its own RP server —
    `{callback_url, nonce, ?requested_claims}` → `{signed_request}`. Envelope
@@ -386,7 +386,7 @@ import java.io.OutputStream
  *    that carries the API key -- this is how TCP requests authenticate
  *    (`crates/linkkeys/src/tcp/mod.rs`'s `authenticate_tcp_request` reads
  *    `envelope.auth` directly as the raw API key, no `Bearer ` prefix; that
- *    prefix is an HTTP-only convention, see the deprecated-HTTP note).
+ *    prefix is not used, see the note on HTTPS).
  *
  * The one piece that is NOT public -- `rpc.StreamFraming`'s 4-byte
  * big-endian length-prefix framing, and `RpcClient.call`'s orchestration of
@@ -618,9 +618,8 @@ private class LoginHandler(
  * GET /auth/callback?encrypted_token=<...>
  *
  * Where the browser lands after the user approves (or denies) the login at
- * their identity domain. The `/v1alpha` JSON HTTP routes that could do this
- * instead are DEPRECATED (see example.md) -- this uses the TCP CSIL-RPC
- * `Rp` service throughout, same as `/login` above.
+ * their identity domain. This uses the TCP CSIL-RPC `Rp` service
+ * throughout, same as `/login` above.
  */
 private class CallbackHandler(
     private val client: RegularRpClient,
@@ -764,15 +763,11 @@ a domain name and can publish DNS TXT records for it, use regular/DNS-pinned
 mode (this document). Local-RP mode exists specifically for the case where
 that's not true.
 
-## A note on the deprecated HTTP routes
+## A note on HTTPS
 
-`docs/DEPLOYING-RP.md` documents three `POST /v1alpha/*.json` routes
-(`sign-request.json`, `decrypt-token.json`, `verify-assertion.json`) as an
-alternative to the TCP `Rp` service, authenticated with an HTTP
-`Authorization: Bearer <api-key>` header instead of the CSIL-RPC envelope's
-`auth` field. **These are deprecated** — kept for existing integrations, not
-recommended for new ones (see this repo's TCP-first migration: S2S traffic
-moved to TCP CSIL-RPC, with HTTP S2S routes kept-but-deprecated; only
-browsers are expected to keep using HTTPS). This document's `RegularRpClient`
-uses the TCP path throughout for that reason; there is no Kotlin/Java example
-of the HTTP path here on purpose.
+The server removed the `POST /v1alpha/*.json` routes. The same `Rp`
+operations are also on `POST /csil/v1/rpc`, the CSIL-RPC route over HTTPS.
+That route uses the same envelope, with the API key in the `auth` field. A
+browser cookie does not satisfy `Rp`. The RP server makes the server-to-server
+calls over TCP. See "An application that can use only HTTPS" in
+`docs/DEPLOYING-RP.md`. This example uses the TCP path only.

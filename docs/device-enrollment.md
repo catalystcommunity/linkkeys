@@ -1,0 +1,491 @@
+# Device enrollment and sign-in without a browser
+
+A device can sign in to LinkKeys with no browser. The device makes a key pair
+and enrolls the public key for one account at the home domain of the account.
+After enrollment, the device signs short device proofs. The home domain
+accepts a device proof as a sign-in.
+
+Use this for a command-line tool, a server, or another device that has no
+browser.
+
+This guide is for people who use devices, for operators, and for application
+developers. The design is in
+[Device enrollment and attestation](device-enrollment-and-attestation.md).
+This guide describes the first part of that design that is built. See
+"Limits of this version".
+
+## Words
+
+| Word | Meaning |
+| --- | --- |
+| Device | A program on a computer that holds one device key for one account. |
+| Device key | An Ed25519 key pair. The private key stays on the device. |
+| `device_key_id` | The fingerprint of the public key. The home domain assigns no other ID. |
+| Enrollment token | A one-time secret text. An authenticated party makes it. The new device uses it to enroll. |
+| Enrollment record | A `DeviceEnrollment` that the home domain signs one time. It has no expiry. |
+| Device proof | A `DeviceProof` that the device key signs. It binds one request and has a short life. |
+
+## Who can use devices
+
+Only a human account can enroll and use a device. The account must be active
+and not purged. An administrator account and an application account cannot
+use devices.
+
+## Enroll the first device
+
+1. Get an enrollment token. Use one of these:
+   - The account page in the web UI.
+   - `Account/create-device-enrollment-token` with an API key of the account,
+     for example `linkkeys account create-device-token`.
+2. Give the token to the new device. Use a safe path. See "Security notes".
+3. On the device, enroll with the token. See "The device command".
+
+The token is shown one time. It expires after
+`DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` (default 10 minutes). It works one time.
+You can give a label when you make the token, for example "build server". The
+label is at most 64 characters. Only the account sees it. The home domain
+copies it to the enrollment.
+
+An account can have at most 5 tokens that are not used and not expired. A
+sixth request gets status 429. Use a token, or wait until one expires.
+
+### What enrollment does
+
+The device:
+
+1. Makes a new Ed25519 key pair for this account.
+2. Makes a `DeviceEnrollmentRequest`: the home domain name, the algorithm, the
+   public key, the key protection, the SHA-256 of the token text, and the
+   current time.
+3. Signs `CBOR([tag, request_bytes])` with the new key. The tag is
+   `linkkeys-device-enrollment-request-v1alpha`. This proves that the device
+   holds the private key.
+4. Sends the signed request and the token to `Device/enroll`.
+
+The home domain:
+
+1. Finds the token by its SHA-256. The token must be unused and not expired.
+2. Checks that the account can use devices.
+3. Checks the request: the algorithm is `ed25519`, the public key is well
+   formed, the signature verifies, the domain is this domain, the token digest
+   matches, and the request time is within `DEVICE_CLOCK_SKEW_SECONDS`.
+4. Signs the enrollment record with its signing keys under
+   `linkkeys-device-enrollment-v1alpha`.
+5. In one transaction, marks the token used and stores the enrollment.
+6. Sends the signed record to the device. The device keeps it.
+
+A wrong token, an expired token, and a used token get the same answer (403).
+A device key that is already enrolled gets 409, and the token stays unused.
+Make a new key to enroll again.
+
+## Enroll another device from an enrolled device
+
+An enrolled device can make an enrollment token for a new device of the same
+account. It calls `Device/create-enrollment-token` with a device proof. The
+same token rules apply. The token records which device made it.
+
+## Sign in at an application from a command-line tool
+
+An application can let its command-line tool sign in with an enrolled device.
+The application needs a backend that uses a LinkKeys RP server, as for a
+browser sign-in. See [Deploy a relying party](DEPLOYING-RP.md).
+
+1. The command-line tool asks the application backend to start a sign-in.
+2. The backend calls `Rp/sign-request` on its RP server, as for a browser
+   sign-in. It sends the `signed_request` text to the tool.
+3. The tool makes a device proof for the `authorize` operation. The challenge
+   body is the UTF-8 bytes of `signed_request`.
+4. The tool calls `Device/authorize` at the home domain of the user, with
+   `signed_request` and the proof.
+5. The home domain sends `redirect_url`. This is the callback URL of the
+   application with `encrypted_token`, the same URL that a browser sign-in
+   ends with.
+6. The tool sends `redirect_url` to the backend.
+7. The backend handles the URL exactly as a browser callback:
+   `Rp/decrypt-token`, `Rp/verify-assertion`, and `Rp/userinfo-fetch` when it
+   needs claims.
+
+The tool does not open the URL. It gives the URL to the backend.
+
+### What `Device/authorize` checks
+
+The home domain does these steps in this sequence:
+
+1. It checks the device proof (see "Device proofs"). This is local work. Thus
+   a caller without an enrolled device cannot make the home domain fetch the
+   keys of an application.
+2. It checks the signed request of the application, as for a browser sign-in.
+   This can fetch the keys of the domain of the application.
+3. It reads the device and the account again. They must still be valid.
+4. It applies the app access policies of the domain.
+5. It checks the authentication requirement. A device sign-in is one factor
+   (`device`).
+6. It decides which claims to release. There is no consent page.
+7. It makes the assertion and encrypts it for the application.
+8. It records the sign-in as an authentication of the account and sets
+   `last_used_at` of the enrollment.
+
+### No consent page
+
+`Device/authorize` never shows a consent page. It releases claims only when a
+saved approval of the account already covers the request. The rules are the
+rules of a browser sign-in with no consent step:
+
+- The account approved this application before, in a browser.
+- The request asks for no claim type that the account did not see for this
+  application.
+- The saved approval covers each required claim, and each required claim has a
+  value.
+- The domain release policy forces no new claim.
+- The request is not a claims update.
+
+When these rules fail, the home domain refuses with 403 and this text: "This
+application asks for information that you did not approve for it yet. Sign in
+to this application one time in a browser, then try the device again."
+
+This path never stores a claim value and never adds a claim to an approval.
+
+A request that asks for no claims needs no saved approval.
+
+### One factor only
+
+A device sign-in is one factor. When the application asks for two or more
+factors (`authentication_requirements`), the home domain refuses with 403 and
+tells the user to sign in in a browser.
+
+## Device proofs
+
+A device proof is a `DeviceProof` that the device key signs under
+`linkkeys-device-proof-v1alpha`:
+
+| Field | Value |
+| --- | --- |
+| `subject_user_id`, `subject_domain` | The account of the enrollment. |
+| `device_key_id` | The device key. |
+| `audience` | The domain that verifies the proof. For the `Device` operations, the home domain name. |
+| `challenge` | SHA-256 of the deterministic CBOR array `["Device", op, body]`. `body` is a byte string. |
+| `issued_at`, `expires_at` | A short window. The default life is 120 seconds. |
+
+The proof carries the signed enrollment record.
+
+| Operation | `op` | `body` |
+| --- | --- | --- |
+| `Device/create-enrollment-token` | `create-enrollment-token` | The UTF-8 bytes of the label, or empty. |
+| `Device/authorize` | `authorize` | The UTF-8 bytes of `signed_request`. |
+| `Device/unenroll` | `unenroll` | Empty. |
+
+The home domain accepts a proof only when all of these are true:
+
+- The enrollment record verifies against the signing keys of the home domain.
+  A key counts when it was valid at `enrolled_at`. Thus a domain key rotation
+  does not stop an enrolled device.
+- The subject and `device_key_id` of the proof are the ones of the record.
+- The device key signed the proof.
+- The audience is this domain, and the challenge is the challenge of this
+  operation and body.
+- `issued_at` is not later than now plus `DEVICE_CLOCK_SKEW_SECONDS`.
+- `expires_at` is after `issued_at`, and the life is not more than
+  `DEVICE_PROOF_MAX_LIFETIME_SECONDS`.
+- The proof has not expired.
+- The enrollment is in the enrollment table now, for the same account and the
+  same public key, and it is not revoked.
+- The account can use devices.
+- The proof was not used before. The home domain records each proof until it
+  expires.
+
+Make a new proof for each request.
+
+## Revocation
+
+A revoked enrollment never becomes valid again. To use the device again, make
+a new key and enroll it as a new device.
+
+| Who | How |
+| --- | --- |
+| The account | The account page, or `Account/revoke-device`. |
+| An administrator | `Admin/revoke-user-device`. It needs the `admin` relation. |
+| The device | `Device/unenroll`, with a device proof. A thief with the device can only remove trust, so this is safe. |
+| A purge | A purge revokes each enrollment of the account, deletes its tokens, and removes the device labels. |
+
+Revocation is permanent. A second revocation returns the first `revoked_at`.
+After revocation, the home domain refuses each proof of the device.
+
+Revocation also deletes each unused enrollment token that the device made.
+Thus a person who copied the device key cannot make tokens before the
+revocation and enroll a new device after it. A token that the account made in
+a browser or with an API key stays usable.
+
+To see the devices of an account, use the account page or
+`Account/list-devices`. An administrator with the `manage_users` relation
+uses `Admin/list-user-devices`. The list shows the label, the algorithm, the
+stated protection, `evidence_verified`, `enrolled_at`, `last_used_at`, and
+`revoked_at`.
+
+## Status lookup
+
+`Device/get-enrollment-status` tells whether the home domain still enrolls a
+device. It is anonymous and rate limited. The caller must know the account
+UUID and the `device_key_id`. It is a lookup, not a search.
+
+The answer is a `SignedDeviceEnrollmentStatus`, signed under
+`linkkeys-device-enrollment-status-v1alpha`:
+
+| `state` | Meaning |
+| --- | --- |
+| `enrolled` | The device is enrolled for the account, and the account can use devices. |
+| `revoked` | The enrollment was revoked. `revoked_at` is present. |
+| `unknown` | Any other case: an unknown device, a device of a different account, an account that does not exist, or an account that cannot use devices now. |
+
+`checked_at` is the time of the answer. The caller decides how old an answer
+it accepts.
+
+## Key storage and the passphrase
+
+The `linkkeys-device` crate keeps the enrollments of one OS user in one
+directory, the store. The store is in `$LINKKEYS_DEVICE_DIR`. When that
+variable is not set, the store is in the configuration directory of the OS
+user:
+
+| OS | Default store |
+| --- | --- |
+| Linux and other Unix | `$XDG_CONFIG_HOME/linkkeys/devices`, else `~/.config/linkkeys/devices` |
+| macOS | `~/Library/Application Support/linkkeys/devices` |
+| Windows | `%APPDATA%\linkkeys\devices` |
+
+Each enrollment is one subdirectory, `<domain>_<account id>`:
+
+| File | Contents |
+| --- | --- |
+| `enrollment.cbor` | The signed enrollment record, as the home domain sent it. |
+| `device.key` | The private key. |
+| `device.txt` | The public data as text, for people. The store does not read it. |
+| `label.txt` | Optional. A private label. It never goes to the home domain. |
+
+On Unix, directories have mode 0700 and files have mode 0600 from the time
+that they are made. The store refuses a directory or a file that other users
+can read or change. On other platforms, the store does not check permissions.
+
+The store writes a new enrollment to a staging directory, then renames it.
+Thus an enrollment is on disk completely or not at all.
+
+The key file is one of these:
+
+- Encrypted with a passphrase. The key comes from the passphrase with
+  Argon2id. The file is encrypted with AES-256-GCM. The domain keys use the
+  same function. This is the default.
+- Not encrypted. Use this only for a machine with no person at it, for
+  example CI. Anyone who can read the file as the OS user can sign in as the
+  account.
+
+The key protection of each enrollment is `software`. The device states it;
+the home domain does not check it.
+
+## Security notes
+
+- **The token is a secret.** A person who has the token can enroll a device
+  for the account until the token expires or is used. Move it from the
+  authenticated party to the new device. Never move it in the other
+  direction. Do not put it in logs, chat, or a shell history. The home domain
+  stores only its SHA-256.
+- **Why a token and not a user code.** The token goes from a party that
+  already signed in to the new device. A remote attacker cannot start this
+  flow. A user code flow starts on the new device, so an attacker can start it
+  and send the code to a victim.
+- **A copied software key looks like the same device.** The key is in a file.
+  A person who copies the file and the passphrase can sign as the device. The
+  home domain cannot see the difference. Revoke the device if the file can be
+  copied.
+- **The protection value is a statement by the device.** This version checks
+  no evidence. `evidence_verified` is always false.
+- **A proof shows origin. It is not a permission.** A device proof shows that
+  the request came from the device. The authority for a sign-in is the
+  assertion of the home domain, and the application decides what the user can
+  do.
+
+## Limits of this version
+
+Built:
+
+- Ed25519 software device keys.
+- Enrollment with a one-time token.
+- Device proofs, `Device/authorize`, the status lookup, unenroll, list, and
+  revoke.
+- Purge handling.
+
+Not built:
+
+- P-256 keys and hardware key stores. The server accepts only `ed25519`.
+- Evidence checks (TPM). `evidence_verified` is always false.
+- The device agent process.
+- The device ID in identity assertions. An application cannot see that a
+  device made the sign-in.
+- A check of a device proof by a relying party.
+- Request signing for high-value actions.
+- Application-key coupling and cascade revocation.
+- Act-as device binding.
+- WebAuthn.
+
+## Operations
+
+`Device` operations are available on the TCP carrier and on
+`POST /csil/v1/rpc` of a server that is not headless. No `Device` operation
+takes an API key. Each `Device` operation passes the public-read rate limit.
+
+| Operation | Authentication |
+| --- | --- |
+| `Account/create-device-enrollment-token` | Browser session or API key of the account |
+| `Account/list-devices` | Browser session or API key of the account |
+| `Account/revoke-device` | Browser session or API key of the account |
+| `Admin/list-user-devices` | Browser session or API key, with the `manage_users` relation |
+| `Admin/revoke-user-device` | Browser session or API key, with the `admin` relation |
+| `Device/enroll` | The enrollment token and the signature of the new key |
+| `Device/create-enrollment-token` | A device proof |
+| `Device/authorize` | A device proof |
+| `Device/unenroll` | A device proof |
+| `Device/get-enrollment-status` | None. Rate limited. |
+
+## Configuration
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | How long an enrollment token stays usable. |
+| `DEVICE_CLOCK_SKEW_SECONDS` | `300` | The permitted clock difference for the enrollment request time and the proof issue time. |
+| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | The longest device proof life that the home domain accepts. |
+
+The server refuses to start when a value is not a whole number, when a value
+is less than 0, or when the token life or the proof life is less than 1. The
+largest token life is `86400`. The largest proof life and the largest clock
+difference are `3600`.
+
+The tables `device_enrollment_tokens` and `device_enrollments` hold the data.
+The automatic migrations make them. The portable backup includes the
+enrollments. It does not include the tokens, because a restore must not bring
+back a one-time secret.
+
+## The device command
+
+The `linkkeys` binary has a `device` command. It uses the
+`linkkeys-device` crate.
+
+### Connection
+
+The command talks to the home domain over TCP CSIL-RPC:
+
+- The server address is `--server host:port`. Without it, the command uses
+  the `tcp=` endpoint of the `_linkkeys_apis` DNS record of the domain. Without
+  that record, it uses `<domain>:` and the default TCP port.
+- TLS is pinned to the key fingerprints in the `_linkkeys` DNS record of the
+  domain. `LINKKEYS_FINGERPRINTS` (a comma-separated list) replaces the DNS
+  lookup.
+- The command gets the domain keys with `DomainKeys/get-domain-keys` on the
+  same connection. It keeps only the keys that match the pinned fingerprints.
+  It refuses a server that answers for a different domain. `enroll` and
+  `status` use these keys to verify the domain signature.
+
+### Subcommands
+
+| Command | What it does |
+| --- | --- |
+| `linkkeys device enroll --domain <domain> [--label <text>] [--no-passphrase]` | Makes a new device key and enrolls it with a token. |
+| `linkkeys device list` | Lists the enrollments in the store. It does not use the network. |
+| `linkkeys device token --domain <domain> [--label <text>]` | Makes an enrollment token for a new device of the same account. |
+| `linkkeys device authorize --domain <domain> [--signed-request-file <path>]` | Signs in at an application. See below. |
+| `linkkeys device status --domain <domain>` | Shows the state that the home domain reports. |
+| `linkkeys device unenroll --domain <domain>` | Ends the enrollment at the home domain, then deletes the local files. |
+| `linkkeys device remove --domain <domain>` | Deletes the local files only. The enrollment stays valid at the home domain. |
+
+Each command except `list` and `remove` takes `--server`. Each command that
+uses one enrollment takes `--account <account id>`. You must give it only when
+the store has more than one enrollment for the domain. Without it, the command
+lists the account IDs and stops with exit code 2.
+
+### Secrets
+
+The command does not take a token or a passphrase as an argument, because
+other users can see arguments in process lists and in shell history.
+
+- `enroll` reads the token from `LINKKEYS_DEVICE_TOKEN`. When that variable
+  is not set, it reads stdin when stdin is not a terminal. Else it asks at the
+  terminal.
+- The passphrase comes from `LINKKEYS_DEVICE_PASSPHRASE`. Else the command
+  asks at the terminal, with no echo. `enroll` asks two times.
+- `token`, `authorize`, and `unenroll` need the passphrase when the key is
+  encrypted. `list`, `status`, and `remove` do not.
+- `enroll --no-passphrase` writes a key file that is not encrypted. The
+  command shows a warning.
+
+`token` writes only the token to stdout and the expiry to stderr. Thus you can
+send the token through a pipe.
+
+### Example: enroll a device
+
+On a computer where you are signed in, make a token with the account page,
+or with the account API key:
+
+```sh
+LINKKEYS_API_KEY=... linkkeys account create-device-token --label "build server" \
+  --server idp.example.com:4987 > token.txt
+```
+
+Move the token to the device on a safe path. On the device:
+
+```sh
+linkkeys device enroll --domain example.com < token.txt
+rm token.txt
+```
+
+The command writes `Enrolled: domain=... account=... device_key_id=...`.
+
+### Example: sign in at an application
+
+The tool of the application gets `signed_request` from its backend, then:
+
+```sh
+printf '%s' "$SIGNED_REQUEST" | linkkeys device authorize --domain example.com
+```
+
+The command writes `redirect_url` to stdout. The tool sends it to the
+backend.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command succeeded. |
+| 1 | An error. The message is on stderr. |
+| 2 | The store has more than one enrollment for the domain. Give `--account`. |
+| 3 | `authorize` only: the home domain needs one browser sign-in at this application first. See "No consent page". |
+
+The command detects exit code 3 from a 403 answer that contains the text "in
+a browser". A change of the server message can break this detection.
+
+### Account commands
+
+An account with an API key can also manage its devices over TCP, with
+`LINKKEYS_API_KEY`:
+
+```sh
+linkkeys account create-device-token [--label <text>]
+linkkeys account list-devices
+linkkeys account revoke-device <device key id>
+```
+
+There is no command for the administrator operations `Admin/list-user-devices`
+and `Admin/revoke-user-device`. Use the web UI.
+
+### Enroll the same account two times
+
+The store keeps one enrollment for each domain and account. When you enroll
+again for an account that the store has, the home domain enrolls the new key
+first. The command then sees that the store has the account. It ends the new
+enrollment at the home domain and stops with an error. To enroll again, use
+`unenroll` or `remove` first.
+
+## Web UI
+
+| Page | What you can do |
+| --- | --- |
+| Account page (`/app/account`), "Devices" | List your devices, make an enrollment token, and revoke a device. The page shows the token one time. |
+| Administrator account page (`/app/admin/users/<id>`), "Devices" | List the devices of a human account and revoke one. |
+
+There is no rename. Revocation is permanent.

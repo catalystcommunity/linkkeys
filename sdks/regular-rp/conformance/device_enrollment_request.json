@@ -1,0 +1,168 @@
+{
+  "cases": [
+    {
+      "description": "The new device key signs its own enrollment request.",
+      "expected_device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": true,
+      "name": "valid_request",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    }
+  ],
+  "device_key": {
+    "fingerprint": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+    "name": "device",
+    "private_key_hex": "6161616161616161616161616161616161616161616161616161616161616161",
+    "public_key_hex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+    "seed_hex": "6161616161616161616161616161616161616161616161616161616161616161"
+  },
+  "negative_cases": [
+    {
+      "description": "A valid request verified by a different home domain.",
+      "expected_domain": "other-conformance.example",
+      "expected_valid": false,
+      "name": "wrong_domain",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The token does not hash to token_digest.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "wrong_token",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "another-token"
+    },
+    {
+      "description": "now is more than skew_seconds after requested_at.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "stale_requested_at",
+      "now": "2026-12-01T12:05:01+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "now is more than skew_seconds before requested_at.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "future_requested_at",
+      "now": "2026-12-01T11:54:59+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The request names x25519. Only ed25519 device keys are accepted.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "unsupported_algorithm",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d026a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "c693d55283a460ad4cf13ceca80deccd7858ed2c185bc33387f63fff7a2ccd090121eedbd882e7175ac79cbb90af93c53946a042ea9e3dc136cb27e9c2bd1c0b"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The public key is 31 bytes.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "malformed_public_key_length",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b6579581f000000000000000000000000000000000000000000000000000000000000006c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "40abb2acc0b2d469649689b72b011c2c592c93b131d20f75983f73bb0c7260ce07663787be66bf5f456ce10c48272723928f203dafd77544b330999cd9739e0b"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The public key is the Ed25519 identity point, which has small order.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "malformed_public_key_small_order",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b6579582001000000000000000000000000000000000000000000000000000000000000006c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "d9af7882c4b8daeeed36cecf8b5be85318c0ae89e030fe27412a55ca45515cad8113636a1b0ba274aef12828e0ec289681a27d6613ebb8268e4b6bbe5f5a0706"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The request names the device key, but another key signed it.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "possession_signature_by_other_key",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "774b651fc6593590d9bf9117c0618e259b2a161d78132da89380fa37c8720b81fcffb9d1dee4d97d72516eb9e92f34d98f718332b5619347c734c29f5ec7e00c"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "The device key signed the same bytes under the device proof tag.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "signed_under_proof_tag",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "22eabdf41d56ce5013847367ab8ab220a1aaa588c4afb6079ca3ca81f0f328bc5a14102149e82e909b9122c24a57bb0bc4c6f6aac0b230a7da1c22137f6abd0b"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "description": "protection changed to hardware after signing; original signature kept.",
+      "expected_domain": "device-conformance.example",
+      "expected_valid": false,
+      "name": "tampered_request",
+      "now": "2026-12-01T12:00:02+00:00",
+      "signed": {
+        "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e016a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+        "signature_hex": "189384a45d231c432ec04ff9b462e10ff8eaabd4d0840b2de84b7a7985fba3860e63dd40c3a261ad74a83efbc26a0d8bd6351c6841552c7c86ce70da9bf5f003"
+      },
+      "skew_seconds": 300,
+      "token": "conformance-enrollment-token"
+    }
+  ],
+  "note": "DeviceEnrollmentRequest: the new device key signs CBOR([tag, request_bytes]) to prove possession. request_bytes is the exact deterministic CBOR encoding. token_digest is SHA-256 of the token text and is compared in constant time. requested_at must be within skew_seconds of now in both directions. Only ed25519 device keys are accepted now. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
+  "other_device_key": {
+    "fingerprint": "2d3bb9ef976d407955e4188df05c25f511cd1fe3c85fe70fc221c4d8f8e66261",
+    "name": "other_device",
+    "private_key_hex": "6262626262626262626262626262626262626262626262626262626262626262",
+    "public_key_hex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+    "seed_hex": "6262626262626262626262626262626262626262626262626262626262626262"
+  },
+  "request_cbor_hex": "a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+  "signature_input_cbor_hex": "82782a6c696e6b6b6579732d6465766963652d656e726f6c6c6d656e742d726571756573742d7631616c70686158c2a669616c676f726974686d016a70726f74656374696f6e036a7075626c69635f6b65795820af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d6c7265717565737465645f6174c074323032362d31322d30315431323a30303a30305a6c746f6b656e5f64696765737458206372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c76e7375626a6563745f646f6d61696e781a6465766963652d636f6e666f726d616e63652e6578616d706c65",
+  "tag": "linkkeys-device-enrollment-request-v1alpha"
+}

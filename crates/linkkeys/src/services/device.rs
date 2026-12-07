@@ -1,0 +1,711 @@
+// LINKKEYS-TRUST-CRITICAL: a change to this file needs a trust approval. See docs/trust-change-control.md.
+//! Device enrollment and device sign-in: the server half.
+//!
+//! The pure rules (encoding, signatures, proof checks) are in
+//! [`liblinkkeys::device`]. This module adds what needs a database, a clock,
+//! configuration, or the signing keys of this domain:
+//!
+//! - one-time enrollment tokens (only the SHA-256 is stored);
+//! - enrollment, which signs one `DeviceEnrollment` record;
+//! - device-proof authentication ([`authenticate_device`]), which also checks
+//!   the LIVE enrollment table and refuses a replayed proof;
+//! - the signed enrollment status, and list and revoke for the account and
+//!   for administrators.
+//!
+//! Only human, non-admin, active, non-purged accounts can enroll or use a
+//! device. A device proof shows where a request came from. It is not a
+//! permission. The browser-less sign-in at an application is in
+//! `web::device_login`.
+
+use liblinkkeys::claims::{ClaimSigner, DomainKeySet};
+use liblinkkeys::device::{self as dev, DeviceError};
+use liblinkkeys::generated::services::ServiceError;
+use liblinkkeys::generated::types::{
+    CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, DeviceEnrollmentState,
+    DeviceEnrollmentStatus, DeviceKeyProtection, DeviceSummary, DeviceUnenrollResponse,
+    EnrollDeviceRequest, EnrollDeviceResponse, GetDeviceEnrollmentStatusRequest, KeyAlgorithm,
+    ListDevicesResponse, ListUserDevicesRequest, RevokeDeviceResponse, RevokeUserDeviceRequest,
+    SignedDeviceEnrollmentStatus, SignedDeviceProof,
+};
+use std::sync::LazyLock;
+use time::{Duration, OffsetDateTime};
+
+use crate::conversions::get_domain_name;
+use crate::db::devices::{DeviceEnrollmentRecord, EnrollmentOutcome, NewDeviceEnrollment};
+use crate::db::models::User;
+use crate::db::DbPool;
+
+// ---------------------------------------------------------------------------
+// Operation names
+// ---------------------------------------------------------------------------
+
+/// `Device` operations that a device proof authenticates. Each name goes into
+/// the proof challenge, so a proof for one operation does not work for
+/// another.
+pub const OP_CREATE_ENROLLMENT_TOKEN: &str = "create-enrollment-token";
+pub const OP_AUTHORIZE: &str = "authorize";
+pub const OP_UNENROLL: &str = "unenroll";
+
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+
+/// The most unused, unexpired enrollment tokens one account can hold. A token
+/// is a bearer secret, so few must be live at a time. An account that needs
+/// more waits for one to expire or uses one.
+pub const MAX_UNUSED_TOKENS_PER_ACCOUNT: i64 = 5;
+
+/// The longest label, in characters.
+pub const MAX_LABEL_CHARS: usize = 64;
+
+/// Longest identifier that the anonymous status lookup accepts, in bytes.
+const MAX_LOOKUP_ID_BYTES: usize = 256;
+
+/// Longest token text that `enroll` accepts, in bytes. A real token is 43.
+const MAX_TOKEN_BYTES: usize = 256;
+
+/// Operator settings for device enrollment.
+#[derive(Debug, Clone)]
+pub struct DeviceConfig {
+    /// Life of an enrollment token (`DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS`).
+    pub token_ttl_seconds: i64,
+    /// Permitted clock skew for request times (`DEVICE_CLOCK_SKEW_SECONDS`).
+    pub clock_skew_seconds: i64,
+    /// Longest device proof life (`DEVICE_PROOF_MAX_LIFETIME_SECONDS`).
+    pub proof_max_lifetime_seconds: i64,
+}
+
+const DEFAULT_TOKEN_TTL_SECONDS: i64 = 600;
+const DEFAULT_CLOCK_SKEW_SECONDS: i64 = 300;
+
+impl Default for DeviceConfig {
+    fn default() -> Self {
+        Self {
+            token_ttl_seconds: DEFAULT_TOKEN_TTL_SECONDS,
+            clock_skew_seconds: DEFAULT_CLOCK_SKEW_SECONDS,
+            proof_max_lifetime_seconds: dev::DEFAULT_PROOF_LIFETIME_SECONDS,
+        }
+    }
+}
+
+impl DeviceConfig {
+    fn from_env() -> Result<Self, String> {
+        use crate::config::nonneg_i64_env;
+        let config = Self {
+            token_ttl_seconds: nonneg_i64_env(
+                "DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS",
+                DEFAULT_TOKEN_TTL_SECONDS,
+            )?,
+            clock_skew_seconds: nonneg_i64_env(
+                "DEVICE_CLOCK_SKEW_SECONDS",
+                DEFAULT_CLOCK_SKEW_SECONDS,
+            )?,
+            proof_max_lifetime_seconds: nonneg_i64_env(
+                "DEVICE_PROOF_MAX_LIFETIME_SECONDS",
+                dev::DEFAULT_PROOF_LIFETIME_SECONDS,
+            )?,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Refuse a value that makes the feature unusable.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.token_ttl_seconds < 1 {
+            return Err("DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS must be 1 or more".to_string());
+        }
+        if self.token_ttl_seconds > 86_400 {
+            return Err("DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS must be 86400 or less".to_string());
+        }
+        if self.proof_max_lifetime_seconds < 1 {
+            return Err("DEVICE_PROOF_MAX_LIFETIME_SECONDS must be 1 or more".to_string());
+        }
+        if self.proof_max_lifetime_seconds > 3_600 {
+            return Err("DEVICE_PROOF_MAX_LIFETIME_SECONDS must be 3600 or less".to_string());
+        }
+        if self.clock_skew_seconds > 3_600 {
+            return Err("DEVICE_CLOCK_SKEW_SECONDS must be 3600 or less".to_string());
+        }
+        Ok(())
+    }
+}
+
+static CONFIG: LazyLock<DeviceConfig> = LazyLock::new(|| {
+    DeviceConfig::from_env().unwrap_or_else(|e| {
+        log::error!("device enrollment configuration is invalid ({e}); using the defaults");
+        DeviceConfig::default()
+    })
+});
+
+pub fn config() -> &'static DeviceConfig {
+    &CONFIG
+}
+
+/// Startup check. A server can call it to refuse a bad configuration.
+pub fn validate_configuration() -> Result<(), String> {
+    DeviceConfig::from_env().map(|_| ())
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+fn error(code: i32, message: impl Into<String>) -> ServiceError {
+    ServiceError {
+        code,
+        message: message.into(),
+    }
+}
+
+fn bad_request(message: impl Into<String>) -> ServiceError {
+    error(400, message)
+}
+
+fn forbidden(message: impl Into<String>) -> ServiceError {
+    error(403, message)
+}
+
+/// Log the cause, answer with a flat message.
+fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
+    log::error!("device enrollment: {context}: {cause}");
+    error(500, "internal error")
+}
+
+/// One answer for a token that is wrong, expired, or used.
+fn token_refused() -> ServiceError {
+    forbidden("The enrollment token is not valid. Make a new token and try again.")
+}
+
+/// One answer for a device that is not enrolled for the account now.
+fn device_refused() -> ServiceError {
+    forbidden("This device is not enrolled for this account.")
+}
+
+fn account_refused() -> ServiceError {
+    forbidden(
+        "This account cannot use devices. Only active personal accounts can enroll and use a \
+         device; administrator and application accounts cannot.",
+    )
+}
+
+/// The text of a `DeviceError` is safe to return: it never holds key
+/// material, tokens, or signatures.
+fn proof_refused(e: DeviceError) -> ServiceError {
+    match e {
+        DeviceError::Decode(_) => bad_request(format!("The device proof is not valid: {e}")),
+        _ => forbidden(format!("The device proof is refused: {e}")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Account rules
+// ---------------------------------------------------------------------------
+
+/// True when `user` can enroll and use a device: a human account that is
+/// active, not purged, and not an administrator account.
+pub fn account_can_use_devices(user: &User) -> bool {
+    user.is_active
+        && user.purged_at.is_none()
+        && !user.is_admin_account
+        && user.kind == "human"
+        && user.application_id.is_none()
+}
+
+fn load_eligible_account(pool: &DbPool, user_id: &str) -> Result<User, ServiceError> {
+    let user = pool.find_user_by_id(user_id).map_err(|e| match e {
+        diesel::result::Error::NotFound => account_refused(),
+        other => internal("reading the account", other),
+    })?;
+    if !account_can_use_devices(&user) {
+        return Err(account_refused());
+    }
+    Ok(user)
+}
+
+/// Clean a label: remove control and bidirectional characters and the white
+/// space at the ends. An empty result is no label.
+fn clean_label(label: Option<&str>) -> Result<Option<String>, ServiceError> {
+    let Some(raw) = label else {
+        return Ok(None);
+    };
+    let cleaned = liblinkkeys::display_text::strip_unsafe(raw);
+    if cleaned.is_empty() {
+        return Ok(None);
+    }
+    if liblinkkeys::display_text::char_len(&cleaned) > MAX_LABEL_CHARS {
+        return Err(bad_request(format!(
+            "A device label has at most {MAX_LABEL_CHARS} characters."
+        )));
+    }
+    Ok(Some(cleaned))
+}
+
+// ---------------------------------------------------------------------------
+// Domain keys
+// ---------------------------------------------------------------------------
+
+/// Every signing key this domain has had, with its revocation and expiry
+/// times. The library accepts a signature only from a key that was valid at
+/// the signed time. An enrollment record has no expiry, so it must still
+/// verify after the key that signed it is rotated out. A record made with a
+/// key after that key was revoked does not verify, and each proof is also
+/// checked against the live enrollment row.
+fn own_domain_keys(pool: &DbPool) -> Result<DomainKeySet, ServiceError> {
+    let keys = pool
+        .list_all_domain_keys()
+        .map_err(|e| internal("reading the domain keys", e))?;
+    Ok(DomainKeySet {
+        domain: get_domain_name(),
+        keys: keys.iter().map(Into::into).collect(),
+    })
+}
+
+/// Sign with the warm active signing keys of this domain.
+fn sign_as_domain<T>(
+    pool: &DbPool,
+    what: &str,
+    f: impl FnOnce(&[ClaimSigner<'_>]) -> Result<T, DeviceError>,
+) -> Result<T, ServiceError> {
+    let domain = get_domain_name();
+    crate::services::warm_signer::with_active_signers(pool, |signers| {
+        let claim_signers: Vec<ClaimSigner<'_>> = signers
+            .iter()
+            .map(|s| ClaimSigner {
+                domain: &domain,
+                key_id: s.key_id,
+                algorithm: s.algorithm,
+                private_key_bytes: s.private_key,
+            })
+            .collect();
+        if claim_signers.is_empty() {
+            return Err(DeviceError::Encode("no active signing key".to_string()));
+        }
+        f(&claim_signers)
+    })
+    .map_err(|e| internal(what, e))?
+    .map_err(|e| internal(what, e))
+}
+
+// ---------------------------------------------------------------------------
+// Enrollment tokens
+// ---------------------------------------------------------------------------
+
+fn issue_token(
+    pool: &DbPool,
+    user: &User,
+    label: Option<&str>,
+    created_by_device_key_id: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError> {
+    if !account_can_use_devices(user) {
+        return Err(account_refused());
+    }
+    let label = clean_label(label)?;
+    // Remove expired tokens first, so they do not count and do not stay.
+    if let Err(e) = pool.delete_expired_device_enrollment_tokens(now) {
+        log::warn!("device enrollment: could not remove expired tokens: {e}");
+    }
+    let token = crate::services::verification::new_token();
+    let digest = dev::token_digest(&token);
+    let expires_at = now + Duration::seconds(config().token_ttl_seconds);
+    let stored = pool
+        .insert_device_enrollment_token(
+            &user.id,
+            &digest,
+            label.as_deref(),
+            created_by_device_key_id,
+            now,
+            expires_at,
+            MAX_UNUSED_TOKENS_PER_ACCOUNT,
+        )
+        .map_err(|e| internal("storing the enrollment token", e))?;
+    let Some(stored) = stored else {
+        return Err(error(
+            429,
+            format!(
+                "This account already has {MAX_UNUSED_TOKENS_PER_ACCOUNT} unused enrollment \
+                 tokens. Use one or wait until one expires."
+            ),
+        ));
+    };
+    Ok(CreateDeviceEnrollmentTokenResponse {
+        token,
+        expires_at: stored.expires_at,
+    })
+}
+
+/// `Account/create-device-enrollment-token`. `user` is the authenticated
+/// caller.
+pub fn create_enrollment_token(
+    pool: &DbPool,
+    user: &User,
+    request: CreateDeviceEnrollmentTokenRequest,
+    now: OffsetDateTime,
+) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError> {
+    // The caller may be stale; read the account again.
+    let fresh = load_eligible_account(pool, &user.id)?;
+    issue_token(pool, &fresh, request.label.as_deref(), None, now)
+}
+
+/// `Device/create-enrollment-token`. The device made the token, and the token
+/// records it.
+pub fn device_create_enrollment_token(
+    pool: &DbPool,
+    auth: &DeviceAuth,
+    label: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError> {
+    issue_token(
+        pool,
+        &auth.user,
+        label,
+        Some(&auth.enrollment.device_key_id),
+        now,
+    )
+}
+
+/// The challenge body of `Device/create-enrollment-token`: the UTF-8 bytes of
+/// the label, or empty.
+pub fn create_enrollment_token_challenge_body(label: Option<&str>) -> &[u8] {
+    label.map(str::as_bytes).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Enrollment
+// ---------------------------------------------------------------------------
+
+/// `Device/enroll`. The token and the possession signature of the new key are
+/// the authentication.
+pub fn enroll(
+    pool: &DbPool,
+    request: EnrollDeviceRequest,
+    now: OffsetDateTime,
+) -> Result<EnrollDeviceResponse, ServiceError> {
+    if request.token.is_empty() || request.token.len() > MAX_TOKEN_BYTES {
+        return Err(token_refused());
+    }
+    let token = pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&request.token))
+        .map_err(|e| internal("reading the enrollment token", e))?
+        .filter(|t| t.used_at.is_none() && t.expires_at > now)
+        .ok_or_else(token_refused)?;
+    let user = load_eligible_account(pool, &token.user_id)?;
+
+    let domain = get_domain_name();
+    let verified = dev::verify_enrollment_request(
+        &request.signed_request,
+        &domain,
+        &request.token,
+        now,
+        config().clock_skew_seconds,
+    )
+    .map_err(|e| match e {
+        DeviceError::TokenMismatch => {
+            bad_request("The enrollment request is for a different token.")
+        }
+        other => bad_request(format!("The enrollment request is not valid: {other}")),
+    })?;
+
+    // The record is signed, so whole seconds.
+    let enrolled_at = liblinkkeys::timestamp::whole_seconds(now);
+    let signed = sign_as_domain(pool, "signing the device enrollment", |signers| {
+        dev::sign_device_enrollment(&verified, &user.id, &domain, enrolled_at, signers)
+    })?;
+    let bytes = liblinkkeys::generated::encode_signed_device_enrollment(&signed)
+        .map_err(|e| internal("encoding the device enrollment", e))?;
+
+    let outcome = pool
+        .complete_device_enrollment(
+            &token.id,
+            now,
+            &NewDeviceEnrollment {
+                device_key_id: verified.device_key_id(),
+                algorithm: verified.algorithm().as_str(),
+                public_key: verified.public_key(),
+                protection: verified.protection().as_str(),
+                evidence_verified: false,
+                signed_enrollment: &bytes,
+                enrolled_at,
+            },
+        )
+        .map_err(|e| internal("storing the device enrollment", e))?;
+    match outcome {
+        EnrollmentOutcome::Enrolled(_) => Ok(EnrollDeviceResponse { enrollment: signed }),
+        EnrollmentOutcome::TokenUnusable => Err(token_refused()),
+        EnrollmentOutcome::DuplicateDevice => Err(error(
+            409,
+            "This device key is already enrolled. Make a new device key to enroll again.",
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Device-proof authentication
+// ---------------------------------------------------------------------------
+
+/// A device sign-in that passed [`authenticate_device`]. Only that function
+/// makes one, so an operation that takes it cannot run without a checked
+/// proof.
+#[derive(Debug, Clone)]
+pub struct DeviceAuth {
+    user: User,
+    enrollment: DeviceEnrollmentRecord,
+    authenticated_at: OffsetDateTime,
+}
+
+impl DeviceAuth {
+    /// The account, read when the proof was checked.
+    pub fn user(&self) -> &User {
+        &self.user
+    }
+    /// The live enrollment row, read when the proof was checked.
+    pub fn enrollment(&self) -> &DeviceEnrollmentRecord {
+        &self.enrollment
+    }
+    pub fn device_key_id(&self) -> &str {
+        &self.enrollment.device_key_id
+    }
+    pub fn authenticated_at(&self) -> OffsetDateTime {
+        self.authenticated_at
+    }
+}
+
+/// Prefix of the replay key in `used_nonces`. Login nonces use `login:`.
+const PROOF_NONCE_PREFIX: &str = "device-proof:";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Authenticate a `Device` operation by its device proof.
+///
+/// Checks, in order: the proof verifies against the keys of this domain for
+/// this audience and for the challenge of `op` and `body`; the enrollment
+/// row for the device exists now, belongs to the subject of the proof, has
+/// the same public key, and is not revoked; the account can use devices; and
+/// the proof was not used before. Then it records the proof until it expires
+/// and sets `last_used_at`.
+pub fn authenticate_device(
+    pool: &DbPool,
+    proof: &SignedDeviceProof,
+    op: &str,
+    body: &[u8],
+    now: OffsetDateTime,
+) -> Result<DeviceAuth, ServiceError> {
+    let cfg = config();
+    let keys = own_domain_keys(pool)?;
+    let challenge = dev::device_operation_challenge(op, body);
+    let verified = dev::verify_device_proof(
+        proof,
+        &keys,
+        &keys.domain,
+        &challenge,
+        now,
+        cfg.clock_skew_seconds,
+        cfg.proof_max_lifetime_seconds,
+    )
+    .map_err(proof_refused)?;
+
+    // A proof does not show that the device is enrolled now. The table does.
+    let enrollment = pool
+        .find_device_enrollment(verified.device_key_id())
+        .map_err(|e| internal("reading the device enrollment", e))?
+        .filter(|row| {
+            row.user_id == verified.subject_user_id()
+                && row.public_key == verified.public_key()
+                && row.revoked_at.is_none()
+        })
+        .ok_or_else(device_refused)?;
+    let user = load_eligible_account(pool, &enrollment.user_id)?;
+
+    let ttl = (verified.expires_at() - now).max(Duration::seconds(1));
+    let first_use = pool
+        .record_nonce(
+            &format!("{PROOF_NONCE_PREFIX}{}", hex(&verified.proof_digest())),
+            std::time::Duration::try_from(ttl).unwrap_or(std::time::Duration::from_secs(1)),
+        )
+        .map_err(|e| internal("recording the device proof", e))?;
+    if !first_use {
+        return Err(forbidden(
+            "This device proof was already used. Make a new proof for each request.",
+        ));
+    }
+
+    if let Err(e) = pool.touch_device_enrollment(&enrollment.id, now) {
+        log::warn!("device enrollment: could not set last_used_at: {e}");
+    }
+    Ok(DeviceAuth {
+        user,
+        enrollment,
+        authenticated_at: now,
+    })
+}
+
+/// True when the device of `auth` is still enrolled and the account can
+/// still use it. For a step that waits on the network after
+/// [`authenticate_device`].
+pub fn still_valid(pool: &DbPool, auth: &DeviceAuth) -> Result<User, ServiceError> {
+    let row = pool
+        .find_device_enrollment(&auth.enrollment.device_key_id)
+        .map_err(|e| internal("reading the device enrollment", e))?
+        .filter(|row| row.id == auth.enrollment.id && row.revoked_at.is_none())
+        .ok_or_else(device_refused)?;
+    load_eligible_account(pool, &row.user_id)
+}
+
+/// `Device/unenroll`. The device ends its own enrollment, for good.
+pub fn unenroll(
+    pool: &DbPool,
+    auth: &DeviceAuth,
+    now: OffsetDateTime,
+) -> Result<DeviceUnenrollResponse, ServiceError> {
+    let revoked_at = revoke(pool, &auth.user.id, &auth.enrollment.device_key_id, now)?;
+    Ok(DeviceUnenrollResponse { revoked_at })
+}
+
+// ---------------------------------------------------------------------------
+// Enrollment status
+// ---------------------------------------------------------------------------
+
+/// `Device/get-enrollment-status`. Anonymous. The answer is `unknown` for a
+/// device that is not enrolled, a device of another account, an account
+/// that does not exist, and an account that cannot use devices now. So the
+/// answer tells nothing more than "this pair is enrolled" or "this pair was
+/// revoked".
+pub fn get_enrollment_status(
+    pool: &DbPool,
+    request: GetDeviceEnrollmentStatusRequest,
+    now: OffsetDateTime,
+) -> Result<SignedDeviceEnrollmentStatus, ServiceError> {
+    if request.subject_user_id.len() > MAX_LOOKUP_ID_BYTES
+        || request.device_key_id.len() > MAX_LOOKUP_ID_BYTES
+    {
+        return Err(bad_request(format!(
+            "subject_user_id and device_key_id have at most {MAX_LOOKUP_ID_BYTES} bytes"
+        )));
+    }
+    let row = pool
+        .find_device_enrollment(&request.device_key_id)
+        .map_err(|e| internal("reading the device enrollment", e))?
+        .filter(|row| row.user_id == request.subject_user_id);
+    let account_ok = match &row {
+        Some(row) => match pool.find_user_by_id(&row.user_id) {
+            Ok(user) => account_can_use_devices(&user),
+            Err(diesel::result::Error::NotFound) => false,
+            Err(e) => return Err(internal("reading the account", e)),
+        },
+        None => false,
+    };
+    let (state, revoked_at) = match row {
+        Some(row) if row.revoked_at.is_some() => (DeviceEnrollmentState::Revoked, row.revoked_at),
+        Some(_) if account_ok => (DeviceEnrollmentState::Enrolled, None),
+        _ => (DeviceEnrollmentState::Unknown, None),
+    };
+    let status = DeviceEnrollmentStatus {
+        subject_user_id: request.subject_user_id,
+        subject_domain: get_domain_name(),
+        device_key_id: request.device_key_id,
+        state,
+        revoked_at,
+        // Signed, so whole seconds.
+        checked_at: liblinkkeys::timestamp::whole_seconds(now),
+    };
+    sign_as_domain(pool, "signing the enrollment status", |signers| {
+        dev::sign_enrollment_status(&status, signers)
+    })
+}
+
+// ---------------------------------------------------------------------------
+// List and revoke
+// ---------------------------------------------------------------------------
+
+fn summary(row: &DeviceEnrollmentRecord) -> DeviceSummary {
+    DeviceSummary {
+        device_key_id: row.device_key_id.clone(),
+        label: row.label.clone(),
+        algorithm: crate::conversions::stored_label(
+            "device key algorithm",
+            &row.algorithm,
+            KeyAlgorithm::from_label,
+            KeyAlgorithm::Ed25519,
+        ),
+        protection: crate::conversions::stored_label(
+            "device key protection",
+            &row.protection,
+            DeviceKeyProtection::from_label,
+            DeviceKeyProtection::Software,
+        ),
+        evidence_verified: row.evidence_verified,
+        enrolled_at: row.enrolled_at,
+        last_used_at: row.last_used_at,
+        revoked_at: row.revoked_at,
+    }
+}
+
+fn list_for(pool: &DbPool, user_id: &str) -> Result<ListDevicesResponse, ServiceError> {
+    let rows = pool
+        .list_device_enrollments_for_user(user_id)
+        .map_err(|e| internal("listing devices", e))?;
+    Ok(ListDevicesResponse {
+        devices: rows.iter().map(summary).collect(),
+    })
+}
+
+/// Permanent and idempotent: a second call returns the first `revoked_at`.
+fn revoke(
+    pool: &DbPool,
+    user_id: &str,
+    device_key_id: &str,
+    now: OffsetDateTime,
+) -> Result<OffsetDateTime, ServiceError> {
+    if device_key_id.is_empty() || device_key_id.len() > MAX_LOOKUP_ID_BYTES {
+        return Err(bad_request("device_key_id is not valid"));
+    }
+    pool.revoke_device_enrollment(user_id, device_key_id, now)
+        .map_err(|e| internal("revoking the device", e))?
+        .ok_or_else(|| error(404, "No such device for this account."))
+}
+
+/// `Account/list-devices`: the devices of the caller.
+pub fn list_devices(pool: &DbPool, user: &User) -> Result<ListDevicesResponse, ServiceError> {
+    list_for(pool, &user.id)
+}
+
+/// `Account/revoke-device`: only a device of the caller.
+pub fn revoke_device(
+    pool: &DbPool,
+    user: &User,
+    device_key_id: &str,
+    now: OffsetDateTime,
+) -> Result<RevokeDeviceResponse, ServiceError> {
+    let revoked_at = revoke(pool, &user.id, device_key_id, now)?;
+    Ok(RevokeDeviceResponse { revoked_at })
+}
+
+fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
+    match pool.find_user_by_id(user_id) {
+        Ok(_) => Ok(()),
+        Err(diesel::result::Error::NotFound) => Err(error(404, "No such user.")),
+        Err(e) => Err(internal("reading the account", e)),
+    }
+}
+
+/// `Admin/list-user-devices`. The dispatcher checks the permission.
+pub fn admin_list_user_devices(
+    pool: &DbPool,
+    request: ListUserDevicesRequest,
+) -> Result<ListDevicesResponse, ServiceError> {
+    require_user(pool, &request.user_id)?;
+    list_for(pool, &request.user_id)
+}
+
+/// `Admin/revoke-user-device`. The dispatcher checks the permission.
+pub fn admin_revoke_user_device(
+    pool: &DbPool,
+    request: RevokeUserDeviceRequest,
+    now: OffsetDateTime,
+) -> Result<RevokeDeviceResponse, ServiceError> {
+    require_user(pool, &request.user_id)?;
+    let revoked_at = revoke(pool, &request.user_id, &request.device_key_id, now)?;
+    Ok(RevokeDeviceResponse { revoked_at })
+}

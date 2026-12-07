@@ -937,6 +937,104 @@ static inline bool csil_IssuedClaimOutcome_from_number(int64_t number, IssuedCla
     }
 }
 
+/* ApplicationClaimSetter is an enumeration. */
+typedef enum ApplicationClaimSetter {
+    APPLICATION_CLAIM_SETTER_ADMINISTRATOR,
+    APPLICATION_CLAIM_SETTER_ACCOUNT_OWNER,
+} ApplicationClaimSetter;
+
+static inline const char *csil_ApplicationClaimSetter_label(ApplicationClaimSetter value) {
+    switch (value) {
+    case APPLICATION_CLAIM_SETTER_ADMINISTRATOR: return "administrator";
+    case APPLICATION_CLAIM_SETTER_ACCOUNT_OWNER: return "account_owner";
+    default: return (const char *)0;
+    }
+}
+
+static inline bool csil_ApplicationClaimSetter_to_number(ApplicationClaimSetter value, int64_t *out) {
+    switch (value) {
+    case APPLICATION_CLAIM_SETTER_ADMINISTRATOR: *out = 1; return true;
+    case APPLICATION_CLAIM_SETTER_ACCOUNT_OWNER: *out = 2; return true;
+    default: return false;
+    }
+}
+
+static inline bool csil_ApplicationClaimSetter_from_number(int64_t number, ApplicationClaimSetter *out) {
+    switch (number) {
+    case 1: *out = APPLICATION_CLAIM_SETTER_ADMINISTRATOR; return true;
+    case 2: *out = APPLICATION_CLAIM_SETTER_ACCOUNT_OWNER; return true;
+    default: return false;
+    }
+}
+
+/* DeviceKeyProtection is an enumeration. */
+typedef enum DeviceKeyProtection {
+    DEVICE_KEY_PROTECTION_HARDWARE,
+    DEVICE_KEY_PROTECTION_OS_KEYSTORE,
+    DEVICE_KEY_PROTECTION_SOFTWARE,
+} DeviceKeyProtection;
+
+static inline const char *csil_DeviceKeyProtection_label(DeviceKeyProtection value) {
+    switch (value) {
+    case DEVICE_KEY_PROTECTION_HARDWARE: return "hardware";
+    case DEVICE_KEY_PROTECTION_OS_KEYSTORE: return "os_keystore";
+    case DEVICE_KEY_PROTECTION_SOFTWARE: return "software";
+    default: return (const char *)0;
+    }
+}
+
+static inline bool csil_DeviceKeyProtection_to_number(DeviceKeyProtection value, int64_t *out) {
+    switch (value) {
+    case DEVICE_KEY_PROTECTION_HARDWARE: *out = 1; return true;
+    case DEVICE_KEY_PROTECTION_OS_KEYSTORE: *out = 2; return true;
+    case DEVICE_KEY_PROTECTION_SOFTWARE: *out = 3; return true;
+    default: return false;
+    }
+}
+
+static inline bool csil_DeviceKeyProtection_from_number(int64_t number, DeviceKeyProtection *out) {
+    switch (number) {
+    case 1: *out = DEVICE_KEY_PROTECTION_HARDWARE; return true;
+    case 2: *out = DEVICE_KEY_PROTECTION_OS_KEYSTORE; return true;
+    case 3: *out = DEVICE_KEY_PROTECTION_SOFTWARE; return true;
+    default: return false;
+    }
+}
+
+/* DeviceEnrollmentState is an enumeration. */
+typedef enum DeviceEnrollmentState {
+    DEVICE_ENROLLMENT_STATE_ENROLLED,
+    DEVICE_ENROLLMENT_STATE_REVOKED,
+    DEVICE_ENROLLMENT_STATE_UNKNOWN,
+} DeviceEnrollmentState;
+
+static inline const char *csil_DeviceEnrollmentState_label(DeviceEnrollmentState value) {
+    switch (value) {
+    case DEVICE_ENROLLMENT_STATE_ENROLLED: return "enrolled";
+    case DEVICE_ENROLLMENT_STATE_REVOKED: return "revoked";
+    case DEVICE_ENROLLMENT_STATE_UNKNOWN: return "unknown";
+    default: return (const char *)0;
+    }
+}
+
+static inline bool csil_DeviceEnrollmentState_to_number(DeviceEnrollmentState value, int64_t *out) {
+    switch (value) {
+    case DEVICE_ENROLLMENT_STATE_ENROLLED: *out = 1; return true;
+    case DEVICE_ENROLLMENT_STATE_REVOKED: *out = 2; return true;
+    case DEVICE_ENROLLMENT_STATE_UNKNOWN: *out = 3; return true;
+    default: return false;
+    }
+}
+
+static inline bool csil_DeviceEnrollmentState_from_number(int64_t number, DeviceEnrollmentState *out) {
+    switch (number) {
+    case 1: *out = DEVICE_ENROLLMENT_STATE_ENROLLED; return true;
+    case 2: *out = DEVICE_ENROLLMENT_STATE_REVOKED; return true;
+    case 3: *out = DEVICE_ENROLLMENT_STATE_UNKNOWN; return true;
+    default: return false;
+    }
+}
+
 /* VerifyingParty is an enumeration. */
 typedef enum VerifyingParty {
     VERIFYING_PARTY_HOME_DOMAIN,
@@ -1412,6 +1510,57 @@ typedef struct ActAsGrantSummary ActAsGrantSummary;
 typedef struct ListActAsGrantsResponse ListActAsGrantsResponse;
 typedef struct RevokeActAsGrantRequest RevokeActAsGrantRequest;
 typedef struct RevokeActAsGrantResponse RevokeActAsGrantResponse;
+typedef struct ApplicationClaim ApplicationClaim;
+typedef struct ApplicationClaimRequest ApplicationClaimRequest;
+typedef struct ApplicationClaimTypePolicy ApplicationClaimTypePolicy;
+typedef struct ListApplicationClaimTypesResponse ListApplicationClaimTypesResponse;
+typedef struct SetApplicationClaimTypeRequest SetApplicationClaimTypeRequest;
+typedef struct SetApplicationClaimTypeResponse SetApplicationClaimTypeResponse;
+typedef struct RemoveApplicationClaimTypeRequest RemoveApplicationClaimTypeRequest;
+typedef struct RemoveApplicationClaimTypeResponse RemoveApplicationClaimTypeResponse;
+typedef struct ListApplicationClaimsRequest ListApplicationClaimsRequest;
+typedef struct ListApplicationClaimsResponse ListApplicationClaimsResponse;
+typedef struct SetApplicationClaimRequest SetApplicationClaimRequest;
+typedef struct SetApplicationClaimResponse SetApplicationClaimResponse;
+typedef struct RemoveApplicationClaimRequest RemoveApplicationClaimRequest;
+typedef struct RemoveApplicationClaimResponse RemoveApplicationClaimResponse;
+typedef struct ListMyApplicationClaimsRequest ListMyApplicationClaimsRequest;
+typedef struct SetMyApplicationClaimRequest SetMyApplicationClaimRequest;
+typedef struct RemoveMyApplicationClaimRequest RemoveMyApplicationClaimRequest;
+typedef struct ApplicationClaimsRequest ApplicationClaimsRequest;
+typedef struct SignedApplicationClaimsRequest SignedApplicationClaimsRequest;
+typedef struct ApplicationClaimsResponse ApplicationClaimsResponse;
+typedef struct RpVerifyApplicationClaimsRequest RpVerifyApplicationClaimsRequest;
+typedef struct ApplicationSessionChallenge ApplicationSessionChallenge;
+typedef struct ApplicationSessionOpen ApplicationSessionOpen;
+typedef struct SignedApplicationSessionOpen SignedApplicationSessionOpen;
+typedef struct ApplicationSessionAccepted ApplicationSessionAccepted;
+typedef struct ApplicationCall ApplicationCall;
+typedef struct SignedApplicationCall SignedApplicationCall;
+typedef struct CreateDeviceEnrollmentTokenRequest CreateDeviceEnrollmentTokenRequest;
+typedef struct CreateDeviceEnrollmentTokenResponse CreateDeviceEnrollmentTokenResponse;
+typedef struct DeviceEnrollmentRequest DeviceEnrollmentRequest;
+typedef struct SignedDeviceEnrollmentRequest SignedDeviceEnrollmentRequest;
+typedef struct EnrollDeviceRequest EnrollDeviceRequest;
+typedef struct DeviceEnrollment DeviceEnrollment;
+typedef struct SignedDeviceEnrollment SignedDeviceEnrollment;
+typedef struct EnrollDeviceResponse EnrollDeviceResponse;
+typedef struct DeviceProof DeviceProof;
+typedef struct SignedDeviceProof SignedDeviceProof;
+typedef struct DeviceCreateEnrollmentTokenRequest DeviceCreateEnrollmentTokenRequest;
+typedef struct DeviceAuthorizeRequest DeviceAuthorizeRequest;
+typedef struct DeviceAuthorizeResponse DeviceAuthorizeResponse;
+typedef struct DeviceUnenrollRequest DeviceUnenrollRequest;
+typedef struct DeviceUnenrollResponse DeviceUnenrollResponse;
+typedef struct GetDeviceEnrollmentStatusRequest GetDeviceEnrollmentStatusRequest;
+typedef struct DeviceEnrollmentStatus DeviceEnrollmentStatus;
+typedef struct SignedDeviceEnrollmentStatus SignedDeviceEnrollmentStatus;
+typedef struct DeviceSummary DeviceSummary;
+typedef struct ListDevicesResponse ListDevicesResponse;
+typedef struct RevokeDeviceRequest RevokeDeviceRequest;
+typedef struct RevokeDeviceResponse RevokeDeviceResponse;
+typedef struct ListUserDevicesRequest ListUserDevicesRequest;
+typedef struct RevokeUserDeviceRequest RevokeUserDeviceRequest;
 typedef struct PreviewReleasePolicyRequest PreviewReleasePolicyRequest;
 typedef struct PreviewReleaseRow PreviewReleaseRow;
 typedef struct PreviewReleasePolicyResponse PreviewReleasePolicyResponse;
@@ -3757,6 +3906,359 @@ typedef struct RevokeActAsGrantRequest {
 typedef struct RevokeActAsGrantResponse {
     CsilTimestamp revoked_at;
 } RevokeActAsGrantResponse;
+
+/* ApplicationClaim is a structured data type. */
+typedef struct ApplicationClaim {
+    char *claim_id;
+    ApplicationRef application;
+    char *claim_type;
+    CsilBytes claim_value;
+    ClaimSignature *signatures;
+    size_t signatures_count;
+    CsilTimestamp attested_at;
+    CsilTimestamp expires_at;
+} ApplicationClaim;
+
+/* ApplicationClaimRequest is a structured data type. */
+typedef struct ApplicationClaimRequest {
+    char **required;
+    size_t required_count;
+    char **optional;
+    size_t optional_count;
+} ApplicationClaimRequest;
+
+/* ApplicationClaimTypePolicy is a structured data type. */
+typedef struct ApplicationClaimTypePolicy {
+    char *claim_type;
+    char *label;
+    char *description;
+    ClaimValueType value_type;
+    int64_t max_bytes;
+    ApplicationClaimSetter set_by;
+} ApplicationClaimTypePolicy;
+
+/* ListApplicationClaimTypesResponse is a structured data type. */
+typedef struct ListApplicationClaimTypesResponse {
+    ApplicationClaimTypePolicy *claim_types;
+    size_t claim_types_count;
+} ListApplicationClaimTypesResponse;
+
+/* SetApplicationClaimTypeRequest is a structured data type. */
+typedef struct SetApplicationClaimTypeRequest {
+    char *claim_type;
+    char *label;
+    char *description;
+    ClaimValueType value_type;
+    int64_t max_bytes;
+    ApplicationClaimSetter set_by;
+} SetApplicationClaimTypeRequest;
+
+/* SetApplicationClaimTypeResponse is a structured data type. */
+typedef struct SetApplicationClaimTypeResponse {
+    ApplicationClaimTypePolicy claim_type;
+} SetApplicationClaimTypeResponse;
+
+/* RemoveApplicationClaimTypeRequest is a structured data type. */
+typedef struct RemoveApplicationClaimTypeRequest {
+    char *claim_type;
+} RemoveApplicationClaimTypeRequest;
+
+/* RemoveApplicationClaimTypeResponse is a structured data type. */
+typedef struct RemoveApplicationClaimTypeResponse {
+    bool removed;
+} RemoveApplicationClaimTypeResponse;
+
+/* ListApplicationClaimsRequest is a structured data type. */
+typedef struct ListApplicationClaimsRequest {
+    char *subject_user_id;
+    char *application_id;
+} ListApplicationClaimsRequest;
+
+/* ListApplicationClaimsResponse is a structured data type. */
+typedef struct ListApplicationClaimsResponse {
+    ApplicationClaim *claims;
+    size_t claims_count;
+} ListApplicationClaimsResponse;
+
+/* SetApplicationClaimRequest is a structured data type. */
+typedef struct SetApplicationClaimRequest {
+    char *subject_user_id;
+    char *application_id;
+    char *claim_type;
+    CsilBytes claim_value;
+} SetApplicationClaimRequest;
+
+/* SetApplicationClaimResponse is a structured data type. */
+typedef struct SetApplicationClaimResponse {
+    ApplicationClaim claim;
+} SetApplicationClaimResponse;
+
+/* RemoveApplicationClaimRequest is a structured data type. */
+typedef struct RemoveApplicationClaimRequest {
+    char *subject_user_id;
+    char *application_id;
+    char *claim_type;
+} RemoveApplicationClaimRequest;
+
+/* RemoveApplicationClaimResponse is a structured data type. */
+typedef struct RemoveApplicationClaimResponse {
+    bool removed;
+} RemoveApplicationClaimResponse;
+
+/* ListMyApplicationClaimsRequest is a structured data type. */
+typedef struct ListMyApplicationClaimsRequest {
+    char *application_id;
+} ListMyApplicationClaimsRequest;
+
+/* SetMyApplicationClaimRequest is a structured data type. */
+typedef struct SetMyApplicationClaimRequest {
+    char *application_id;
+    char *claim_type;
+    CsilBytes claim_value;
+} SetMyApplicationClaimRequest;
+
+/* RemoveMyApplicationClaimRequest is a structured data type. */
+typedef struct RemoveMyApplicationClaimRequest {
+    char *application_id;
+    char *claim_type;
+} RemoveMyApplicationClaimRequest;
+
+/* ApplicationClaimsRequest is a structured data type. */
+typedef struct ApplicationClaimsRequest {
+    ApplicationRef application;
+    char *instance_id;
+    CsilTimestamp requested_at;
+    CsilBytes nonce;
+} ApplicationClaimsRequest;
+
+/* SignedApplicationClaimsRequest is a structured data type. */
+typedef struct SignedApplicationClaimsRequest {
+    CsilBytes request;
+    ApplicationKeySignature signature;
+} SignedApplicationClaimsRequest;
+
+/* ApplicationClaimsResponse is a structured data type. */
+typedef struct ApplicationClaimsResponse {
+    ApplicationClaim *claims;
+    size_t claims_count;
+} ApplicationClaimsResponse;
+
+/* RpVerifyApplicationClaimsRequest is a structured data type. */
+typedef struct RpVerifyApplicationClaimsRequest {
+    ApplicationRef application;
+    ApplicationClaim *claims;
+    size_t claims_count;
+} RpVerifyApplicationClaimsRequest;
+
+/* ApplicationSessionChallenge is a structured data type. */
+typedef struct ApplicationSessionChallenge {
+    ApplicationRef audience;
+    CsilBytes challenge;
+    CsilTimestamp expires_at;
+    ApplicationClaimRequest *requested_claims;
+} ApplicationSessionChallenge;
+
+/* ApplicationSessionOpen is a structured data type. */
+typedef struct ApplicationSessionOpen {
+    ApplicationRef caller;
+    char *instance_id;
+    ApplicationRef audience;
+    CsilBytes challenge;
+    CsilBytes session_id;
+    CsilTimestamp opened_at;
+    CsilTimestamp expires_at;
+} ApplicationSessionOpen;
+
+/* SignedApplicationSessionOpen is a structured data type. */
+typedef struct SignedApplicationSessionOpen {
+    CsilBytes open;
+    ApplicationKeySignature signature;
+    ApplicationClaim *claims;
+    size_t claims_count;
+} SignedApplicationSessionOpen;
+
+/* ApplicationSessionAccepted is a structured data type. */
+typedef struct ApplicationSessionAccepted {
+    CsilTimestamp expires_at;
+} ApplicationSessionAccepted;
+
+/* ApplicationCall is a structured data type. */
+typedef struct ApplicationCall {
+    CsilBytes session_id;
+    int64_t counter;
+    CsilBytes request_digest;
+    CsilTimestamp called_at;
+} ApplicationCall;
+
+/* SignedApplicationCall is a structured data type. */
+typedef struct SignedApplicationCall {
+    CsilBytes call;
+    ApplicationKeySignature signature;
+} SignedApplicationCall;
+
+/* CreateDeviceEnrollmentTokenRequest is a structured data type. */
+typedef struct CreateDeviceEnrollmentTokenRequest {
+    char *label;
+} CreateDeviceEnrollmentTokenRequest;
+
+/* CreateDeviceEnrollmentTokenResponse is a structured data type. */
+typedef struct CreateDeviceEnrollmentTokenResponse {
+    char *token;
+    CsilTimestamp expires_at;
+} CreateDeviceEnrollmentTokenResponse;
+
+/* DeviceEnrollmentRequest is a structured data type. */
+typedef struct DeviceEnrollmentRequest {
+    char *subject_domain;
+    KeyAlgorithm algorithm;
+    CsilBytes public_key;
+    DeviceKeyProtection protection;
+    CsilBytes token_digest;
+    CsilTimestamp requested_at;
+} DeviceEnrollmentRequest;
+
+/* SignedDeviceEnrollmentRequest is a structured data type. */
+typedef struct SignedDeviceEnrollmentRequest {
+    CsilBytes request;
+    CsilBytes signature;
+} SignedDeviceEnrollmentRequest;
+
+/* EnrollDeviceRequest is a structured data type. */
+typedef struct EnrollDeviceRequest {
+    SignedDeviceEnrollmentRequest signed_request;
+    char *token;
+} EnrollDeviceRequest;
+
+/* DeviceEnrollment is a structured data type. */
+typedef struct DeviceEnrollment {
+    char *subject_user_id;
+    char *subject_domain;
+    char *device_key_id;
+    KeyAlgorithm algorithm;
+    CsilBytes public_key;
+    DeviceKeyProtection protection;
+    bool evidence_verified;
+    CsilTimestamp enrolled_at;
+} DeviceEnrollment;
+
+/* SignedDeviceEnrollment is a structured data type. */
+typedef struct SignedDeviceEnrollment {
+    CsilBytes enrollment;
+    ClaimSignature *signatures;
+    size_t signatures_count;
+} SignedDeviceEnrollment;
+
+/* EnrollDeviceResponse is a structured data type. */
+typedef struct EnrollDeviceResponse {
+    SignedDeviceEnrollment enrollment;
+} EnrollDeviceResponse;
+
+/* DeviceProof is a structured data type. */
+typedef struct DeviceProof {
+    char *subject_user_id;
+    char *subject_domain;
+    char *device_key_id;
+    char *audience;
+    CsilBytes challenge;
+    CsilTimestamp issued_at;
+    CsilTimestamp expires_at;
+} DeviceProof;
+
+/* SignedDeviceProof is a structured data type. */
+typedef struct SignedDeviceProof {
+    CsilBytes proof;
+    CsilBytes signature;
+    SignedDeviceEnrollment enrollment;
+} SignedDeviceProof;
+
+/* DeviceCreateEnrollmentTokenRequest is a structured data type. */
+typedef struct DeviceCreateEnrollmentTokenRequest {
+    SignedDeviceProof proof;
+    char *label;
+} DeviceCreateEnrollmentTokenRequest;
+
+/* DeviceAuthorizeRequest is a structured data type. */
+typedef struct DeviceAuthorizeRequest {
+    char *signed_request;
+    SignedDeviceProof proof;
+} DeviceAuthorizeRequest;
+
+/* DeviceAuthorizeResponse is a structured data type. */
+typedef struct DeviceAuthorizeResponse {
+    char *redirect_url;
+} DeviceAuthorizeResponse;
+
+/* DeviceUnenrollRequest is a structured data type. */
+typedef struct DeviceUnenrollRequest {
+    SignedDeviceProof proof;
+} DeviceUnenrollRequest;
+
+/* DeviceUnenrollResponse is a structured data type. */
+typedef struct DeviceUnenrollResponse {
+    CsilTimestamp revoked_at;
+} DeviceUnenrollResponse;
+
+/* GetDeviceEnrollmentStatusRequest is a structured data type. */
+typedef struct GetDeviceEnrollmentStatusRequest {
+    char *subject_user_id;
+    char *device_key_id;
+} GetDeviceEnrollmentStatusRequest;
+
+/* DeviceEnrollmentStatus is a structured data type. */
+typedef struct DeviceEnrollmentStatus {
+    char *subject_user_id;
+    char *subject_domain;
+    char *device_key_id;
+    DeviceEnrollmentState state;
+    CsilTimestamp *revoked_at;
+    CsilTimestamp checked_at;
+} DeviceEnrollmentStatus;
+
+/* SignedDeviceEnrollmentStatus is a structured data type. */
+typedef struct SignedDeviceEnrollmentStatus {
+    CsilBytes status;
+    ClaimSignature *signatures;
+    size_t signatures_count;
+} SignedDeviceEnrollmentStatus;
+
+/* DeviceSummary is a structured data type. */
+typedef struct DeviceSummary {
+    char *device_key_id;
+    char *label;
+    KeyAlgorithm algorithm;
+    DeviceKeyProtection protection;
+    bool evidence_verified;
+    CsilTimestamp enrolled_at;
+    CsilTimestamp *last_used_at;
+    CsilTimestamp *revoked_at;
+} DeviceSummary;
+
+/* ListDevicesResponse is a structured data type. */
+typedef struct ListDevicesResponse {
+    DeviceSummary *devices;
+    size_t devices_count;
+} ListDevicesResponse;
+
+/* RevokeDeviceRequest is a structured data type. */
+typedef struct RevokeDeviceRequest {
+    char *device_key_id;
+} RevokeDeviceRequest;
+
+/* RevokeDeviceResponse is a structured data type. */
+typedef struct RevokeDeviceResponse {
+    CsilTimestamp revoked_at;
+} RevokeDeviceResponse;
+
+/* ListUserDevicesRequest is a structured data type. */
+typedef struct ListUserDevicesRequest {
+    char *user_id;
+} ListUserDevicesRequest;
+
+/* RevokeUserDeviceRequest is a structured data type. */
+typedef struct RevokeUserDeviceRequest {
+    char *user_id;
+    char *device_key_id;
+} RevokeUserDeviceRequest;
 
 /* PreviewReleasePolicyRequest is a structured data type. */
 typedef struct PreviewReleasePolicyRequest {

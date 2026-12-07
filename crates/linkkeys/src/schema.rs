@@ -662,7 +662,69 @@ pub mod pg {
     diesel::joinable!(app_access_policy_patterns -> app_access_policies (policy_id));
     diesel::joinable!(app_access_policy_targets -> app_access_policies (policy_id));
     diesel::joinable!(app_access_policy_targets -> users (user_id));
+    diesel::table! {
+        application_claim_types (claim_type) {
+            claim_type -> Varchar,
+            label -> Varchar,
+            description -> Text,
+            value_type -> Varchar,
+            max_bytes -> Integer,
+            set_by -> Varchar,
+            created_at -> Timestamptz,
+            updated_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
+        application_claims (id) {
+            id -> Uuid,
+            subject_user_id -> Uuid,
+            application_id -> Varchar,
+            claim_type -> Varchar,
+            claim_value -> Binary,
+            signed_claim -> Binary,
+            attested_at -> Timestamptz,
+            expires_at -> Timestamptz,
+            set_by_user_id -> Nullable<Uuid>,
+            created_at -> Timestamptz,
+            updated_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
+        device_enrollment_tokens (id) {
+            id -> Uuid,
+            user_id -> Uuid,
+            token_hash -> Binary,
+            label -> Nullable<Varchar>,
+            created_by_device_key_id -> Nullable<Varchar>,
+            created_at -> Timestamptz,
+            expires_at -> Timestamptz,
+            used_at -> Nullable<Timestamptz>,
+        }
+    }
+
+    diesel::table! {
+        device_enrollments (id) {
+            id -> Uuid,
+            user_id -> Uuid,
+            device_key_id -> Varchar,
+            algorithm -> Varchar,
+            public_key -> Binary,
+            protection -> Varchar,
+            evidence_verified -> Bool,
+            label -> Nullable<Varchar>,
+            signed_enrollment -> Binary,
+            enrolled_at -> Timestamptz,
+            last_used_at -> Nullable<Timestamptz>,
+            revoked_at -> Nullable<Timestamptz>,
+        }
+    }
+
     diesel::joinable!(application_instances -> users (subject_user_id));
+    diesel::joinable!(application_claims -> application_claim_types (claim_type));
+    diesel::joinable!(device_enrollment_tokens -> users (user_id));
+    diesel::joinable!(device_enrollments -> users (user_id));
     diesel::joinable!(application_keys -> application_instances (instance_row_id));
     diesel::joinable!(application_key_attestations -> application_keys (application_key_row_id));
     diesel::joinable!(application_key_revocations -> application_instances (instance_row_id));
@@ -691,6 +753,10 @@ pub mod pg {
         domain_key_pins,
         issued_revocations,
         application_instances,
+        application_claim_types,
+        application_claims,
+        device_enrollment_tokens,
+        device_enrollments,
         application_keys,
         application_key_attestations,
         application_key_revocations,
@@ -1382,7 +1448,69 @@ pub mod sqlite {
     diesel::joinable!(app_access_policy_patterns -> app_access_policies (policy_id));
     diesel::joinable!(app_access_policy_targets -> app_access_policies (policy_id));
     diesel::joinable!(app_access_policy_targets -> users (user_id));
+    diesel::table! {
+        application_claim_types (claim_type) {
+            claim_type -> Text,
+            label -> Text,
+            description -> Text,
+            value_type -> Text,
+            max_bytes -> Integer,
+            set_by -> Text,
+            created_at -> Text,
+            updated_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        application_claims (id) {
+            id -> Text,
+            subject_user_id -> Text,
+            application_id -> Text,
+            claim_type -> Text,
+            claim_value -> Binary,
+            signed_claim -> Binary,
+            attested_at -> Text,
+            expires_at -> Text,
+            set_by_user_id -> Nullable<Text>,
+            created_at -> Text,
+            updated_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        device_enrollment_tokens (id) {
+            id -> Text,
+            user_id -> Text,
+            token_hash -> Binary,
+            label -> Nullable<Text>,
+            created_by_device_key_id -> Nullable<Text>,
+            created_at -> Text,
+            expires_at -> Text,
+            used_at -> Nullable<Text>,
+        }
+    }
+
+    diesel::table! {
+        device_enrollments (id) {
+            id -> Text,
+            user_id -> Text,
+            device_key_id -> Text,
+            algorithm -> Text,
+            public_key -> Binary,
+            protection -> Text,
+            evidence_verified -> Bool,
+            label -> Nullable<Text>,
+            signed_enrollment -> Binary,
+            enrolled_at -> Text,
+            last_used_at -> Nullable<Text>,
+            revoked_at -> Nullable<Text>,
+        }
+    }
+
     diesel::joinable!(application_instances -> users (subject_user_id));
+    diesel::joinable!(application_claims -> application_claim_types (claim_type));
+    diesel::joinable!(device_enrollment_tokens -> users (user_id));
+    diesel::joinable!(device_enrollments -> users (user_id));
     diesel::joinable!(application_keys -> application_instances (instance_row_id));
     diesel::joinable!(application_key_attestations -> application_keys (application_key_row_id));
     diesel::joinable!(application_key_revocations -> application_instances (instance_row_id));
@@ -1411,6 +1539,10 @@ pub mod sqlite {
         domain_key_pins,
         issued_revocations,
         application_instances,
+        application_claim_types,
+        application_claims,
+        device_enrollment_tokens,
+        device_enrollments,
         application_keys,
         application_key_attestations,
         application_key_revocations,

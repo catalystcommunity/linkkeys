@@ -623,6 +623,73 @@ pub const IssuedClaimOutcome = enum(i64) {
     }
 };
 
+/// ApplicationClaimSetter is an enumeration.
+pub const ApplicationClaimSetter = enum(i64) {
+    administrator = 1,
+    account_owner = 2,
+
+    pub fn to_number(self: ApplicationClaimSetter) i64 {
+        return @intFromEnum(self);
+    }
+
+    pub fn from_number(number: i64) ?ApplicationClaimSetter {
+        return @import("std").meta.intToEnum(ApplicationClaimSetter, number) catch null;
+    }
+
+    pub fn wire_name(self: ApplicationClaimSetter) []const u8 {
+        return switch (self) {
+            .administrator => "administrator",
+            .account_owner => "account_owner",
+        };
+    }
+};
+
+/// DeviceKeyProtection is an enumeration.
+pub const DeviceKeyProtection = enum(i64) {
+    hardware = 1,
+    os_keystore = 2,
+    software = 3,
+
+    pub fn to_number(self: DeviceKeyProtection) i64 {
+        return @intFromEnum(self);
+    }
+
+    pub fn from_number(number: i64) ?DeviceKeyProtection {
+        return @import("std").meta.intToEnum(DeviceKeyProtection, number) catch null;
+    }
+
+    pub fn wire_name(self: DeviceKeyProtection) []const u8 {
+        return switch (self) {
+            .hardware => "hardware",
+            .os_keystore => "os_keystore",
+            .software => "software",
+        };
+    }
+};
+
+/// DeviceEnrollmentState is an enumeration.
+pub const DeviceEnrollmentState = enum(i64) {
+    enrolled = 1,
+    revoked = 2,
+    unknown = 3,
+
+    pub fn to_number(self: DeviceEnrollmentState) i64 {
+        return @intFromEnum(self);
+    }
+
+    pub fn from_number(number: i64) ?DeviceEnrollmentState {
+        return @import("std").meta.intToEnum(DeviceEnrollmentState, number) catch null;
+    }
+
+    pub fn wire_name(self: DeviceEnrollmentState) []const u8 {
+        return switch (self) {
+            .enrolled => "enrolled",
+            .revoked => "revoked",
+            .unknown => "unknown",
+        };
+    }
+};
+
 /// VerifyingParty is an enumeration.
 pub const VerifyingParty = enum(i64) {
     home_domain = 1,
@@ -2412,6 +2479,279 @@ pub const RevokeActAsGrantResponse = struct {
     revoked_at: CsilTimestamp,
 };
 
+/// ApplicationClaim is a structured data type.
+pub const ApplicationClaim = struct {
+    claim_id: []const u8,
+    application: ApplicationRef,
+    claim_type: []const u8,
+    claim_value: []const u8,
+    signatures: []ClaimSignature,
+    attested_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
+/// ApplicationClaimRequest is a structured data type.
+pub const ApplicationClaimRequest = struct {
+    required: [][]const u8,
+    optional: [][]const u8,
+};
+
+/// ListApplicationClaimTypesResponse is a structured data type.
+pub const ListApplicationClaimTypesResponse = struct {
+    claim_types: []ApplicationClaimTypePolicy,
+};
+
+/// RemoveApplicationClaimTypeRequest is a structured data type.
+pub const RemoveApplicationClaimTypeRequest = struct {
+    claim_type: []const u8,
+};
+
+/// RemoveApplicationClaimTypeResponse is a structured data type.
+pub const RemoveApplicationClaimTypeResponse = struct {
+    removed: bool,
+};
+
+/// ListApplicationClaimsRequest is a structured data type.
+pub const ListApplicationClaimsRequest = struct {
+    subject_user_id: []const u8,
+    application_id: ?[]const u8 = null,
+};
+
+/// ListApplicationClaimsResponse is a structured data type.
+pub const ListApplicationClaimsResponse = struct {
+    claims: []ApplicationClaim,
+};
+
+/// SetApplicationClaimRequest is a structured data type.
+pub const SetApplicationClaimRequest = struct {
+    subject_user_id: []const u8,
+    application_id: []const u8,
+    claim_type: []const u8,
+    claim_value: []const u8,
+};
+
+/// SetApplicationClaimResponse is a structured data type.
+pub const SetApplicationClaimResponse = struct {
+    claim: ApplicationClaim,
+};
+
+/// RemoveApplicationClaimRequest is a structured data type.
+pub const RemoveApplicationClaimRequest = struct {
+    subject_user_id: []const u8,
+    application_id: []const u8,
+    claim_type: []const u8,
+};
+
+/// RemoveApplicationClaimResponse is a structured data type.
+pub const RemoveApplicationClaimResponse = struct {
+    removed: bool,
+};
+
+/// ListMyApplicationClaimsRequest is a structured data type.
+pub const ListMyApplicationClaimsRequest = struct {
+    application_id: ?[]const u8 = null,
+};
+
+/// SetMyApplicationClaimRequest is a structured data type.
+pub const SetMyApplicationClaimRequest = struct {
+    application_id: []const u8,
+    claim_type: []const u8,
+    claim_value: []const u8,
+};
+
+/// RemoveMyApplicationClaimRequest is a structured data type.
+pub const RemoveMyApplicationClaimRequest = struct {
+    application_id: []const u8,
+    claim_type: []const u8,
+};
+
+/// ApplicationClaimsRequest is a structured data type.
+pub const ApplicationClaimsRequest = struct {
+    application: ApplicationRef,
+    instance_id: []const u8,
+    requested_at: CsilTimestamp,
+    nonce: []const u8,
+};
+
+/// SignedApplicationClaimsRequest is a structured data type.
+pub const SignedApplicationClaimsRequest = struct {
+    request: []const u8,
+    signature: ApplicationKeySignature,
+};
+
+/// ApplicationClaimsResponse is a structured data type.
+pub const ApplicationClaimsResponse = struct {
+    claims: []ApplicationClaim,
+};
+
+/// RpVerifyApplicationClaimsRequest is a structured data type.
+pub const RpVerifyApplicationClaimsRequest = struct {
+    application: ApplicationRef,
+    claims: []ApplicationClaim,
+};
+
+/// ApplicationSessionChallenge is a structured data type.
+pub const ApplicationSessionChallenge = struct {
+    audience: ApplicationRef,
+    challenge: []const u8,
+    expires_at: CsilTimestamp,
+    requested_claims: ?ApplicationClaimRequest = null,
+};
+
+/// ApplicationSessionOpen is a structured data type.
+pub const ApplicationSessionOpen = struct {
+    caller: ApplicationRef,
+    instance_id: []const u8,
+    audience: ApplicationRef,
+    challenge: []const u8,
+    session_id: []const u8,
+    opened_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
+/// SignedApplicationSessionOpen is a structured data type.
+pub const SignedApplicationSessionOpen = struct {
+    open: []const u8,
+    signature: ApplicationKeySignature,
+    claims: []ApplicationClaim,
+};
+
+/// ApplicationSessionAccepted is a structured data type.
+pub const ApplicationSessionAccepted = struct {
+    expires_at: CsilTimestamp,
+};
+
+/// ApplicationCall is a structured data type.
+pub const ApplicationCall = struct {
+    session_id: []const u8,
+    counter: i64,
+    request_digest: []const u8,
+    called_at: CsilTimestamp,
+};
+
+/// SignedApplicationCall is a structured data type.
+pub const SignedApplicationCall = struct {
+    call: []const u8,
+    signature: ApplicationKeySignature,
+};
+
+/// CreateDeviceEnrollmentTokenRequest is a structured data type.
+pub const CreateDeviceEnrollmentTokenRequest = struct {
+    label: ?[]const u8 = null,
+};
+
+/// CreateDeviceEnrollmentTokenResponse is a structured data type.
+pub const CreateDeviceEnrollmentTokenResponse = struct {
+    token: []const u8,
+    expires_at: CsilTimestamp,
+};
+
+/// SignedDeviceEnrollmentRequest is a structured data type.
+pub const SignedDeviceEnrollmentRequest = struct {
+    request: []const u8,
+    signature: []const u8,
+};
+
+/// EnrollDeviceRequest is a structured data type.
+pub const EnrollDeviceRequest = struct {
+    signed_request: SignedDeviceEnrollmentRequest,
+    token: []const u8,
+};
+
+/// SignedDeviceEnrollment is a structured data type.
+pub const SignedDeviceEnrollment = struct {
+    enrollment: []const u8,
+    signatures: []ClaimSignature,
+};
+
+/// EnrollDeviceResponse is a structured data type.
+pub const EnrollDeviceResponse = struct {
+    enrollment: SignedDeviceEnrollment,
+};
+
+/// DeviceProof is a structured data type.
+pub const DeviceProof = struct {
+    subject_user_id: []const u8,
+    subject_domain: []const u8,
+    device_key_id: []const u8,
+    audience: []const u8,
+    challenge: []const u8,
+    issued_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
+/// SignedDeviceProof is a structured data type.
+pub const SignedDeviceProof = struct {
+    proof: []const u8,
+    signature: []const u8,
+    enrollment: SignedDeviceEnrollment,
+};
+
+/// DeviceCreateEnrollmentTokenRequest is a structured data type.
+pub const DeviceCreateEnrollmentTokenRequest = struct {
+    proof: SignedDeviceProof,
+    label: ?[]const u8 = null,
+};
+
+/// DeviceAuthorizeRequest is a structured data type.
+pub const DeviceAuthorizeRequest = struct {
+    signed_request: []const u8,
+    proof: SignedDeviceProof,
+};
+
+/// DeviceAuthorizeResponse is a structured data type.
+pub const DeviceAuthorizeResponse = struct {
+    redirect_url: []const u8,
+};
+
+/// DeviceUnenrollRequest is a structured data type.
+pub const DeviceUnenrollRequest = struct {
+    proof: SignedDeviceProof,
+};
+
+/// DeviceUnenrollResponse is a structured data type.
+pub const DeviceUnenrollResponse = struct {
+    revoked_at: CsilTimestamp,
+};
+
+/// GetDeviceEnrollmentStatusRequest is a structured data type.
+pub const GetDeviceEnrollmentStatusRequest = struct {
+    subject_user_id: []const u8,
+    device_key_id: []const u8,
+};
+
+/// SignedDeviceEnrollmentStatus is a structured data type.
+pub const SignedDeviceEnrollmentStatus = struct {
+    status: []const u8,
+    signatures: []ClaimSignature,
+};
+
+/// ListDevicesResponse is a structured data type.
+pub const ListDevicesResponse = struct {
+    devices: []DeviceSummary,
+};
+
+/// RevokeDeviceRequest is a structured data type.
+pub const RevokeDeviceRequest = struct {
+    device_key_id: []const u8,
+};
+
+/// RevokeDeviceResponse is a structured data type.
+pub const RevokeDeviceResponse = struct {
+    revoked_at: CsilTimestamp,
+};
+
+/// ListUserDevicesRequest is a structured data type.
+pub const ListUserDevicesRequest = struct {
+    user_id: []const u8,
+};
+
+/// RevokeUserDeviceRequest is a structured data type.
+pub const RevokeUserDeviceRequest = struct {
+    user_id: []const u8,
+    device_key_id: []const u8,
+};
+
 /// PreviewReleasePolicyRequest is a structured data type.
 pub const PreviewReleasePolicyRequest = struct {
     audience: []const u8,
@@ -3031,6 +3371,75 @@ pub const RpResolveApplicationKeysResponse = struct {
     fetched_at: CsilTimestamp,
     revocations_checked_at: CsilTimestamp,
     cache_status: RpCacheStatus,
+};
+
+/// ApplicationClaimTypePolicy is a structured data type.
+pub const ApplicationClaimTypePolicy = struct {
+    claim_type: []const u8,
+    label: []const u8,
+    description: []const u8,
+    value_type: ClaimValueType,
+    max_bytes: i64,
+    set_by: ApplicationClaimSetter,
+};
+
+/// SetApplicationClaimTypeRequest is a structured data type.
+pub const SetApplicationClaimTypeRequest = struct {
+    claim_type: []const u8,
+    label: []const u8,
+    description: ?[]const u8 = null,
+    value_type: ClaimValueType,
+    max_bytes: i64,
+    set_by: ApplicationClaimSetter,
+};
+
+/// SetApplicationClaimTypeResponse is a structured data type.
+pub const SetApplicationClaimTypeResponse = struct {
+    claim_type: ApplicationClaimTypePolicy,
+};
+
+/// DeviceEnrollmentRequest is a structured data type.
+pub const DeviceEnrollmentRequest = struct {
+    subject_domain: []const u8,
+    algorithm: KeyAlgorithm,
+    public_key: []const u8,
+    protection: DeviceKeyProtection,
+    token_digest: []const u8,
+    requested_at: CsilTimestamp,
+};
+
+/// DeviceEnrollment is a structured data type.
+pub const DeviceEnrollment = struct {
+    subject_user_id: []const u8,
+    subject_domain: []const u8,
+    device_key_id: []const u8,
+    algorithm: KeyAlgorithm,
+    public_key: []const u8,
+    protection: DeviceKeyProtection,
+    evidence_verified: bool,
+    enrolled_at: CsilTimestamp,
+};
+
+/// DeviceEnrollmentStatus is a structured data type.
+pub const DeviceEnrollmentStatus = struct {
+    subject_user_id: []const u8,
+    subject_domain: []const u8,
+    device_key_id: []const u8,
+    state: DeviceEnrollmentState,
+    revoked_at: ?CsilTimestamp = null,
+    checked_at: CsilTimestamp,
+};
+
+/// DeviceSummary is a structured data type.
+pub const DeviceSummary = struct {
+    device_key_id: []const u8,
+    label: ?[]const u8 = null,
+    algorithm: KeyAlgorithm,
+    protection: DeviceKeyProtection,
+    evidence_verified: bool,
+    enrolled_at: CsilTimestamp,
+    last_used_at: ?CsilTimestamp = null,
+    revoked_at: ?CsilTimestamp = null,
 };
 
 /// PreviewReleaseRow is a structured data type.

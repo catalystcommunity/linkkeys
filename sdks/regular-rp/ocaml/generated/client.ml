@@ -551,6 +551,46 @@ module Admin = struct
     match c.call ~service:"Admin" ~op:"get-application-usage" ~payload:(Codec.encode_get_application_usage_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_get_application_usage_response_bytes payload)
     | Error _ as e -> e
+
+  let list_application_claim_types (c : client) (req : empty_request) : (list_application_claim_types_response, string) result =
+    match c.call ~service:"Admin" ~op:"list-application-claim-types" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_application_claim_types_response_bytes payload)
+    | Error _ as e -> e
+
+  let set_application_claim_type (c : client) (req : set_application_claim_type_request) : (set_application_claim_type_response, string) result =
+    match c.call ~service:"Admin" ~op:"set-application-claim-type" ~payload:(Codec.encode_set_application_claim_type_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_set_application_claim_type_response_bytes payload)
+    | Error _ as e -> e
+
+  let remove_application_claim_type (c : client) (req : remove_application_claim_type_request) : (remove_application_claim_type_response, string) result =
+    match c.call ~service:"Admin" ~op:"remove-application-claim-type" ~payload:(Codec.encode_remove_application_claim_type_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_remove_application_claim_type_response_bytes payload)
+    | Error _ as e -> e
+
+  let list_application_claims (c : client) (req : list_application_claims_request) : (list_application_claims_response, string) result =
+    match c.call ~service:"Admin" ~op:"list-application-claims" ~payload:(Codec.encode_list_application_claims_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_application_claims_response_bytes payload)
+    | Error _ as e -> e
+
+  let set_application_claim (c : client) (req : set_application_claim_request) : (set_application_claim_response, string) result =
+    match c.call ~service:"Admin" ~op:"set-application-claim" ~payload:(Codec.encode_set_application_claim_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_set_application_claim_response_bytes payload)
+    | Error _ as e -> e
+
+  let remove_application_claim (c : client) (req : remove_application_claim_request) : (remove_application_claim_response, string) result =
+    match c.call ~service:"Admin" ~op:"remove-application-claim" ~payload:(Codec.encode_remove_application_claim_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_remove_application_claim_response_bytes payload)
+    | Error _ as e -> e
+
+  let list_user_devices (c : client) (req : list_user_devices_request) : (list_devices_response, string) result =
+    match c.call ~service:"Admin" ~op:"list-user-devices" ~payload:(Codec.encode_list_user_devices_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_devices_response_bytes payload)
+    | Error _ as e -> e
+
+  let revoke_user_device (c : client) (req : revoke_user_device_request) : (revoke_device_response, string) result =
+    match c.call ~service:"Admin" ~op:"revoke-user-device" ~payload:(Codec.encode_revoke_user_device_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_revoke_device_response_bytes payload)
+    | Error _ as e -> e
 end
 
 module Account = struct
@@ -638,6 +678,41 @@ module Account = struct
     match c.call ~service:"Account" ~op:"revoke-act-as-grant" ~payload:(Codec.encode_revoke_act_as_grant_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_revoke_act_as_grant_response_bytes payload)
     | Error _ as e -> e
+
+  let list_application_claim_types (c : client) (req : empty_request) : (list_application_claim_types_response, string) result =
+    match c.call ~service:"Account" ~op:"list-application-claim-types" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_application_claim_types_response_bytes payload)
+    | Error _ as e -> e
+
+  let list_my_application_claims (c : client) (req : list_my_application_claims_request) : (list_application_claims_response, string) result =
+    match c.call ~service:"Account" ~op:"list-my-application-claims" ~payload:(Codec.encode_list_my_application_claims_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_application_claims_response_bytes payload)
+    | Error _ as e -> e
+
+  let set_my_application_claim (c : client) (req : set_my_application_claim_request) : (set_application_claim_response, string) result =
+    match c.call ~service:"Account" ~op:"set-my-application-claim" ~payload:(Codec.encode_set_my_application_claim_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_set_application_claim_response_bytes payload)
+    | Error _ as e -> e
+
+  let remove_my_application_claim (c : client) (req : remove_my_application_claim_request) : (remove_application_claim_response, string) result =
+    match c.call ~service:"Account" ~op:"remove-my-application-claim" ~payload:(Codec.encode_remove_my_application_claim_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_remove_application_claim_response_bytes payload)
+    | Error _ as e -> e
+
+  let create_device_enrollment_token (c : client) (req : create_device_enrollment_token_request) : (create_device_enrollment_token_response, string) result =
+    match c.call ~service:"Account" ~op:"create-device-enrollment-token" ~payload:(Codec.encode_create_device_enrollment_token_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_create_device_enrollment_token_response_bytes payload)
+    | Error _ as e -> e
+
+  let list_devices (c : client) (req : empty_request) : (list_devices_response, string) result =
+    match c.call ~service:"Account" ~op:"list-devices" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_devices_response_bytes payload)
+    | Error _ as e -> e
+
+  let revoke_device (c : client) (req : revoke_device_request) : (revoke_device_response, string) result =
+    match c.call ~service:"Account" ~op:"revoke-device" ~payload:(Codec.encode_revoke_device_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_revoke_device_response_bytes payload)
+    | Error _ as e -> e
 end
 
 module Attestation = struct
@@ -717,6 +792,11 @@ module Rp = struct
     match c.call ~service:"Rp" ~op:"verify-claims" ~payload:(Codec.encode_rp_verify_claims_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_rp_verify_claims_response_bytes payload)
     | Error _ as e -> e
+
+  let verify_application_claims (c : client) (req : rp_verify_application_claims_request) : (rp_verify_claims_response, string) result =
+    match c.call ~service:"Rp" ~op:"verify-application-claims" ~payload:(Codec.encode_rp_verify_application_claims_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_rp_verify_claims_response_bytes payload)
+    | Error _ as e -> e
 end
 
 module Act_as = struct
@@ -735,5 +815,39 @@ module Local_rp = struct
   let redeem_claim_ticket (c : client) (req : signed_local_rp_ticket_redemption_request) : (local_rp_ticket_redemption_response, string) result =
     match c.call ~service:"LocalRp" ~op:"redeem-claim-ticket" ~payload:(Codec.encode_signed_local_rp_ticket_redemption_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_local_rp_ticket_redemption_response_bytes payload)
+    | Error _ as e -> e
+end
+
+module Application_claims = struct
+  let get_claims (c : client) (req : signed_application_claims_request) : (application_claims_response, string) result =
+    match c.call ~service:"ApplicationClaims" ~op:"get-claims" ~payload:(Codec.encode_signed_application_claims_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_application_claims_response_bytes payload)
+    | Error _ as e -> e
+end
+
+module Device = struct
+  let enroll (c : client) (req : enroll_device_request) : (enroll_device_response, string) result =
+    match c.call ~service:"Device" ~op:"enroll" ~payload:(Codec.encode_enroll_device_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_enroll_device_response_bytes payload)
+    | Error _ as e -> e
+
+  let create_enrollment_token (c : client) (req : device_create_enrollment_token_request) : (create_device_enrollment_token_response, string) result =
+    match c.call ~service:"Device" ~op:"create-enrollment-token" ~payload:(Codec.encode_device_create_enrollment_token_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_create_device_enrollment_token_response_bytes payload)
+    | Error _ as e -> e
+
+  let authorize (c : client) (req : device_authorize_request) : (device_authorize_response, string) result =
+    match c.call ~service:"Device" ~op:"authorize" ~payload:(Codec.encode_device_authorize_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_device_authorize_response_bytes payload)
+    | Error _ as e -> e
+
+  let unenroll (c : client) (req : device_unenroll_request) : (device_unenroll_response, string) result =
+    match c.call ~service:"Device" ~op:"unenroll" ~payload:(Codec.encode_device_unenroll_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_device_unenroll_response_bytes payload)
+    | Error _ as e -> e
+
+  let get_enrollment_status (c : client) (req : get_device_enrollment_status_request) : (signed_device_enrollment_status, string) result =
+    match c.call ~service:"Device" ~op:"get-enrollment-status" ~payload:(Codec.encode_get_device_enrollment_status_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_signed_device_enrollment_status_bytes payload)
     | Error _ as e -> e
 end

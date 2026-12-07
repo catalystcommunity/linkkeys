@@ -1204,6 +1204,104 @@ final class AdminAsyncClient {
     );
     return GetApplicationUsageResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  Future<ListApplicationClaimTypesResponse> listApplicationClaimTypes(
+    EmptyRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'list-application-claim-types',
+      request.toCbor(),
+    );
+    return ListApplicationClaimTypesResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<SetApplicationClaimTypeResponse> setApplicationClaimType(
+    SetApplicationClaimTypeRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'set-application-claim-type',
+      request.toCbor(),
+    );
+    return SetApplicationClaimTypeResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<RemoveApplicationClaimTypeResponse> removeApplicationClaimType(
+    RemoveApplicationClaimTypeRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'remove-application-claim-type',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimTypeResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<ListApplicationClaimsResponse> listApplicationClaims(
+    ListApplicationClaimsRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'list-application-claims',
+      request.toCbor(),
+    );
+    return ListApplicationClaimsResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<SetApplicationClaimResponse> setApplicationClaim(
+    SetApplicationClaimRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'set-application-claim',
+      request.toCbor(),
+    );
+    return SetApplicationClaimResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<RemoveApplicationClaimResponse> removeApplicationClaim(
+    RemoveApplicationClaimRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'remove-application-claim',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<ListDevicesResponse> listUserDevices(
+    ListUserDevicesRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'list-user-devices',
+      request.toCbor(),
+    );
+    return ListDevicesResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<RevokeDeviceResponse> revokeUserDevice(
+    RevokeUserDeviceRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'revoke-user-device',
+      request.toCbor(),
+    );
+    return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the Account service. The client owns
@@ -1406,6 +1504,87 @@ final class AccountAsyncClient {
     );
     return RevokeActAsGrantResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  Future<ListApplicationClaimTypesResponse> listApplicationClaimTypes(
+    EmptyRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Account',
+      'list-application-claim-types',
+      request.toCbor(),
+    );
+    return ListApplicationClaimTypesResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<ListApplicationClaimsResponse> listMyApplicationClaims(
+    ListMyApplicationClaimsRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Account',
+      'list-my-application-claims',
+      request.toCbor(),
+    );
+    return ListApplicationClaimsResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<SetApplicationClaimResponse> setMyApplicationClaim(
+    SetMyApplicationClaimRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Account',
+      'set-my-application-claim',
+      request.toCbor(),
+    );
+    return SetApplicationClaimResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<RemoveApplicationClaimResponse> removeMyApplicationClaim(
+    RemoveMyApplicationClaimRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Account',
+      'remove-my-application-claim',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<CreateDeviceEnrollmentTokenResponse> createDeviceEnrollmentToken(
+    CreateDeviceEnrollmentTokenRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Account',
+      'create-device-enrollment-token',
+      request.toCbor(),
+    );
+    return CreateDeviceEnrollmentTokenResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<ListDevicesResponse> listDevices(EmptyRequest request) async {
+    final csilResp = await transport.call(
+      'Account',
+      'list-devices',
+      request.toCbor(),
+    );
+    return ListDevicesResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<RevokeDeviceResponse> revokeDevice(RevokeDeviceRequest request) async {
+    final csilResp = await transport.call(
+      'Account',
+      'revoke-device',
+      request.toCbor(),
+    );
+    return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the Attestation service. The client
@@ -1559,6 +1738,17 @@ final class RpAsyncClient {
     );
     return RpVerifyClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  Future<RpVerifyClaimsResponse> verifyApplicationClaims(
+    RpVerifyApplicationClaimsRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Rp',
+      'verify-application-claims',
+      request.toCbor(),
+    );
+    return RpVerifyClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the ActAs service. The client owns
@@ -1607,6 +1797,82 @@ final class LocalRpAsyncClient {
       request.toCbor(),
     );
     return LocalRpTicketRedemptionResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+}
+
+/// A typed, transport-agnostic client for the ApplicationClaims service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class ApplicationClaimsAsyncClient {
+  final AsyncCsilTransport transport;
+  const ApplicationClaimsAsyncClient(this.transport);
+
+  Future<ApplicationClaimsResponse> getClaims(
+    SignedApplicationClaimsRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'ApplicationClaims',
+      'get-claims',
+      request.toCbor(),
+    );
+    return ApplicationClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the Device service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+final class DeviceAsyncClient {
+  final AsyncCsilTransport transport;
+  const DeviceAsyncClient(this.transport);
+
+  Future<EnrollDeviceResponse> enroll(EnrollDeviceRequest request) async {
+    final csilResp = await transport.call('Device', 'enroll', request.toCbor());
+    return EnrollDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<CreateDeviceEnrollmentTokenResponse> createEnrollmentToken(
+    DeviceCreateEnrollmentTokenRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Device',
+      'create-enrollment-token',
+      request.toCbor(),
+    );
+    return CreateDeviceEnrollmentTokenResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  Future<DeviceAuthorizeResponse> authorize(
+    DeviceAuthorizeRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Device',
+      'authorize',
+      request.toCbor(),
+    );
+    return DeviceAuthorizeResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<DeviceUnenrollResponse> unenroll(DeviceUnenrollRequest request) async {
+    final csilResp = await transport.call(
+      'Device',
+      'unenroll',
+      request.toCbor(),
+    );
+    return DeviceUnenrollResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<SignedDeviceEnrollmentStatus> getEnrollmentStatus(
+    GetDeviceEnrollmentStatusRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Device',
+      'get-enrollment-status',
+      request.toCbor(),
+    );
+    return SignedDeviceEnrollmentStatus.fromCborValue(
       CsilCbor.decode(csilResp),
     );
   }

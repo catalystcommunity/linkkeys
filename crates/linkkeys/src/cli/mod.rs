@@ -1,3 +1,4 @@
+pub mod device;
 pub mod tcp_client;
 
 use clap::{Parser, Subcommand};
@@ -50,6 +51,15 @@ pub enum Commands {
     /// controller that holds an admin-relation API key.
     #[command(subcommand)]
     Policy(PolicyCommands),
+
+    /// Sign in without a browser: enroll this device for an account and use
+    /// it (via TCP to the home domain of the account).
+    ///
+    /// The device store is in $LINKKEYS_DEVICE_DIR, or else in the
+    /// configuration directory of this OS user (for example
+    /// ~/.config/linkkeys/devices).
+    #[command(subcommand)]
+    Device(DeviceCommands),
 
     /// Create an encrypted, storage-agnostic backup of the whole database.
     ///
@@ -270,6 +280,40 @@ pub enum ClaimCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// List the application claims of an account (via TCP, administrator
+    /// API key). Without --application-id, the claims of each application of
+    /// the account.
+    ListApplicationClaims {
+        /// Account UUID
+        user_id: String,
+        #[arg(long)]
+        application_id: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Set an application claim (via TCP, administrator API key). The home
+    /// domain signs it. A second set of the same type replaces the value.
+    SetApplicationClaim {
+        /// Account UUID
+        user_id: String,
+        /// Application id of the account
+        application_id: String,
+        claim_type: String,
+        claim_value: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Remove an application claim (via TCP, administrator API key). A copy
+    /// that the application already has stays valid until it expires.
+    RemoveApplicationClaim {
+        /// Account UUID
+        user_id: String,
+        /// Application id of the account
+        application_id: String,
+        claim_type: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -458,6 +502,38 @@ pub enum PolicyCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// List the application claim-type registry (via TCP). Application
+    /// claim types are not user claim types.
+    ListApplicationClaimTypes {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Create or update an application claim type (via TCP).
+    SetApplicationClaimType {
+        /// Claim type id (e.g. "tier")
+        claim_type: String,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        description: Option<String>,
+        /// text | url | email | bool | int | float | decimal | date | timestamp | opaque
+        #[arg(long)]
+        value_type: String,
+        #[arg(long, default_value_t = 33792)]
+        max_bytes: i64,
+        /// administrator | account_owner
+        #[arg(long)]
+        set_by: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Remove an application claim type and each stored claim of that type
+    /// (via TCP).
+    RemoveApplicationClaimType {
+        claim_type: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
     /// Set a claim-type name translation (via TCP). Fails if `claim_type`
     /// is not already registered.
     SetLabel {
@@ -624,5 +700,121 @@ pub enum AccountCommands {
         claim_types: Vec<String>,
         #[arg(long)]
         server: Option<String>,
+    },
+    /// Make a one-time token that enrolls a new device for your OWN account
+    /// (via TCP). The token is shown one time, on stdout. Give it to the new
+    /// device: `linkkeys device enroll` reads it from stdin.
+    CreateDeviceToken {
+        /// A name for the new device, shown only to you.
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the devices enrolled for your OWN account (via TCP).
+    ListDevices {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a device of your OWN account (via TCP). This is permanent.
+    RevokeDevice {
+        /// The device key id (see `account list-devices`)
+        device_key_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+}
+
+/// Exit code when the home domain refuses a device sign-in because the user
+/// must sign in to the application one time in a browser.
+pub const EXIT_BROWSER_SIGN_IN_REQUIRED: i32 = 3;
+
+#[derive(Subcommand)]
+pub enum DeviceCommands {
+    /// Enroll this device for an account. Makes a new device key.
+    ///
+    /// The one-time enrollment token comes from $LINKKEYS_DEVICE_TOKEN, or
+    /// from stdin when stdin is not a terminal, or else from a prompt. There
+    /// is no argument for the token: arguments are visible in process lists
+    /// and in shell history.
+    ///
+    /// The key file is encrypted with a passphrase from
+    /// $LINKKEYS_DEVICE_PASSPHRASE, or else from a prompt (asked two times).
+    Enroll {
+        /// The home domain of the account.
+        #[arg(long)]
+        domain: String,
+        /// A private name for this enrollment, kept only on this device.
+        #[arg(long)]
+        label: Option<String>,
+        /// Do not encrypt the key file. Anyone who can read the file as this
+        /// OS user can sign in as the account. Only for unattended machines
+        /// (CI, servers).
+        #[arg(long)]
+        no_passphrase: bool,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the enrollments on this device (local, no network).
+    List,
+    /// Make a one-time enrollment token for a NEW device of the same account.
+    /// The token goes to stdout one time; the expiry goes to stderr.
+    Token {
+        #[arg(long)]
+        domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
+        #[arg(long)]
+        account: Option<String>,
+        /// A name for the new device, shown only to the account.
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Sign in at an application with no browser. Reads the signed request of
+    /// the application (the URL-parameter form) from stdin or from
+    /// --signed-request-file, and writes the redirect URL to stdout.
+    ///
+    /// Exit code 3: the home domain needs one browser sign-in at this
+    /// application first.
+    Authorize {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        /// Read the signed request from this file instead of stdin.
+        #[arg(long)]
+        signed_request_file: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Show the enrollment state that the home domain reports.
+    Status {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// End the enrollment at the home domain, then delete the local files.
+    Unenroll {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Delete the local files of an enrollment only. The enrollment stays
+    /// valid at the home domain; revoke it there (`account revoke-device`).
+    Remove {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
     },
 }

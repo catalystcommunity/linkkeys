@@ -1771,6 +1771,7 @@ dependencies = [
  "lettre",
  "libc",
  "liblinkkeys",
+ "linkkeys-device",
  "linkkeys-rpc-client",
  "log",
  "num_cpus",
@@ -1791,6 +1792,16 @@ dependencies = [
  "urlencoding",
  "uuid",
  "x509-parser",
+ "zeroize",
+]
+
+[[package]]
+name = "linkkeys-device"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "liblinkkeys",
+ "time",
  "zeroize",
 ]
 

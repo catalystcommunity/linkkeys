@@ -388,3 +388,130 @@ gives the inputs and the expected CBOR for a signed grant request (and its
 base64url `url_param`), a signed refresh request, and a credential. Build each
 request from the inputs with your CSIL codec, sign `CBOR([tag, request_bytes])`,
 and compare the bytes.
+
+## Application claims and application sessions
+
+Two files cover application claims
+([`docs/spec/reserved/application-claims.md`](../../../docs/spec/reserved/application-claims.md))
+and application sessions
+([`docs/spec/reserved/application-sessions.md`](../../../docs/spec/reserved/application-sessions.md)).
+One example generates both. The Rust consumer-zero test and the Go SDK test
+replay both:
+
+```sh
+cargo run -p liblinkkeys --example generate_application_session_vectors
+cargo test -p liblinkkeys --test application_session_conformance
+(cd sdks/regular-rp/go && go test -run Conformance ./...)
+```
+
+The Go test is `sdks/regular-rp/go/appsession_conformance_test.go`. No other
+SDK replays these files yet.
+
+| Structure | Tag |
+|---|---|
+| Application claim (home-domain signature) | `linkkeys-application-claim-v1alpha` |
+| Request for own claims (instance signature) | `linkkeys-application-claims-request-v1alpha` |
+| Session open (caller signature) | `linkkeys-application-session-open-v1alpha` |
+| Call (caller signature) | `linkkeys-application-call-v1alpha` |
+
+Each time is a fixed constant. Each case that needs a time gives `now`.
+
+### `application_claims.json`
+
+- `signing`: the inputs, the signed payload CBOR (a nine-element array:
+  tag, `claim_id`, `claim_type`, value bytes,
+  `"subject_user_id@subject_domain"`, `application_id`, signing domain,
+  `expires_at`, `attested_at`, both times as Unix seconds), the signature,
+  and the claim CBOR. `user_claim_payload_cbor_hex` is the user-claim payload
+  of the same values, to show that the two are different.
+- `verify`: decode `claim_cbor_hex` and verify it for `expected_application`
+  at `now`, with the case's `domain_keys` or the top-level set.
+  `expected_check` is the `ClaimCheck` result of `Rp/verify-application-claims`.
+  Negative cases include a different subject (each field), an application ID
+  moved after signing, a user-claim signature, a claim that the home domain did
+  not sign, an expired claim, a fractional time, a life of more than 30 days
+  (`life_too_long`, reported as `bad_timestamp`), no signatures, a signer key
+  revoked or expired before `attested_at`, a changed value, and a second
+  domain whose keys are not available.
+- `claims_request`: verify `signed_cbor_hex` with `instance_keys` at `now`
+  and `skew_seconds`. Negative cases include an old or future
+  `requested_at`, changed bytes, the act-as grant-request tag, an unknown key,
+  an `agree` key, a revoked key, and a short nonce.
+- `selection`: pure selection of the claims to give. Compare the given types
+  and `expected_missing_required`.
+- `user_claim_cross_check`: user-claim verification. The negative case
+  carries the signatures of the application claim and must fail.
+
+### `application_session.json`
+
+The top level gives the caller, the audience, the caller signer, `now`,
+`skew_seconds`, `issued_challenge_hex`, `challenge_expires_at`,
+`max_lifetime_seconds`, and `max_call_age_seconds`. Build the caller key set
+from `caller_key_set` (attestations, revocations, and home-domain keys) with
+the key-set verification of `docs/spec/application-keys.md` §9 at the case's
+`now`.
+
+- `session_open`: verify `signed_cbor_hex`. A valid case gives
+  `expected_session`. Negative cases cover each check of the open: audience,
+  challenge, challenge expiry, `opened_at` window, lifetime, session ID length
+  (15 and 33 bytes), unknown, `agree`, revoked, and expired keys, an expired
+  attestation, a bad signature, changed bytes, and two other tags.
+- `call`: verify each case against the session of the `valid` open, with
+  `expected_request_digest_hex`. Negative cases cover each check of a call,
+  and counters 0 and -1.
+- `replay_window`: run the steps of each case in order on a new 64-wide
+  window. Each step gives `expected_accepted`.
+- `request_digest`: SHA-256 of `CBOR([service, op, payload])`. Recompute
+  `digest_input_cbor_hex` and `digest_hex`.
+- `auth_text`: `text` is `lkapp1.` plus the base64url (no padding) of
+  `signed_call_cbor_hex`. Each entry of `invalid_texts` must not decode.
+
+## Device enrollment
+
+Five files cover the first part of device enrollment
+([`docs/device-enrollment-and-attestation.md`](../../../docs/device-enrollment-and-attestation.md)).
+One example generates them. The Rust consumer-zero test replays them. No SDK
+replays them yet:
+
+```sh
+cargo run -p liblinkkeys --example generate_device_vectors
+cargo test -p liblinkkeys --test device_conformance
+```
+
+| Structure | Signed by | Tag |
+|---|---|---|
+| `DeviceEnrollmentRequest` | The new device key | `linkkeys-device-enrollment-request-v1alpha` |
+| `DeviceEnrollment` | The home domain | `linkkeys-device-enrollment-v1alpha` |
+| `DeviceProof` | The enrolled device key | `linkkeys-device-proof-v1alpha` |
+| `DeviceEnrollmentStatus` | The home domain | `linkkeys-device-enrollment-status-v1alpha` |
+
+Each signature covers `CBOR([tag, payload_bytes])`. Only `ed25519` device keys
+are accepted.
+
+**Domain keys and time.** These vectors judge a domain key at the signed time
+of the record (`enrolled_at` of an enrollment, `checked_at` of a status), not
+by the wall clock. A domain key counts when it is a `sign` key that was not
+revoked and not expired at that time. Thus the files do not go stale, and a
+case can have a domain key that was revoked after `enrolled_at`. This is
+different from the application-key files above, which check domain key expiry
+against the wall clock.
+
+- `device_derivations.json`: pure functions. `device_key_ids` (the lowercase
+  hex SHA-256 fingerprint of the public key), `token_digests` (SHA-256 of the
+  token text), and `challenges` (SHA-256 of `CBOR(["Device", op, body])`).
+- `device_enrollment_request.json`: verify the possession signature, the
+  domain, the token digest, and `requested_at` within the skew. Negative cases
+  include a different domain, a different token, an old or future time, an
+  unsupported algorithm, a malformed or small-order key, a signature by a
+  different key, the proof tag, and changed bytes.
+- `device_enrollment.json`: verify the record against `home_domain_keys`.
+  Negative cases include a signature by a key that is not a domain key, a
+  domain key revoked at `enrolled_at` or expired before it, a wrong
+  `device_key_id`, the status tag, changed bytes, and a different home domain.
+- `device_proof.json`: verify the proof for `expected_audience` and
+  `expected_challenge_hex`, with `skew_seconds` and `max_lifetime_seconds`.
+  Negative cases cover each check of the proof.
+- `device_enrollment_status.json`: verify the status for the expected
+  subject and device. Negative cases include a different device or subject, a
+  state that does not agree with `revoked_at`, the enrollment tag, changed
+  bytes, and a domain key expired at `checked_at`.

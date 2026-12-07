@@ -694,6 +694,18 @@ fun IssuedClaimOutcome.toCborValue(): CborValue = CborValue.CInt(wireNumber)
 
 fun issuedClaimOutcomeFromCborValue(cbor: CborValue): IssuedClaimOutcome = IssuedClaimOutcome.fromNumber(CsilCbor.asLong(cbor)) ?: throw CborError("unknown IssuedClaimOutcome value")
 
+fun ApplicationClaimSetter.toCborValue(): CborValue = CborValue.CInt(wireNumber)
+
+fun applicationClaimSetterFromCborValue(cbor: CborValue): ApplicationClaimSetter = ApplicationClaimSetter.fromNumber(CsilCbor.asLong(cbor)) ?: throw CborError("unknown ApplicationClaimSetter value")
+
+fun DeviceKeyProtection.toCborValue(): CborValue = CborValue.CInt(wireNumber)
+
+fun deviceKeyProtectionFromCborValue(cbor: CborValue): DeviceKeyProtection = DeviceKeyProtection.fromNumber(CsilCbor.asLong(cbor)) ?: throw CborError("unknown DeviceKeyProtection value")
+
+fun DeviceEnrollmentState.toCborValue(): CborValue = CborValue.CInt(wireNumber)
+
+fun deviceEnrollmentStateFromCborValue(cbor: CborValue): DeviceEnrollmentState = DeviceEnrollmentState.fromNumber(CsilCbor.asLong(cbor)) ?: throw CborError("unknown DeviceEnrollmentState value")
+
 /** The CBOR value tree for a HelloRequest (deep, canonical key order). */
 fun HelloRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
@@ -8088,6 +8100,1149 @@ fun revokeActAsGrantResponseFromCborValue(cbor: CborValue): RevokeActAsGrantResp
 /** Decode CSIL CBOR bytes into a RevokeActAsGrantResponse. */
 fun revokeActAsGrantResponseFromCbor(bytes: ByteArray): RevokeActAsGrantResponse = revokeActAsGrantResponseFromCborValue(CsilCbor.decode(bytes))
 
+/** The CBOR value tree for a ApplicationClaim (deep, canonical key order). */
+fun ApplicationClaim.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_id") to CborValue.CText(this.claimId))
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("signatures") to CborValue.CArray((this.signatures).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("application") to this.application.toCborValue())
+    csilEntries.add(CborValue.CText("attested_at") to CsilCbor.encTimestamp(this.attestedAt))
+    csilEntries.add(CborValue.CText("claim_value") to CborValue.CBytes(this.claimValue))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationClaim to canonical CSIL CBOR bytes. */
+fun ApplicationClaim.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationClaim from a decoded CBOR value tree. */
+fun applicationClaimFromCborValue(cbor: CborValue): ApplicationClaim {
+    val claimId = CsilCbor.asText(CsilCbor.require(cbor, "claim_id"))
+    val application = applicationRefFromCborValue(CsilCbor.require(cbor, "application"))
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    val claimValue = CsilCbor.asBytes(CsilCbor.require(cbor, "claim_value"))
+    val signatures = CsilCbor.asArray(CsilCbor.require(cbor, "signatures")).map { csilE -> claimSignatureFromCborValue(csilE) }
+    val attestedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "attested_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return ApplicationClaim(claimId = claimId, application = application, claimType = claimType, claimValue = claimValue, signatures = signatures, attestedAt = attestedAt, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationClaim. */
+fun applicationClaimFromCbor(bytes: ByteArray): ApplicationClaim = applicationClaimFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationClaimRequest (deep, canonical key order). */
+fun ApplicationClaimRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("optional") to CborValue.CArray((this.optional).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("required") to CborValue.CArray((this.required).map { csilE -> CborValue.CText(csilE) }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationClaimRequest to canonical CSIL CBOR bytes. */
+fun ApplicationClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationClaimRequest from a decoded CBOR value tree. */
+fun applicationClaimRequestFromCborValue(cbor: CborValue): ApplicationClaimRequest {
+    val required = CsilCbor.asArray(CsilCbor.require(cbor, "required")).map { csilE -> CsilCbor.asText(csilE) }
+    val optional = CsilCbor.asArray(CsilCbor.require(cbor, "optional")).map { csilE -> CsilCbor.asText(csilE) }
+    return ApplicationClaimRequest(required = required, optional = optional)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationClaimRequest. */
+fun applicationClaimRequestFromCbor(bytes: ByteArray): ApplicationClaimRequest = applicationClaimRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationClaimTypePolicy (deep, canonical key order). */
+fun ApplicationClaimTypePolicy.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("label") to CborValue.CText(this.label))
+    csilEntries.add(CborValue.CText("set_by") to this.setBy.toCborValue())
+    csilEntries.add(CborValue.CText("max_bytes") to CborValue.CInt(this.maxBytes))
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("value_type") to this.valueType.toCborValue())
+    csilEntries.add(CborValue.CText("description") to CborValue.CText(this.description))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationClaimTypePolicy to canonical CSIL CBOR bytes. */
+fun ApplicationClaimTypePolicy.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationClaimTypePolicy from a decoded CBOR value tree. */
+fun applicationClaimTypePolicyFromCborValue(cbor: CborValue): ApplicationClaimTypePolicy {
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    val label = CsilCbor.asText(CsilCbor.require(cbor, "label"))
+    val description = CsilCbor.asText(CsilCbor.require(cbor, "description"))
+    val valueType = claimValueTypeFromCborValue(CsilCbor.require(cbor, "value_type"))
+    val maxBytes = CsilCbor.asLong(CsilCbor.require(cbor, "max_bytes"))
+    val setBy = applicationClaimSetterFromCborValue(CsilCbor.require(cbor, "set_by"))
+    return ApplicationClaimTypePolicy(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setBy = setBy)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationClaimTypePolicy. */
+fun applicationClaimTypePolicyFromCbor(bytes: ByteArray): ApplicationClaimTypePolicy = applicationClaimTypePolicyFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListApplicationClaimTypesResponse (deep, canonical key order). */
+fun ListApplicationClaimTypesResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_types") to CborValue.CArray((this.claimTypes).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListApplicationClaimTypesResponse to canonical CSIL CBOR bytes. */
+fun ListApplicationClaimTypesResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListApplicationClaimTypesResponse from a decoded CBOR value tree. */
+fun listApplicationClaimTypesResponseFromCborValue(cbor: CborValue): ListApplicationClaimTypesResponse {
+    val claimTypes = CsilCbor.asArray(CsilCbor.require(cbor, "claim_types")).map { csilE -> applicationClaimTypePolicyFromCborValue(csilE) }
+    return ListApplicationClaimTypesResponse(claimTypes = claimTypes)
+}
+
+/** Decode CSIL CBOR bytes into a ListApplicationClaimTypesResponse. */
+fun listApplicationClaimTypesResponseFromCbor(bytes: ByteArray): ListApplicationClaimTypesResponse = listApplicationClaimTypesResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SetApplicationClaimTypeRequest (deep, canonical key order). */
+fun SetApplicationClaimTypeRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("label") to CborValue.CText(this.label))
+    csilEntries.add(CborValue.CText("set_by") to this.setBy.toCborValue())
+    csilEntries.add(CborValue.CText("max_bytes") to CborValue.CInt(this.maxBytes))
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("value_type") to this.valueType.toCborValue())
+    this.description?.let { csilV -> csilEntries.add(CborValue.CText("description") to CborValue.CText(csilV)) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SetApplicationClaimTypeRequest to canonical CSIL CBOR bytes. */
+fun SetApplicationClaimTypeRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SetApplicationClaimTypeRequest from a decoded CBOR value tree. */
+fun setApplicationClaimTypeRequestFromCborValue(cbor: CborValue): SetApplicationClaimTypeRequest {
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    val label = CsilCbor.asText(CsilCbor.require(cbor, "label"))
+    val description = CsilCbor.mapGet(cbor, "description")?.let { csilV -> CsilCbor.asText(csilV) }
+    val valueType = claimValueTypeFromCborValue(CsilCbor.require(cbor, "value_type"))
+    val maxBytes = CsilCbor.asLong(CsilCbor.require(cbor, "max_bytes"))
+    val setBy = applicationClaimSetterFromCborValue(CsilCbor.require(cbor, "set_by"))
+    return SetApplicationClaimTypeRequest(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setBy = setBy)
+}
+
+/** Decode CSIL CBOR bytes into a SetApplicationClaimTypeRequest. */
+fun setApplicationClaimTypeRequestFromCbor(bytes: ByteArray): SetApplicationClaimTypeRequest = setApplicationClaimTypeRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SetApplicationClaimTypeResponse (deep, canonical key order). */
+fun SetApplicationClaimTypeResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to this.claimType.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SetApplicationClaimTypeResponse to canonical CSIL CBOR bytes. */
+fun SetApplicationClaimTypeResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SetApplicationClaimTypeResponse from a decoded CBOR value tree. */
+fun setApplicationClaimTypeResponseFromCborValue(cbor: CborValue): SetApplicationClaimTypeResponse {
+    val claimType = applicationClaimTypePolicyFromCborValue(CsilCbor.require(cbor, "claim_type"))
+    return SetApplicationClaimTypeResponse(claimType = claimType)
+}
+
+/** Decode CSIL CBOR bytes into a SetApplicationClaimTypeResponse. */
+fun setApplicationClaimTypeResponseFromCbor(bytes: ByteArray): SetApplicationClaimTypeResponse = setApplicationClaimTypeResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RemoveApplicationClaimTypeRequest (deep, canonical key order). */
+fun RemoveApplicationClaimTypeRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RemoveApplicationClaimTypeRequest to canonical CSIL CBOR bytes. */
+fun RemoveApplicationClaimTypeRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RemoveApplicationClaimTypeRequest from a decoded CBOR value tree. */
+fun removeApplicationClaimTypeRequestFromCborValue(cbor: CborValue): RemoveApplicationClaimTypeRequest {
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    return RemoveApplicationClaimTypeRequest(claimType = claimType)
+}
+
+/** Decode CSIL CBOR bytes into a RemoveApplicationClaimTypeRequest. */
+fun removeApplicationClaimTypeRequestFromCbor(bytes: ByteArray): RemoveApplicationClaimTypeRequest = removeApplicationClaimTypeRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RemoveApplicationClaimTypeResponse (deep, canonical key order). */
+fun RemoveApplicationClaimTypeResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("removed") to CborValue.CBool(this.removed))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RemoveApplicationClaimTypeResponse to canonical CSIL CBOR bytes. */
+fun RemoveApplicationClaimTypeResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RemoveApplicationClaimTypeResponse from a decoded CBOR value tree. */
+fun removeApplicationClaimTypeResponseFromCborValue(cbor: CborValue): RemoveApplicationClaimTypeResponse {
+    val removed = CsilCbor.asBoolean(CsilCbor.require(cbor, "removed"))
+    return RemoveApplicationClaimTypeResponse(removed = removed)
+}
+
+/** Decode CSIL CBOR bytes into a RemoveApplicationClaimTypeResponse. */
+fun removeApplicationClaimTypeResponseFromCbor(bytes: ByteArray): RemoveApplicationClaimTypeResponse = removeApplicationClaimTypeResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListApplicationClaimsRequest (deep, canonical key order). */
+fun ListApplicationClaimsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.applicationId?.let { csilV -> csilEntries.add(CborValue.CText("application_id") to CborValue.CText(csilV)) }
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListApplicationClaimsRequest to canonical CSIL CBOR bytes. */
+fun ListApplicationClaimsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListApplicationClaimsRequest from a decoded CBOR value tree. */
+fun listApplicationClaimsRequestFromCborValue(cbor: CborValue): ListApplicationClaimsRequest {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val applicationId = CsilCbor.mapGet(cbor, "application_id")?.let { csilV -> CsilCbor.asText(csilV) }
+    return ListApplicationClaimsRequest(subjectUserId = subjectUserId, applicationId = applicationId)
+}
+
+/** Decode CSIL CBOR bytes into a ListApplicationClaimsRequest. */
+fun listApplicationClaimsRequestFromCbor(bytes: ByteArray): ListApplicationClaimsRequest = listApplicationClaimsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListApplicationClaimsResponse (deep, canonical key order). */
+fun ListApplicationClaimsResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claims") to CborValue.CArray((this.claims).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListApplicationClaimsResponse to canonical CSIL CBOR bytes. */
+fun ListApplicationClaimsResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListApplicationClaimsResponse from a decoded CBOR value tree. */
+fun listApplicationClaimsResponseFromCborValue(cbor: CborValue): ListApplicationClaimsResponse {
+    val claims = CsilCbor.asArray(CsilCbor.require(cbor, "claims")).map { csilE -> applicationClaimFromCborValue(csilE) }
+    return ListApplicationClaimsResponse(claims = claims)
+}
+
+/** Decode CSIL CBOR bytes into a ListApplicationClaimsResponse. */
+fun listApplicationClaimsResponseFromCbor(bytes: ByteArray): ListApplicationClaimsResponse = listApplicationClaimsResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SetApplicationClaimRequest (deep, canonical key order). */
+fun SetApplicationClaimRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("claim_value") to CborValue.CBytes(this.claimValue))
+    csilEntries.add(CborValue.CText("application_id") to CborValue.CText(this.applicationId))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SetApplicationClaimRequest to canonical CSIL CBOR bytes. */
+fun SetApplicationClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SetApplicationClaimRequest from a decoded CBOR value tree. */
+fun setApplicationClaimRequestFromCborValue(cbor: CborValue): SetApplicationClaimRequest {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val applicationId = CsilCbor.asText(CsilCbor.require(cbor, "application_id"))
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    val claimValue = CsilCbor.asBytes(CsilCbor.require(cbor, "claim_value"))
+    return SetApplicationClaimRequest(subjectUserId = subjectUserId, applicationId = applicationId, claimType = claimType, claimValue = claimValue)
+}
+
+/** Decode CSIL CBOR bytes into a SetApplicationClaimRequest. */
+fun setApplicationClaimRequestFromCbor(bytes: ByteArray): SetApplicationClaimRequest = setApplicationClaimRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SetApplicationClaimResponse (deep, canonical key order). */
+fun SetApplicationClaimResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim") to this.claim.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SetApplicationClaimResponse to canonical CSIL CBOR bytes. */
+fun SetApplicationClaimResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SetApplicationClaimResponse from a decoded CBOR value tree. */
+fun setApplicationClaimResponseFromCborValue(cbor: CborValue): SetApplicationClaimResponse {
+    val claim = applicationClaimFromCborValue(CsilCbor.require(cbor, "claim"))
+    return SetApplicationClaimResponse(claim = claim)
+}
+
+/** Decode CSIL CBOR bytes into a SetApplicationClaimResponse. */
+fun setApplicationClaimResponseFromCbor(bytes: ByteArray): SetApplicationClaimResponse = setApplicationClaimResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RemoveApplicationClaimRequest (deep, canonical key order). */
+fun RemoveApplicationClaimRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("application_id") to CborValue.CText(this.applicationId))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RemoveApplicationClaimRequest to canonical CSIL CBOR bytes. */
+fun RemoveApplicationClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RemoveApplicationClaimRequest from a decoded CBOR value tree. */
+fun removeApplicationClaimRequestFromCborValue(cbor: CborValue): RemoveApplicationClaimRequest {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val applicationId = CsilCbor.asText(CsilCbor.require(cbor, "application_id"))
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    return RemoveApplicationClaimRequest(subjectUserId = subjectUserId, applicationId = applicationId, claimType = claimType)
+}
+
+/** Decode CSIL CBOR bytes into a RemoveApplicationClaimRequest. */
+fun removeApplicationClaimRequestFromCbor(bytes: ByteArray): RemoveApplicationClaimRequest = removeApplicationClaimRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RemoveApplicationClaimResponse (deep, canonical key order). */
+fun RemoveApplicationClaimResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("removed") to CborValue.CBool(this.removed))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RemoveApplicationClaimResponse to canonical CSIL CBOR bytes. */
+fun RemoveApplicationClaimResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RemoveApplicationClaimResponse from a decoded CBOR value tree. */
+fun removeApplicationClaimResponseFromCborValue(cbor: CborValue): RemoveApplicationClaimResponse {
+    val removed = CsilCbor.asBoolean(CsilCbor.require(cbor, "removed"))
+    return RemoveApplicationClaimResponse(removed = removed)
+}
+
+/** Decode CSIL CBOR bytes into a RemoveApplicationClaimResponse. */
+fun removeApplicationClaimResponseFromCbor(bytes: ByteArray): RemoveApplicationClaimResponse = removeApplicationClaimResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListMyApplicationClaimsRequest (deep, canonical key order). */
+fun ListMyApplicationClaimsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.applicationId?.let { csilV -> csilEntries.add(CborValue.CText("application_id") to CborValue.CText(csilV)) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListMyApplicationClaimsRequest to canonical CSIL CBOR bytes. */
+fun ListMyApplicationClaimsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListMyApplicationClaimsRequest from a decoded CBOR value tree. */
+fun listMyApplicationClaimsRequestFromCborValue(cbor: CborValue): ListMyApplicationClaimsRequest {
+    val applicationId = CsilCbor.mapGet(cbor, "application_id")?.let { csilV -> CsilCbor.asText(csilV) }
+    return ListMyApplicationClaimsRequest(applicationId = applicationId)
+}
+
+/** Decode CSIL CBOR bytes into a ListMyApplicationClaimsRequest. */
+fun listMyApplicationClaimsRequestFromCbor(bytes: ByteArray): ListMyApplicationClaimsRequest = listMyApplicationClaimsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SetMyApplicationClaimRequest (deep, canonical key order). */
+fun SetMyApplicationClaimRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("claim_value") to CborValue.CBytes(this.claimValue))
+    csilEntries.add(CborValue.CText("application_id") to CborValue.CText(this.applicationId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SetMyApplicationClaimRequest to canonical CSIL CBOR bytes. */
+fun SetMyApplicationClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SetMyApplicationClaimRequest from a decoded CBOR value tree. */
+fun setMyApplicationClaimRequestFromCborValue(cbor: CborValue): SetMyApplicationClaimRequest {
+    val applicationId = CsilCbor.asText(CsilCbor.require(cbor, "application_id"))
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    val claimValue = CsilCbor.asBytes(CsilCbor.require(cbor, "claim_value"))
+    return SetMyApplicationClaimRequest(applicationId = applicationId, claimType = claimType, claimValue = claimValue)
+}
+
+/** Decode CSIL CBOR bytes into a SetMyApplicationClaimRequest. */
+fun setMyApplicationClaimRequestFromCbor(bytes: ByteArray): SetMyApplicationClaimRequest = setMyApplicationClaimRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RemoveMyApplicationClaimRequest (deep, canonical key order). */
+fun RemoveMyApplicationClaimRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claim_type") to CborValue.CText(this.claimType))
+    csilEntries.add(CborValue.CText("application_id") to CborValue.CText(this.applicationId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RemoveMyApplicationClaimRequest to canonical CSIL CBOR bytes. */
+fun RemoveMyApplicationClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RemoveMyApplicationClaimRequest from a decoded CBOR value tree. */
+fun removeMyApplicationClaimRequestFromCborValue(cbor: CborValue): RemoveMyApplicationClaimRequest {
+    val applicationId = CsilCbor.asText(CsilCbor.require(cbor, "application_id"))
+    val claimType = CsilCbor.asText(CsilCbor.require(cbor, "claim_type"))
+    return RemoveMyApplicationClaimRequest(applicationId = applicationId, claimType = claimType)
+}
+
+/** Decode CSIL CBOR bytes into a RemoveMyApplicationClaimRequest. */
+fun removeMyApplicationClaimRequestFromCbor(bytes: ByteArray): RemoveMyApplicationClaimRequest = removeMyApplicationClaimRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationClaimsRequest (deep, canonical key order). */
+fun ApplicationClaimsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("nonce") to CborValue.CBytes(this.nonce))
+    csilEntries.add(CborValue.CText("application") to this.application.toCborValue())
+    csilEntries.add(CborValue.CText("instance_id") to CborValue.CText(this.instanceId))
+    csilEntries.add(CborValue.CText("requested_at") to CsilCbor.encTimestamp(this.requestedAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationClaimsRequest to canonical CSIL CBOR bytes. */
+fun ApplicationClaimsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationClaimsRequest from a decoded CBOR value tree. */
+fun applicationClaimsRequestFromCborValue(cbor: CborValue): ApplicationClaimsRequest {
+    val application = applicationRefFromCborValue(CsilCbor.require(cbor, "application"))
+    val instanceId = CsilCbor.asText(CsilCbor.require(cbor, "instance_id"))
+    val requestedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "requested_at"))
+    val nonce = CsilCbor.asBytes(CsilCbor.require(cbor, "nonce"))
+    return ApplicationClaimsRequest(application = application, instanceId = instanceId, requestedAt = requestedAt, nonce = nonce)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationClaimsRequest. */
+fun applicationClaimsRequestFromCbor(bytes: ByteArray): ApplicationClaimsRequest = applicationClaimsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedApplicationClaimsRequest (deep, canonical key order). */
+fun SignedApplicationClaimsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("request") to CborValue.CBytes(this.request))
+    csilEntries.add(CborValue.CText("signature") to this.signature.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedApplicationClaimsRequest to canonical CSIL CBOR bytes. */
+fun SignedApplicationClaimsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedApplicationClaimsRequest from a decoded CBOR value tree. */
+fun signedApplicationClaimsRequestFromCborValue(cbor: CborValue): SignedApplicationClaimsRequest {
+    val request = CsilCbor.asBytes(CsilCbor.require(cbor, "request"))
+    val signature = applicationKeySignatureFromCborValue(CsilCbor.require(cbor, "signature"))
+    return SignedApplicationClaimsRequest(request = request, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a SignedApplicationClaimsRequest. */
+fun signedApplicationClaimsRequestFromCbor(bytes: ByteArray): SignedApplicationClaimsRequest = signedApplicationClaimsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationClaimsResponse (deep, canonical key order). */
+fun ApplicationClaimsResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claims") to CborValue.CArray((this.claims).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationClaimsResponse to canonical CSIL CBOR bytes. */
+fun ApplicationClaimsResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationClaimsResponse from a decoded CBOR value tree. */
+fun applicationClaimsResponseFromCborValue(cbor: CborValue): ApplicationClaimsResponse {
+    val claims = CsilCbor.asArray(CsilCbor.require(cbor, "claims")).map { csilE -> applicationClaimFromCborValue(csilE) }
+    return ApplicationClaimsResponse(claims = claims)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationClaimsResponse. */
+fun applicationClaimsResponseFromCbor(bytes: ByteArray): ApplicationClaimsResponse = applicationClaimsResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RpVerifyApplicationClaimsRequest (deep, canonical key order). */
+fun RpVerifyApplicationClaimsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("claims") to CborValue.CArray((this.claims).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("application") to this.application.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RpVerifyApplicationClaimsRequest to canonical CSIL CBOR bytes. */
+fun RpVerifyApplicationClaimsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RpVerifyApplicationClaimsRequest from a decoded CBOR value tree. */
+fun rpVerifyApplicationClaimsRequestFromCborValue(cbor: CborValue): RpVerifyApplicationClaimsRequest {
+    val application = applicationRefFromCborValue(CsilCbor.require(cbor, "application"))
+    val claims = CsilCbor.asArray(CsilCbor.require(cbor, "claims")).map { csilE -> applicationClaimFromCborValue(csilE) }
+    return RpVerifyApplicationClaimsRequest(application = application, claims = claims)
+}
+
+/** Decode CSIL CBOR bytes into a RpVerifyApplicationClaimsRequest. */
+fun rpVerifyApplicationClaimsRequestFromCbor(bytes: ByteArray): RpVerifyApplicationClaimsRequest = rpVerifyApplicationClaimsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationSessionChallenge (deep, canonical key order). */
+fun ApplicationSessionChallenge.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("audience") to this.audience.toCborValue())
+    csilEntries.add(CborValue.CText("challenge") to CborValue.CBytes(this.challenge))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    this.requestedClaims?.let { csilV -> csilEntries.add(CborValue.CText("requested_claims") to csilV.toCborValue()) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationSessionChallenge to canonical CSIL CBOR bytes. */
+fun ApplicationSessionChallenge.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationSessionChallenge from a decoded CBOR value tree. */
+fun applicationSessionChallengeFromCborValue(cbor: CborValue): ApplicationSessionChallenge {
+    val audience = applicationRefFromCborValue(CsilCbor.require(cbor, "audience"))
+    val challenge = CsilCbor.asBytes(CsilCbor.require(cbor, "challenge"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    val requestedClaims = CsilCbor.mapGet(cbor, "requested_claims")?.let { csilV -> applicationClaimRequestFromCborValue(csilV) }
+    return ApplicationSessionChallenge(audience = audience, challenge = challenge, expiresAt = expiresAt, requestedClaims = requestedClaims)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationSessionChallenge. */
+fun applicationSessionChallengeFromCbor(bytes: ByteArray): ApplicationSessionChallenge = applicationSessionChallengeFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationSessionOpen (deep, canonical key order). */
+fun ApplicationSessionOpen.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("caller") to this.caller.toCborValue())
+    csilEntries.add(CborValue.CText("audience") to this.audience.toCborValue())
+    csilEntries.add(CborValue.CText("challenge") to CborValue.CBytes(this.challenge))
+    csilEntries.add(CborValue.CText("opened_at") to CsilCbor.encTimestamp(this.openedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("session_id") to CborValue.CBytes(this.sessionId))
+    csilEntries.add(CborValue.CText("instance_id") to CborValue.CText(this.instanceId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationSessionOpen to canonical CSIL CBOR bytes. */
+fun ApplicationSessionOpen.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationSessionOpen from a decoded CBOR value tree. */
+fun applicationSessionOpenFromCborValue(cbor: CborValue): ApplicationSessionOpen {
+    val caller = applicationRefFromCborValue(CsilCbor.require(cbor, "caller"))
+    val instanceId = CsilCbor.asText(CsilCbor.require(cbor, "instance_id"))
+    val audience = applicationRefFromCborValue(CsilCbor.require(cbor, "audience"))
+    val challenge = CsilCbor.asBytes(CsilCbor.require(cbor, "challenge"))
+    val sessionId = CsilCbor.asBytes(CsilCbor.require(cbor, "session_id"))
+    val openedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "opened_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return ApplicationSessionOpen(caller = caller, instanceId = instanceId, audience = audience, challenge = challenge, sessionId = sessionId, openedAt = openedAt, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationSessionOpen. */
+fun applicationSessionOpenFromCbor(bytes: ByteArray): ApplicationSessionOpen = applicationSessionOpenFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedApplicationSessionOpen (deep, canonical key order). */
+fun SignedApplicationSessionOpen.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("open") to CborValue.CBytes(this.open))
+    csilEntries.add(CborValue.CText("claims") to CborValue.CArray((this.claims).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("signature") to this.signature.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedApplicationSessionOpen to canonical CSIL CBOR bytes. */
+fun SignedApplicationSessionOpen.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedApplicationSessionOpen from a decoded CBOR value tree. */
+fun signedApplicationSessionOpenFromCborValue(cbor: CborValue): SignedApplicationSessionOpen {
+    val open = CsilCbor.asBytes(CsilCbor.require(cbor, "open"))
+    val signature = applicationKeySignatureFromCborValue(CsilCbor.require(cbor, "signature"))
+    val claims = CsilCbor.asArray(CsilCbor.require(cbor, "claims")).map { csilE -> applicationClaimFromCborValue(csilE) }
+    return SignedApplicationSessionOpen(open = open, signature = signature, claims = claims)
+}
+
+/** Decode CSIL CBOR bytes into a SignedApplicationSessionOpen. */
+fun signedApplicationSessionOpenFromCbor(bytes: ByteArray): SignedApplicationSessionOpen = signedApplicationSessionOpenFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationSessionAccepted (deep, canonical key order). */
+fun ApplicationSessionAccepted.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationSessionAccepted to canonical CSIL CBOR bytes. */
+fun ApplicationSessionAccepted.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationSessionAccepted from a decoded CBOR value tree. */
+fun applicationSessionAcceptedFromCborValue(cbor: CborValue): ApplicationSessionAccepted {
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return ApplicationSessionAccepted(expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationSessionAccepted. */
+fun applicationSessionAcceptedFromCbor(bytes: ByteArray): ApplicationSessionAccepted = applicationSessionAcceptedFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ApplicationCall (deep, canonical key order). */
+fun ApplicationCall.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("counter") to CborValue.CInt(this.counter))
+    csilEntries.add(CborValue.CText("called_at") to CsilCbor.encTimestamp(this.calledAt))
+    csilEntries.add(CborValue.CText("session_id") to CborValue.CBytes(this.sessionId))
+    csilEntries.add(CborValue.CText("request_digest") to CborValue.CBytes(this.requestDigest))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ApplicationCall to canonical CSIL CBOR bytes. */
+fun ApplicationCall.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ApplicationCall from a decoded CBOR value tree. */
+fun applicationCallFromCborValue(cbor: CborValue): ApplicationCall {
+    val sessionId = CsilCbor.asBytes(CsilCbor.require(cbor, "session_id"))
+    val counter = CsilCbor.asLong(CsilCbor.require(cbor, "counter"))
+    val requestDigest = CsilCbor.asBytes(CsilCbor.require(cbor, "request_digest"))
+    val calledAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "called_at"))
+    return ApplicationCall(sessionId = sessionId, counter = counter, requestDigest = requestDigest, calledAt = calledAt)
+}
+
+/** Decode CSIL CBOR bytes into a ApplicationCall. */
+fun applicationCallFromCbor(bytes: ByteArray): ApplicationCall = applicationCallFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedApplicationCall (deep, canonical key order). */
+fun SignedApplicationCall.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("call") to CborValue.CBytes(this.call))
+    csilEntries.add(CborValue.CText("signature") to this.signature.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedApplicationCall to canonical CSIL CBOR bytes. */
+fun SignedApplicationCall.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedApplicationCall from a decoded CBOR value tree. */
+fun signedApplicationCallFromCborValue(cbor: CborValue): SignedApplicationCall {
+    val call = CsilCbor.asBytes(CsilCbor.require(cbor, "call"))
+    val signature = applicationKeySignatureFromCborValue(CsilCbor.require(cbor, "signature"))
+    return SignedApplicationCall(call = call, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a SignedApplicationCall. */
+fun signedApplicationCallFromCbor(bytes: ByteArray): SignedApplicationCall = signedApplicationCallFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a CreateDeviceEnrollmentTokenRequest (deep, canonical key order). */
+fun CreateDeviceEnrollmentTokenRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.label?.let { csilV -> csilEntries.add(CborValue.CText("label") to CborValue.CText(csilV)) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a CreateDeviceEnrollmentTokenRequest to canonical CSIL CBOR bytes. */
+fun CreateDeviceEnrollmentTokenRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a CreateDeviceEnrollmentTokenRequest from a decoded CBOR value tree. */
+fun createDeviceEnrollmentTokenRequestFromCborValue(cbor: CborValue): CreateDeviceEnrollmentTokenRequest {
+    val label = CsilCbor.mapGet(cbor, "label")?.let { csilV -> CsilCbor.asText(csilV) }
+    return CreateDeviceEnrollmentTokenRequest(label = label)
+}
+
+/** Decode CSIL CBOR bytes into a CreateDeviceEnrollmentTokenRequest. */
+fun createDeviceEnrollmentTokenRequestFromCbor(bytes: ByteArray): CreateDeviceEnrollmentTokenRequest = createDeviceEnrollmentTokenRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a CreateDeviceEnrollmentTokenResponse (deep, canonical key order). */
+fun CreateDeviceEnrollmentTokenResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("token") to CborValue.CText(this.token))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a CreateDeviceEnrollmentTokenResponse to canonical CSIL CBOR bytes. */
+fun CreateDeviceEnrollmentTokenResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a CreateDeviceEnrollmentTokenResponse from a decoded CBOR value tree. */
+fun createDeviceEnrollmentTokenResponseFromCborValue(cbor: CborValue): CreateDeviceEnrollmentTokenResponse {
+    val token = CsilCbor.asText(CsilCbor.require(cbor, "token"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return CreateDeviceEnrollmentTokenResponse(token = token, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a CreateDeviceEnrollmentTokenResponse. */
+fun createDeviceEnrollmentTokenResponseFromCbor(bytes: ByteArray): CreateDeviceEnrollmentTokenResponse = createDeviceEnrollmentTokenResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceEnrollmentRequest (deep, canonical key order). */
+fun DeviceEnrollmentRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("algorithm") to this.algorithm.toCborValue())
+    csilEntries.add(CborValue.CText("protection") to this.protection.toCborValue())
+    csilEntries.add(CborValue.CText("public_key") to CborValue.CBytes(this.publicKey))
+    csilEntries.add(CborValue.CText("requested_at") to CsilCbor.encTimestamp(this.requestedAt))
+    csilEntries.add(CborValue.CText("token_digest") to CborValue.CBytes(this.tokenDigest))
+    csilEntries.add(CborValue.CText("subject_domain") to CborValue.CText(this.subjectDomain))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceEnrollmentRequest to canonical CSIL CBOR bytes. */
+fun DeviceEnrollmentRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceEnrollmentRequest from a decoded CBOR value tree. */
+fun deviceEnrollmentRequestFromCborValue(cbor: CborValue): DeviceEnrollmentRequest {
+    val subjectDomain = CsilCbor.asText(CsilCbor.require(cbor, "subject_domain"))
+    val algorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "algorithm"))
+    val publicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "public_key"))
+    val protection = deviceKeyProtectionFromCborValue(CsilCbor.require(cbor, "protection"))
+    val tokenDigest = CsilCbor.asBytes(CsilCbor.require(cbor, "token_digest"))
+    val requestedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "requested_at"))
+    return DeviceEnrollmentRequest(subjectDomain = subjectDomain, algorithm = algorithm, publicKey = publicKey, protection = protection, tokenDigest = tokenDigest, requestedAt = requestedAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceEnrollmentRequest. */
+fun deviceEnrollmentRequestFromCbor(bytes: ByteArray): DeviceEnrollmentRequest = deviceEnrollmentRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedDeviceEnrollmentRequest (deep, canonical key order). */
+fun SignedDeviceEnrollmentRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("request") to CborValue.CBytes(this.request))
+    csilEntries.add(CborValue.CText("signature") to CborValue.CBytes(this.signature))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedDeviceEnrollmentRequest to canonical CSIL CBOR bytes. */
+fun SignedDeviceEnrollmentRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedDeviceEnrollmentRequest from a decoded CBOR value tree. */
+fun signedDeviceEnrollmentRequestFromCborValue(cbor: CborValue): SignedDeviceEnrollmentRequest {
+    val request = CsilCbor.asBytes(CsilCbor.require(cbor, "request"))
+    val signature = CsilCbor.asBytes(CsilCbor.require(cbor, "signature"))
+    return SignedDeviceEnrollmentRequest(request = request, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a SignedDeviceEnrollmentRequest. */
+fun signedDeviceEnrollmentRequestFromCbor(bytes: ByteArray): SignedDeviceEnrollmentRequest = signedDeviceEnrollmentRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a EnrollDeviceRequest (deep, canonical key order). */
+fun EnrollDeviceRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("token") to CborValue.CText(this.token))
+    csilEntries.add(CborValue.CText("signed_request") to this.signedRequest.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a EnrollDeviceRequest to canonical CSIL CBOR bytes. */
+fun EnrollDeviceRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a EnrollDeviceRequest from a decoded CBOR value tree. */
+fun enrollDeviceRequestFromCborValue(cbor: CborValue): EnrollDeviceRequest {
+    val signedRequest = signedDeviceEnrollmentRequestFromCborValue(CsilCbor.require(cbor, "signed_request"))
+    val token = CsilCbor.asText(CsilCbor.require(cbor, "token"))
+    return EnrollDeviceRequest(signedRequest = signedRequest, token = token)
+}
+
+/** Decode CSIL CBOR bytes into a EnrollDeviceRequest. */
+fun enrollDeviceRequestFromCbor(bytes: ByteArray): EnrollDeviceRequest = enrollDeviceRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceEnrollment (deep, canonical key order). */
+fun DeviceEnrollment.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("algorithm") to this.algorithm.toCborValue())
+    csilEntries.add(CborValue.CText("protection") to this.protection.toCborValue())
+    csilEntries.add(CborValue.CText("public_key") to CborValue.CBytes(this.publicKey))
+    csilEntries.add(CborValue.CText("enrolled_at") to CsilCbor.encTimestamp(this.enrolledAt))
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    csilEntries.add(CborValue.CText("subject_domain") to CborValue.CText(this.subjectDomain))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    csilEntries.add(CborValue.CText("evidence_verified") to CborValue.CBool(this.evidenceVerified))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceEnrollment to canonical CSIL CBOR bytes. */
+fun DeviceEnrollment.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceEnrollment from a decoded CBOR value tree. */
+fun deviceEnrollmentFromCborValue(cbor: CborValue): DeviceEnrollment {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val subjectDomain = CsilCbor.asText(CsilCbor.require(cbor, "subject_domain"))
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    val algorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "algorithm"))
+    val publicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "public_key"))
+    val protection = deviceKeyProtectionFromCborValue(CsilCbor.require(cbor, "protection"))
+    val evidenceVerified = CsilCbor.asBoolean(CsilCbor.require(cbor, "evidence_verified"))
+    val enrolledAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "enrolled_at"))
+    return DeviceEnrollment(subjectUserId = subjectUserId, subjectDomain = subjectDomain, deviceKeyId = deviceKeyId, algorithm = algorithm, publicKey = publicKey, protection = protection, evidenceVerified = evidenceVerified, enrolledAt = enrolledAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceEnrollment. */
+fun deviceEnrollmentFromCbor(bytes: ByteArray): DeviceEnrollment = deviceEnrollmentFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedDeviceEnrollment (deep, canonical key order). */
+fun SignedDeviceEnrollment.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("enrollment") to CborValue.CBytes(this.enrollment))
+    csilEntries.add(CborValue.CText("signatures") to CborValue.CArray((this.signatures).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedDeviceEnrollment to canonical CSIL CBOR bytes. */
+fun SignedDeviceEnrollment.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedDeviceEnrollment from a decoded CBOR value tree. */
+fun signedDeviceEnrollmentFromCborValue(cbor: CborValue): SignedDeviceEnrollment {
+    val enrollment = CsilCbor.asBytes(CsilCbor.require(cbor, "enrollment"))
+    val signatures = CsilCbor.asArray(CsilCbor.require(cbor, "signatures")).map { csilE -> claimSignatureFromCborValue(csilE) }
+    return SignedDeviceEnrollment(enrollment = enrollment, signatures = signatures)
+}
+
+/** Decode CSIL CBOR bytes into a SignedDeviceEnrollment. */
+fun signedDeviceEnrollmentFromCbor(bytes: ByteArray): SignedDeviceEnrollment = signedDeviceEnrollmentFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a EnrollDeviceResponse (deep, canonical key order). */
+fun EnrollDeviceResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("enrollment") to this.enrollment.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a EnrollDeviceResponse to canonical CSIL CBOR bytes. */
+fun EnrollDeviceResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a EnrollDeviceResponse from a decoded CBOR value tree. */
+fun enrollDeviceResponseFromCborValue(cbor: CborValue): EnrollDeviceResponse {
+    val enrollment = signedDeviceEnrollmentFromCborValue(CsilCbor.require(cbor, "enrollment"))
+    return EnrollDeviceResponse(enrollment = enrollment)
+}
+
+/** Decode CSIL CBOR bytes into a EnrollDeviceResponse. */
+fun enrollDeviceResponseFromCbor(bytes: ByteArray): EnrollDeviceResponse = enrollDeviceResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceProof (deep, canonical key order). */
+fun DeviceProof.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("audience") to CborValue.CText(this.audience))
+    csilEntries.add(CborValue.CText("challenge") to CborValue.CBytes(this.challenge))
+    csilEntries.add(CborValue.CText("issued_at") to CsilCbor.encTimestamp(this.issuedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    csilEntries.add(CborValue.CText("subject_domain") to CborValue.CText(this.subjectDomain))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceProof to canonical CSIL CBOR bytes. */
+fun DeviceProof.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceProof from a decoded CBOR value tree. */
+fun deviceProofFromCborValue(cbor: CborValue): DeviceProof {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val subjectDomain = CsilCbor.asText(CsilCbor.require(cbor, "subject_domain"))
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    val audience = CsilCbor.asText(CsilCbor.require(cbor, "audience"))
+    val challenge = CsilCbor.asBytes(CsilCbor.require(cbor, "challenge"))
+    val issuedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "issued_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return DeviceProof(subjectUserId = subjectUserId, subjectDomain = subjectDomain, deviceKeyId = deviceKeyId, audience = audience, challenge = challenge, issuedAt = issuedAt, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceProof. */
+fun deviceProofFromCbor(bytes: ByteArray): DeviceProof = deviceProofFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedDeviceProof (deep, canonical key order). */
+fun SignedDeviceProof.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("proof") to CborValue.CBytes(this.proof))
+    csilEntries.add(CborValue.CText("signature") to CborValue.CBytes(this.signature))
+    csilEntries.add(CborValue.CText("enrollment") to this.enrollment.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedDeviceProof to canonical CSIL CBOR bytes. */
+fun SignedDeviceProof.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedDeviceProof from a decoded CBOR value tree. */
+fun signedDeviceProofFromCborValue(cbor: CborValue): SignedDeviceProof {
+    val proof = CsilCbor.asBytes(CsilCbor.require(cbor, "proof"))
+    val signature = CsilCbor.asBytes(CsilCbor.require(cbor, "signature"))
+    val enrollment = signedDeviceEnrollmentFromCborValue(CsilCbor.require(cbor, "enrollment"))
+    return SignedDeviceProof(proof = proof, signature = signature, enrollment = enrollment)
+}
+
+/** Decode CSIL CBOR bytes into a SignedDeviceProof. */
+fun signedDeviceProofFromCbor(bytes: ByteArray): SignedDeviceProof = signedDeviceProofFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceCreateEnrollmentTokenRequest (deep, canonical key order). */
+fun DeviceCreateEnrollmentTokenRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.label?.let { csilV -> csilEntries.add(CborValue.CText("label") to CborValue.CText(csilV)) }
+    csilEntries.add(CborValue.CText("proof") to this.proof.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceCreateEnrollmentTokenRequest to canonical CSIL CBOR bytes. */
+fun DeviceCreateEnrollmentTokenRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceCreateEnrollmentTokenRequest from a decoded CBOR value tree. */
+fun deviceCreateEnrollmentTokenRequestFromCborValue(cbor: CborValue): DeviceCreateEnrollmentTokenRequest {
+    val proof = signedDeviceProofFromCborValue(CsilCbor.require(cbor, "proof"))
+    val label = CsilCbor.mapGet(cbor, "label")?.let { csilV -> CsilCbor.asText(csilV) }
+    return DeviceCreateEnrollmentTokenRequest(proof = proof, label = label)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceCreateEnrollmentTokenRequest. */
+fun deviceCreateEnrollmentTokenRequestFromCbor(bytes: ByteArray): DeviceCreateEnrollmentTokenRequest = deviceCreateEnrollmentTokenRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceAuthorizeRequest (deep, canonical key order). */
+fun DeviceAuthorizeRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("proof") to this.proof.toCborValue())
+    csilEntries.add(CborValue.CText("signed_request") to CborValue.CText(this.signedRequest))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceAuthorizeRequest to canonical CSIL CBOR bytes. */
+fun DeviceAuthorizeRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceAuthorizeRequest from a decoded CBOR value tree. */
+fun deviceAuthorizeRequestFromCborValue(cbor: CborValue): DeviceAuthorizeRequest {
+    val signedRequest = CsilCbor.asText(CsilCbor.require(cbor, "signed_request"))
+    val proof = signedDeviceProofFromCborValue(CsilCbor.require(cbor, "proof"))
+    return DeviceAuthorizeRequest(signedRequest = signedRequest, proof = proof)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceAuthorizeRequest. */
+fun deviceAuthorizeRequestFromCbor(bytes: ByteArray): DeviceAuthorizeRequest = deviceAuthorizeRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceAuthorizeResponse (deep, canonical key order). */
+fun DeviceAuthorizeResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("redirect_url") to CborValue.CText(this.redirectUrl))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceAuthorizeResponse to canonical CSIL CBOR bytes. */
+fun DeviceAuthorizeResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceAuthorizeResponse from a decoded CBOR value tree. */
+fun deviceAuthorizeResponseFromCborValue(cbor: CborValue): DeviceAuthorizeResponse {
+    val redirectUrl = CsilCbor.asText(CsilCbor.require(cbor, "redirect_url"))
+    return DeviceAuthorizeResponse(redirectUrl = redirectUrl)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceAuthorizeResponse. */
+fun deviceAuthorizeResponseFromCbor(bytes: ByteArray): DeviceAuthorizeResponse = deviceAuthorizeResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceUnenrollRequest (deep, canonical key order). */
+fun DeviceUnenrollRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("proof") to this.proof.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceUnenrollRequest to canonical CSIL CBOR bytes. */
+fun DeviceUnenrollRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceUnenrollRequest from a decoded CBOR value tree. */
+fun deviceUnenrollRequestFromCborValue(cbor: CborValue): DeviceUnenrollRequest {
+    val proof = signedDeviceProofFromCborValue(CsilCbor.require(cbor, "proof"))
+    return DeviceUnenrollRequest(proof = proof)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceUnenrollRequest. */
+fun deviceUnenrollRequestFromCbor(bytes: ByteArray): DeviceUnenrollRequest = deviceUnenrollRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceUnenrollResponse (deep, canonical key order). */
+fun DeviceUnenrollResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(this.revokedAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceUnenrollResponse to canonical CSIL CBOR bytes. */
+fun DeviceUnenrollResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceUnenrollResponse from a decoded CBOR value tree. */
+fun deviceUnenrollResponseFromCborValue(cbor: CborValue): DeviceUnenrollResponse {
+    val revokedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "revoked_at"))
+    return DeviceUnenrollResponse(revokedAt = revokedAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceUnenrollResponse. */
+fun deviceUnenrollResponseFromCbor(bytes: ByteArray): DeviceUnenrollResponse = deviceUnenrollResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a GetDeviceEnrollmentStatusRequest (deep, canonical key order). */
+fun GetDeviceEnrollmentStatusRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a GetDeviceEnrollmentStatusRequest to canonical CSIL CBOR bytes. */
+fun GetDeviceEnrollmentStatusRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a GetDeviceEnrollmentStatusRequest from a decoded CBOR value tree. */
+fun getDeviceEnrollmentStatusRequestFromCborValue(cbor: CborValue): GetDeviceEnrollmentStatusRequest {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    return GetDeviceEnrollmentStatusRequest(subjectUserId = subjectUserId, deviceKeyId = deviceKeyId)
+}
+
+/** Decode CSIL CBOR bytes into a GetDeviceEnrollmentStatusRequest. */
+fun getDeviceEnrollmentStatusRequestFromCbor(bytes: ByteArray): GetDeviceEnrollmentStatusRequest = getDeviceEnrollmentStatusRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceEnrollmentStatus (deep, canonical key order). */
+fun DeviceEnrollmentStatus.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("state") to this.state.toCborValue())
+    csilEntries.add(CborValue.CText("checked_at") to CsilCbor.encTimestamp(this.checkedAt))
+    this.revokedAt?.let { csilV -> csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(csilV)) }
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    csilEntries.add(CborValue.CText("subject_domain") to CborValue.CText(this.subjectDomain))
+    csilEntries.add(CborValue.CText("subject_user_id") to CborValue.CText(this.subjectUserId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceEnrollmentStatus to canonical CSIL CBOR bytes. */
+fun DeviceEnrollmentStatus.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceEnrollmentStatus from a decoded CBOR value tree. */
+fun deviceEnrollmentStatusFromCborValue(cbor: CborValue): DeviceEnrollmentStatus {
+    val subjectUserId = CsilCbor.asText(CsilCbor.require(cbor, "subject_user_id"))
+    val subjectDomain = CsilCbor.asText(CsilCbor.require(cbor, "subject_domain"))
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    val state = deviceEnrollmentStateFromCborValue(CsilCbor.require(cbor, "state"))
+    val revokedAt = CsilCbor.mapGet(cbor, "revoked_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
+    val checkedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "checked_at"))
+    return DeviceEnrollmentStatus(subjectUserId = subjectUserId, subjectDomain = subjectDomain, deviceKeyId = deviceKeyId, state = state, revokedAt = revokedAt, checkedAt = checkedAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceEnrollmentStatus. */
+fun deviceEnrollmentStatusFromCbor(bytes: ByteArray): DeviceEnrollmentStatus = deviceEnrollmentStatusFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedDeviceEnrollmentStatus (deep, canonical key order). */
+fun SignedDeviceEnrollmentStatus.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("status") to CborValue.CBytes(this.status))
+    csilEntries.add(CborValue.CText("signatures") to CborValue.CArray((this.signatures).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedDeviceEnrollmentStatus to canonical CSIL CBOR bytes. */
+fun SignedDeviceEnrollmentStatus.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedDeviceEnrollmentStatus from a decoded CBOR value tree. */
+fun signedDeviceEnrollmentStatusFromCborValue(cbor: CborValue): SignedDeviceEnrollmentStatus {
+    val status = CsilCbor.asBytes(CsilCbor.require(cbor, "status"))
+    val signatures = CsilCbor.asArray(CsilCbor.require(cbor, "signatures")).map { csilE -> claimSignatureFromCborValue(csilE) }
+    return SignedDeviceEnrollmentStatus(status = status, signatures = signatures)
+}
+
+/** Decode CSIL CBOR bytes into a SignedDeviceEnrollmentStatus. */
+fun signedDeviceEnrollmentStatusFromCbor(bytes: ByteArray): SignedDeviceEnrollmentStatus = signedDeviceEnrollmentStatusFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a DeviceSummary (deep, canonical key order). */
+fun DeviceSummary.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.label?.let { csilV -> csilEntries.add(CborValue.CText("label") to CborValue.CText(csilV)) }
+    csilEntries.add(CborValue.CText("algorithm") to this.algorithm.toCborValue())
+    csilEntries.add(CborValue.CText("protection") to this.protection.toCborValue())
+    this.revokedAt?.let { csilV -> csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(csilV)) }
+    csilEntries.add(CborValue.CText("enrolled_at") to CsilCbor.encTimestamp(this.enrolledAt))
+    this.lastUsedAt?.let { csilV -> csilEntries.add(CborValue.CText("last_used_at") to CsilCbor.encTimestamp(csilV)) }
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    csilEntries.add(CborValue.CText("evidence_verified") to CborValue.CBool(this.evidenceVerified))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a DeviceSummary to canonical CSIL CBOR bytes. */
+fun DeviceSummary.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a DeviceSummary from a decoded CBOR value tree. */
+fun deviceSummaryFromCborValue(cbor: CborValue): DeviceSummary {
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    val label = CsilCbor.mapGet(cbor, "label")?.let { csilV -> CsilCbor.asText(csilV) }
+    val algorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "algorithm"))
+    val protection = deviceKeyProtectionFromCborValue(CsilCbor.require(cbor, "protection"))
+    val evidenceVerified = CsilCbor.asBoolean(CsilCbor.require(cbor, "evidence_verified"))
+    val enrolledAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "enrolled_at"))
+    val lastUsedAt = CsilCbor.mapGet(cbor, "last_used_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
+    val revokedAt = CsilCbor.mapGet(cbor, "revoked_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
+    return DeviceSummary(deviceKeyId = deviceKeyId, label = label, algorithm = algorithm, protection = protection, evidenceVerified = evidenceVerified, enrolledAt = enrolledAt, lastUsedAt = lastUsedAt, revokedAt = revokedAt)
+}
+
+/** Decode CSIL CBOR bytes into a DeviceSummary. */
+fun deviceSummaryFromCbor(bytes: ByteArray): DeviceSummary = deviceSummaryFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListDevicesResponse (deep, canonical key order). */
+fun ListDevicesResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("devices") to CborValue.CArray((this.devices).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListDevicesResponse to canonical CSIL CBOR bytes. */
+fun ListDevicesResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListDevicesResponse from a decoded CBOR value tree. */
+fun listDevicesResponseFromCborValue(cbor: CborValue): ListDevicesResponse {
+    val devices = CsilCbor.asArray(CsilCbor.require(cbor, "devices")).map { csilE -> deviceSummaryFromCborValue(csilE) }
+    return ListDevicesResponse(devices = devices)
+}
+
+/** Decode CSIL CBOR bytes into a ListDevicesResponse. */
+fun listDevicesResponseFromCbor(bytes: ByteArray): ListDevicesResponse = listDevicesResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeDeviceRequest (deep, canonical key order). */
+fun RevokeDeviceRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeDeviceRequest to canonical CSIL CBOR bytes. */
+fun RevokeDeviceRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeDeviceRequest from a decoded CBOR value tree. */
+fun revokeDeviceRequestFromCborValue(cbor: CborValue): RevokeDeviceRequest {
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    return RevokeDeviceRequest(deviceKeyId = deviceKeyId)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeDeviceRequest. */
+fun revokeDeviceRequestFromCbor(bytes: ByteArray): RevokeDeviceRequest = revokeDeviceRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeDeviceResponse (deep, canonical key order). */
+fun RevokeDeviceResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(this.revokedAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeDeviceResponse to canonical CSIL CBOR bytes. */
+fun RevokeDeviceResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeDeviceResponse from a decoded CBOR value tree. */
+fun revokeDeviceResponseFromCborValue(cbor: CborValue): RevokeDeviceResponse {
+    val revokedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "revoked_at"))
+    return RevokeDeviceResponse(revokedAt = revokedAt)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeDeviceResponse. */
+fun revokeDeviceResponseFromCbor(bytes: ByteArray): RevokeDeviceResponse = revokeDeviceResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListUserDevicesRequest (deep, canonical key order). */
+fun ListUserDevicesRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListUserDevicesRequest to canonical CSIL CBOR bytes. */
+fun ListUserDevicesRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListUserDevicesRequest from a decoded CBOR value tree. */
+fun listUserDevicesRequestFromCborValue(cbor: CborValue): ListUserDevicesRequest {
+    val userId = CsilCbor.asText(CsilCbor.require(cbor, "user_id"))
+    return ListUserDevicesRequest(userId = userId)
+}
+
+/** Decode CSIL CBOR bytes into a ListUserDevicesRequest. */
+fun listUserDevicesRequestFromCbor(bytes: ByteArray): ListUserDevicesRequest = listUserDevicesRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeUserDeviceRequest (deep, canonical key order). */
+fun RevokeUserDeviceRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
+    csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeUserDeviceRequest to canonical CSIL CBOR bytes. */
+fun RevokeUserDeviceRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeUserDeviceRequest from a decoded CBOR value tree. */
+fun revokeUserDeviceRequestFromCborValue(cbor: CborValue): RevokeUserDeviceRequest {
+    val userId = CsilCbor.asText(CsilCbor.require(cbor, "user_id"))
+    val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
+    return RevokeUserDeviceRequest(userId = userId, deviceKeyId = deviceKeyId)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeUserDeviceRequest. */
+fun revokeUserDeviceRequestFromCbor(bytes: ByteArray): RevokeUserDeviceRequest = revokeUserDeviceRequestFromCborValue(CsilCbor.decode(bytes))
+
 /** The CBOR value tree for a PreviewReleasePolicyRequest (deep, canonical key order). */
 fun PreviewReleasePolicyRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
@@ -8674,6 +9829,57 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is ListActAsGrantsResponse -> value.toCborValue()
     is RevokeActAsGrantRequest -> value.toCborValue()
     is RevokeActAsGrantResponse -> value.toCborValue()
+    is ApplicationClaim -> value.toCborValue()
+    is ApplicationClaimRequest -> value.toCborValue()
+    is ApplicationClaimTypePolicy -> value.toCborValue()
+    is ListApplicationClaimTypesResponse -> value.toCborValue()
+    is SetApplicationClaimTypeRequest -> value.toCborValue()
+    is SetApplicationClaimTypeResponse -> value.toCborValue()
+    is RemoveApplicationClaimTypeRequest -> value.toCborValue()
+    is RemoveApplicationClaimTypeResponse -> value.toCborValue()
+    is ListApplicationClaimsRequest -> value.toCborValue()
+    is ListApplicationClaimsResponse -> value.toCborValue()
+    is SetApplicationClaimRequest -> value.toCborValue()
+    is SetApplicationClaimResponse -> value.toCborValue()
+    is RemoveApplicationClaimRequest -> value.toCborValue()
+    is RemoveApplicationClaimResponse -> value.toCborValue()
+    is ListMyApplicationClaimsRequest -> value.toCborValue()
+    is SetMyApplicationClaimRequest -> value.toCborValue()
+    is RemoveMyApplicationClaimRequest -> value.toCborValue()
+    is ApplicationClaimsRequest -> value.toCborValue()
+    is SignedApplicationClaimsRequest -> value.toCborValue()
+    is ApplicationClaimsResponse -> value.toCborValue()
+    is RpVerifyApplicationClaimsRequest -> value.toCborValue()
+    is ApplicationSessionChallenge -> value.toCborValue()
+    is ApplicationSessionOpen -> value.toCborValue()
+    is SignedApplicationSessionOpen -> value.toCborValue()
+    is ApplicationSessionAccepted -> value.toCborValue()
+    is ApplicationCall -> value.toCborValue()
+    is SignedApplicationCall -> value.toCborValue()
+    is CreateDeviceEnrollmentTokenRequest -> value.toCborValue()
+    is CreateDeviceEnrollmentTokenResponse -> value.toCborValue()
+    is DeviceEnrollmentRequest -> value.toCborValue()
+    is SignedDeviceEnrollmentRequest -> value.toCborValue()
+    is EnrollDeviceRequest -> value.toCborValue()
+    is DeviceEnrollment -> value.toCborValue()
+    is SignedDeviceEnrollment -> value.toCborValue()
+    is EnrollDeviceResponse -> value.toCborValue()
+    is DeviceProof -> value.toCborValue()
+    is SignedDeviceProof -> value.toCborValue()
+    is DeviceCreateEnrollmentTokenRequest -> value.toCborValue()
+    is DeviceAuthorizeRequest -> value.toCborValue()
+    is DeviceAuthorizeResponse -> value.toCborValue()
+    is DeviceUnenrollRequest -> value.toCborValue()
+    is DeviceUnenrollResponse -> value.toCborValue()
+    is GetDeviceEnrollmentStatusRequest -> value.toCborValue()
+    is DeviceEnrollmentStatus -> value.toCborValue()
+    is SignedDeviceEnrollmentStatus -> value.toCborValue()
+    is DeviceSummary -> value.toCborValue()
+    is ListDevicesResponse -> value.toCborValue()
+    is RevokeDeviceRequest -> value.toCborValue()
+    is RevokeDeviceResponse -> value.toCborValue()
+    is ListUserDevicesRequest -> value.toCborValue()
+    is RevokeUserDeviceRequest -> value.toCborValue()
     is PreviewReleasePolicyRequest -> value.toCborValue()
     is PreviewReleaseRow -> value.toCborValue()
     is PreviewReleasePolicyResponse -> value.toCborValue()
@@ -9017,6 +10223,57 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     ListActAsGrantsResponse::class -> listActAsGrantsResponseFromCborValue(cbor)
     RevokeActAsGrantRequest::class -> revokeActAsGrantRequestFromCborValue(cbor)
     RevokeActAsGrantResponse::class -> revokeActAsGrantResponseFromCborValue(cbor)
+    ApplicationClaim::class -> applicationClaimFromCborValue(cbor)
+    ApplicationClaimRequest::class -> applicationClaimRequestFromCborValue(cbor)
+    ApplicationClaimTypePolicy::class -> applicationClaimTypePolicyFromCborValue(cbor)
+    ListApplicationClaimTypesResponse::class -> listApplicationClaimTypesResponseFromCborValue(cbor)
+    SetApplicationClaimTypeRequest::class -> setApplicationClaimTypeRequestFromCborValue(cbor)
+    SetApplicationClaimTypeResponse::class -> setApplicationClaimTypeResponseFromCborValue(cbor)
+    RemoveApplicationClaimTypeRequest::class -> removeApplicationClaimTypeRequestFromCborValue(cbor)
+    RemoveApplicationClaimTypeResponse::class -> removeApplicationClaimTypeResponseFromCborValue(cbor)
+    ListApplicationClaimsRequest::class -> listApplicationClaimsRequestFromCborValue(cbor)
+    ListApplicationClaimsResponse::class -> listApplicationClaimsResponseFromCborValue(cbor)
+    SetApplicationClaimRequest::class -> setApplicationClaimRequestFromCborValue(cbor)
+    SetApplicationClaimResponse::class -> setApplicationClaimResponseFromCborValue(cbor)
+    RemoveApplicationClaimRequest::class -> removeApplicationClaimRequestFromCborValue(cbor)
+    RemoveApplicationClaimResponse::class -> removeApplicationClaimResponseFromCborValue(cbor)
+    ListMyApplicationClaimsRequest::class -> listMyApplicationClaimsRequestFromCborValue(cbor)
+    SetMyApplicationClaimRequest::class -> setMyApplicationClaimRequestFromCborValue(cbor)
+    RemoveMyApplicationClaimRequest::class -> removeMyApplicationClaimRequestFromCborValue(cbor)
+    ApplicationClaimsRequest::class -> applicationClaimsRequestFromCborValue(cbor)
+    SignedApplicationClaimsRequest::class -> signedApplicationClaimsRequestFromCborValue(cbor)
+    ApplicationClaimsResponse::class -> applicationClaimsResponseFromCborValue(cbor)
+    RpVerifyApplicationClaimsRequest::class -> rpVerifyApplicationClaimsRequestFromCborValue(cbor)
+    ApplicationSessionChallenge::class -> applicationSessionChallengeFromCborValue(cbor)
+    ApplicationSessionOpen::class -> applicationSessionOpenFromCborValue(cbor)
+    SignedApplicationSessionOpen::class -> signedApplicationSessionOpenFromCborValue(cbor)
+    ApplicationSessionAccepted::class -> applicationSessionAcceptedFromCborValue(cbor)
+    ApplicationCall::class -> applicationCallFromCborValue(cbor)
+    SignedApplicationCall::class -> signedApplicationCallFromCborValue(cbor)
+    CreateDeviceEnrollmentTokenRequest::class -> createDeviceEnrollmentTokenRequestFromCborValue(cbor)
+    CreateDeviceEnrollmentTokenResponse::class -> createDeviceEnrollmentTokenResponseFromCborValue(cbor)
+    DeviceEnrollmentRequest::class -> deviceEnrollmentRequestFromCborValue(cbor)
+    SignedDeviceEnrollmentRequest::class -> signedDeviceEnrollmentRequestFromCborValue(cbor)
+    EnrollDeviceRequest::class -> enrollDeviceRequestFromCborValue(cbor)
+    DeviceEnrollment::class -> deviceEnrollmentFromCborValue(cbor)
+    SignedDeviceEnrollment::class -> signedDeviceEnrollmentFromCborValue(cbor)
+    EnrollDeviceResponse::class -> enrollDeviceResponseFromCborValue(cbor)
+    DeviceProof::class -> deviceProofFromCborValue(cbor)
+    SignedDeviceProof::class -> signedDeviceProofFromCborValue(cbor)
+    DeviceCreateEnrollmentTokenRequest::class -> deviceCreateEnrollmentTokenRequestFromCborValue(cbor)
+    DeviceAuthorizeRequest::class -> deviceAuthorizeRequestFromCborValue(cbor)
+    DeviceAuthorizeResponse::class -> deviceAuthorizeResponseFromCborValue(cbor)
+    DeviceUnenrollRequest::class -> deviceUnenrollRequestFromCborValue(cbor)
+    DeviceUnenrollResponse::class -> deviceUnenrollResponseFromCborValue(cbor)
+    GetDeviceEnrollmentStatusRequest::class -> getDeviceEnrollmentStatusRequestFromCborValue(cbor)
+    DeviceEnrollmentStatus::class -> deviceEnrollmentStatusFromCborValue(cbor)
+    SignedDeviceEnrollmentStatus::class -> signedDeviceEnrollmentStatusFromCborValue(cbor)
+    DeviceSummary::class -> deviceSummaryFromCborValue(cbor)
+    ListDevicesResponse::class -> listDevicesResponseFromCborValue(cbor)
+    RevokeDeviceRequest::class -> revokeDeviceRequestFromCborValue(cbor)
+    RevokeDeviceResponse::class -> revokeDeviceResponseFromCborValue(cbor)
+    ListUserDevicesRequest::class -> listUserDevicesRequestFromCborValue(cbor)
+    RevokeUserDeviceRequest::class -> revokeUserDeviceRequestFromCborValue(cbor)
     PreviewReleasePolicyRequest::class -> previewReleasePolicyRequestFromCborValue(cbor)
     PreviewReleaseRow::class -> previewReleaseRowFromCborValue(cbor)
     PreviewReleasePolicyResponse::class -> previewReleasePolicyResponseFromCborValue(cbor)

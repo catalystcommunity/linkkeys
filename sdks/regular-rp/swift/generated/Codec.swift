@@ -1267,6 +1267,63 @@ extension IssuedClaimOutcome {
   }
 }
 
+extension ApplicationClaimSetter {
+  public func toCborValue() throws -> CsilCborValue {
+    wireNumber >= 0 ? .uint(UInt64(wireNumber)) : .int(wireNumber)
+  }
+
+  public init(cborValue: CsilCborValue) throws {
+    guard let value = Self(wireNumber: try CsilCbor.asI64(cborValue)) else {
+      throw CsilCborError.typeMismatch
+    }
+    self = value
+  }
+
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaimSetter {
+    try ApplicationClaimSetter(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceKeyProtection {
+  public func toCborValue() throws -> CsilCborValue {
+    wireNumber >= 0 ? .uint(UInt64(wireNumber)) : .int(wireNumber)
+  }
+
+  public init(cborValue: CsilCborValue) throws {
+    guard let value = Self(wireNumber: try CsilCbor.asI64(cborValue)) else {
+      throw CsilCborError.typeMismatch
+    }
+    self = value
+  }
+
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceKeyProtection {
+    try DeviceKeyProtection(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceEnrollmentState {
+  public func toCborValue() throws -> CsilCborValue {
+    wireNumber >= 0 ? .uint(UInt64(wireNumber)) : .int(wireNumber)
+  }
+
+  public init(cborValue: CsilCborValue) throws {
+    guard let value = Self(wireNumber: try CsilCbor.asI64(cborValue)) else {
+      throw CsilCborError.typeMismatch
+    }
+    self = value
+  }
+
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceEnrollmentState {
+    try DeviceEnrollmentState(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
 extension HelloRequest {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
@@ -12132,6 +12189,1553 @@ extension RevokeActAsGrantResponse {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeActAsGrantResponse {
     try RevokeActAsGrantResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationClaim {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_id"), .text(self.claimId)))
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append(
+      (.text("signatures"), CsilCborValue.array(try self.signatures.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("application"), try self.application.toCborValue()))
+    csilEntries.append((.text("attested_at"), try CsilCbor.encodeTimestamp(self.attestedAt)))
+    csilEntries.append((.text("claim_value"), .bytes(self.claimValue)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimId = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_id"))
+    let application = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "application"))
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    let claimValue = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "claim_value"))
+    let signatures = try CsilCbor.asArray(try CsilCbor.require(cborValue, "signatures")).map {
+      try ClaimSignature(cborValue: $0)
+    }
+    let attestedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "attested_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(
+      claimId: claimId,
+      application: application,
+      claimType: claimType,
+      claimValue: claimValue,
+      signatures: signatures,
+      attestedAt: attestedAt,
+      expiresAt: expiresAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaim {
+    try ApplicationClaim(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationClaimRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("optional"), CsilCborValue.array(self.optional.map { .text($0) })))
+    csilEntries.append((.text("required"), CsilCborValue.array(self.required.map { .text($0) })))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let required = try CsilCbor.asArray(try CsilCbor.require(cborValue, "required")).map {
+      try CsilCbor.asText($0)
+    }
+    let optional = try CsilCbor.asArray(try CsilCbor.require(cborValue, "optional")).map {
+      try CsilCbor.asText($0)
+    }
+    self.init(required: required, optional: optional)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaimRequest {
+    try ApplicationClaimRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationClaimTypePolicy {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("label"), .text(self.label)))
+    csilEntries.append((.text("set_by"), try self.setBy.toCborValue()))
+    csilEntries.append((.text("max_bytes"), .int(self.maxBytes)))
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("value_type"), try self.valueType.toCborValue()))
+    csilEntries.append((.text("description"), .text(self.description)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    let label = try CsilCbor.asText(try CsilCbor.require(cborValue, "label"))
+    let description = try CsilCbor.asText(try CsilCbor.require(cborValue, "description"))
+    let valueType = try ClaimValueType(cborValue: try CsilCbor.require(cborValue, "value_type"))
+    let maxBytes = try CsilCbor.asI64(try CsilCbor.require(cborValue, "max_bytes"))
+    let setBy = try ApplicationClaimSetter(cborValue: try CsilCbor.require(cborValue, "set_by"))
+    self.init(
+      claimType: claimType,
+      label: label,
+      description: description,
+      valueType: valueType,
+      maxBytes: maxBytes,
+      setBy: setBy
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaimTypePolicy {
+    try ApplicationClaimTypePolicy(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListApplicationClaimTypesResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("claim_types"), CsilCborValue.array(try self.claimTypes.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimTypes = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claim_types")).map {
+      try ApplicationClaimTypePolicy(cborValue: $0)
+    }
+    self.init(claimTypes: claimTypes)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListApplicationClaimTypesResponse {
+    try ListApplicationClaimTypesResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SetApplicationClaimTypeRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("label"), .text(self.label)))
+    csilEntries.append((.text("set_by"), try self.setBy.toCborValue()))
+    csilEntries.append((.text("max_bytes"), .int(self.maxBytes)))
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("value_type"), try self.valueType.toCborValue()))
+    if let csilV = self.description { csilEntries.append((.text("description"), .text(csilV))) }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    let label = try CsilCbor.asText(try CsilCbor.require(cborValue, "label"))
+    let description: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "description") {
+        try CsilCbor.asText(csilV)
+      } else {
+        nil
+      }
+    let valueType = try ClaimValueType(cborValue: try CsilCbor.require(cborValue, "value_type"))
+    let maxBytes = try CsilCbor.asI64(try CsilCbor.require(cborValue, "max_bytes"))
+    let setBy = try ApplicationClaimSetter(cborValue: try CsilCbor.require(cborValue, "set_by"))
+    self.init(
+      claimType: claimType,
+      label: label,
+      description: description,
+      valueType: valueType,
+      maxBytes: maxBytes,
+      setBy: setBy
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SetApplicationClaimTypeRequest {
+    try SetApplicationClaimTypeRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SetApplicationClaimTypeResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), try self.claimType.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimType = try ApplicationClaimTypePolicy(
+      cborValue: try CsilCbor.require(cborValue, "claim_type")
+    )
+    self.init(claimType: claimType)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SetApplicationClaimTypeResponse {
+    try SetApplicationClaimTypeResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RemoveApplicationClaimTypeRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    self.init(claimType: claimType)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RemoveApplicationClaimTypeRequest {
+    try RemoveApplicationClaimTypeRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RemoveApplicationClaimTypeResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("removed"), .bool(self.removed)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let removed = try CsilCbor.asBool(try CsilCbor.require(cborValue, "removed"))
+    self.init(removed: removed)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RemoveApplicationClaimTypeResponse {
+    try RemoveApplicationClaimTypeResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListApplicationClaimsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.applicationId {
+      csilEntries.append((.text("application_id"), .text(csilV)))
+    }
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let applicationId: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "application_id") {
+        try CsilCbor.asText(csilV)
+      } else {
+        nil
+      }
+    self.init(subjectUserId: subjectUserId, applicationId: applicationId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListApplicationClaimsRequest {
+    try ListApplicationClaimsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListApplicationClaimsResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("claims"), CsilCborValue.array(try self.claims.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claims = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claims")).map {
+      try ApplicationClaim(cborValue: $0)
+    }
+    self.init(claims: claims)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListApplicationClaimsResponse {
+    try ListApplicationClaimsResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SetApplicationClaimRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("claim_value"), .bytes(self.claimValue)))
+    csilEntries.append((.text("application_id"), .text(self.applicationId)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let applicationId = try CsilCbor.asText(try CsilCbor.require(cborValue, "application_id"))
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    let claimValue = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "claim_value"))
+    self.init(
+      subjectUserId: subjectUserId,
+      applicationId: applicationId,
+      claimType: claimType,
+      claimValue: claimValue
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SetApplicationClaimRequest {
+    try SetApplicationClaimRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SetApplicationClaimResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim"), try self.claim.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claim = try ApplicationClaim(cborValue: try CsilCbor.require(cborValue, "claim"))
+    self.init(claim: claim)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SetApplicationClaimResponse {
+    try SetApplicationClaimResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RemoveApplicationClaimRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("application_id"), .text(self.applicationId)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let applicationId = try CsilCbor.asText(try CsilCbor.require(cborValue, "application_id"))
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    self.init(subjectUserId: subjectUserId, applicationId: applicationId, claimType: claimType)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RemoveApplicationClaimRequest {
+    try RemoveApplicationClaimRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RemoveApplicationClaimResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("removed"), .bool(self.removed)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let removed = try CsilCbor.asBool(try CsilCbor.require(cborValue, "removed"))
+    self.init(removed: removed)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RemoveApplicationClaimResponse {
+    try RemoveApplicationClaimResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListMyApplicationClaimsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.applicationId {
+      csilEntries.append((.text("application_id"), .text(csilV)))
+    }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let applicationId: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "application_id") {
+        try CsilCbor.asText(csilV)
+      } else {
+        nil
+      }
+    self.init(applicationId: applicationId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListMyApplicationClaimsRequest {
+    try ListMyApplicationClaimsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SetMyApplicationClaimRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("claim_value"), .bytes(self.claimValue)))
+    csilEntries.append((.text("application_id"), .text(self.applicationId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let applicationId = try CsilCbor.asText(try CsilCbor.require(cborValue, "application_id"))
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    let claimValue = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "claim_value"))
+    self.init(applicationId: applicationId, claimType: claimType, claimValue: claimValue)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SetMyApplicationClaimRequest {
+    try SetMyApplicationClaimRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RemoveMyApplicationClaimRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("claim_type"), .text(self.claimType)))
+    csilEntries.append((.text("application_id"), .text(self.applicationId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let applicationId = try CsilCbor.asText(try CsilCbor.require(cborValue, "application_id"))
+    let claimType = try CsilCbor.asText(try CsilCbor.require(cborValue, "claim_type"))
+    self.init(applicationId: applicationId, claimType: claimType)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RemoveMyApplicationClaimRequest {
+    try RemoveMyApplicationClaimRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationClaimsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("nonce"), .bytes(self.nonce)))
+    csilEntries.append((.text("application"), try self.application.toCborValue()))
+    csilEntries.append((.text("instance_id"), .text(self.instanceId)))
+    csilEntries.append((.text("requested_at"), try CsilCbor.encodeTimestamp(self.requestedAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let application = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "application"))
+    let instanceId = try CsilCbor.asText(try CsilCbor.require(cborValue, "instance_id"))
+    let requestedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "requested_at"))
+    let nonce = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "nonce"))
+    self.init(
+      application: application,
+      instanceId: instanceId,
+      requestedAt: requestedAt,
+      nonce: nonce
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaimsRequest {
+    try ApplicationClaimsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedApplicationClaimsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("request"), .bytes(self.request)))
+    csilEntries.append((.text("signature"), try self.signature.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let request = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "request"))
+    let signature = try ApplicationKeySignature(
+      cborValue: try CsilCbor.require(cborValue, "signature")
+    )
+    self.init(request: request, signature: signature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedApplicationClaimsRequest {
+    try SignedApplicationClaimsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationClaimsResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("claims"), CsilCborValue.array(try self.claims.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let claims = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claims")).map {
+      try ApplicationClaim(cborValue: $0)
+    }
+    self.init(claims: claims)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationClaimsResponse {
+    try ApplicationClaimsResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RpVerifyApplicationClaimsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("claims"), CsilCborValue.array(try self.claims.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("application"), try self.application.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let application = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "application"))
+    let claims = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claims")).map {
+      try ApplicationClaim(cborValue: $0)
+    }
+    self.init(application: application, claims: claims)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RpVerifyApplicationClaimsRequest {
+    try RpVerifyApplicationClaimsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationSessionChallenge {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("audience"), try self.audience.toCborValue()))
+    csilEntries.append((.text("challenge"), .bytes(self.challenge)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    if let csilV = self.requestedClaims {
+      csilEntries.append((.text("requested_claims"), try csilV.toCborValue()))
+    }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let audience = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "audience"))
+    let challenge = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "challenge"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    let requestedClaims: ApplicationClaimRequest? =
+      if let csilV = CsilCbor.mapGet(cborValue, "requested_claims") {
+        try ApplicationClaimRequest(cborValue: csilV)
+      } else {
+        nil
+      }
+    self.init(
+      audience: audience,
+      challenge: challenge,
+      expiresAt: expiresAt,
+      requestedClaims: requestedClaims
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationSessionChallenge {
+    try ApplicationSessionChallenge(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationSessionOpen {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("caller"), try self.caller.toCborValue()))
+    csilEntries.append((.text("audience"), try self.audience.toCborValue()))
+    csilEntries.append((.text("challenge"), .bytes(self.challenge)))
+    csilEntries.append((.text("opened_at"), try CsilCbor.encodeTimestamp(self.openedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("session_id"), .bytes(self.sessionId)))
+    csilEntries.append((.text("instance_id"), .text(self.instanceId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let caller = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "caller"))
+    let instanceId = try CsilCbor.asText(try CsilCbor.require(cborValue, "instance_id"))
+    let audience = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "audience"))
+    let challenge = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "challenge"))
+    let sessionId = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "session_id"))
+    let openedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "opened_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(
+      caller: caller,
+      instanceId: instanceId,
+      audience: audience,
+      challenge: challenge,
+      sessionId: sessionId,
+      openedAt: openedAt,
+      expiresAt: expiresAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationSessionOpen {
+    try ApplicationSessionOpen(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedApplicationSessionOpen {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("open"), .bytes(self.`open`)))
+    csilEntries.append(
+      (.text("claims"), CsilCborValue.array(try self.claims.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("signature"), try self.signature.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let `open` = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "open"))
+    let signature = try ApplicationKeySignature(
+      cborValue: try CsilCbor.require(cborValue, "signature")
+    )
+    let claims = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claims")).map {
+      try ApplicationClaim(cborValue: $0)
+    }
+    self.init(`open`: `open`, signature: signature, claims: claims)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedApplicationSessionOpen {
+    try SignedApplicationSessionOpen(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationSessionAccepted {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(expiresAt: expiresAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationSessionAccepted {
+    try ApplicationSessionAccepted(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ApplicationCall {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("counter"), .int(self.counter)))
+    csilEntries.append((.text("called_at"), try CsilCbor.encodeTimestamp(self.calledAt)))
+    csilEntries.append((.text("session_id"), .bytes(self.sessionId)))
+    csilEntries.append((.text("request_digest"), .bytes(self.requestDigest)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let sessionId = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "session_id"))
+    let counter = try CsilCbor.asI64(try CsilCbor.require(cborValue, "counter"))
+    let requestDigest = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "request_digest"))
+    let calledAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "called_at"))
+    self.init(
+      sessionId: sessionId,
+      counter: counter,
+      requestDigest: requestDigest,
+      calledAt: calledAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ApplicationCall {
+    try ApplicationCall(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedApplicationCall {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("call"), .bytes(self.call)))
+    csilEntries.append((.text("signature"), try self.signature.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let call = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "call"))
+    let signature = try ApplicationKeySignature(
+      cborValue: try CsilCbor.require(cborValue, "signature")
+    )
+    self.init(call: call, signature: signature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedApplicationCall {
+    try SignedApplicationCall(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension CreateDeviceEnrollmentTokenRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.label { csilEntries.append((.text("label"), .text(csilV))) }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let label: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "label") { try CsilCbor.asText(csilV) } else { nil }
+    self.init(label: label)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> CreateDeviceEnrollmentTokenRequest {
+    try CreateDeviceEnrollmentTokenRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension CreateDeviceEnrollmentTokenResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("token"), .text(self.token)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let token = try CsilCbor.asText(try CsilCbor.require(cborValue, "token"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(token: token, expiresAt: expiresAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> CreateDeviceEnrollmentTokenResponse {
+    try CreateDeviceEnrollmentTokenResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceEnrollmentRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("algorithm"), try self.algorithm.toCborValue()))
+    csilEntries.append((.text("protection"), try self.protection.toCborValue()))
+    csilEntries.append((.text("public_key"), .bytes(self.publicKey)))
+    csilEntries.append((.text("requested_at"), try CsilCbor.encodeTimestamp(self.requestedAt)))
+    csilEntries.append((.text("token_digest"), .bytes(self.tokenDigest)))
+    csilEntries.append((.text("subject_domain"), .text(self.subjectDomain)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectDomain = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_domain"))
+    let algorithm = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "algorithm"))
+    let publicKey = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "public_key"))
+    let protection = try DeviceKeyProtection(
+      cborValue: try CsilCbor.require(cborValue, "protection")
+    )
+    let tokenDigest = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "token_digest"))
+    let requestedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "requested_at"))
+    self.init(
+      subjectDomain: subjectDomain,
+      algorithm: algorithm,
+      publicKey: publicKey,
+      protection: protection,
+      tokenDigest: tokenDigest,
+      requestedAt: requestedAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceEnrollmentRequest {
+    try DeviceEnrollmentRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedDeviceEnrollmentRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("request"), .bytes(self.request)))
+    csilEntries.append((.text("signature"), .bytes(self.signature)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let request = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "request"))
+    let signature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signature"))
+    self.init(request: request, signature: signature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedDeviceEnrollmentRequest {
+    try SignedDeviceEnrollmentRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension EnrollDeviceRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("token"), .text(self.token)))
+    csilEntries.append((.text("signed_request"), try self.signedRequest.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let signedRequest = try SignedDeviceEnrollmentRequest(
+      cborValue: try CsilCbor.require(cborValue, "signed_request")
+    )
+    let token = try CsilCbor.asText(try CsilCbor.require(cborValue, "token"))
+    self.init(signedRequest: signedRequest, token: token)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> EnrollDeviceRequest {
+    try EnrollDeviceRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceEnrollment {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("algorithm"), try self.algorithm.toCborValue()))
+    csilEntries.append((.text("protection"), try self.protection.toCborValue()))
+    csilEntries.append((.text("public_key"), .bytes(self.publicKey)))
+    csilEntries.append((.text("enrolled_at"), try CsilCbor.encodeTimestamp(self.enrolledAt)))
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    csilEntries.append((.text("subject_domain"), .text(self.subjectDomain)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    csilEntries.append((.text("evidence_verified"), .bool(self.evidenceVerified)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let subjectDomain = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_domain"))
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    let algorithm = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "algorithm"))
+    let publicKey = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "public_key"))
+    let protection = try DeviceKeyProtection(
+      cborValue: try CsilCbor.require(cborValue, "protection")
+    )
+    let evidenceVerified = try CsilCbor.asBool(try CsilCbor.require(cborValue, "evidence_verified"))
+    let enrolledAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "enrolled_at"))
+    self.init(
+      subjectUserId: subjectUserId,
+      subjectDomain: subjectDomain,
+      deviceKeyId: deviceKeyId,
+      algorithm: algorithm,
+      publicKey: publicKey,
+      protection: protection,
+      evidenceVerified: evidenceVerified,
+      enrolledAt: enrolledAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceEnrollment {
+    try DeviceEnrollment(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedDeviceEnrollment {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("enrollment"), .bytes(self.enrollment)))
+    csilEntries.append(
+      (.text("signatures"), CsilCborValue.array(try self.signatures.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let enrollment = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "enrollment"))
+    let signatures = try CsilCbor.asArray(try CsilCbor.require(cborValue, "signatures")).map {
+      try ClaimSignature(cborValue: $0)
+    }
+    self.init(enrollment: enrollment, signatures: signatures)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedDeviceEnrollment {
+    try SignedDeviceEnrollment(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension EnrollDeviceResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("enrollment"), try self.enrollment.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let enrollment = try SignedDeviceEnrollment(
+      cborValue: try CsilCbor.require(cborValue, "enrollment")
+    )
+    self.init(enrollment: enrollment)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> EnrollDeviceResponse {
+    try EnrollDeviceResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceProof {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("audience"), .text(self.audience)))
+    csilEntries.append((.text("challenge"), .bytes(self.challenge)))
+    csilEntries.append((.text("issued_at"), try CsilCbor.encodeTimestamp(self.issuedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    csilEntries.append((.text("subject_domain"), .text(self.subjectDomain)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let subjectDomain = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_domain"))
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    let audience = try CsilCbor.asText(try CsilCbor.require(cborValue, "audience"))
+    let challenge = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "challenge"))
+    let issuedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "issued_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(
+      subjectUserId: subjectUserId,
+      subjectDomain: subjectDomain,
+      deviceKeyId: deviceKeyId,
+      audience: audience,
+      challenge: challenge,
+      issuedAt: issuedAt,
+      expiresAt: expiresAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceProof {
+    try DeviceProof(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedDeviceProof {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("proof"), .bytes(self.proof)))
+    csilEntries.append((.text("signature"), .bytes(self.signature)))
+    csilEntries.append((.text("enrollment"), try self.enrollment.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let proof = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "proof"))
+    let signature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signature"))
+    let enrollment = try SignedDeviceEnrollment(
+      cborValue: try CsilCbor.require(cborValue, "enrollment")
+    )
+    self.init(proof: proof, signature: signature, enrollment: enrollment)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedDeviceProof {
+    try SignedDeviceProof(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceCreateEnrollmentTokenRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.label { csilEntries.append((.text("label"), .text(csilV))) }
+    csilEntries.append((.text("proof"), try self.proof.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let proof = try SignedDeviceProof(cborValue: try CsilCbor.require(cborValue, "proof"))
+    let label: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "label") { try CsilCbor.asText(csilV) } else { nil }
+    self.init(proof: proof, label: label)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceCreateEnrollmentTokenRequest {
+    try DeviceCreateEnrollmentTokenRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceAuthorizeRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("proof"), try self.proof.toCborValue()))
+    csilEntries.append((.text("signed_request"), .text(self.signedRequest)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let signedRequest = try CsilCbor.asText(try CsilCbor.require(cborValue, "signed_request"))
+    let proof = try SignedDeviceProof(cborValue: try CsilCbor.require(cborValue, "proof"))
+    self.init(signedRequest: signedRequest, proof: proof)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceAuthorizeRequest {
+    try DeviceAuthorizeRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceAuthorizeResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("redirect_url"), .text(self.redirectUrl)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let redirectUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "redirect_url"))
+    self.init(redirectUrl: redirectUrl)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceAuthorizeResponse {
+    try DeviceAuthorizeResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceUnenrollRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("proof"), try self.proof.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let proof = try SignedDeviceProof(cborValue: try CsilCbor.require(cborValue, "proof"))
+    self.init(proof: proof)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceUnenrollRequest {
+    try DeviceUnenrollRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceUnenrollResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(self.revokedAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let revokedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "revoked_at"))
+    self.init(revokedAt: revokedAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceUnenrollResponse {
+    try DeviceUnenrollResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension GetDeviceEnrollmentStatusRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    self.init(subjectUserId: subjectUserId, deviceKeyId: deviceKeyId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> GetDeviceEnrollmentStatusRequest {
+    try GetDeviceEnrollmentStatusRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceEnrollmentStatus {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("state"), try self.state.toCborValue()))
+    csilEntries.append((.text("checked_at"), try CsilCbor.encodeTimestamp(self.checkedAt)))
+    if let csilV = self.revokedAt {
+      csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(csilV)))
+    }
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    csilEntries.append((.text("subject_domain"), .text(self.subjectDomain)))
+    csilEntries.append((.text("subject_user_id"), .text(self.subjectUserId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subjectUserId = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_user_id"))
+    let subjectDomain = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_domain"))
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    let state = try DeviceEnrollmentState(cborValue: try CsilCbor.require(cborValue, "state"))
+    let revokedAt: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "revoked_at") {
+        try CsilCbor.decodeTimestamp(csilV)
+      } else {
+        nil
+      }
+    let checkedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "checked_at"))
+    self.init(
+      subjectUserId: subjectUserId,
+      subjectDomain: subjectDomain,
+      deviceKeyId: deviceKeyId,
+      state: state,
+      revokedAt: revokedAt,
+      checkedAt: checkedAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceEnrollmentStatus {
+    try DeviceEnrollmentStatus(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedDeviceEnrollmentStatus {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("status"), .bytes(self.status)))
+    csilEntries.append(
+      (.text("signatures"), CsilCborValue.array(try self.signatures.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let status = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "status"))
+    let signatures = try CsilCbor.asArray(try CsilCbor.require(cborValue, "signatures")).map {
+      try ClaimSignature(cborValue: $0)
+    }
+    self.init(status: status, signatures: signatures)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedDeviceEnrollmentStatus {
+    try SignedDeviceEnrollmentStatus(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension DeviceSummary {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.label { csilEntries.append((.text("label"), .text(csilV))) }
+    csilEntries.append((.text("algorithm"), try self.algorithm.toCborValue()))
+    csilEntries.append((.text("protection"), try self.protection.toCborValue()))
+    if let csilV = self.revokedAt {
+      csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(csilV)))
+    }
+    csilEntries.append((.text("enrolled_at"), try CsilCbor.encodeTimestamp(self.enrolledAt)))
+    if let csilV = self.lastUsedAt {
+      csilEntries.append((.text("last_used_at"), try CsilCbor.encodeTimestamp(csilV)))
+    }
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    csilEntries.append((.text("evidence_verified"), .bool(self.evidenceVerified)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    let label: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "label") { try CsilCbor.asText(csilV) } else { nil }
+    let algorithm = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "algorithm"))
+    let protection = try DeviceKeyProtection(
+      cborValue: try CsilCbor.require(cborValue, "protection")
+    )
+    let evidenceVerified = try CsilCbor.asBool(try CsilCbor.require(cborValue, "evidence_verified"))
+    let enrolledAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "enrolled_at"))
+    let lastUsedAt: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "last_used_at") {
+        try CsilCbor.decodeTimestamp(csilV)
+      } else {
+        nil
+      }
+    let revokedAt: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "revoked_at") {
+        try CsilCbor.decodeTimestamp(csilV)
+      } else {
+        nil
+      }
+    self.init(
+      deviceKeyId: deviceKeyId,
+      label: label,
+      algorithm: algorithm,
+      protection: protection,
+      evidenceVerified: evidenceVerified,
+      enrolledAt: enrolledAt,
+      lastUsedAt: lastUsedAt,
+      revokedAt: revokedAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> DeviceSummary {
+    try DeviceSummary(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListDevicesResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("devices"), CsilCborValue.array(try self.devices.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let devices = try CsilCbor.asArray(try CsilCbor.require(cborValue, "devices")).map {
+      try DeviceSummary(cborValue: $0)
+    }
+    self.init(devices: devices)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListDevicesResponse {
+    try ListDevicesResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeDeviceRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    self.init(deviceKeyId: deviceKeyId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeDeviceRequest {
+    try RevokeDeviceRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeDeviceResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(self.revokedAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let revokedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "revoked_at"))
+    self.init(revokedAt: revokedAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeDeviceResponse {
+    try RevokeDeviceResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListUserDevicesRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("user_id"), .text(self.userId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let userId = try CsilCbor.asText(try CsilCbor.require(cborValue, "user_id"))
+    self.init(userId: userId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListUserDevicesRequest {
+    try ListUserDevicesRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeUserDeviceRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("user_id"), .text(self.userId)))
+    csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let userId = try CsilCbor.asText(try CsilCbor.require(cborValue, "user_id"))
+    let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
+    self.init(userId: userId, deviceKeyId: deviceKeyId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeUserDeviceRequest {
+    try RevokeUserDeviceRequest(cborValue: CsilCbor.decode(bytes))
   }
 }
 

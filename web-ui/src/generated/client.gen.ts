@@ -2,8 +2,8 @@
 // Source: <csil spec>
 // Target: typescript-client
 
-import type { ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminUserClaimsRequest, AdminUserClaimsResponse, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthenticateRequest, AuthenticateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, ChangePasswordRequest, ChangePasswordResponse, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, CreateApiKeyRequest, CreateApiKeyResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, EmptyRequest, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpTicketRedemptionResponse, MyClaimSettingsResponse, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, ResetPasswordRequest, ResetPasswordResponse, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpDecryptRequest, RpDecryptResponse, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUserInfoRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SignInPolicy, SignedLocalRpTicketRedemptionRequest, SignedUserInfoRequest, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserInfo, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse } from "./types.gen.ts";
-import { fromActivateUserResponseCbor, fromAddApplicationKeyResponseCbor, fromAddTrustedIssuerResponseCbor, fromAdminIssueAttestationResponseCbor, fromAdminUserClaimsResponseCbor, fromApproveClaimResponseCbor, fromApproveLocalRpResponseCbor, fromAuthenticateResponseCbor, fromBrowserActAsCompleteResponseCbor, fromBrowserActAsInspectResponseCbor, fromBrowserAuthorizationCompleteResponseCbor, fromBrowserAuthorizationInspectResponseCbor, fromBrowserLocalRpCompleteResponseCbor, fromBrowserLocalRpInspectResponseCbor, fromChangePasswordResponseCbor, fromCheckPermissionResponseCbor, fromCheckResultCbor, fromCompletePasswordRecoveryResponseCbor, fromConfirmContactVerificationResponseCbor, fromCreateApiKeyResponseCbor, fromCreateProfileResponseCbor, fromCreateUserResponseCbor, fromDeactivateUserResponseCbor, fromDeleteGuestbookResponseCbor, fromDenyLocalRpResponseCbor, fromDepositClaimResponseCbor, fromEnrollApplicationInstanceResponseCbor, fromGetAccountLimitsResponseCbor, fromGetActAsGrantRevocationsResponseCbor, fromGetApplicationKeysResponseCbor, fromGetApplicationUsageResponseCbor, fromGetDomainKeysResponseCbor, fromGetLocalRpPolicyResponseCbor, fromGetLocalRpResponseCbor, fromGetMyInfoResponseCbor, fromGetNotificationCapabilitiesResponseCbor, fromGetRevocationsResponseCbor, fromGetUiConfigurationResponseCbor, fromGetUserAuthenticationActivityResponseCbor, fromGetUserKeysResponseCbor, fromGetUserResponseCbor, fromGrantRelationResponseCbor, fromGuestbookEntryCbor, fromGuestbookListResponseCbor, fromHandshakeResponseCbor, fromHelloResponseCbor, fromInspectSigningRequestResponseCbor, fromIntrospectBrowserSessionResponseCbor, fromIssueForSigningRequestResponseCbor, fromListActAsGrantsResponseCbor, fromListApiKeysResponseCbor, fromListAppAccessPoliciesResponseCbor, fromListClaimTypeLabelsResponseCbor, fromListClaimTypesResponseCbor, fromListLocalRpsResponseCbor, fromListLocalesResponseCbor, fromListPendingClaimApprovalsResponseCbor, fromListRelationsResponseCbor, fromListReleaseRulesResponseCbor, fromListSettablePoliciesResponseCbor, fromListTrustedIssuersResponseCbor, fromListUserClaimsResponseCbor, fromListUsersResponseCbor, fromListVerifiedContactMethodsResponseCbor, fromLocalRpTicketRedemptionResponseCbor, fromMyClaimSettingsResponseCbor, fromPreviewAppAccessResponseCbor, fromPreviewIssuerPolicyResponseCbor, fromPreviewReleasePolicyResponseCbor, fromPurgeLocalRpTicketsResponseCbor, fromPurgeUserResponseCbor, fromRecheckPinsResponseCbor, fromRefreshActAsGrantResponseCbor, fromRejectClaimResponseCbor, fromRemoveAppAccessPolicyResponseCbor, fromRemoveClaimResponseCbor, fromRemoveClaimTypeLabelResponseCbor, fromRemoveClaimTypeResponseCbor, fromRemoveCredentialResponseCbor, fromRemoveMyClaimResponseCbor, fromRemoveRelationResponseCbor, fromRemoveReleaseRuleResponseCbor, fromRemoveTrustedIssuerResponseCbor, fromRenameUserResponseCbor, fromRenewApplicationKeyAttestationResponseCbor, fromRequestContactVerificationResponseCbor, fromRequestPasswordRecoveryResponseCbor, fromRequestVerificationResponseCbor, fromResetPasswordResponseCbor, fromRevokeActAsGrantResponseCbor, fromRevokeApiKeyResponseCbor, fromRevokeApplicationKeyResponseCbor, fromRevokeDomainKeyResponseCbor, fromRevokeLocalRpResponseCbor, fromRevokeVerifiedContactMethodResponseCbor, fromRpDecryptResponseCbor, fromRpIssueAttestationResponseCbor, fromRpResolveApplicationKeysResponseCbor, fromRpResolveDomainKeysResponseCbor, fromRpSignResponseCbor, fromRpVerifyClaimsResponseCbor, fromRpVerifyResponseCbor, fromSessionCurrentResponseCbor, fromSessionLogoutResponseCbor, fromSessionPasswordLoginResponseCbor, fromSetAccountLimitsResponseCbor, fromSetAppAccessPolicyResponseCbor, fromSetApplicationIdResponseCbor, fromSetClaimResponseCbor, fromSetClaimTypeLabelResponseCbor, fromSetClaimTypeResponseCbor, fromSetLocalRpPolicyResponseCbor, fromSetMyClaimKeepVerifiedResponseCbor, fromSetMyClaimResponseCbor, fromSetMyClaimSharingResponseCbor, fromSetReleaseRuleResponseCbor, fromSetUserClaimResponseCbor, fromSetUserPasswordLockResponseCbor, fromSignInPolicyCbor, fromStartApplicationKeyChallengeResponseCbor, fromTranslationsResponseCbor, fromUpdateUserResponseCbor, fromUserInfoCbor, fromValidatePasswordRecoveryResponseCbor, resolveRpcReply, toActivateUserRequestCbor, toAddApplicationKeyRequestCbor, toAddTrustedIssuerRequestCbor, toAdminIssueAttestationRequestCbor, toAdminUserClaimsRequestCbor, toApproveClaimRequestCbor, toApproveLocalRpRequestCbor, toAuthenticateRequestCbor, toBrowserActAsCompleteRequestCbor, toBrowserActAsInspectRequestCbor, toBrowserAuthorizationCompleteRequestCbor, toBrowserAuthorizationInspectRequestCbor, toBrowserLocalRpCompleteRequestCbor, toBrowserLocalRpInspectRequestCbor, toChangePasswordRequestCbor, toCheckPermissionRequestCbor, toCompletePasswordRecoveryRequestCbor, toConfirmContactVerificationRequestCbor, toCreateApiKeyRequestCbor, toCreateGuestbookRequestCbor, toCreateProfileRequestCbor, toCreateUserRequestCbor, toDeactivateUserRequestCbor, toDeleteGuestbookRequestCbor, toDenyLocalRpRequestCbor, toDepositClaimRequestCbor, toEmptyRequestCbor, toEnrollApplicationInstanceRequestCbor, toGetAccountLimitsRequestCbor, toGetActAsGrantRevocationsRequestCbor, toGetApplicationKeysRequestCbor, toGetApplicationUsageRequestCbor, toGetLocalRpPolicyRequestCbor, toGetLocalRpRequestCbor, toGetRevocationsRequestCbor, toGetUserAuthenticationActivityRequestCbor, toGetUserKeysRequestCbor, toGetUserRequestCbor, toGrantRelationRequestCbor, toGuestbookListRequestCbor, toHandshakeRequestCbor, toHelloRequestCbor, toInspectSigningRequestRequestCbor, toIntrospectBrowserSessionRequestCbor, toIssueForSigningRequestRequestCbor, toListApiKeysRequestCbor, toListLocalRpsRequestCbor, toListRelationsRequestCbor, toListUserClaimsRequestCbor, toListUsersRequestCbor, toPreviewAppAccessRequestCbor, toPreviewIssuerPolicyRequestCbor, toPreviewReleasePolicyRequestCbor, toPurgeLocalRpTicketsRequestCbor, toPurgeUserRequestCbor, toRecheckPinsRequestCbor, toRefreshActAsGrantRequestCbor, toRejectClaimRequestCbor, toRemoveAppAccessPolicyRequestCbor, toRemoveClaimRequestCbor, toRemoveClaimTypeLabelRequestCbor, toRemoveClaimTypeRequestCbor, toRemoveCredentialRequestCbor, toRemoveMyClaimRequestCbor, toRemoveRelationRequestCbor, toRemoveReleaseRuleRequestCbor, toRemoveTrustedIssuerRequestCbor, toRenameUserRequestCbor, toRenewApplicationKeyAttestationRequestCbor, toRequestContactVerificationRequestCbor, toRequestPasswordRecoveryRequestCbor, toRequestVerificationRequestCbor, toResetPasswordRequestCbor, toRevokeActAsGrantRequestCbor, toRevokeApiKeyRequestCbor, toRevokeApplicationKeyRequestCbor, toRevokeDomainKeyRequestCbor, toRevokeLocalRpRequestCbor, toRevokeVerifiedContactMethodRequestCbor, toRpActAsRefreshRequestCbor, toRpDecryptRequestCbor, toRpIssueAttestationRequestCbor, toRpResolveActAsRevocationsRequestCbor, toRpResolveApplicationKeysRequestCbor, toRpResolveDomainKeysRequestCbor, toRpSignRequestCbor, toRpUserInfoRequestCbor, toRpVerifyClaimsRequestCbor, toRpVerifyRequestCbor, toSessionPasswordLoginRequestCbor, toSetAccountLimitsRequestCbor, toSetAppAccessPolicyRequestCbor, toSetApplicationIdRequestCbor, toSetClaimRequestCbor, toSetClaimTypeLabelRequestCbor, toSetClaimTypeRequestCbor, toSetLocalRpPolicyRequestCbor, toSetMyClaimKeepVerifiedRequestCbor, toSetMyClaimRequestCbor, toSetMyClaimSharingRequestCbor, toSetReleaseRuleRequestCbor, toSetSignInPolicyRequestCbor, toSetUserClaimRequestCbor, toSetUserPasswordLockRequestCbor, toSignedLocalRpTicketRedemptionRequestCbor, toSignedUserInfoRequestCbor, toStartApplicationKeyChallengeRequestCbor, toTranslationsRequestCbor, toUpdateGuestbookRequestCbor, toUpdateUserRequestCbor, toValidatePasswordRecoveryRequestCbor } from "./codec.gen.ts";
+import type { ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminUserClaimsRequest, AdminUserClaimsResponse, ApplicationClaimsResponse, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthenticateRequest, AuthenticateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, ChangePasswordRequest, ChangePasswordResponse, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, CreateApiKeyRequest, CreateApiKeyResponse, CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceCreateEnrollmentTokenRequest, DeviceUnenrollRequest, DeviceUnenrollResponse, EmptyRequest, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, EnrollDeviceRequest, EnrollDeviceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDeviceEnrollmentStatusRequest, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListApplicationClaimTypesResponse, ListApplicationClaimsRequest, ListApplicationClaimsResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListDevicesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListMyApplicationClaimsRequest, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUserDevicesRequest, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpTicketRedemptionResponse, MyClaimSettingsResponse, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveApplicationClaimRequest, RemoveApplicationClaimResponse, RemoveApplicationClaimTypeRequest, RemoveApplicationClaimTypeResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyApplicationClaimRequest, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, ResetPasswordRequest, ResetPasswordResponse, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDeviceRequest, RevokeDeviceResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeUserDeviceRequest, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpDecryptRequest, RpDecryptResponse, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUserInfoRequest, RpVerifyApplicationClaimsRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationClaimRequest, SetApplicationClaimResponse, SetApplicationClaimTypeRequest, SetApplicationClaimTypeResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyApplicationClaimRequest, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SignInPolicy, SignedApplicationClaimsRequest, SignedDeviceEnrollmentStatus, SignedLocalRpTicketRedemptionRequest, SignedUserInfoRequest, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserInfo, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse } from "./types.gen.ts";
+import { fromActivateUserResponseCbor, fromAddApplicationKeyResponseCbor, fromAddTrustedIssuerResponseCbor, fromAdminIssueAttestationResponseCbor, fromAdminUserClaimsResponseCbor, fromApplicationClaimsResponseCbor, fromApproveClaimResponseCbor, fromApproveLocalRpResponseCbor, fromAuthenticateResponseCbor, fromBrowserActAsCompleteResponseCbor, fromBrowserActAsInspectResponseCbor, fromBrowserAuthorizationCompleteResponseCbor, fromBrowserAuthorizationInspectResponseCbor, fromBrowserLocalRpCompleteResponseCbor, fromBrowserLocalRpInspectResponseCbor, fromChangePasswordResponseCbor, fromCheckPermissionResponseCbor, fromCheckResultCbor, fromCompletePasswordRecoveryResponseCbor, fromConfirmContactVerificationResponseCbor, fromCreateApiKeyResponseCbor, fromCreateDeviceEnrollmentTokenResponseCbor, fromCreateProfileResponseCbor, fromCreateUserResponseCbor, fromDeactivateUserResponseCbor, fromDeleteGuestbookResponseCbor, fromDenyLocalRpResponseCbor, fromDepositClaimResponseCbor, fromDeviceAuthorizeResponseCbor, fromDeviceUnenrollResponseCbor, fromEnrollApplicationInstanceResponseCbor, fromEnrollDeviceResponseCbor, fromGetAccountLimitsResponseCbor, fromGetActAsGrantRevocationsResponseCbor, fromGetApplicationKeysResponseCbor, fromGetApplicationUsageResponseCbor, fromGetDomainKeysResponseCbor, fromGetLocalRpPolicyResponseCbor, fromGetLocalRpResponseCbor, fromGetMyInfoResponseCbor, fromGetNotificationCapabilitiesResponseCbor, fromGetRevocationsResponseCbor, fromGetUiConfigurationResponseCbor, fromGetUserAuthenticationActivityResponseCbor, fromGetUserKeysResponseCbor, fromGetUserResponseCbor, fromGrantRelationResponseCbor, fromGuestbookEntryCbor, fromGuestbookListResponseCbor, fromHandshakeResponseCbor, fromHelloResponseCbor, fromInspectSigningRequestResponseCbor, fromIntrospectBrowserSessionResponseCbor, fromIssueForSigningRequestResponseCbor, fromListActAsGrantsResponseCbor, fromListApiKeysResponseCbor, fromListAppAccessPoliciesResponseCbor, fromListApplicationClaimTypesResponseCbor, fromListApplicationClaimsResponseCbor, fromListClaimTypeLabelsResponseCbor, fromListClaimTypesResponseCbor, fromListDevicesResponseCbor, fromListLocalRpsResponseCbor, fromListLocalesResponseCbor, fromListPendingClaimApprovalsResponseCbor, fromListRelationsResponseCbor, fromListReleaseRulesResponseCbor, fromListSettablePoliciesResponseCbor, fromListTrustedIssuersResponseCbor, fromListUserClaimsResponseCbor, fromListUsersResponseCbor, fromListVerifiedContactMethodsResponseCbor, fromLocalRpTicketRedemptionResponseCbor, fromMyClaimSettingsResponseCbor, fromPreviewAppAccessResponseCbor, fromPreviewIssuerPolicyResponseCbor, fromPreviewReleasePolicyResponseCbor, fromPurgeLocalRpTicketsResponseCbor, fromPurgeUserResponseCbor, fromRecheckPinsResponseCbor, fromRefreshActAsGrantResponseCbor, fromRejectClaimResponseCbor, fromRemoveAppAccessPolicyResponseCbor, fromRemoveApplicationClaimResponseCbor, fromRemoveApplicationClaimTypeResponseCbor, fromRemoveClaimResponseCbor, fromRemoveClaimTypeLabelResponseCbor, fromRemoveClaimTypeResponseCbor, fromRemoveCredentialResponseCbor, fromRemoveMyClaimResponseCbor, fromRemoveRelationResponseCbor, fromRemoveReleaseRuleResponseCbor, fromRemoveTrustedIssuerResponseCbor, fromRenameUserResponseCbor, fromRenewApplicationKeyAttestationResponseCbor, fromRequestContactVerificationResponseCbor, fromRequestPasswordRecoveryResponseCbor, fromRequestVerificationResponseCbor, fromResetPasswordResponseCbor, fromRevokeActAsGrantResponseCbor, fromRevokeApiKeyResponseCbor, fromRevokeApplicationKeyResponseCbor, fromRevokeDeviceResponseCbor, fromRevokeDomainKeyResponseCbor, fromRevokeLocalRpResponseCbor, fromRevokeVerifiedContactMethodResponseCbor, fromRpDecryptResponseCbor, fromRpIssueAttestationResponseCbor, fromRpResolveApplicationKeysResponseCbor, fromRpResolveDomainKeysResponseCbor, fromRpSignResponseCbor, fromRpVerifyClaimsResponseCbor, fromRpVerifyResponseCbor, fromSessionCurrentResponseCbor, fromSessionLogoutResponseCbor, fromSessionPasswordLoginResponseCbor, fromSetAccountLimitsResponseCbor, fromSetAppAccessPolicyResponseCbor, fromSetApplicationClaimResponseCbor, fromSetApplicationClaimTypeResponseCbor, fromSetApplicationIdResponseCbor, fromSetClaimResponseCbor, fromSetClaimTypeLabelResponseCbor, fromSetClaimTypeResponseCbor, fromSetLocalRpPolicyResponseCbor, fromSetMyClaimKeepVerifiedResponseCbor, fromSetMyClaimResponseCbor, fromSetMyClaimSharingResponseCbor, fromSetReleaseRuleResponseCbor, fromSetUserClaimResponseCbor, fromSetUserPasswordLockResponseCbor, fromSignInPolicyCbor, fromSignedDeviceEnrollmentStatusCbor, fromStartApplicationKeyChallengeResponseCbor, fromTranslationsResponseCbor, fromUpdateUserResponseCbor, fromUserInfoCbor, fromValidatePasswordRecoveryResponseCbor, resolveRpcReply, toActivateUserRequestCbor, toAddApplicationKeyRequestCbor, toAddTrustedIssuerRequestCbor, toAdminIssueAttestationRequestCbor, toAdminUserClaimsRequestCbor, toApproveClaimRequestCbor, toApproveLocalRpRequestCbor, toAuthenticateRequestCbor, toBrowserActAsCompleteRequestCbor, toBrowserActAsInspectRequestCbor, toBrowserAuthorizationCompleteRequestCbor, toBrowserAuthorizationInspectRequestCbor, toBrowserLocalRpCompleteRequestCbor, toBrowserLocalRpInspectRequestCbor, toChangePasswordRequestCbor, toCheckPermissionRequestCbor, toCompletePasswordRecoveryRequestCbor, toConfirmContactVerificationRequestCbor, toCreateApiKeyRequestCbor, toCreateDeviceEnrollmentTokenRequestCbor, toCreateGuestbookRequestCbor, toCreateProfileRequestCbor, toCreateUserRequestCbor, toDeactivateUserRequestCbor, toDeleteGuestbookRequestCbor, toDenyLocalRpRequestCbor, toDepositClaimRequestCbor, toDeviceAuthorizeRequestCbor, toDeviceCreateEnrollmentTokenRequestCbor, toDeviceUnenrollRequestCbor, toEmptyRequestCbor, toEnrollApplicationInstanceRequestCbor, toEnrollDeviceRequestCbor, toGetAccountLimitsRequestCbor, toGetActAsGrantRevocationsRequestCbor, toGetApplicationKeysRequestCbor, toGetApplicationUsageRequestCbor, toGetDeviceEnrollmentStatusRequestCbor, toGetLocalRpPolicyRequestCbor, toGetLocalRpRequestCbor, toGetRevocationsRequestCbor, toGetUserAuthenticationActivityRequestCbor, toGetUserKeysRequestCbor, toGetUserRequestCbor, toGrantRelationRequestCbor, toGuestbookListRequestCbor, toHandshakeRequestCbor, toHelloRequestCbor, toInspectSigningRequestRequestCbor, toIntrospectBrowserSessionRequestCbor, toIssueForSigningRequestRequestCbor, toListApiKeysRequestCbor, toListApplicationClaimsRequestCbor, toListLocalRpsRequestCbor, toListMyApplicationClaimsRequestCbor, toListRelationsRequestCbor, toListUserClaimsRequestCbor, toListUserDevicesRequestCbor, toListUsersRequestCbor, toPreviewAppAccessRequestCbor, toPreviewIssuerPolicyRequestCbor, toPreviewReleasePolicyRequestCbor, toPurgeLocalRpTicketsRequestCbor, toPurgeUserRequestCbor, toRecheckPinsRequestCbor, toRefreshActAsGrantRequestCbor, toRejectClaimRequestCbor, toRemoveAppAccessPolicyRequestCbor, toRemoveApplicationClaimRequestCbor, toRemoveApplicationClaimTypeRequestCbor, toRemoveClaimRequestCbor, toRemoveClaimTypeLabelRequestCbor, toRemoveClaimTypeRequestCbor, toRemoveCredentialRequestCbor, toRemoveMyApplicationClaimRequestCbor, toRemoveMyClaimRequestCbor, toRemoveRelationRequestCbor, toRemoveReleaseRuleRequestCbor, toRemoveTrustedIssuerRequestCbor, toRenameUserRequestCbor, toRenewApplicationKeyAttestationRequestCbor, toRequestContactVerificationRequestCbor, toRequestPasswordRecoveryRequestCbor, toRequestVerificationRequestCbor, toResetPasswordRequestCbor, toRevokeActAsGrantRequestCbor, toRevokeApiKeyRequestCbor, toRevokeApplicationKeyRequestCbor, toRevokeDeviceRequestCbor, toRevokeDomainKeyRequestCbor, toRevokeLocalRpRequestCbor, toRevokeUserDeviceRequestCbor, toRevokeVerifiedContactMethodRequestCbor, toRpActAsRefreshRequestCbor, toRpDecryptRequestCbor, toRpIssueAttestationRequestCbor, toRpResolveActAsRevocationsRequestCbor, toRpResolveApplicationKeysRequestCbor, toRpResolveDomainKeysRequestCbor, toRpSignRequestCbor, toRpUserInfoRequestCbor, toRpVerifyApplicationClaimsRequestCbor, toRpVerifyClaimsRequestCbor, toRpVerifyRequestCbor, toSessionPasswordLoginRequestCbor, toSetAccountLimitsRequestCbor, toSetAppAccessPolicyRequestCbor, toSetApplicationClaimRequestCbor, toSetApplicationClaimTypeRequestCbor, toSetApplicationIdRequestCbor, toSetClaimRequestCbor, toSetClaimTypeLabelRequestCbor, toSetClaimTypeRequestCbor, toSetLocalRpPolicyRequestCbor, toSetMyApplicationClaimRequestCbor, toSetMyClaimKeepVerifiedRequestCbor, toSetMyClaimRequestCbor, toSetMyClaimSharingRequestCbor, toSetReleaseRuleRequestCbor, toSetSignInPolicyRequestCbor, toSetUserClaimRequestCbor, toSetUserPasswordLockRequestCbor, toSignedApplicationClaimsRequestCbor, toSignedLocalRpTicketRedemptionRequestCbor, toSignedUserInfoRequestCbor, toStartApplicationKeyChallengeRequestCbor, toTranslationsRequestCbor, toUpdateGuestbookRequestCbor, toUpdateUserRequestCbor, toValidatePasswordRecoveryRequestCbor } from "./codec.gen.ts";
 
 export interface ServiceTransport {
   call(service: string, op: string, req: Uint8Array): Uint8Array;
@@ -173,6 +173,69 @@ export class AccountClient {
   revokeActAsGrant(req: RevokeActAsGrantRequest): RevokeActAsGrantResponse {
     const csilResp = this.t.call("Account", "revoke-act-as-grant", toRevokeActAsGrantRequestCbor(req));
     return fromRevokeActAsGrantResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listApplicationClaimTypes(req: EmptyRequest): ListApplicationClaimTypesResponse {
+    const csilResp = this.t.call("Account", "list-application-claim-types", toEmptyRequestCbor(req));
+    return fromListApplicationClaimTypesResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listMyApplicationClaims(req: ListMyApplicationClaimsRequest): ListApplicationClaimsResponse {
+    const csilResp = this.t.call("Account", "list-my-application-claims", toListMyApplicationClaimsRequestCbor(req));
+    return fromListApplicationClaimsResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  setMyApplicationClaim(req: SetMyApplicationClaimRequest): SetApplicationClaimResponse {
+    const csilResp = this.t.call("Account", "set-my-application-claim", toSetMyApplicationClaimRequestCbor(req));
+    return fromSetApplicationClaimResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  removeMyApplicationClaim(req: RemoveMyApplicationClaimRequest): RemoveApplicationClaimResponse {
+    const csilResp = this.t.call("Account", "remove-my-application-claim", toRemoveMyApplicationClaimRequestCbor(req));
+    return fromRemoveApplicationClaimResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  createDeviceEnrollmentToken(req: CreateDeviceEnrollmentTokenRequest): CreateDeviceEnrollmentTokenResponse {
+    const csilResp = this.t.call("Account", "create-device-enrollment-token", toCreateDeviceEnrollmentTokenRequestCbor(req));
+    return fromCreateDeviceEnrollmentTokenResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listDevices(req: EmptyRequest): ListDevicesResponse {
+    const csilResp = this.t.call("Account", "list-devices", toEmptyRequestCbor(req));
+    return fromListDevicesResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  revokeDevice(req: RevokeDeviceRequest): RevokeDeviceResponse {
+    const csilResp = this.t.call("Account", "revoke-device", toRevokeDeviceRequestCbor(req));
+    return fromRevokeDeviceResponseCbor(csilResp);
   }
 }
 
@@ -784,6 +847,95 @@ export class AdminClient {
     const csilResp = this.t.call("Admin", "get-application-usage", toGetApplicationUsageRequestCbor(req));
     return fromGetApplicationUsageResponseCbor(csilResp);
   }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listApplicationClaimTypes(req: EmptyRequest): ListApplicationClaimTypesResponse {
+    const csilResp = this.t.call("Admin", "list-application-claim-types", toEmptyRequestCbor(req));
+    return fromListApplicationClaimTypesResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  setApplicationClaimType(req: SetApplicationClaimTypeRequest): SetApplicationClaimTypeResponse {
+    const csilResp = this.t.call("Admin", "set-application-claim-type", toSetApplicationClaimTypeRequestCbor(req));
+    return fromSetApplicationClaimTypeResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  removeApplicationClaimType(req: RemoveApplicationClaimTypeRequest): RemoveApplicationClaimTypeResponse {
+    const csilResp = this.t.call("Admin", "remove-application-claim-type", toRemoveApplicationClaimTypeRequestCbor(req));
+    return fromRemoveApplicationClaimTypeResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listApplicationClaims(req: ListApplicationClaimsRequest): ListApplicationClaimsResponse {
+    const csilResp = this.t.call("Admin", "list-application-claims", toListApplicationClaimsRequestCbor(req));
+    return fromListApplicationClaimsResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  setApplicationClaim(req: SetApplicationClaimRequest): SetApplicationClaimResponse {
+    const csilResp = this.t.call("Admin", "set-application-claim", toSetApplicationClaimRequestCbor(req));
+    return fromSetApplicationClaimResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  removeApplicationClaim(req: RemoveApplicationClaimRequest): RemoveApplicationClaimResponse {
+    const csilResp = this.t.call("Admin", "remove-application-claim", toRemoveApplicationClaimRequestCbor(req));
+    return fromRemoveApplicationClaimResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  listUserDevices(req: ListUserDevicesRequest): ListDevicesResponse {
+    const csilResp = this.t.call("Admin", "list-user-devices", toListUserDevicesRequestCbor(req));
+    return fromListDevicesResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  revokeUserDevice(req: RevokeUserDeviceRequest): RevokeDeviceResponse {
+    const csilResp = this.t.call("Admin", "revoke-user-device", toRevokeUserDeviceRequestCbor(req));
+    return fromRevokeDeviceResponseCbor(csilResp);
+  }
+}
+
+export class ApplicationClaimsClient {
+  private readonly t: ServiceTransport;
+
+  constructor(t: ServiceTransport) {
+    this.t = t;
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  getClaims(req: SignedApplicationClaimsRequest): ApplicationClaimsResponse {
+    const csilResp = this.t.call("ApplicationClaims", "get-claims", toSignedApplicationClaimsRequestCbor(req));
+    return fromApplicationClaimsResponseCbor(csilResp);
+  }
 }
 
 export class ApplicationKeysClient {
@@ -941,6 +1093,59 @@ export class BrowserIssuerClient {
   issueForSigningRequest(req: IssueForSigningRequestRequest): IssueForSigningRequestResponse {
     const csilResp = this.t.call("BrowserIssuer", "issue-for-signing-request", toIssueForSigningRequestRequestCbor(req));
     return fromIssueForSigningRequestResponseCbor(csilResp);
+  }
+}
+
+export class DeviceClient {
+  private readonly t: ServiceTransport;
+
+  constructor(t: ServiceTransport) {
+    this.t = t;
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  enroll(req: EnrollDeviceRequest): EnrollDeviceResponse {
+    const csilResp = this.t.call("Device", "enroll", toEnrollDeviceRequestCbor(req));
+    return fromEnrollDeviceResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  createEnrollmentToken(req: DeviceCreateEnrollmentTokenRequest): CreateDeviceEnrollmentTokenResponse {
+    const csilResp = this.t.call("Device", "create-enrollment-token", toDeviceCreateEnrollmentTokenRequestCbor(req));
+    return fromCreateDeviceEnrollmentTokenResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  authorize(req: DeviceAuthorizeRequest): DeviceAuthorizeResponse {
+    const csilResp = this.t.call("Device", "authorize", toDeviceAuthorizeRequestCbor(req));
+    return fromDeviceAuthorizeResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  unenroll(req: DeviceUnenrollRequest): DeviceUnenrollResponse {
+    const csilResp = this.t.call("Device", "unenroll", toDeviceUnenrollRequestCbor(req));
+    return fromDeviceUnenrollResponseCbor(csilResp);
+  }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  getEnrollmentStatus(req: GetDeviceEnrollmentStatusRequest): SignedDeviceEnrollmentStatus {
+    const csilResp = this.t.call("Device", "get-enrollment-status", toGetDeviceEnrollmentStatusRequestCbor(req));
+    return fromSignedDeviceEnrollmentStatusCbor(csilResp);
   }
 }
 
@@ -1286,6 +1491,15 @@ export class RpClient {
     const csilResp = this.t.call("Rp", "verify-claims", toRpVerifyClaimsRequestCbor(req));
     return fromRpVerifyClaimsResponseCbor(csilResp);
   }
+
+  /**
+   * @throws {ServiceError} when the API returns an error response
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  verifyApplicationClaims(req: RpVerifyApplicationClaimsRequest): RpVerifyClaimsResponse {
+    const csilResp = this.t.call("Rp", "verify-application-claims", toRpVerifyApplicationClaimsRequestCbor(req));
+    return fromRpVerifyClaimsResponseCbor(csilResp);
+  }
 }
 
 export class SessionClient {
@@ -1370,10 +1584,12 @@ export class ApiClient {
   readonly account: AccountClient;
   readonly actAs: ActAsClient;
   readonly admin: AdminClient;
+  readonly applicationClaims: ApplicationClaimsClient;
   readonly applicationKeys: ApplicationKeysClient;
   readonly attestation: AttestationClient;
   readonly browserAuthorization: BrowserAuthorizationClient;
   readonly browserIssuer: BrowserIssuerClient;
+  readonly device: DeviceClient;
   readonly domainKeys: DomainKeysClient;
   readonly guestbook: GuestbookClient;
   readonly handshake: HandshakeClient;
@@ -1392,10 +1608,12 @@ export class ApiClient {
     this.account = new AccountClient(t);
     this.actAs = new ActAsClient(t);
     this.admin = new AdminClient(t);
+    this.applicationClaims = new ApplicationClaimsClient(t);
     this.applicationKeys = new ApplicationKeysClient(t);
     this.attestation = new AttestationClient(t);
     this.browserAuthorization = new BrowserAuthorizationClient(t);
     this.browserIssuer = new BrowserIssuerClient(t);
+    this.device = new DeviceClient(t);
     this.domainKeys = new DomainKeysClient(t);
     this.guestbook = new GuestbookClient(t);
     this.handshake = new HandshakeClient(t);

@@ -408,6 +408,30 @@ class AdminClient(private val transport: Transport) {
     fun getApplicationUsage(request: GetApplicationUsageRequest): GetApplicationUsageResponse {
         return decode<GetApplicationUsageResponse>(transport.call("Admin", "get-application-usage", encode(request)))
     }
+    fun listApplicationClaimTypes(request: EmptyRequest): ListApplicationClaimTypesResponse {
+        return decode<ListApplicationClaimTypesResponse>(transport.call("Admin", "list-application-claim-types", encode(request)))
+    }
+    fun setApplicationClaimType(request: SetApplicationClaimTypeRequest): SetApplicationClaimTypeResponse {
+        return decode<SetApplicationClaimTypeResponse>(transport.call("Admin", "set-application-claim-type", encode(request)))
+    }
+    fun removeApplicationClaimType(request: RemoveApplicationClaimTypeRequest): RemoveApplicationClaimTypeResponse {
+        return decode<RemoveApplicationClaimTypeResponse>(transport.call("Admin", "remove-application-claim-type", encode(request)))
+    }
+    fun listApplicationClaims(request: ListApplicationClaimsRequest): ListApplicationClaimsResponse {
+        return decode<ListApplicationClaimsResponse>(transport.call("Admin", "list-application-claims", encode(request)))
+    }
+    fun setApplicationClaim(request: SetApplicationClaimRequest): SetApplicationClaimResponse {
+        return decode<SetApplicationClaimResponse>(transport.call("Admin", "set-application-claim", encode(request)))
+    }
+    fun removeApplicationClaim(request: RemoveApplicationClaimRequest): RemoveApplicationClaimResponse {
+        return decode<RemoveApplicationClaimResponse>(transport.call("Admin", "remove-application-claim", encode(request)))
+    }
+    fun listUserDevices(request: ListUserDevicesRequest): ListDevicesResponse {
+        return decode<ListDevicesResponse>(transport.call("Admin", "list-user-devices", encode(request)))
+    }
+    fun revokeUserDevice(request: RevokeUserDeviceRequest): RevokeDeviceResponse {
+        return decode<RevokeDeviceResponse>(transport.call("Admin", "revoke-user-device", encode(request)))
+    }
 }
 
 /** Typed client for the Account service. The client owns (de)serialization;
@@ -464,6 +488,27 @@ class AccountClient(private val transport: Transport) {
     fun revokeActAsGrant(request: RevokeActAsGrantRequest): RevokeActAsGrantResponse {
         return decode<RevokeActAsGrantResponse>(transport.call("Account", "revoke-act-as-grant", encode(request)))
     }
+    fun listApplicationClaimTypes(request: EmptyRequest): ListApplicationClaimTypesResponse {
+        return decode<ListApplicationClaimTypesResponse>(transport.call("Account", "list-application-claim-types", encode(request)))
+    }
+    fun listMyApplicationClaims(request: ListMyApplicationClaimsRequest): ListApplicationClaimsResponse {
+        return decode<ListApplicationClaimsResponse>(transport.call("Account", "list-my-application-claims", encode(request)))
+    }
+    fun setMyApplicationClaim(request: SetMyApplicationClaimRequest): SetApplicationClaimResponse {
+        return decode<SetApplicationClaimResponse>(transport.call("Account", "set-my-application-claim", encode(request)))
+    }
+    fun removeMyApplicationClaim(request: RemoveMyApplicationClaimRequest): RemoveApplicationClaimResponse {
+        return decode<RemoveApplicationClaimResponse>(transport.call("Account", "remove-my-application-claim", encode(request)))
+    }
+    fun createDeviceEnrollmentToken(request: CreateDeviceEnrollmentTokenRequest): CreateDeviceEnrollmentTokenResponse {
+        return decode<CreateDeviceEnrollmentTokenResponse>(transport.call("Account", "create-device-enrollment-token", encode(request)))
+    }
+    fun listDevices(request: EmptyRequest): ListDevicesResponse {
+        return decode<ListDevicesResponse>(transport.call("Account", "list-devices", encode(request)))
+    }
+    fun revokeDevice(request: RevokeDeviceRequest): RevokeDeviceResponse {
+        return decode<RevokeDeviceResponse>(transport.call("Account", "revoke-device", encode(request)))
+    }
 }
 
 /** Typed client for the Attestation service. The client owns (de)serialization;
@@ -511,6 +556,9 @@ class RpClient(private val transport: Transport) {
     fun verifyClaims(request: RpVerifyClaimsRequest): RpVerifyClaimsResponse {
         return decode<RpVerifyClaimsResponse>(transport.call("Rp", "verify-claims", encode(request)))
     }
+    fun verifyApplicationClaims(request: RpVerifyApplicationClaimsRequest): RpVerifyClaimsResponse {
+        return decode<RpVerifyClaimsResponse>(transport.call("Rp", "verify-application-claims", encode(request)))
+    }
 }
 
 /** Typed client for the ActAs service. The client owns (de)serialization;
@@ -529,6 +577,34 @@ class ActAsClient(private val transport: Transport) {
 class LocalRpClient(private val transport: Transport) {
     fun redeemClaimTicket(request: SignedLocalRpTicketRedemptionRequest): LocalRpTicketRedemptionResponse {
         return decode<LocalRpTicketRedemptionResponse>(transport.call("LocalRp", "redeem-claim-ticket", encode(request)))
+    }
+}
+
+/** Typed client for the ApplicationClaims service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class ApplicationClaimsClient(private val transport: Transport) {
+    fun getClaims(request: SignedApplicationClaimsRequest): ApplicationClaimsResponse {
+        return decode<ApplicationClaimsResponse>(transport.call("ApplicationClaims", "get-claims", encode(request)))
+    }
+}
+
+/** Typed client for the Device service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class DeviceClient(private val transport: Transport) {
+    fun enroll(request: EnrollDeviceRequest): EnrollDeviceResponse {
+        return decode<EnrollDeviceResponse>(transport.call("Device", "enroll", encode(request)))
+    }
+    fun createEnrollmentToken(request: DeviceCreateEnrollmentTokenRequest): CreateDeviceEnrollmentTokenResponse {
+        return decode<CreateDeviceEnrollmentTokenResponse>(transport.call("Device", "create-enrollment-token", encode(request)))
+    }
+    fun authorize(request: DeviceAuthorizeRequest): DeviceAuthorizeResponse {
+        return decode<DeviceAuthorizeResponse>(transport.call("Device", "authorize", encode(request)))
+    }
+    fun unenroll(request: DeviceUnenrollRequest): DeviceUnenrollResponse {
+        return decode<DeviceUnenrollResponse>(transport.call("Device", "unenroll", encode(request)))
+    }
+    fun getEnrollmentStatus(request: GetDeviceEnrollmentStatusRequest): SignedDeviceEnrollmentStatus {
+        return decode<SignedDeviceEnrollmentStatus>(transport.call("Device", "get-enrollment-status", encode(request)))
     }
 }
 

@@ -313,6 +313,22 @@ public sealed class AdminAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<SetAccountLimitsResponse>(await transport.Call("Admin", "set-account-limits", Codec.Encode(setAccountLimitsRequest)));
     public async System.Threading.Tasks.Task<GetApplicationUsageResponse> GetApplicationUsageAsync(GetApplicationUsageRequest getApplicationUsageRequest) =>
         Codec.Decode<GetApplicationUsageResponse>(await transport.Call("Admin", "get-application-usage", Codec.Encode(getApplicationUsageRequest)));
+    public async System.Threading.Tasks.Task<ListApplicationClaimTypesResponse> ListApplicationClaimTypesAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListApplicationClaimTypesResponse>(await transport.Call("Admin", "list-application-claim-types", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<SetApplicationClaimTypeResponse> SetApplicationClaimTypeAsync(SetApplicationClaimTypeRequest setApplicationClaimTypeRequest) =>
+        Codec.Decode<SetApplicationClaimTypeResponse>(await transport.Call("Admin", "set-application-claim-type", Codec.Encode(setApplicationClaimTypeRequest)));
+    public async System.Threading.Tasks.Task<RemoveApplicationClaimTypeResponse> RemoveApplicationClaimTypeAsync(RemoveApplicationClaimTypeRequest removeApplicationClaimTypeRequest) =>
+        Codec.Decode<RemoveApplicationClaimTypeResponse>(await transport.Call("Admin", "remove-application-claim-type", Codec.Encode(removeApplicationClaimTypeRequest)));
+    public async System.Threading.Tasks.Task<ListApplicationClaimsResponse> ListApplicationClaimsAsync(ListApplicationClaimsRequest listApplicationClaimsRequest) =>
+        Codec.Decode<ListApplicationClaimsResponse>(await transport.Call("Admin", "list-application-claims", Codec.Encode(listApplicationClaimsRequest)));
+    public async System.Threading.Tasks.Task<SetApplicationClaimResponse> SetApplicationClaimAsync(SetApplicationClaimRequest setApplicationClaimRequest) =>
+        Codec.Decode<SetApplicationClaimResponse>(await transport.Call("Admin", "set-application-claim", Codec.Encode(setApplicationClaimRequest)));
+    public async System.Threading.Tasks.Task<RemoveApplicationClaimResponse> RemoveApplicationClaimAsync(RemoveApplicationClaimRequest removeApplicationClaimRequest) =>
+        Codec.Decode<RemoveApplicationClaimResponse>(await transport.Call("Admin", "remove-application-claim", Codec.Encode(removeApplicationClaimRequest)));
+    public async System.Threading.Tasks.Task<ListDevicesResponse> ListUserDevicesAsync(ListUserDevicesRequest listUserDevicesRequest) =>
+        Codec.Decode<ListDevicesResponse>(await transport.Call("Admin", "list-user-devices", Codec.Encode(listUserDevicesRequest)));
+    public async System.Threading.Tasks.Task<RevokeDeviceResponse> RevokeUserDeviceAsync(RevokeUserDeviceRequest revokeUserDeviceRequest) =>
+        Codec.Decode<RevokeDeviceResponse>(await transport.Call("Admin", "revoke-user-device", Codec.Encode(revokeUserDeviceRequest)));
 }
 
 /// <summary>Typed RPC client for the Account service. The client owns
@@ -353,6 +369,20 @@ public sealed class AccountAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<ListActAsGrantsResponse>(await transport.Call("Account", "list-act-as-grants", Codec.Encode(emptyRequest)));
     public async System.Threading.Tasks.Task<RevokeActAsGrantResponse> RevokeActAsGrantAsync(RevokeActAsGrantRequest revokeActAsGrantRequest) =>
         Codec.Decode<RevokeActAsGrantResponse>(await transport.Call("Account", "revoke-act-as-grant", Codec.Encode(revokeActAsGrantRequest)));
+    public async System.Threading.Tasks.Task<ListApplicationClaimTypesResponse> ListApplicationClaimTypesAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListApplicationClaimTypesResponse>(await transport.Call("Account", "list-application-claim-types", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<ListApplicationClaimsResponse> ListMyApplicationClaimsAsync(ListMyApplicationClaimsRequest listMyApplicationClaimsRequest) =>
+        Codec.Decode<ListApplicationClaimsResponse>(await transport.Call("Account", "list-my-application-claims", Codec.Encode(listMyApplicationClaimsRequest)));
+    public async System.Threading.Tasks.Task<SetApplicationClaimResponse> SetMyApplicationClaimAsync(SetMyApplicationClaimRequest setMyApplicationClaimRequest) =>
+        Codec.Decode<SetApplicationClaimResponse>(await transport.Call("Account", "set-my-application-claim", Codec.Encode(setMyApplicationClaimRequest)));
+    public async System.Threading.Tasks.Task<RemoveApplicationClaimResponse> RemoveMyApplicationClaimAsync(RemoveMyApplicationClaimRequest removeMyApplicationClaimRequest) =>
+        Codec.Decode<RemoveApplicationClaimResponse>(await transport.Call("Account", "remove-my-application-claim", Codec.Encode(removeMyApplicationClaimRequest)));
+    public async System.Threading.Tasks.Task<CreateDeviceEnrollmentTokenResponse> CreateDeviceEnrollmentTokenAsync(CreateDeviceEnrollmentTokenRequest createDeviceEnrollmentTokenRequest) =>
+        Codec.Decode<CreateDeviceEnrollmentTokenResponse>(await transport.Call("Account", "create-device-enrollment-token", Codec.Encode(createDeviceEnrollmentTokenRequest)));
+    public async System.Threading.Tasks.Task<ListDevicesResponse> ListDevicesAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListDevicesResponse>(await transport.Call("Account", "list-devices", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<RevokeDeviceResponse> RevokeDeviceAsync(RevokeDeviceRequest revokeDeviceRequest) =>
+        Codec.Decode<RevokeDeviceResponse>(await transport.Call("Account", "revoke-device", Codec.Encode(revokeDeviceRequest)));
 }
 
 /// <summary>Typed RPC client for the Attestation service. The client owns
@@ -399,6 +429,8 @@ public sealed class RpAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<GetActAsGrantRevocationsResponse>(await transport.Call("Rp", "resolve-act-as-revocations", Codec.Encode(rpResolveActAsRevocationsRequest)));
     public async System.Threading.Tasks.Task<RpVerifyClaimsResponse> VerifyClaimsAsync(RpVerifyClaimsRequest rpVerifyClaimsRequest) =>
         Codec.Decode<RpVerifyClaimsResponse>(await transport.Call("Rp", "verify-claims", Codec.Encode(rpVerifyClaimsRequest)));
+    public async System.Threading.Tasks.Task<RpVerifyClaimsResponse> VerifyApplicationClaimsAsync(RpVerifyApplicationClaimsRequest rpVerifyApplicationClaimsRequest) =>
+        Codec.Decode<RpVerifyClaimsResponse>(await transport.Call("Rp", "verify-application-claims", Codec.Encode(rpVerifyApplicationClaimsRequest)));
 }
 
 /// <summary>Typed RPC client for the ActAs service. The client owns
@@ -417,5 +449,29 @@ public sealed class LocalRpAsyncClient(ICsilAsyncTransport transport)
 {
     public async System.Threading.Tasks.Task<LocalRpTicketRedemptionResponse> RedeemClaimTicketAsync(SignedLocalRpTicketRedemptionRequest signedLocalRpTicketRedemptionRequest) =>
         Codec.Decode<LocalRpTicketRedemptionResponse>(await transport.Call("LocalRp", "redeem-claim-ticket", Codec.Encode(signedLocalRpTicketRedemptionRequest)));
+}
+
+/// <summary>Typed RPC client for the ApplicationClaims service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class ApplicationClaimsAsyncClient(ICsilAsyncTransport transport)
+{
+    public async System.Threading.Tasks.Task<ApplicationClaimsResponse> GetClaimsAsync(SignedApplicationClaimsRequest signedApplicationClaimsRequest) =>
+        Codec.Decode<ApplicationClaimsResponse>(await transport.Call("ApplicationClaims", "get-claims", Codec.Encode(signedApplicationClaimsRequest)));
+}
+
+/// <summary>Typed RPC client for the Device service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class DeviceAsyncClient(ICsilAsyncTransport transport)
+{
+    public async System.Threading.Tasks.Task<EnrollDeviceResponse> EnrollAsync(EnrollDeviceRequest enrollDeviceRequest) =>
+        Codec.Decode<EnrollDeviceResponse>(await transport.Call("Device", "enroll", Codec.Encode(enrollDeviceRequest)));
+    public async System.Threading.Tasks.Task<CreateDeviceEnrollmentTokenResponse> CreateEnrollmentTokenAsync(DeviceCreateEnrollmentTokenRequest deviceCreateEnrollmentTokenRequest) =>
+        Codec.Decode<CreateDeviceEnrollmentTokenResponse>(await transport.Call("Device", "create-enrollment-token", Codec.Encode(deviceCreateEnrollmentTokenRequest)));
+    public async System.Threading.Tasks.Task<DeviceAuthorizeResponse> AuthorizeAsync(DeviceAuthorizeRequest deviceAuthorizeRequest) =>
+        Codec.Decode<DeviceAuthorizeResponse>(await transport.Call("Device", "authorize", Codec.Encode(deviceAuthorizeRequest)));
+    public async System.Threading.Tasks.Task<DeviceUnenrollResponse> UnenrollAsync(DeviceUnenrollRequest deviceUnenrollRequest) =>
+        Codec.Decode<DeviceUnenrollResponse>(await transport.Call("Device", "unenroll", Codec.Encode(deviceUnenrollRequest)));
+    public async System.Threading.Tasks.Task<SignedDeviceEnrollmentStatus> GetEnrollmentStatusAsync(GetDeviceEnrollmentStatusRequest getDeviceEnrollmentStatusRequest) =>
+        Codec.Decode<SignedDeviceEnrollmentStatus>(await transport.Call("Device", "get-enrollment-status", Codec.Encode(getDeviceEnrollmentStatusRequest)));
 }
 

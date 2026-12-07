@@ -688,6 +688,80 @@ final class IssuedClaimOutcome
     private function __construct() {}
 }
 
+final class ApplicationClaimSetter
+{
+    const ADMINISTRATOR = 'administrator';
+    const ACCOUNT_OWNER = 'account_owner';
+
+    private static $byNumber = array(1 => self::ADMINISTRATOR, 2 => self::ACCOUNT_OWNER);
+
+    public static function toNumber($member)
+    {
+        static $byMember = null;
+        if ($byMember === null) $byMember = array_flip(self::$byNumber);
+        if (!is_string($member) || !isset($byMember[$member])) throw new \InvalidArgumentException('unknown ApplicationClaimSetter member');
+        return $byMember[$member];
+    }
+
+    public static function fromNumber($number)
+    {
+        if (!is_int($number) || !isset(self::$byNumber[$number])) throw new \InvalidArgumentException('unknown ApplicationClaimSetter number');
+        return self::$byNumber[$number];
+    }
+
+    private function __construct() {}
+}
+
+final class DeviceKeyProtection
+{
+    const HARDWARE = 'hardware';
+    const OS_KEYSTORE = 'os_keystore';
+    const SOFTWARE = 'software';
+
+    private static $byNumber = array(1 => self::HARDWARE, 2 => self::OS_KEYSTORE, 3 => self::SOFTWARE);
+
+    public static function toNumber($member)
+    {
+        static $byMember = null;
+        if ($byMember === null) $byMember = array_flip(self::$byNumber);
+        if (!is_string($member) || !isset($byMember[$member])) throw new \InvalidArgumentException('unknown DeviceKeyProtection member');
+        return $byMember[$member];
+    }
+
+    public static function fromNumber($number)
+    {
+        if (!is_int($number) || !isset(self::$byNumber[$number])) throw new \InvalidArgumentException('unknown DeviceKeyProtection number');
+        return self::$byNumber[$number];
+    }
+
+    private function __construct() {}
+}
+
+final class DeviceEnrollmentState
+{
+    const ENROLLED = 'enrolled';
+    const REVOKED = 'revoked';
+    const UNKNOWN = 'unknown';
+
+    private static $byNumber = array(1 => self::ENROLLED, 2 => self::REVOKED, 3 => self::UNKNOWN);
+
+    public static function toNumber($member)
+    {
+        static $byMember = null;
+        if ($byMember === null) $byMember = array_flip(self::$byNumber);
+        if (!is_string($member) || !isset($byMember[$member])) throw new \InvalidArgumentException('unknown DeviceEnrollmentState member');
+        return $byMember[$member];
+    }
+
+    public static function fromNumber($number)
+    {
+        if (!is_int($number) || !isset(self::$byNumber[$number])) throw new \InvalidArgumentException('unknown DeviceEnrollmentState number');
+        return self::$byNumber[$number];
+    }
+
+    private function __construct() {}
+}
+
 class HelloRequest
 {
     /** @var mixed */
@@ -10315,6 +10389,1461 @@ class RevokeActAsGrantResponse
     {
         return array(
             'revoked_at' => $this->revokedAt,
+        );
+    }
+}
+
+class ApplicationClaim
+{
+    /** @var mixed */
+    public $claimId;
+
+    /** @var mixed */
+    public $application;
+
+    /** @var mixed */
+    public $claimType;
+
+    /** @var mixed */
+    public $claimValue;
+
+    /** @var mixed */
+    public $signatures;
+
+    /** @var mixed */
+    public $attestedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimId = array_key_exists('claim_id', $values) ? $values['claim_id'] : null;
+        $this->application = array_key_exists('application', $values) ? $values['application'] : null;
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+        $this->claimValue = array_key_exists('claim_value', $values) ? $values['claim_value'] : null;
+        $this->signatures = array_key_exists('signatures', $values) ? $values['signatures'] : null;
+        $this->attestedAt = array_key_exists('attested_at', $values) ? $values['attested_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_id' => $this->claimId,
+            'application' => $this->application,
+            'claim_type' => $this->claimType,
+            'claim_value' => $this->claimValue,
+            'signatures' => $this->signatures,
+            'attested_at' => $this->attestedAt,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class ApplicationClaimRequest
+{
+    /** @var mixed */
+    public $required;
+
+    /** @var mixed */
+    public $optional;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->required = array_key_exists('required', $values) ? $values['required'] : null;
+        $this->optional = array_key_exists('optional', $values) ? $values['optional'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'required' => $this->required,
+            'optional' => $this->optional,
+        );
+    }
+}
+
+class ApplicationClaimTypePolicy
+{
+    /** @var mixed */
+    public $claimType;
+
+    /** @var mixed */
+    public $label;
+
+    /** @var mixed */
+    public $description;
+
+    /** @var mixed */
+    public $valueType;
+
+    /** @var mixed */
+    public $maxBytes;
+
+    /** @var mixed */
+    public $setBy;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+        $this->label = array_key_exists('label', $values) ? $values['label'] : null;
+        $this->description = array_key_exists('description', $values) ? $values['description'] : null;
+        $this->valueType = array_key_exists('value_type', $values) ? $values['value_type'] : null;
+        $this->maxBytes = array_key_exists('max_bytes', $values) ? $values['max_bytes'] : null;
+        $this->setBy = array_key_exists('set_by', $values) ? $values['set_by'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_type' => $this->claimType,
+            'label' => $this->label,
+            'description' => $this->description,
+            'value_type' => $this->valueType,
+            'max_bytes' => $this->maxBytes,
+            'set_by' => $this->setBy,
+        );
+    }
+}
+
+class ListApplicationClaimTypesResponse
+{
+    /** @var mixed */
+    public $claimTypes;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimTypes = array_key_exists('claim_types', $values) ? $values['claim_types'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_types' => $this->claimTypes,
+        );
+    }
+}
+
+class SetApplicationClaimTypeRequest
+{
+    /** @var mixed */
+    public $claimType;
+
+    /** @var mixed */
+    public $label;
+
+    /** @var mixed */
+    public $description;
+
+    /** @var mixed */
+    public $valueType;
+
+    /** @var mixed */
+    public $maxBytes;
+
+    /** @var mixed */
+    public $setBy;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+        $this->label = array_key_exists('label', $values) ? $values['label'] : null;
+        $this->description = array_key_exists('description', $values) ? $values['description'] : null;
+        $this->valueType = array_key_exists('value_type', $values) ? $values['value_type'] : null;
+        $this->maxBytes = array_key_exists('max_bytes', $values) ? $values['max_bytes'] : null;
+        $this->setBy = array_key_exists('set_by', $values) ? $values['set_by'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_type' => $this->claimType,
+            'label' => $this->label,
+            'description' => $this->description,
+            'value_type' => $this->valueType,
+            'max_bytes' => $this->maxBytes,
+            'set_by' => $this->setBy,
+        );
+    }
+}
+
+class SetApplicationClaimTypeResponse
+{
+    /** @var mixed */
+    public $claimType;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_type' => $this->claimType,
+        );
+    }
+}
+
+class RemoveApplicationClaimTypeRequest
+{
+    /** @var mixed */
+    public $claimType;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim_type' => $this->claimType,
+        );
+    }
+}
+
+class RemoveApplicationClaimTypeResponse
+{
+    /** @var mixed */
+    public $removed;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->removed = array_key_exists('removed', $values) ? $values['removed'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'removed' => $this->removed,
+        );
+    }
+}
+
+class ListApplicationClaimsRequest
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $applicationId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'application_id' => $this->applicationId,
+        );
+    }
+}
+
+class ListApplicationClaimsResponse
+{
+    /** @var mixed */
+    public $claims;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claims = array_key_exists('claims', $values) ? $values['claims'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claims' => $this->claims,
+        );
+    }
+}
+
+class SetApplicationClaimRequest
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $applicationId;
+
+    /** @var mixed */
+    public $claimType;
+
+    /** @var mixed */
+    public $claimValue;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+        $this->claimValue = array_key_exists('claim_value', $values) ? $values['claim_value'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'application_id' => $this->applicationId,
+            'claim_type' => $this->claimType,
+            'claim_value' => $this->claimValue,
+        );
+    }
+}
+
+class SetApplicationClaimResponse
+{
+    /** @var mixed */
+    public $claim;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claim = array_key_exists('claim', $values) ? $values['claim'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claim' => $this->claim,
+        );
+    }
+}
+
+class RemoveApplicationClaimRequest
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $applicationId;
+
+    /** @var mixed */
+    public $claimType;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'application_id' => $this->applicationId,
+            'claim_type' => $this->claimType,
+        );
+    }
+}
+
+class RemoveApplicationClaimResponse
+{
+    /** @var mixed */
+    public $removed;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->removed = array_key_exists('removed', $values) ? $values['removed'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'removed' => $this->removed,
+        );
+    }
+}
+
+class ListMyApplicationClaimsRequest
+{
+    /** @var mixed */
+    public $applicationId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'application_id' => $this->applicationId,
+        );
+    }
+}
+
+class SetMyApplicationClaimRequest
+{
+    /** @var mixed */
+    public $applicationId;
+
+    /** @var mixed */
+    public $claimType;
+
+    /** @var mixed */
+    public $claimValue;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+        $this->claimValue = array_key_exists('claim_value', $values) ? $values['claim_value'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'application_id' => $this->applicationId,
+            'claim_type' => $this->claimType,
+            'claim_value' => $this->claimValue,
+        );
+    }
+}
+
+class RemoveMyApplicationClaimRequest
+{
+    /** @var mixed */
+    public $applicationId;
+
+    /** @var mixed */
+    public $claimType;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->applicationId = array_key_exists('application_id', $values) ? $values['application_id'] : null;
+        $this->claimType = array_key_exists('claim_type', $values) ? $values['claim_type'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'application_id' => $this->applicationId,
+            'claim_type' => $this->claimType,
+        );
+    }
+}
+
+class ApplicationClaimsRequest
+{
+    /** @var mixed */
+    public $application;
+
+    /** @var mixed */
+    public $instanceId;
+
+    /** @var mixed */
+    public $requestedAt;
+
+    /** @var mixed */
+    public $nonce;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->application = array_key_exists('application', $values) ? $values['application'] : null;
+        $this->instanceId = array_key_exists('instance_id', $values) ? $values['instance_id'] : null;
+        $this->requestedAt = array_key_exists('requested_at', $values) ? $values['requested_at'] : null;
+        $this->nonce = array_key_exists('nonce', $values) ? $values['nonce'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'application' => $this->application,
+            'instance_id' => $this->instanceId,
+            'requested_at' => $this->requestedAt,
+            'nonce' => $this->nonce,
+        );
+    }
+}
+
+class SignedApplicationClaimsRequest
+{
+    /** @var mixed */
+    public $request;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->request = array_key_exists('request', $values) ? $values['request'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'request' => $this->request,
+            'signature' => $this->signature,
+        );
+    }
+}
+
+class ApplicationClaimsResponse
+{
+    /** @var mixed */
+    public $claims;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->claims = array_key_exists('claims', $values) ? $values['claims'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'claims' => $this->claims,
+        );
+    }
+}
+
+class RpVerifyApplicationClaimsRequest
+{
+    /** @var mixed */
+    public $application;
+
+    /** @var mixed */
+    public $claims;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->application = array_key_exists('application', $values) ? $values['application'] : null;
+        $this->claims = array_key_exists('claims', $values) ? $values['claims'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'application' => $this->application,
+            'claims' => $this->claims,
+        );
+    }
+}
+
+class ApplicationSessionChallenge
+{
+    /** @var mixed */
+    public $audience;
+
+    /** @var mixed */
+    public $challenge;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @var mixed */
+    public $requestedClaims;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->audience = array_key_exists('audience', $values) ? $values['audience'] : null;
+        $this->challenge = array_key_exists('challenge', $values) ? $values['challenge'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+        $this->requestedClaims = array_key_exists('requested_claims', $values) ? $values['requested_claims'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'audience' => $this->audience,
+            'challenge' => $this->challenge,
+            'expires_at' => $this->expiresAt,
+            'requested_claims' => $this->requestedClaims,
+        );
+    }
+}
+
+class ApplicationSessionOpen
+{
+    /** @var mixed */
+    public $caller;
+
+    /** @var mixed */
+    public $instanceId;
+
+    /** @var mixed */
+    public $audience;
+
+    /** @var mixed */
+    public $challenge;
+
+    /** @var mixed */
+    public $sessionId;
+
+    /** @var mixed */
+    public $openedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->caller = array_key_exists('caller', $values) ? $values['caller'] : null;
+        $this->instanceId = array_key_exists('instance_id', $values) ? $values['instance_id'] : null;
+        $this->audience = array_key_exists('audience', $values) ? $values['audience'] : null;
+        $this->challenge = array_key_exists('challenge', $values) ? $values['challenge'] : null;
+        $this->sessionId = array_key_exists('session_id', $values) ? $values['session_id'] : null;
+        $this->openedAt = array_key_exists('opened_at', $values) ? $values['opened_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'caller' => $this->caller,
+            'instance_id' => $this->instanceId,
+            'audience' => $this->audience,
+            'challenge' => $this->challenge,
+            'session_id' => $this->sessionId,
+            'opened_at' => $this->openedAt,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class SignedApplicationSessionOpen
+{
+    /** @var mixed */
+    public $open;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @var mixed */
+    public $claims;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->open = array_key_exists('open', $values) ? $values['open'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+        $this->claims = array_key_exists('claims', $values) ? $values['claims'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'open' => $this->open,
+            'signature' => $this->signature,
+            'claims' => $this->claims,
+        );
+    }
+}
+
+class ApplicationSessionAccepted
+{
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class ApplicationCall
+{
+    /** @var mixed */
+    public $sessionId;
+
+    /** @var mixed */
+    public $counter;
+
+    /** @var mixed */
+    public $requestDigest;
+
+    /** @var mixed */
+    public $calledAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->sessionId = array_key_exists('session_id', $values) ? $values['session_id'] : null;
+        $this->counter = array_key_exists('counter', $values) ? $values['counter'] : null;
+        $this->requestDigest = array_key_exists('request_digest', $values) ? $values['request_digest'] : null;
+        $this->calledAt = array_key_exists('called_at', $values) ? $values['called_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'session_id' => $this->sessionId,
+            'counter' => $this->counter,
+            'request_digest' => $this->requestDigest,
+            'called_at' => $this->calledAt,
+        );
+    }
+}
+
+class SignedApplicationCall
+{
+    /** @var mixed */
+    public $call;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->call = array_key_exists('call', $values) ? $values['call'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'call' => $this->call,
+            'signature' => $this->signature,
+        );
+    }
+}
+
+class CreateDeviceEnrollmentTokenRequest
+{
+    /** @var mixed */
+    public $label;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->label = array_key_exists('label', $values) ? $values['label'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'label' => $this->label,
+        );
+    }
+}
+
+class CreateDeviceEnrollmentTokenResponse
+{
+    /** @var mixed */
+    public $token;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->token = array_key_exists('token', $values) ? $values['token'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'token' => $this->token,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class DeviceEnrollmentRequest
+{
+    /** @var mixed */
+    public $subjectDomain;
+
+    /** @var mixed */
+    public $algorithm;
+
+    /** @var mixed */
+    public $publicKey;
+
+    /** @var mixed */
+    public $protection;
+
+    /** @var mixed */
+    public $tokenDigest;
+
+    /** @var mixed */
+    public $requestedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectDomain = array_key_exists('subject_domain', $values) ? $values['subject_domain'] : null;
+        $this->algorithm = array_key_exists('algorithm', $values) ? $values['algorithm'] : null;
+        $this->publicKey = array_key_exists('public_key', $values) ? $values['public_key'] : null;
+        $this->protection = array_key_exists('protection', $values) ? $values['protection'] : null;
+        $this->tokenDigest = array_key_exists('token_digest', $values) ? $values['token_digest'] : null;
+        $this->requestedAt = array_key_exists('requested_at', $values) ? $values['requested_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_domain' => $this->subjectDomain,
+            'algorithm' => $this->algorithm,
+            'public_key' => $this->publicKey,
+            'protection' => $this->protection,
+            'token_digest' => $this->tokenDigest,
+            'requested_at' => $this->requestedAt,
+        );
+    }
+}
+
+class SignedDeviceEnrollmentRequest
+{
+    /** @var mixed */
+    public $request;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->request = array_key_exists('request', $values) ? $values['request'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'request' => $this->request,
+            'signature' => $this->signature,
+        );
+    }
+}
+
+class EnrollDeviceRequest
+{
+    /** @var mixed */
+    public $signedRequest;
+
+    /** @var mixed */
+    public $token;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->signedRequest = array_key_exists('signed_request', $values) ? $values['signed_request'] : null;
+        $this->token = array_key_exists('token', $values) ? $values['token'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'signed_request' => $this->signedRequest,
+            'token' => $this->token,
+        );
+    }
+}
+
+class DeviceEnrollment
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $subjectDomain;
+
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @var mixed */
+    public $algorithm;
+
+    /** @var mixed */
+    public $publicKey;
+
+    /** @var mixed */
+    public $protection;
+
+    /** @var mixed */
+    public $evidenceVerified;
+
+    /** @var mixed */
+    public $enrolledAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->subjectDomain = array_key_exists('subject_domain', $values) ? $values['subject_domain'] : null;
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->algorithm = array_key_exists('algorithm', $values) ? $values['algorithm'] : null;
+        $this->publicKey = array_key_exists('public_key', $values) ? $values['public_key'] : null;
+        $this->protection = array_key_exists('protection', $values) ? $values['protection'] : null;
+        $this->evidenceVerified = array_key_exists('evidence_verified', $values) ? $values['evidence_verified'] : null;
+        $this->enrolledAt = array_key_exists('enrolled_at', $values) ? $values['enrolled_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'subject_domain' => $this->subjectDomain,
+            'device_key_id' => $this->deviceKeyId,
+            'algorithm' => $this->algorithm,
+            'public_key' => $this->publicKey,
+            'protection' => $this->protection,
+            'evidence_verified' => $this->evidenceVerified,
+            'enrolled_at' => $this->enrolledAt,
+        );
+    }
+}
+
+class SignedDeviceEnrollment
+{
+    /** @var mixed */
+    public $enrollment;
+
+    /** @var mixed */
+    public $signatures;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->enrollment = array_key_exists('enrollment', $values) ? $values['enrollment'] : null;
+        $this->signatures = array_key_exists('signatures', $values) ? $values['signatures'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'enrollment' => $this->enrollment,
+            'signatures' => $this->signatures,
+        );
+    }
+}
+
+class EnrollDeviceResponse
+{
+    /** @var mixed */
+    public $enrollment;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->enrollment = array_key_exists('enrollment', $values) ? $values['enrollment'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'enrollment' => $this->enrollment,
+        );
+    }
+}
+
+class DeviceProof
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $subjectDomain;
+
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @var mixed */
+    public $audience;
+
+    /** @var mixed */
+    public $challenge;
+
+    /** @var mixed */
+    public $issuedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->subjectDomain = array_key_exists('subject_domain', $values) ? $values['subject_domain'] : null;
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->audience = array_key_exists('audience', $values) ? $values['audience'] : null;
+        $this->challenge = array_key_exists('challenge', $values) ? $values['challenge'] : null;
+        $this->issuedAt = array_key_exists('issued_at', $values) ? $values['issued_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'subject_domain' => $this->subjectDomain,
+            'device_key_id' => $this->deviceKeyId,
+            'audience' => $this->audience,
+            'challenge' => $this->challenge,
+            'issued_at' => $this->issuedAt,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class SignedDeviceProof
+{
+    /** @var mixed */
+    public $proof;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @var mixed */
+    public $enrollment;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->proof = array_key_exists('proof', $values) ? $values['proof'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+        $this->enrollment = array_key_exists('enrollment', $values) ? $values['enrollment'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'proof' => $this->proof,
+            'signature' => $this->signature,
+            'enrollment' => $this->enrollment,
+        );
+    }
+}
+
+class DeviceCreateEnrollmentTokenRequest
+{
+    /** @var mixed */
+    public $proof;
+
+    /** @var mixed */
+    public $label;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->proof = array_key_exists('proof', $values) ? $values['proof'] : null;
+        $this->label = array_key_exists('label', $values) ? $values['label'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'proof' => $this->proof,
+            'label' => $this->label,
+        );
+    }
+}
+
+class DeviceAuthorizeRequest
+{
+    /** @var mixed */
+    public $signedRequest;
+
+    /** @var mixed */
+    public $proof;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->signedRequest = array_key_exists('signed_request', $values) ? $values['signed_request'] : null;
+        $this->proof = array_key_exists('proof', $values) ? $values['proof'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'signed_request' => $this->signedRequest,
+            'proof' => $this->proof,
+        );
+    }
+}
+
+class DeviceAuthorizeResponse
+{
+    /** @var mixed */
+    public $redirectUrl;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->redirectUrl = array_key_exists('redirect_url', $values) ? $values['redirect_url'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'redirect_url' => $this->redirectUrl,
+        );
+    }
+}
+
+class DeviceUnenrollRequest
+{
+    /** @var mixed */
+    public $proof;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->proof = array_key_exists('proof', $values) ? $values['proof'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'proof' => $this->proof,
+        );
+    }
+}
+
+class DeviceUnenrollResponse
+{
+    /** @var mixed */
+    public $revokedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'revoked_at' => $this->revokedAt,
+        );
+    }
+}
+
+class GetDeviceEnrollmentStatusRequest
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'device_key_id' => $this->deviceKeyId,
+        );
+    }
+}
+
+class DeviceEnrollmentStatus
+{
+    /** @var mixed */
+    public $subjectUserId;
+
+    /** @var mixed */
+    public $subjectDomain;
+
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @var mixed */
+    public $state;
+
+    /** @var mixed */
+    public $revokedAt;
+
+    /** @var mixed */
+    public $checkedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subjectUserId = array_key_exists('subject_user_id', $values) ? $values['subject_user_id'] : null;
+        $this->subjectDomain = array_key_exists('subject_domain', $values) ? $values['subject_domain'] : null;
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->state = array_key_exists('state', $values) ? $values['state'] : null;
+        $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+        $this->checkedAt = array_key_exists('checked_at', $values) ? $values['checked_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject_user_id' => $this->subjectUserId,
+            'subject_domain' => $this->subjectDomain,
+            'device_key_id' => $this->deviceKeyId,
+            'state' => $this->state,
+            'revoked_at' => $this->revokedAt,
+            'checked_at' => $this->checkedAt,
+        );
+    }
+}
+
+class SignedDeviceEnrollmentStatus
+{
+    /** @var mixed */
+    public $status;
+
+    /** @var mixed */
+    public $signatures;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->status = array_key_exists('status', $values) ? $values['status'] : null;
+        $this->signatures = array_key_exists('signatures', $values) ? $values['signatures'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'status' => $this->status,
+            'signatures' => $this->signatures,
+        );
+    }
+}
+
+class DeviceSummary
+{
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @var mixed */
+    public $label;
+
+    /** @var mixed */
+    public $algorithm;
+
+    /** @var mixed */
+    public $protection;
+
+    /** @var mixed */
+    public $evidenceVerified;
+
+    /** @var mixed */
+    public $enrolledAt;
+
+    /** @var mixed */
+    public $lastUsedAt;
+
+    /** @var mixed */
+    public $revokedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->label = array_key_exists('label', $values) ? $values['label'] : null;
+        $this->algorithm = array_key_exists('algorithm', $values) ? $values['algorithm'] : null;
+        $this->protection = array_key_exists('protection', $values) ? $values['protection'] : null;
+        $this->evidenceVerified = array_key_exists('evidence_verified', $values) ? $values['evidence_verified'] : null;
+        $this->enrolledAt = array_key_exists('enrolled_at', $values) ? $values['enrolled_at'] : null;
+        $this->lastUsedAt = array_key_exists('last_used_at', $values) ? $values['last_used_at'] : null;
+        $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'device_key_id' => $this->deviceKeyId,
+            'label' => $this->label,
+            'algorithm' => $this->algorithm,
+            'protection' => $this->protection,
+            'evidence_verified' => $this->evidenceVerified,
+            'enrolled_at' => $this->enrolledAt,
+            'last_used_at' => $this->lastUsedAt,
+            'revoked_at' => $this->revokedAt,
+        );
+    }
+}
+
+class ListDevicesResponse
+{
+    /** @var mixed */
+    public $devices;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->devices = array_key_exists('devices', $values) ? $values['devices'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'devices' => $this->devices,
+        );
+    }
+}
+
+class RevokeDeviceRequest
+{
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'device_key_id' => $this->deviceKeyId,
+        );
+    }
+}
+
+class RevokeDeviceResponse
+{
+    /** @var mixed */
+    public $revokedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'revoked_at' => $this->revokedAt,
+        );
+    }
+}
+
+class ListUserDevicesRequest
+{
+    /** @var mixed */
+    public $userId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->userId = array_key_exists('user_id', $values) ? $values['user_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'user_id' => $this->userId,
+        );
+    }
+}
+
+class RevokeUserDeviceRequest
+{
+    /** @var mixed */
+    public $userId;
+
+    /** @var mixed */
+    public $deviceKeyId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->userId = array_key_exists('user_id', $values) ? $values['user_id'] : null;
+        $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'user_id' => $this->userId,
+            'device_key_id' => $this->deviceKeyId,
         );
     }
 }

@@ -308,16 +308,20 @@ def test_sqlite(code_dir: Path) -> None:
     # generator. It is deterministic by construction (fixed seeds, fixed
     # timestamps, injected randomness), so regenerating must be a no-op.
     log_stdout("=== Checking conformance vectors are reproducible ===")
-    _run(
-        ["cargo", "run", "-p", "liblinkkeys", "--example",
-         "generate_application_key_vectors"],
-        cwd=code_dir,
-        env=environment,
-    )
+    for example in (
+        "generate_application_key_vectors",
+        "generate_application_session_vectors",
+        "generate_device_vectors",
+    ):
+        _run(
+            ["cargo", "run", "-p", "liblinkkeys", "--example", example],
+            cwd=code_dir,
+            env=environment,
+        )
     _git_diff_is_clean(
         ["sdks/regular-rp/conformance"],
         cwd=code_dir,
-        what="The application-key conformance vectors",
+        what="The conformance vectors",
     )
 
 

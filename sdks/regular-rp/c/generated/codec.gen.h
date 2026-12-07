@@ -1062,6 +1062,12 @@ static inline int csilc_enc_RpErrorCode(csilc_buf *b, const RpErrorCode *v);
 static inline int csilc_dec_RpErrorCode(const csilc_value *src, CsilCodecArena *a, RpErrorCode *out);
 static inline int csilc_enc_IssuedClaimOutcome(csilc_buf *b, const IssuedClaimOutcome *v);
 static inline int csilc_dec_IssuedClaimOutcome(const csilc_value *src, CsilCodecArena *a, IssuedClaimOutcome *out);
+static inline int csilc_enc_ApplicationClaimSetter(csilc_buf *b, const ApplicationClaimSetter *v);
+static inline int csilc_dec_ApplicationClaimSetter(const csilc_value *src, CsilCodecArena *a, ApplicationClaimSetter *out);
+static inline int csilc_enc_DeviceKeyProtection(csilc_buf *b, const DeviceKeyProtection *v);
+static inline int csilc_dec_DeviceKeyProtection(const csilc_value *src, CsilCodecArena *a, DeviceKeyProtection *out);
+static inline int csilc_enc_DeviceEnrollmentState(csilc_buf *b, const DeviceEnrollmentState *v);
+static inline int csilc_dec_DeviceEnrollmentState(const csilc_value *src, CsilCodecArena *a, DeviceEnrollmentState *out);
 static inline int csilc_enc_HelloRequest(csilc_buf *b, const HelloRequest *v);
 static inline int csilc_dec_HelloRequest(const csilc_value *m, CsilCodecArena *a, HelloRequest *out);
 static inline int csilc_enc_HelloResponse(csilc_buf *b, const HelloResponse *v);
@@ -1718,6 +1724,108 @@ static inline int csilc_enc_RevokeActAsGrantRequest(csilc_buf *b, const RevokeAc
 static inline int csilc_dec_RevokeActAsGrantRequest(const csilc_value *m, CsilCodecArena *a, RevokeActAsGrantRequest *out);
 static inline int csilc_enc_RevokeActAsGrantResponse(csilc_buf *b, const RevokeActAsGrantResponse *v);
 static inline int csilc_dec_RevokeActAsGrantResponse(const csilc_value *m, CsilCodecArena *a, RevokeActAsGrantResponse *out);
+static inline int csilc_enc_ApplicationClaim(csilc_buf *b, const ApplicationClaim *v);
+static inline int csilc_dec_ApplicationClaim(const csilc_value *m, CsilCodecArena *a, ApplicationClaim *out);
+static inline int csilc_enc_ApplicationClaimRequest(csilc_buf *b, const ApplicationClaimRequest *v);
+static inline int csilc_dec_ApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, ApplicationClaimRequest *out);
+static inline int csilc_enc_ApplicationClaimTypePolicy(csilc_buf *b, const ApplicationClaimTypePolicy *v);
+static inline int csilc_dec_ApplicationClaimTypePolicy(const csilc_value *m, CsilCodecArena *a, ApplicationClaimTypePolicy *out);
+static inline int csilc_enc_ListApplicationClaimTypesResponse(csilc_buf *b, const ListApplicationClaimTypesResponse *v);
+static inline int csilc_dec_ListApplicationClaimTypesResponse(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimTypesResponse *out);
+static inline int csilc_enc_SetApplicationClaimTypeRequest(csilc_buf *b, const SetApplicationClaimTypeRequest *v);
+static inline int csilc_dec_SetApplicationClaimTypeRequest(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimTypeRequest *out);
+static inline int csilc_enc_SetApplicationClaimTypeResponse(csilc_buf *b, const SetApplicationClaimTypeResponse *v);
+static inline int csilc_dec_SetApplicationClaimTypeResponse(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimTypeResponse *out);
+static inline int csilc_enc_RemoveApplicationClaimTypeRequest(csilc_buf *b, const RemoveApplicationClaimTypeRequest *v);
+static inline int csilc_dec_RemoveApplicationClaimTypeRequest(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimTypeRequest *out);
+static inline int csilc_enc_RemoveApplicationClaimTypeResponse(csilc_buf *b, const RemoveApplicationClaimTypeResponse *v);
+static inline int csilc_dec_RemoveApplicationClaimTypeResponse(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimTypeResponse *out);
+static inline int csilc_enc_ListApplicationClaimsRequest(csilc_buf *b, const ListApplicationClaimsRequest *v);
+static inline int csilc_dec_ListApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimsRequest *out);
+static inline int csilc_enc_ListApplicationClaimsResponse(csilc_buf *b, const ListApplicationClaimsResponse *v);
+static inline int csilc_dec_ListApplicationClaimsResponse(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimsResponse *out);
+static inline int csilc_enc_SetApplicationClaimRequest(csilc_buf *b, const SetApplicationClaimRequest *v);
+static inline int csilc_dec_SetApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimRequest *out);
+static inline int csilc_enc_SetApplicationClaimResponse(csilc_buf *b, const SetApplicationClaimResponse *v);
+static inline int csilc_dec_SetApplicationClaimResponse(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimResponse *out);
+static inline int csilc_enc_RemoveApplicationClaimRequest(csilc_buf *b, const RemoveApplicationClaimRequest *v);
+static inline int csilc_dec_RemoveApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimRequest *out);
+static inline int csilc_enc_RemoveApplicationClaimResponse(csilc_buf *b, const RemoveApplicationClaimResponse *v);
+static inline int csilc_dec_RemoveApplicationClaimResponse(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimResponse *out);
+static inline int csilc_enc_ListMyApplicationClaimsRequest(csilc_buf *b, const ListMyApplicationClaimsRequest *v);
+static inline int csilc_dec_ListMyApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ListMyApplicationClaimsRequest *out);
+static inline int csilc_enc_SetMyApplicationClaimRequest(csilc_buf *b, const SetMyApplicationClaimRequest *v);
+static inline int csilc_dec_SetMyApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, SetMyApplicationClaimRequest *out);
+static inline int csilc_enc_RemoveMyApplicationClaimRequest(csilc_buf *b, const RemoveMyApplicationClaimRequest *v);
+static inline int csilc_dec_RemoveMyApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, RemoveMyApplicationClaimRequest *out);
+static inline int csilc_enc_ApplicationClaimsRequest(csilc_buf *b, const ApplicationClaimsRequest *v);
+static inline int csilc_dec_ApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ApplicationClaimsRequest *out);
+static inline int csilc_enc_SignedApplicationClaimsRequest(csilc_buf *b, const SignedApplicationClaimsRequest *v);
+static inline int csilc_dec_SignedApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, SignedApplicationClaimsRequest *out);
+static inline int csilc_enc_ApplicationClaimsResponse(csilc_buf *b, const ApplicationClaimsResponse *v);
+static inline int csilc_dec_ApplicationClaimsResponse(const csilc_value *m, CsilCodecArena *a, ApplicationClaimsResponse *out);
+static inline int csilc_enc_RpVerifyApplicationClaimsRequest(csilc_buf *b, const RpVerifyApplicationClaimsRequest *v);
+static inline int csilc_dec_RpVerifyApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, RpVerifyApplicationClaimsRequest *out);
+static inline int csilc_enc_ApplicationSessionChallenge(csilc_buf *b, const ApplicationSessionChallenge *v);
+static inline int csilc_dec_ApplicationSessionChallenge(const csilc_value *m, CsilCodecArena *a, ApplicationSessionChallenge *out);
+static inline int csilc_enc_ApplicationSessionOpen(csilc_buf *b, const ApplicationSessionOpen *v);
+static inline int csilc_dec_ApplicationSessionOpen(const csilc_value *m, CsilCodecArena *a, ApplicationSessionOpen *out);
+static inline int csilc_enc_SignedApplicationSessionOpen(csilc_buf *b, const SignedApplicationSessionOpen *v);
+static inline int csilc_dec_SignedApplicationSessionOpen(const csilc_value *m, CsilCodecArena *a, SignedApplicationSessionOpen *out);
+static inline int csilc_enc_ApplicationSessionAccepted(csilc_buf *b, const ApplicationSessionAccepted *v);
+static inline int csilc_dec_ApplicationSessionAccepted(const csilc_value *m, CsilCodecArena *a, ApplicationSessionAccepted *out);
+static inline int csilc_enc_ApplicationCall(csilc_buf *b, const ApplicationCall *v);
+static inline int csilc_dec_ApplicationCall(const csilc_value *m, CsilCodecArena *a, ApplicationCall *out);
+static inline int csilc_enc_SignedApplicationCall(csilc_buf *b, const SignedApplicationCall *v);
+static inline int csilc_dec_SignedApplicationCall(const csilc_value *m, CsilCodecArena *a, SignedApplicationCall *out);
+static inline int csilc_enc_CreateDeviceEnrollmentTokenRequest(csilc_buf *b, const CreateDeviceEnrollmentTokenRequest *v);
+static inline int csilc_dec_CreateDeviceEnrollmentTokenRequest(const csilc_value *m, CsilCodecArena *a, CreateDeviceEnrollmentTokenRequest *out);
+static inline int csilc_enc_CreateDeviceEnrollmentTokenResponse(csilc_buf *b, const CreateDeviceEnrollmentTokenResponse *v);
+static inline int csilc_dec_CreateDeviceEnrollmentTokenResponse(const csilc_value *m, CsilCodecArena *a, CreateDeviceEnrollmentTokenResponse *out);
+static inline int csilc_enc_DeviceEnrollmentRequest(csilc_buf *b, const DeviceEnrollmentRequest *v);
+static inline int csilc_dec_DeviceEnrollmentRequest(const csilc_value *m, CsilCodecArena *a, DeviceEnrollmentRequest *out);
+static inline int csilc_enc_SignedDeviceEnrollmentRequest(csilc_buf *b, const SignedDeviceEnrollmentRequest *v);
+static inline int csilc_dec_SignedDeviceEnrollmentRequest(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollmentRequest *out);
+static inline int csilc_enc_EnrollDeviceRequest(csilc_buf *b, const EnrollDeviceRequest *v);
+static inline int csilc_dec_EnrollDeviceRequest(const csilc_value *m, CsilCodecArena *a, EnrollDeviceRequest *out);
+static inline int csilc_enc_DeviceEnrollment(csilc_buf *b, const DeviceEnrollment *v);
+static inline int csilc_dec_DeviceEnrollment(const csilc_value *m, CsilCodecArena *a, DeviceEnrollment *out);
+static inline int csilc_enc_SignedDeviceEnrollment(csilc_buf *b, const SignedDeviceEnrollment *v);
+static inline int csilc_dec_SignedDeviceEnrollment(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollment *out);
+static inline int csilc_enc_EnrollDeviceResponse(csilc_buf *b, const EnrollDeviceResponse *v);
+static inline int csilc_dec_EnrollDeviceResponse(const csilc_value *m, CsilCodecArena *a, EnrollDeviceResponse *out);
+static inline int csilc_enc_DeviceProof(csilc_buf *b, const DeviceProof *v);
+static inline int csilc_dec_DeviceProof(const csilc_value *m, CsilCodecArena *a, DeviceProof *out);
+static inline int csilc_enc_SignedDeviceProof(csilc_buf *b, const SignedDeviceProof *v);
+static inline int csilc_dec_SignedDeviceProof(const csilc_value *m, CsilCodecArena *a, SignedDeviceProof *out);
+static inline int csilc_enc_DeviceCreateEnrollmentTokenRequest(csilc_buf *b, const DeviceCreateEnrollmentTokenRequest *v);
+static inline int csilc_dec_DeviceCreateEnrollmentTokenRequest(const csilc_value *m, CsilCodecArena *a, DeviceCreateEnrollmentTokenRequest *out);
+static inline int csilc_enc_DeviceAuthorizeRequest(csilc_buf *b, const DeviceAuthorizeRequest *v);
+static inline int csilc_dec_DeviceAuthorizeRequest(const csilc_value *m, CsilCodecArena *a, DeviceAuthorizeRequest *out);
+static inline int csilc_enc_DeviceAuthorizeResponse(csilc_buf *b, const DeviceAuthorizeResponse *v);
+static inline int csilc_dec_DeviceAuthorizeResponse(const csilc_value *m, CsilCodecArena *a, DeviceAuthorizeResponse *out);
+static inline int csilc_enc_DeviceUnenrollRequest(csilc_buf *b, const DeviceUnenrollRequest *v);
+static inline int csilc_dec_DeviceUnenrollRequest(const csilc_value *m, CsilCodecArena *a, DeviceUnenrollRequest *out);
+static inline int csilc_enc_DeviceUnenrollResponse(csilc_buf *b, const DeviceUnenrollResponse *v);
+static inline int csilc_dec_DeviceUnenrollResponse(const csilc_value *m, CsilCodecArena *a, DeviceUnenrollResponse *out);
+static inline int csilc_enc_GetDeviceEnrollmentStatusRequest(csilc_buf *b, const GetDeviceEnrollmentStatusRequest *v);
+static inline int csilc_dec_GetDeviceEnrollmentStatusRequest(const csilc_value *m, CsilCodecArena *a, GetDeviceEnrollmentStatusRequest *out);
+static inline int csilc_enc_DeviceEnrollmentStatus(csilc_buf *b, const DeviceEnrollmentStatus *v);
+static inline int csilc_dec_DeviceEnrollmentStatus(const csilc_value *m, CsilCodecArena *a, DeviceEnrollmentStatus *out);
+static inline int csilc_enc_SignedDeviceEnrollmentStatus(csilc_buf *b, const SignedDeviceEnrollmentStatus *v);
+static inline int csilc_dec_SignedDeviceEnrollmentStatus(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollmentStatus *out);
+static inline int csilc_enc_DeviceSummary(csilc_buf *b, const DeviceSummary *v);
+static inline int csilc_dec_DeviceSummary(const csilc_value *m, CsilCodecArena *a, DeviceSummary *out);
+static inline int csilc_enc_ListDevicesResponse(csilc_buf *b, const ListDevicesResponse *v);
+static inline int csilc_dec_ListDevicesResponse(const csilc_value *m, CsilCodecArena *a, ListDevicesResponse *out);
+static inline int csilc_enc_RevokeDeviceRequest(csilc_buf *b, const RevokeDeviceRequest *v);
+static inline int csilc_dec_RevokeDeviceRequest(const csilc_value *m, CsilCodecArena *a, RevokeDeviceRequest *out);
+static inline int csilc_enc_RevokeDeviceResponse(csilc_buf *b, const RevokeDeviceResponse *v);
+static inline int csilc_dec_RevokeDeviceResponse(const csilc_value *m, CsilCodecArena *a, RevokeDeviceResponse *out);
+static inline int csilc_enc_ListUserDevicesRequest(csilc_buf *b, const ListUserDevicesRequest *v);
+static inline int csilc_dec_ListUserDevicesRequest(const csilc_value *m, CsilCodecArena *a, ListUserDevicesRequest *out);
+static inline int csilc_enc_RevokeUserDeviceRequest(csilc_buf *b, const RevokeUserDeviceRequest *v);
+static inline int csilc_dec_RevokeUserDeviceRequest(const csilc_value *m, CsilCodecArena *a, RevokeUserDeviceRequest *out);
 static inline int csilc_enc_PreviewReleasePolicyRequest(csilc_buf *b, const PreviewReleasePolicyRequest *v);
 static inline int csilc_dec_PreviewReleasePolicyRequest(const csilc_value *m, CsilCodecArena *a, PreviewReleasePolicyRequest *out);
 static inline int csilc_enc_PreviewReleaseRow(csilc_buf *b, const PreviewReleaseRow *v);
@@ -2129,6 +2237,39 @@ static inline int csilc_dec_IssuedClaimOutcome(const csilc_value *src, CsilCodec
     (void)a;
     int64_t number;
     return csilc_as_i64(src, &number) && csil_IssuedClaimOutcome_from_number(number, out) ? 0 : -1;
+}
+
+static inline int csilc_enc_ApplicationClaimSetter(csilc_buf *b, const ApplicationClaimSetter *v) {
+    int64_t number;
+    return csil_ApplicationClaimSetter_to_number(*v, &number) ? csilc_w_int(b, number) : -1;
+}
+
+static inline int csilc_dec_ApplicationClaimSetter(const csilc_value *src, CsilCodecArena *a, ApplicationClaimSetter *out) {
+    (void)a;
+    int64_t number;
+    return csilc_as_i64(src, &number) && csil_ApplicationClaimSetter_from_number(number, out) ? 0 : -1;
+}
+
+static inline int csilc_enc_DeviceKeyProtection(csilc_buf *b, const DeviceKeyProtection *v) {
+    int64_t number;
+    return csil_DeviceKeyProtection_to_number(*v, &number) ? csilc_w_int(b, number) : -1;
+}
+
+static inline int csilc_dec_DeviceKeyProtection(const csilc_value *src, CsilCodecArena *a, DeviceKeyProtection *out) {
+    (void)a;
+    int64_t number;
+    return csilc_as_i64(src, &number) && csil_DeviceKeyProtection_from_number(number, out) ? 0 : -1;
+}
+
+static inline int csilc_enc_DeviceEnrollmentState(csilc_buf *b, const DeviceEnrollmentState *v) {
+    int64_t number;
+    return csil_DeviceEnrollmentState_to_number(*v, &number) ? csilc_w_int(b, number) : -1;
+}
+
+static inline int csilc_dec_DeviceEnrollmentState(const csilc_value *src, CsilCodecArena *a, DeviceEnrollmentState *out) {
+    (void)a;
+    int64_t number;
+    return csilc_as_i64(src, &number) && csil_DeviceEnrollmentState_from_number(number, out) ? 0 : -1;
 }
 
 /* csilc_enc_HelloRequest writes HelloRequest as a canonical CBOR map. */
@@ -13019,6 +13160,1509 @@ static inline int csilc_dec_RevokeActAsGrantResponse(const csilc_value *m, CsilC
     return 0;
 }
 
+/* csilc_enc_ApplicationClaim writes ApplicationClaim as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationClaim(csilc_buf *b, const ApplicationClaim *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_id", 8)) return -1;
+    if (csilc_w_text(b, (v->claim_id), (v->claim_id) ? strlen(v->claim_id) : 0)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "signatures", 10)) return -1;
+    if (csilc_w_array_head(b, v->signatures_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->signatures_count; csilc_i++) {
+        if (csilc_enc_ClaimSignature(b, &(v->signatures[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "application", 11)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->application))) return -1;
+    if (csilc_w_text(b, "attested_at", 11)) return -1;
+    if (csilc_w_timestamp(b, (v->attested_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "claim_value", 11)) return -1;
+    if (csilc_w_bytes(b, (v->claim_value).data, (v->claim_value).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationClaim reads ApplicationClaim from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationClaim(const csilc_value *m, CsilCodecArena *a, ApplicationClaim *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_id");
+    if (!csilc_get_text(csilc_f, &(out->claim_id))) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "signatures");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->signatures_count = csilc_f->as.array.count;
+    out->signatures = NULL;
+    if (out->signatures_count) {
+        out->signatures = (ClaimSignature *)csilc_arena_alloc(a, out->signatures_count * sizeof(ClaimSignature));
+        if (!out->signatures) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->signatures_count; csilc_i++) {
+            if (csilc_dec_ClaimSignature(&csilc_f->as.array.items[csilc_i], a, &(out->signatures[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "application");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->application))) return -1;
+    csilc_f = csilc_map_get(m, "attested_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->attested_at).rfc3339, &(out->attested_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "claim_value");
+    if (!csilc_get_bytes(csilc_f, &(out->claim_value).data, &(out->claim_value).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationClaimRequest writes ApplicationClaimRequest as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationClaimRequest(csilc_buf *b, const ApplicationClaimRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "optional", 8)) return -1;
+    if (csilc_w_array_head(b, v->optional_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->optional_count; csilc_i++) {
+        if (csilc_w_text(b, (v->optional[csilc_i]), (v->optional[csilc_i]) ? strlen(v->optional[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "required", 8)) return -1;
+    if (csilc_w_array_head(b, v->required_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->required_count; csilc_i++) {
+        if (csilc_w_text(b, (v->required[csilc_i]), (v->required[csilc_i]) ? strlen(v->required[csilc_i]) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ApplicationClaimRequest reads ApplicationClaimRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, ApplicationClaimRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "optional");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->optional_count = csilc_f->as.array.count;
+    out->optional = NULL;
+    if (out->optional_count) {
+        out->optional = (char * *)csilc_arena_alloc(a, out->optional_count * sizeof(char *));
+        if (!out->optional) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->optional_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->optional[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "required");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->required_count = csilc_f->as.array.count;
+    out->required = NULL;
+    if (out->required_count) {
+        out->required = (char * *)csilc_arena_alloc(a, out->required_count * sizeof(char *));
+        if (!out->required) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->required_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->required[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_ApplicationClaimTypePolicy writes ApplicationClaimTypePolicy as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationClaimTypePolicy(csilc_buf *b, const ApplicationClaimTypePolicy *v) {
+    size_t csilc_n = 6;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "label", 5)) return -1;
+    if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
+    if (csilc_w_text(b, "set_by", 6)) return -1;
+    if (csilc_enc_ApplicationClaimSetter(b, &(v->set_by))) return -1;
+    if (csilc_w_text(b, "max_bytes", 9)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->max_bytes))) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "value_type", 10)) return -1;
+    if (csilc_enc_ClaimValueType(b, &(v->value_type))) return -1;
+    if (csilc_w_text(b, "description", 11)) return -1;
+    if (csilc_w_text(b, (v->description), (v->description) ? strlen(v->description) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationClaimTypePolicy reads ApplicationClaimTypePolicy from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationClaimTypePolicy(const csilc_value *m, CsilCodecArena *a, ApplicationClaimTypePolicy *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "label");
+    if (!csilc_get_text(csilc_f, &(out->label))) return -1;
+    csilc_f = csilc_map_get(m, "set_by");
+    if (csilc_dec_ApplicationClaimSetter(csilc_f, a, &(out->set_by))) return -1;
+    csilc_f = csilc_map_get(m, "max_bytes");
+    if (!csilc_as_i64(csilc_f, &(out->max_bytes))) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "value_type");
+    if (csilc_dec_ClaimValueType(csilc_f, a, &(out->value_type))) return -1;
+    csilc_f = csilc_map_get(m, "description");
+    if (!csilc_get_text(csilc_f, &(out->description))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListApplicationClaimTypesResponse writes ListApplicationClaimTypesResponse as a canonical CBOR map. */
+static inline int csilc_enc_ListApplicationClaimTypesResponse(csilc_buf *b, const ListApplicationClaimTypesResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_types", 11)) return -1;
+    if (csilc_w_array_head(b, v->claim_types_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claim_types_count; csilc_i++) {
+        if (csilc_enc_ApplicationClaimTypePolicy(b, &(v->claim_types[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ListApplicationClaimTypesResponse reads ListApplicationClaimTypesResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListApplicationClaimTypesResponse(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimTypesResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_types");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claim_types_count = csilc_f->as.array.count;
+    out->claim_types = NULL;
+    if (out->claim_types_count) {
+        out->claim_types = (ApplicationClaimTypePolicy *)csilc_arena_alloc(a, out->claim_types_count * sizeof(ApplicationClaimTypePolicy));
+        if (!out->claim_types) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claim_types_count; csilc_i++) {
+            if (csilc_dec_ApplicationClaimTypePolicy(&csilc_f->as.array.items[csilc_i], a, &(out->claim_types[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_SetApplicationClaimTypeRequest writes SetApplicationClaimTypeRequest as a canonical CBOR map. */
+static inline int csilc_enc_SetApplicationClaimTypeRequest(csilc_buf *b, const SetApplicationClaimTypeRequest *v) {
+    size_t csilc_n = 5;
+    if (v->description) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "label", 5)) return -1;
+    if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
+    if (csilc_w_text(b, "set_by", 6)) return -1;
+    if (csilc_enc_ApplicationClaimSetter(b, &(v->set_by))) return -1;
+    if (csilc_w_text(b, "max_bytes", 9)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->max_bytes))) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "value_type", 10)) return -1;
+    if (csilc_enc_ClaimValueType(b, &(v->value_type))) return -1;
+    if (v->description) {
+        if (csilc_w_text(b, "description", 11)) return -1;
+        if (csilc_w_text(b, (v->description), (v->description) ? strlen(v->description) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_SetApplicationClaimTypeRequest reads SetApplicationClaimTypeRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SetApplicationClaimTypeRequest(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimTypeRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "label");
+    if (!csilc_get_text(csilc_f, &(out->label))) return -1;
+    csilc_f = csilc_map_get(m, "set_by");
+    if (csilc_dec_ApplicationClaimSetter(csilc_f, a, &(out->set_by))) return -1;
+    csilc_f = csilc_map_get(m, "max_bytes");
+    if (!csilc_as_i64(csilc_f, &(out->max_bytes))) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "value_type");
+    if (csilc_dec_ClaimValueType(csilc_f, a, &(out->value_type))) return -1;
+    csilc_f = csilc_map_get(m, "description");
+    out->description = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    return 0;
+}
+
+/* csilc_enc_SetApplicationClaimTypeResponse writes SetApplicationClaimTypeResponse as a canonical CBOR map. */
+static inline int csilc_enc_SetApplicationClaimTypeResponse(csilc_buf *b, const SetApplicationClaimTypeResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_enc_ApplicationClaimTypePolicy(b, &(v->claim_type))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SetApplicationClaimTypeResponse reads SetApplicationClaimTypeResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SetApplicationClaimTypeResponse(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimTypeResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (csilc_dec_ApplicationClaimTypePolicy(csilc_f, a, &(out->claim_type))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RemoveApplicationClaimTypeRequest writes RemoveApplicationClaimTypeRequest as a canonical CBOR map. */
+static inline int csilc_enc_RemoveApplicationClaimTypeRequest(csilc_buf *b, const RemoveApplicationClaimTypeRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RemoveApplicationClaimTypeRequest reads RemoveApplicationClaimTypeRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RemoveApplicationClaimTypeRequest(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimTypeRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RemoveApplicationClaimTypeResponse writes RemoveApplicationClaimTypeResponse as a canonical CBOR map. */
+static inline int csilc_enc_RemoveApplicationClaimTypeResponse(csilc_buf *b, const RemoveApplicationClaimTypeResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "removed", 7)) return -1;
+    if (csilc_w_bool(b, (v->removed))) return -1;
+    return 0;
+}
+
+/* csilc_dec_RemoveApplicationClaimTypeResponse reads RemoveApplicationClaimTypeResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RemoveApplicationClaimTypeResponse(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimTypeResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "removed");
+    if (!csilc_as_bool(csilc_f, &(out->removed))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListApplicationClaimsRequest writes ListApplicationClaimsRequest as a canonical CBOR map. */
+static inline int csilc_enc_ListApplicationClaimsRequest(csilc_buf *b, const ListApplicationClaimsRequest *v) {
+    size_t csilc_n = 1;
+    if (v->application_id) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->application_id) {
+        if (csilc_w_text(b, "application_id", 14)) return -1;
+        if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ListApplicationClaimsRequest reads ListApplicationClaimsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    out->application_id = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListApplicationClaimsResponse writes ListApplicationClaimsResponse as a canonical CBOR map. */
+static inline int csilc_enc_ListApplicationClaimsResponse(csilc_buf *b, const ListApplicationClaimsResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claims", 6)) return -1;
+    if (csilc_w_array_head(b, v->claims_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claims_count; csilc_i++) {
+        if (csilc_enc_ApplicationClaim(b, &(v->claims[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ListApplicationClaimsResponse reads ListApplicationClaimsResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListApplicationClaimsResponse(const csilc_value *m, CsilCodecArena *a, ListApplicationClaimsResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claims");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claims_count = csilc_f->as.array.count;
+    out->claims = NULL;
+    if (out->claims_count) {
+        out->claims = (ApplicationClaim *)csilc_arena_alloc(a, out->claims_count * sizeof(ApplicationClaim));
+        if (!out->claims) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claims_count; csilc_i++) {
+            if (csilc_dec_ApplicationClaim(&csilc_f->as.array.items[csilc_i], a, &(out->claims[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_SetApplicationClaimRequest writes SetApplicationClaimRequest as a canonical CBOR map. */
+static inline int csilc_enc_SetApplicationClaimRequest(csilc_buf *b, const SetApplicationClaimRequest *v) {
+    size_t csilc_n = 4;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "claim_value", 11)) return -1;
+    if (csilc_w_bytes(b, (v->claim_value).data, (v->claim_value).len)) return -1;
+    if (csilc_w_text(b, "application_id", 14)) return -1;
+    if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_SetApplicationClaimRequest reads SetApplicationClaimRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SetApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "claim_value");
+    if (!csilc_get_bytes(csilc_f, &(out->claim_value).data, &(out->claim_value).len)) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    if (!csilc_get_text(csilc_f, &(out->application_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SetApplicationClaimResponse writes SetApplicationClaimResponse as a canonical CBOR map. */
+static inline int csilc_enc_SetApplicationClaimResponse(csilc_buf *b, const SetApplicationClaimResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim", 5)) return -1;
+    if (csilc_enc_ApplicationClaim(b, &(v->claim))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SetApplicationClaimResponse reads SetApplicationClaimResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SetApplicationClaimResponse(const csilc_value *m, CsilCodecArena *a, SetApplicationClaimResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim");
+    if (csilc_dec_ApplicationClaim(csilc_f, a, &(out->claim))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RemoveApplicationClaimRequest writes RemoveApplicationClaimRequest as a canonical CBOR map. */
+static inline int csilc_enc_RemoveApplicationClaimRequest(csilc_buf *b, const RemoveApplicationClaimRequest *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "application_id", 14)) return -1;
+    if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RemoveApplicationClaimRequest reads RemoveApplicationClaimRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RemoveApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    if (!csilc_get_text(csilc_f, &(out->application_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RemoveApplicationClaimResponse writes RemoveApplicationClaimResponse as a canonical CBOR map. */
+static inline int csilc_enc_RemoveApplicationClaimResponse(csilc_buf *b, const RemoveApplicationClaimResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "removed", 7)) return -1;
+    if (csilc_w_bool(b, (v->removed))) return -1;
+    return 0;
+}
+
+/* csilc_dec_RemoveApplicationClaimResponse reads RemoveApplicationClaimResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RemoveApplicationClaimResponse(const csilc_value *m, CsilCodecArena *a, RemoveApplicationClaimResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "removed");
+    if (!csilc_as_bool(csilc_f, &(out->removed))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListMyApplicationClaimsRequest writes ListMyApplicationClaimsRequest as a canonical CBOR map. */
+static inline int csilc_enc_ListMyApplicationClaimsRequest(csilc_buf *b, const ListMyApplicationClaimsRequest *v) {
+    size_t csilc_n = 0;
+    if (v->application_id) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->application_id) {
+        if (csilc_w_text(b, "application_id", 14)) return -1;
+        if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ListMyApplicationClaimsRequest reads ListMyApplicationClaimsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListMyApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ListMyApplicationClaimsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    out->application_id = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    return 0;
+}
+
+/* csilc_enc_SetMyApplicationClaimRequest writes SetMyApplicationClaimRequest as a canonical CBOR map. */
+static inline int csilc_enc_SetMyApplicationClaimRequest(csilc_buf *b, const SetMyApplicationClaimRequest *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "claim_value", 11)) return -1;
+    if (csilc_w_bytes(b, (v->claim_value).data, (v->claim_value).len)) return -1;
+    if (csilc_w_text(b, "application_id", 14)) return -1;
+    if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_SetMyApplicationClaimRequest reads SetMyApplicationClaimRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SetMyApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, SetMyApplicationClaimRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "claim_value");
+    if (!csilc_get_bytes(csilc_f, &(out->claim_value).data, &(out->claim_value).len)) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    if (!csilc_get_text(csilc_f, &(out->application_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RemoveMyApplicationClaimRequest writes RemoveMyApplicationClaimRequest as a canonical CBOR map. */
+static inline int csilc_enc_RemoveMyApplicationClaimRequest(csilc_buf *b, const RemoveMyApplicationClaimRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claim_type", 10)) return -1;
+    if (csilc_w_text(b, (v->claim_type), (v->claim_type) ? strlen(v->claim_type) : 0)) return -1;
+    if (csilc_w_text(b, "application_id", 14)) return -1;
+    if (csilc_w_text(b, (v->application_id), (v->application_id) ? strlen(v->application_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RemoveMyApplicationClaimRequest reads RemoveMyApplicationClaimRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RemoveMyApplicationClaimRequest(const csilc_value *m, CsilCodecArena *a, RemoveMyApplicationClaimRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claim_type");
+    if (!csilc_get_text(csilc_f, &(out->claim_type))) return -1;
+    csilc_f = csilc_map_get(m, "application_id");
+    if (!csilc_get_text(csilc_f, &(out->application_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationClaimsRequest writes ApplicationClaimsRequest as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationClaimsRequest(csilc_buf *b, const ApplicationClaimsRequest *v) {
+    size_t csilc_n = 4;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "nonce", 5)) return -1;
+    if (csilc_w_bytes(b, (v->nonce).data, (v->nonce).len)) return -1;
+    if (csilc_w_text(b, "application", 11)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->application))) return -1;
+    if (csilc_w_text(b, "instance_id", 11)) return -1;
+    if (csilc_w_text(b, (v->instance_id), (v->instance_id) ? strlen(v->instance_id) : 0)) return -1;
+    if (csilc_w_text(b, "requested_at", 12)) return -1;
+    if (csilc_w_timestamp(b, (v->requested_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationClaimsRequest reads ApplicationClaimsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, ApplicationClaimsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "nonce");
+    if (!csilc_get_bytes(csilc_f, &(out->nonce).data, &(out->nonce).len)) return -1;
+    csilc_f = csilc_map_get(m, "application");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->application))) return -1;
+    csilc_f = csilc_map_get(m, "instance_id");
+    if (!csilc_get_text(csilc_f, &(out->instance_id))) return -1;
+    csilc_f = csilc_map_get(m, "requested_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->requested_at).rfc3339, &(out->requested_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedApplicationClaimsRequest writes SignedApplicationClaimsRequest as a canonical CBOR map. */
+static inline int csilc_enc_SignedApplicationClaimsRequest(csilc_buf *b, const SignedApplicationClaimsRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "request", 7)) return -1;
+    if (csilc_w_bytes(b, (v->request).data, (v->request).len)) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_enc_ApplicationKeySignature(b, &(v->signature))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedApplicationClaimsRequest reads SignedApplicationClaimsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, SignedApplicationClaimsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "request");
+    if (!csilc_get_bytes(csilc_f, &(out->request).data, &(out->request).len)) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (csilc_dec_ApplicationKeySignature(csilc_f, a, &(out->signature))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationClaimsResponse writes ApplicationClaimsResponse as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationClaimsResponse(csilc_buf *b, const ApplicationClaimsResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claims", 6)) return -1;
+    if (csilc_w_array_head(b, v->claims_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claims_count; csilc_i++) {
+        if (csilc_enc_ApplicationClaim(b, &(v->claims[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ApplicationClaimsResponse reads ApplicationClaimsResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationClaimsResponse(const csilc_value *m, CsilCodecArena *a, ApplicationClaimsResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claims");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claims_count = csilc_f->as.array.count;
+    out->claims = NULL;
+    if (out->claims_count) {
+        out->claims = (ApplicationClaim *)csilc_arena_alloc(a, out->claims_count * sizeof(ApplicationClaim));
+        if (!out->claims) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claims_count; csilc_i++) {
+            if (csilc_dec_ApplicationClaim(&csilc_f->as.array.items[csilc_i], a, &(out->claims[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_RpVerifyApplicationClaimsRequest writes RpVerifyApplicationClaimsRequest as a canonical CBOR map. */
+static inline int csilc_enc_RpVerifyApplicationClaimsRequest(csilc_buf *b, const RpVerifyApplicationClaimsRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "claims", 6)) return -1;
+    if (csilc_w_array_head(b, v->claims_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claims_count; csilc_i++) {
+        if (csilc_enc_ApplicationClaim(b, &(v->claims[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "application", 11)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->application))) return -1;
+    return 0;
+}
+
+/* csilc_dec_RpVerifyApplicationClaimsRequest reads RpVerifyApplicationClaimsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RpVerifyApplicationClaimsRequest(const csilc_value *m, CsilCodecArena *a, RpVerifyApplicationClaimsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "claims");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claims_count = csilc_f->as.array.count;
+    out->claims = NULL;
+    if (out->claims_count) {
+        out->claims = (ApplicationClaim *)csilc_arena_alloc(a, out->claims_count * sizeof(ApplicationClaim));
+        if (!out->claims) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claims_count; csilc_i++) {
+            if (csilc_dec_ApplicationClaim(&csilc_f->as.array.items[csilc_i], a, &(out->claims[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "application");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->application))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationSessionChallenge writes ApplicationSessionChallenge as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationSessionChallenge(csilc_buf *b, const ApplicationSessionChallenge *v) {
+    size_t csilc_n = 3;
+    if (v->requested_claims) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "audience", 8)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->audience))) return -1;
+    if (csilc_w_text(b, "challenge", 9)) return -1;
+    if (csilc_w_bytes(b, (v->challenge).data, (v->challenge).len)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (v->requested_claims) {
+        if (csilc_w_text(b, "requested_claims", 16)) return -1;
+        if (csilc_enc_ApplicationClaimRequest(b, &((*v->requested_claims)))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ApplicationSessionChallenge reads ApplicationSessionChallenge from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationSessionChallenge(const csilc_value *m, CsilCodecArena *a, ApplicationSessionChallenge *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "audience");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->audience))) return -1;
+    csilc_f = csilc_map_get(m, "challenge");
+    if (!csilc_get_bytes(csilc_f, &(out->challenge).data, &(out->challenge).len)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "requested_claims");
+    out->requested_claims = NULL;
+    if (csilc_f) {
+        ApplicationClaimRequest *csilc_p = (ApplicationClaimRequest *)csilc_arena_alloc(a, sizeof(ApplicationClaimRequest));
+        if (!csilc_p) return -1;
+        if (csilc_dec_ApplicationClaimRequest(csilc_f, a, &((*csilc_p)))) return -1;
+        out->requested_claims = csilc_p;
+    }
+    return 0;
+}
+
+/* csilc_enc_ApplicationSessionOpen writes ApplicationSessionOpen as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationSessionOpen(csilc_buf *b, const ApplicationSessionOpen *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "caller", 6)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->caller))) return -1;
+    if (csilc_w_text(b, "audience", 8)) return -1;
+    if (csilc_enc_ApplicationRef(b, &(v->audience))) return -1;
+    if (csilc_w_text(b, "challenge", 9)) return -1;
+    if (csilc_w_bytes(b, (v->challenge).data, (v->challenge).len)) return -1;
+    if (csilc_w_text(b, "opened_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->opened_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "session_id", 10)) return -1;
+    if (csilc_w_bytes(b, (v->session_id).data, (v->session_id).len)) return -1;
+    if (csilc_w_text(b, "instance_id", 11)) return -1;
+    if (csilc_w_text(b, (v->instance_id), (v->instance_id) ? strlen(v->instance_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationSessionOpen reads ApplicationSessionOpen from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationSessionOpen(const csilc_value *m, CsilCodecArena *a, ApplicationSessionOpen *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "caller");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->caller))) return -1;
+    csilc_f = csilc_map_get(m, "audience");
+    if (csilc_dec_ApplicationRef(csilc_f, a, &(out->audience))) return -1;
+    csilc_f = csilc_map_get(m, "challenge");
+    if (!csilc_get_bytes(csilc_f, &(out->challenge).data, &(out->challenge).len)) return -1;
+    csilc_f = csilc_map_get(m, "opened_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->opened_at).rfc3339, &(out->opened_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "session_id");
+    if (!csilc_get_bytes(csilc_f, &(out->session_id).data, &(out->session_id).len)) return -1;
+    csilc_f = csilc_map_get(m, "instance_id");
+    if (!csilc_get_text(csilc_f, &(out->instance_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedApplicationSessionOpen writes SignedApplicationSessionOpen as a canonical CBOR map. */
+static inline int csilc_enc_SignedApplicationSessionOpen(csilc_buf *b, const SignedApplicationSessionOpen *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "open", 4)) return -1;
+    if (csilc_w_bytes(b, (v->open).data, (v->open).len)) return -1;
+    if (csilc_w_text(b, "claims", 6)) return -1;
+    if (csilc_w_array_head(b, v->claims_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claims_count; csilc_i++) {
+        if (csilc_enc_ApplicationClaim(b, &(v->claims[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_enc_ApplicationKeySignature(b, &(v->signature))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedApplicationSessionOpen reads SignedApplicationSessionOpen from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedApplicationSessionOpen(const csilc_value *m, CsilCodecArena *a, SignedApplicationSessionOpen *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "open");
+    if (!csilc_get_bytes(csilc_f, &(out->open).data, &(out->open).len)) return -1;
+    csilc_f = csilc_map_get(m, "claims");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claims_count = csilc_f->as.array.count;
+    out->claims = NULL;
+    if (out->claims_count) {
+        out->claims = (ApplicationClaim *)csilc_arena_alloc(a, out->claims_count * sizeof(ApplicationClaim));
+        if (!out->claims) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claims_count; csilc_i++) {
+            if (csilc_dec_ApplicationClaim(&csilc_f->as.array.items[csilc_i], a, &(out->claims[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "signature");
+    if (csilc_dec_ApplicationKeySignature(csilc_f, a, &(out->signature))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationSessionAccepted writes ApplicationSessionAccepted as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationSessionAccepted(csilc_buf *b, const ApplicationSessionAccepted *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationSessionAccepted reads ApplicationSessionAccepted from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationSessionAccepted(const csilc_value *m, CsilCodecArena *a, ApplicationSessionAccepted *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_ApplicationCall writes ApplicationCall as a canonical CBOR map. */
+static inline int csilc_enc_ApplicationCall(csilc_buf *b, const ApplicationCall *v) {
+    size_t csilc_n = 4;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "counter", 7)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->counter))) return -1;
+    if (csilc_w_text(b, "called_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->called_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "session_id", 10)) return -1;
+    if (csilc_w_bytes(b, (v->session_id).data, (v->session_id).len)) return -1;
+    if (csilc_w_text(b, "request_digest", 14)) return -1;
+    if (csilc_w_bytes(b, (v->request_digest).data, (v->request_digest).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ApplicationCall reads ApplicationCall from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ApplicationCall(const csilc_value *m, CsilCodecArena *a, ApplicationCall *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "counter");
+    if (!csilc_as_i64(csilc_f, &(out->counter))) return -1;
+    csilc_f = csilc_map_get(m, "called_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->called_at).rfc3339, &(out->called_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "session_id");
+    if (!csilc_get_bytes(csilc_f, &(out->session_id).data, &(out->session_id).len)) return -1;
+    csilc_f = csilc_map_get(m, "request_digest");
+    if (!csilc_get_bytes(csilc_f, &(out->request_digest).data, &(out->request_digest).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedApplicationCall writes SignedApplicationCall as a canonical CBOR map. */
+static inline int csilc_enc_SignedApplicationCall(csilc_buf *b, const SignedApplicationCall *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "call", 4)) return -1;
+    if (csilc_w_bytes(b, (v->call).data, (v->call).len)) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_enc_ApplicationKeySignature(b, &(v->signature))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedApplicationCall reads SignedApplicationCall from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedApplicationCall(const csilc_value *m, CsilCodecArena *a, SignedApplicationCall *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "call");
+    if (!csilc_get_bytes(csilc_f, &(out->call).data, &(out->call).len)) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (csilc_dec_ApplicationKeySignature(csilc_f, a, &(out->signature))) return -1;
+    return 0;
+}
+
+/* csilc_enc_CreateDeviceEnrollmentTokenRequest writes CreateDeviceEnrollmentTokenRequest as a canonical CBOR map. */
+static inline int csilc_enc_CreateDeviceEnrollmentTokenRequest(csilc_buf *b, const CreateDeviceEnrollmentTokenRequest *v) {
+    size_t csilc_n = 0;
+    if (v->label) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->label) {
+        if (csilc_w_text(b, "label", 5)) return -1;
+        if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_CreateDeviceEnrollmentTokenRequest reads CreateDeviceEnrollmentTokenRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_CreateDeviceEnrollmentTokenRequest(const csilc_value *m, CsilCodecArena *a, CreateDeviceEnrollmentTokenRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "label");
+    out->label = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    return 0;
+}
+
+/* csilc_enc_CreateDeviceEnrollmentTokenResponse writes CreateDeviceEnrollmentTokenResponse as a canonical CBOR map. */
+static inline int csilc_enc_CreateDeviceEnrollmentTokenResponse(csilc_buf *b, const CreateDeviceEnrollmentTokenResponse *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "token", 5)) return -1;
+    if (csilc_w_text(b, (v->token), (v->token) ? strlen(v->token) : 0)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_CreateDeviceEnrollmentTokenResponse reads CreateDeviceEnrollmentTokenResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_CreateDeviceEnrollmentTokenResponse(const csilc_value *m, CsilCodecArena *a, CreateDeviceEnrollmentTokenResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "token");
+    if (!csilc_get_text(csilc_f, &(out->token))) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceEnrollmentRequest writes DeviceEnrollmentRequest as a canonical CBOR map. */
+static inline int csilc_enc_DeviceEnrollmentRequest(csilc_buf *b, const DeviceEnrollmentRequest *v) {
+    size_t csilc_n = 6;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "algorithm", 9)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->algorithm))) return -1;
+    if (csilc_w_text(b, "protection", 10)) return -1;
+    if (csilc_enc_DeviceKeyProtection(b, &(v->protection))) return -1;
+    if (csilc_w_text(b, "public_key", 10)) return -1;
+    if (csilc_w_bytes(b, (v->public_key).data, (v->public_key).len)) return -1;
+    if (csilc_w_text(b, "requested_at", 12)) return -1;
+    if (csilc_w_timestamp(b, (v->requested_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "token_digest", 12)) return -1;
+    if (csilc_w_bytes(b, (v->token_digest).data, (v->token_digest).len)) return -1;
+    if (csilc_w_text(b, "subject_domain", 14)) return -1;
+    if (csilc_w_text(b, (v->subject_domain), (v->subject_domain) ? strlen(v->subject_domain) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceEnrollmentRequest reads DeviceEnrollmentRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceEnrollmentRequest(const csilc_value *m, CsilCodecArena *a, DeviceEnrollmentRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->algorithm))) return -1;
+    csilc_f = csilc_map_get(m, "protection");
+    if (csilc_dec_DeviceKeyProtection(csilc_f, a, &(out->protection))) return -1;
+    csilc_f = csilc_map_get(m, "public_key");
+    if (!csilc_get_bytes(csilc_f, &(out->public_key).data, &(out->public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "requested_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->requested_at).rfc3339, &(out->requested_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "token_digest");
+    if (!csilc_get_bytes(csilc_f, &(out->token_digest).data, &(out->token_digest).len)) return -1;
+    csilc_f = csilc_map_get(m, "subject_domain");
+    if (!csilc_get_text(csilc_f, &(out->subject_domain))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedDeviceEnrollmentRequest writes SignedDeviceEnrollmentRequest as a canonical CBOR map. */
+static inline int csilc_enc_SignedDeviceEnrollmentRequest(csilc_buf *b, const SignedDeviceEnrollmentRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "request", 7)) return -1;
+    if (csilc_w_bytes(b, (v->request).data, (v->request).len)) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_w_bytes(b, (v->signature).data, (v->signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedDeviceEnrollmentRequest reads SignedDeviceEnrollmentRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedDeviceEnrollmentRequest(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollmentRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "request");
+    if (!csilc_get_bytes(csilc_f, &(out->request).data, &(out->request).len)) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (!csilc_get_bytes(csilc_f, &(out->signature).data, &(out->signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_EnrollDeviceRequest writes EnrollDeviceRequest as a canonical CBOR map. */
+static inline int csilc_enc_EnrollDeviceRequest(csilc_buf *b, const EnrollDeviceRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "token", 5)) return -1;
+    if (csilc_w_text(b, (v->token), (v->token) ? strlen(v->token) : 0)) return -1;
+    if (csilc_w_text(b, "signed_request", 14)) return -1;
+    if (csilc_enc_SignedDeviceEnrollmentRequest(b, &(v->signed_request))) return -1;
+    return 0;
+}
+
+/* csilc_dec_EnrollDeviceRequest reads EnrollDeviceRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_EnrollDeviceRequest(const csilc_value *m, CsilCodecArena *a, EnrollDeviceRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "token");
+    if (!csilc_get_text(csilc_f, &(out->token))) return -1;
+    csilc_f = csilc_map_get(m, "signed_request");
+    if (csilc_dec_SignedDeviceEnrollmentRequest(csilc_f, a, &(out->signed_request))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceEnrollment writes DeviceEnrollment as a canonical CBOR map. */
+static inline int csilc_enc_DeviceEnrollment(csilc_buf *b, const DeviceEnrollment *v) {
+    size_t csilc_n = 8;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "algorithm", 9)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->algorithm))) return -1;
+    if (csilc_w_text(b, "protection", 10)) return -1;
+    if (csilc_enc_DeviceKeyProtection(b, &(v->protection))) return -1;
+    if (csilc_w_text(b, "public_key", 10)) return -1;
+    if (csilc_w_bytes(b, (v->public_key).data, (v->public_key).len)) return -1;
+    if (csilc_w_text(b, "enrolled_at", 11)) return -1;
+    if (csilc_w_timestamp(b, (v->enrolled_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_domain", 14)) return -1;
+    if (csilc_w_text(b, (v->subject_domain), (v->subject_domain) ? strlen(v->subject_domain) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    if (csilc_w_text(b, "evidence_verified", 17)) return -1;
+    if (csilc_w_bool(b, (v->evidence_verified))) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceEnrollment reads DeviceEnrollment from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceEnrollment(const csilc_value *m, CsilCodecArena *a, DeviceEnrollment *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->algorithm))) return -1;
+    csilc_f = csilc_map_get(m, "protection");
+    if (csilc_dec_DeviceKeyProtection(csilc_f, a, &(out->protection))) return -1;
+    csilc_f = csilc_map_get(m, "public_key");
+    if (!csilc_get_bytes(csilc_f, &(out->public_key).data, &(out->public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "enrolled_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->enrolled_at).rfc3339, &(out->enrolled_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_domain");
+    if (!csilc_get_text(csilc_f, &(out->subject_domain))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    csilc_f = csilc_map_get(m, "evidence_verified");
+    if (!csilc_as_bool(csilc_f, &(out->evidence_verified))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedDeviceEnrollment writes SignedDeviceEnrollment as a canonical CBOR map. */
+static inline int csilc_enc_SignedDeviceEnrollment(csilc_buf *b, const SignedDeviceEnrollment *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "enrollment", 10)) return -1;
+    if (csilc_w_bytes(b, (v->enrollment).data, (v->enrollment).len)) return -1;
+    if (csilc_w_text(b, "signatures", 10)) return -1;
+    if (csilc_w_array_head(b, v->signatures_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->signatures_count; csilc_i++) {
+        if (csilc_enc_ClaimSignature(b, &(v->signatures[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_SignedDeviceEnrollment reads SignedDeviceEnrollment from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedDeviceEnrollment(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollment *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "enrollment");
+    if (!csilc_get_bytes(csilc_f, &(out->enrollment).data, &(out->enrollment).len)) return -1;
+    csilc_f = csilc_map_get(m, "signatures");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->signatures_count = csilc_f->as.array.count;
+    out->signatures = NULL;
+    if (out->signatures_count) {
+        out->signatures = (ClaimSignature *)csilc_arena_alloc(a, out->signatures_count * sizeof(ClaimSignature));
+        if (!out->signatures) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->signatures_count; csilc_i++) {
+            if (csilc_dec_ClaimSignature(&csilc_f->as.array.items[csilc_i], a, &(out->signatures[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_EnrollDeviceResponse writes EnrollDeviceResponse as a canonical CBOR map. */
+static inline int csilc_enc_EnrollDeviceResponse(csilc_buf *b, const EnrollDeviceResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "enrollment", 10)) return -1;
+    if (csilc_enc_SignedDeviceEnrollment(b, &(v->enrollment))) return -1;
+    return 0;
+}
+
+/* csilc_dec_EnrollDeviceResponse reads EnrollDeviceResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_EnrollDeviceResponse(const csilc_value *m, CsilCodecArena *a, EnrollDeviceResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "enrollment");
+    if (csilc_dec_SignedDeviceEnrollment(csilc_f, a, &(out->enrollment))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceProof writes DeviceProof as a canonical CBOR map. */
+static inline int csilc_enc_DeviceProof(csilc_buf *b, const DeviceProof *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "audience", 8)) return -1;
+    if (csilc_w_text(b, (v->audience), (v->audience) ? strlen(v->audience) : 0)) return -1;
+    if (csilc_w_text(b, "challenge", 9)) return -1;
+    if (csilc_w_bytes(b, (v->challenge).data, (v->challenge).len)) return -1;
+    if (csilc_w_text(b, "issued_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->issued_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_domain", 14)) return -1;
+    if (csilc_w_text(b, (v->subject_domain), (v->subject_domain) ? strlen(v->subject_domain) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceProof reads DeviceProof from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceProof(const csilc_value *m, CsilCodecArena *a, DeviceProof *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "audience");
+    if (!csilc_get_text(csilc_f, &(out->audience))) return -1;
+    csilc_f = csilc_map_get(m, "challenge");
+    if (!csilc_get_bytes(csilc_f, &(out->challenge).data, &(out->challenge).len)) return -1;
+    csilc_f = csilc_map_get(m, "issued_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->issued_at).rfc3339, &(out->issued_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_domain");
+    if (!csilc_get_text(csilc_f, &(out->subject_domain))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedDeviceProof writes SignedDeviceProof as a canonical CBOR map. */
+static inline int csilc_enc_SignedDeviceProof(csilc_buf *b, const SignedDeviceProof *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "proof", 5)) return -1;
+    if (csilc_w_bytes(b, (v->proof).data, (v->proof).len)) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_w_bytes(b, (v->signature).data, (v->signature).len)) return -1;
+    if (csilc_w_text(b, "enrollment", 10)) return -1;
+    if (csilc_enc_SignedDeviceEnrollment(b, &(v->enrollment))) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedDeviceProof reads SignedDeviceProof from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedDeviceProof(const csilc_value *m, CsilCodecArena *a, SignedDeviceProof *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "proof");
+    if (!csilc_get_bytes(csilc_f, &(out->proof).data, &(out->proof).len)) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (!csilc_get_bytes(csilc_f, &(out->signature).data, &(out->signature).len)) return -1;
+    csilc_f = csilc_map_get(m, "enrollment");
+    if (csilc_dec_SignedDeviceEnrollment(csilc_f, a, &(out->enrollment))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceCreateEnrollmentTokenRequest writes DeviceCreateEnrollmentTokenRequest as a canonical CBOR map. */
+static inline int csilc_enc_DeviceCreateEnrollmentTokenRequest(csilc_buf *b, const DeviceCreateEnrollmentTokenRequest *v) {
+    size_t csilc_n = 1;
+    if (v->label) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->label) {
+        if (csilc_w_text(b, "label", 5)) return -1;
+        if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "proof", 5)) return -1;
+    if (csilc_enc_SignedDeviceProof(b, &(v->proof))) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceCreateEnrollmentTokenRequest reads DeviceCreateEnrollmentTokenRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceCreateEnrollmentTokenRequest(const csilc_value *m, CsilCodecArena *a, DeviceCreateEnrollmentTokenRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "label");
+    out->label = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    csilc_f = csilc_map_get(m, "proof");
+    if (csilc_dec_SignedDeviceProof(csilc_f, a, &(out->proof))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceAuthorizeRequest writes DeviceAuthorizeRequest as a canonical CBOR map. */
+static inline int csilc_enc_DeviceAuthorizeRequest(csilc_buf *b, const DeviceAuthorizeRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "proof", 5)) return -1;
+    if (csilc_enc_SignedDeviceProof(b, &(v->proof))) return -1;
+    if (csilc_w_text(b, "signed_request", 14)) return -1;
+    if (csilc_w_text(b, (v->signed_request), (v->signed_request) ? strlen(v->signed_request) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceAuthorizeRequest reads DeviceAuthorizeRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceAuthorizeRequest(const csilc_value *m, CsilCodecArena *a, DeviceAuthorizeRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "proof");
+    if (csilc_dec_SignedDeviceProof(csilc_f, a, &(out->proof))) return -1;
+    csilc_f = csilc_map_get(m, "signed_request");
+    if (!csilc_get_text(csilc_f, &(out->signed_request))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceAuthorizeResponse writes DeviceAuthorizeResponse as a canonical CBOR map. */
+static inline int csilc_enc_DeviceAuthorizeResponse(csilc_buf *b, const DeviceAuthorizeResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "redirect_url", 12)) return -1;
+    if (csilc_w_text(b, (v->redirect_url), (v->redirect_url) ? strlen(v->redirect_url) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceAuthorizeResponse reads DeviceAuthorizeResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceAuthorizeResponse(const csilc_value *m, CsilCodecArena *a, DeviceAuthorizeResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "redirect_url");
+    if (!csilc_get_text(csilc_f, &(out->redirect_url))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceUnenrollRequest writes DeviceUnenrollRequest as a canonical CBOR map. */
+static inline int csilc_enc_DeviceUnenrollRequest(csilc_buf *b, const DeviceUnenrollRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "proof", 5)) return -1;
+    if (csilc_enc_SignedDeviceProof(b, &(v->proof))) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceUnenrollRequest reads DeviceUnenrollRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceUnenrollRequest(const csilc_value *m, CsilCodecArena *a, DeviceUnenrollRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "proof");
+    if (csilc_dec_SignedDeviceProof(csilc_f, a, &(out->proof))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceUnenrollResponse writes DeviceUnenrollResponse as a canonical CBOR map. */
+static inline int csilc_enc_DeviceUnenrollResponse(csilc_buf *b, const DeviceUnenrollResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "revoked_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->revoked_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceUnenrollResponse reads DeviceUnenrollResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceUnenrollResponse(const csilc_value *m, CsilCodecArena *a, DeviceUnenrollResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "revoked_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->revoked_at).rfc3339, &(out->revoked_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_GetDeviceEnrollmentStatusRequest writes GetDeviceEnrollmentStatusRequest as a canonical CBOR map. */
+static inline int csilc_enc_GetDeviceEnrollmentStatusRequest(csilc_buf *b, const GetDeviceEnrollmentStatusRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_GetDeviceEnrollmentStatusRequest reads GetDeviceEnrollmentStatusRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_GetDeviceEnrollmentStatusRequest(const csilc_value *m, CsilCodecArena *a, GetDeviceEnrollmentStatusRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_DeviceEnrollmentStatus writes DeviceEnrollmentStatus as a canonical CBOR map. */
+static inline int csilc_enc_DeviceEnrollmentStatus(csilc_buf *b, const DeviceEnrollmentStatus *v) {
+    size_t csilc_n = 5;
+    if (v->revoked_at) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "state", 5)) return -1;
+    if (csilc_enc_DeviceEnrollmentState(b, &(v->state))) return -1;
+    if (csilc_w_text(b, "checked_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->checked_at).rfc3339)) return -1;
+    if (v->revoked_at) {
+        if (csilc_w_text(b, "revoked_at", 10)) return -1;
+        if (csilc_w_timestamp(b, ((*v->revoked_at)).rfc3339)) return -1;
+    }
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "subject_domain", 14)) return -1;
+    if (csilc_w_text(b, (v->subject_domain), (v->subject_domain) ? strlen(v->subject_domain) : 0)) return -1;
+    if (csilc_w_text(b, "subject_user_id", 15)) return -1;
+    if (csilc_w_text(b, (v->subject_user_id), (v->subject_user_id) ? strlen(v->subject_user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceEnrollmentStatus reads DeviceEnrollmentStatus from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceEnrollmentStatus(const csilc_value *m, CsilCodecArena *a, DeviceEnrollmentStatus *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "state");
+    if (csilc_dec_DeviceEnrollmentState(csilc_f, a, &(out->state))) return -1;
+    csilc_f = csilc_map_get(m, "checked_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->checked_at).rfc3339, &(out->checked_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "revoked_at");
+    out->revoked_at = NULL;
+    if (csilc_f) {
+        CsilTimestamp *csilc_p = (CsilTimestamp *)csilc_arena_alloc(a, sizeof(CsilTimestamp));
+        if (!csilc_p) return -1;
+        if (!csilc_get_timestamp(csilc_f, a, &((*csilc_p)).rfc3339, &((*csilc_p)).epoch_seconds)) return -1;
+        out->revoked_at = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "subject_domain");
+    if (!csilc_get_text(csilc_f, &(out->subject_domain))) return -1;
+    csilc_f = csilc_map_get(m, "subject_user_id");
+    if (!csilc_get_text(csilc_f, &(out->subject_user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedDeviceEnrollmentStatus writes SignedDeviceEnrollmentStatus as a canonical CBOR map. */
+static inline int csilc_enc_SignedDeviceEnrollmentStatus(csilc_buf *b, const SignedDeviceEnrollmentStatus *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "status", 6)) return -1;
+    if (csilc_w_bytes(b, (v->status).data, (v->status).len)) return -1;
+    if (csilc_w_text(b, "signatures", 10)) return -1;
+    if (csilc_w_array_head(b, v->signatures_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->signatures_count; csilc_i++) {
+        if (csilc_enc_ClaimSignature(b, &(v->signatures[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_SignedDeviceEnrollmentStatus reads SignedDeviceEnrollmentStatus from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedDeviceEnrollmentStatus(const csilc_value *m, CsilCodecArena *a, SignedDeviceEnrollmentStatus *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "status");
+    if (!csilc_get_bytes(csilc_f, &(out->status).data, &(out->status).len)) return -1;
+    csilc_f = csilc_map_get(m, "signatures");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->signatures_count = csilc_f->as.array.count;
+    out->signatures = NULL;
+    if (out->signatures_count) {
+        out->signatures = (ClaimSignature *)csilc_arena_alloc(a, out->signatures_count * sizeof(ClaimSignature));
+        if (!out->signatures) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->signatures_count; csilc_i++) {
+            if (csilc_dec_ClaimSignature(&csilc_f->as.array.items[csilc_i], a, &(out->signatures[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_DeviceSummary writes DeviceSummary as a canonical CBOR map. */
+static inline int csilc_enc_DeviceSummary(csilc_buf *b, const DeviceSummary *v) {
+    size_t csilc_n = 5;
+    if (v->label) csilc_n++;
+    if (v->revoked_at) csilc_n++;
+    if (v->last_used_at) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->label) {
+        if (csilc_w_text(b, "label", 5)) return -1;
+        if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "algorithm", 9)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->algorithm))) return -1;
+    if (csilc_w_text(b, "protection", 10)) return -1;
+    if (csilc_enc_DeviceKeyProtection(b, &(v->protection))) return -1;
+    if (v->revoked_at) {
+        if (csilc_w_text(b, "revoked_at", 10)) return -1;
+        if (csilc_w_timestamp(b, ((*v->revoked_at)).rfc3339)) return -1;
+    }
+    if (csilc_w_text(b, "enrolled_at", 11)) return -1;
+    if (csilc_w_timestamp(b, (v->enrolled_at).rfc3339)) return -1;
+    if (v->last_used_at) {
+        if (csilc_w_text(b, "last_used_at", 12)) return -1;
+        if (csilc_w_timestamp(b, ((*v->last_used_at)).rfc3339)) return -1;
+    }
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "evidence_verified", 17)) return -1;
+    if (csilc_w_bool(b, (v->evidence_verified))) return -1;
+    return 0;
+}
+
+/* csilc_dec_DeviceSummary reads DeviceSummary from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_DeviceSummary(const csilc_value *m, CsilCodecArena *a, DeviceSummary *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "label");
+    out->label = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    csilc_f = csilc_map_get(m, "algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->algorithm))) return -1;
+    csilc_f = csilc_map_get(m, "protection");
+    if (csilc_dec_DeviceKeyProtection(csilc_f, a, &(out->protection))) return -1;
+    csilc_f = csilc_map_get(m, "revoked_at");
+    out->revoked_at = NULL;
+    if (csilc_f) {
+        CsilTimestamp *csilc_p = (CsilTimestamp *)csilc_arena_alloc(a, sizeof(CsilTimestamp));
+        if (!csilc_p) return -1;
+        if (!csilc_get_timestamp(csilc_f, a, &((*csilc_p)).rfc3339, &((*csilc_p)).epoch_seconds)) return -1;
+        out->revoked_at = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "enrolled_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->enrolled_at).rfc3339, &(out->enrolled_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "last_used_at");
+    out->last_used_at = NULL;
+    if (csilc_f) {
+        CsilTimestamp *csilc_p = (CsilTimestamp *)csilc_arena_alloc(a, sizeof(CsilTimestamp));
+        if (!csilc_p) return -1;
+        if (!csilc_get_timestamp(csilc_f, a, &((*csilc_p)).rfc3339, &((*csilc_p)).epoch_seconds)) return -1;
+        out->last_used_at = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "evidence_verified");
+    if (!csilc_as_bool(csilc_f, &(out->evidence_verified))) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListDevicesResponse writes ListDevicesResponse as a canonical CBOR map. */
+static inline int csilc_enc_ListDevicesResponse(csilc_buf *b, const ListDevicesResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "devices", 7)) return -1;
+    if (csilc_w_array_head(b, v->devices_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->devices_count; csilc_i++) {
+        if (csilc_enc_DeviceSummary(b, &(v->devices[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ListDevicesResponse reads ListDevicesResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListDevicesResponse(const csilc_value *m, CsilCodecArena *a, ListDevicesResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "devices");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->devices_count = csilc_f->as.array.count;
+    out->devices = NULL;
+    if (out->devices_count) {
+        out->devices = (DeviceSummary *)csilc_arena_alloc(a, out->devices_count * sizeof(DeviceSummary));
+        if (!out->devices) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->devices_count; csilc_i++) {
+            if (csilc_dec_DeviceSummary(&csilc_f->as.array.items[csilc_i], a, &(out->devices[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_RevokeDeviceRequest writes RevokeDeviceRequest as a canonical CBOR map. */
+static inline int csilc_enc_RevokeDeviceRequest(csilc_buf *b, const RevokeDeviceRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeDeviceRequest reads RevokeDeviceRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeDeviceRequest(const csilc_value *m, CsilCodecArena *a, RevokeDeviceRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RevokeDeviceResponse writes RevokeDeviceResponse as a canonical CBOR map. */
+static inline int csilc_enc_RevokeDeviceResponse(csilc_buf *b, const RevokeDeviceResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "revoked_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->revoked_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeDeviceResponse reads RevokeDeviceResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeDeviceResponse(const csilc_value *m, CsilCodecArena *a, RevokeDeviceResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "revoked_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->revoked_at).rfc3339, &(out->revoked_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListUserDevicesRequest writes ListUserDevicesRequest as a canonical CBOR map. */
+static inline int csilc_enc_ListUserDevicesRequest(csilc_buf *b, const ListUserDevicesRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "user_id", 7)) return -1;
+    if (csilc_w_text(b, (v->user_id), (v->user_id) ? strlen(v->user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ListUserDevicesRequest reads ListUserDevicesRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListUserDevicesRequest(const csilc_value *m, CsilCodecArena *a, ListUserDevicesRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "user_id");
+    if (!csilc_get_text(csilc_f, &(out->user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RevokeUserDeviceRequest writes RevokeUserDeviceRequest as a canonical CBOR map. */
+static inline int csilc_enc_RevokeUserDeviceRequest(csilc_buf *b, const RevokeUserDeviceRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "user_id", 7)) return -1;
+    if (csilc_w_text(b, (v->user_id), (v->user_id) ? strlen(v->user_id) : 0)) return -1;
+    if (csilc_w_text(b, "device_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeUserDeviceRequest reads RevokeUserDeviceRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeUserDeviceRequest(const csilc_value *m, CsilCodecArena *a, RevokeUserDeviceRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "user_id");
+    if (!csilc_get_text(csilc_f, &(out->user_id))) return -1;
+    csilc_f = csilc_map_get(m, "device_key_id");
+    if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    return 0;
+}
+
 /* csilc_enc_PreviewReleasePolicyRequest writes PreviewReleasePolicyRequest as a canonical CBOR map. */
 static inline int csilc_enc_PreviewReleasePolicyRequest(csilc_buf *b, const PreviewReleasePolicyRequest *v) {
     size_t csilc_n = 5;
@@ -14250,6 +15894,75 @@ static inline int csil_decode_IssuedClaimOutcome(const uint8_t *in, size_t len, 
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_IssuedClaimOutcome(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaimSetter to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaimSetter(const ApplicationClaimSetter *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaimSetter(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaimSetter. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaimSetter(const uint8_t *in, size_t len, ApplicationClaimSetter *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaimSetter(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceKeyProtection to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceKeyProtection(const DeviceKeyProtection *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceKeyProtection(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceKeyProtection. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceKeyProtection(const uint8_t *in, size_t len, DeviceKeyProtection *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceKeyProtection(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceEnrollmentState to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceEnrollmentState(const DeviceEnrollmentState *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceEnrollmentState(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceEnrollmentState. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceEnrollmentState(const uint8_t *in, size_t len, DeviceEnrollmentState *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceEnrollmentState(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }
@@ -21794,6 +23507,1179 @@ static inline int csil_decode_RevokeActAsGrantResponse(const uint8_t *in, size_t
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_RevokeActAsGrantResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaim to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaim(const ApplicationClaim *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaim(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaim. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaim(const uint8_t *in, size_t len, ApplicationClaim *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaim(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaimRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaimRequest(const ApplicationClaimRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaimRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaimRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaimRequest(const uint8_t *in, size_t len, ApplicationClaimRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaimRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaimTypePolicy to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaimTypePolicy(const ApplicationClaimTypePolicy *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaimTypePolicy(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaimTypePolicy. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaimTypePolicy(const uint8_t *in, size_t len, ApplicationClaimTypePolicy *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaimTypePolicy(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListApplicationClaimTypesResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListApplicationClaimTypesResponse(const ListApplicationClaimTypesResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListApplicationClaimTypesResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListApplicationClaimTypesResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListApplicationClaimTypesResponse(const uint8_t *in, size_t len, ListApplicationClaimTypesResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListApplicationClaimTypesResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SetApplicationClaimTypeRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SetApplicationClaimTypeRequest(const SetApplicationClaimTypeRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SetApplicationClaimTypeRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SetApplicationClaimTypeRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SetApplicationClaimTypeRequest(const uint8_t *in, size_t len, SetApplicationClaimTypeRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SetApplicationClaimTypeRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SetApplicationClaimTypeResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SetApplicationClaimTypeResponse(const SetApplicationClaimTypeResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SetApplicationClaimTypeResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SetApplicationClaimTypeResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SetApplicationClaimTypeResponse(const uint8_t *in, size_t len, SetApplicationClaimTypeResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SetApplicationClaimTypeResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RemoveApplicationClaimTypeRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RemoveApplicationClaimTypeRequest(const RemoveApplicationClaimTypeRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RemoveApplicationClaimTypeRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RemoveApplicationClaimTypeRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RemoveApplicationClaimTypeRequest(const uint8_t *in, size_t len, RemoveApplicationClaimTypeRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RemoveApplicationClaimTypeRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RemoveApplicationClaimTypeResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RemoveApplicationClaimTypeResponse(const RemoveApplicationClaimTypeResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RemoveApplicationClaimTypeResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RemoveApplicationClaimTypeResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RemoveApplicationClaimTypeResponse(const uint8_t *in, size_t len, RemoveApplicationClaimTypeResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RemoveApplicationClaimTypeResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListApplicationClaimsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListApplicationClaimsRequest(const ListApplicationClaimsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListApplicationClaimsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListApplicationClaimsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListApplicationClaimsRequest(const uint8_t *in, size_t len, ListApplicationClaimsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListApplicationClaimsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListApplicationClaimsResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListApplicationClaimsResponse(const ListApplicationClaimsResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListApplicationClaimsResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListApplicationClaimsResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListApplicationClaimsResponse(const uint8_t *in, size_t len, ListApplicationClaimsResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListApplicationClaimsResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SetApplicationClaimRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SetApplicationClaimRequest(const SetApplicationClaimRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SetApplicationClaimRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SetApplicationClaimRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SetApplicationClaimRequest(const uint8_t *in, size_t len, SetApplicationClaimRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SetApplicationClaimRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SetApplicationClaimResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SetApplicationClaimResponse(const SetApplicationClaimResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SetApplicationClaimResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SetApplicationClaimResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SetApplicationClaimResponse(const uint8_t *in, size_t len, SetApplicationClaimResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SetApplicationClaimResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RemoveApplicationClaimRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RemoveApplicationClaimRequest(const RemoveApplicationClaimRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RemoveApplicationClaimRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RemoveApplicationClaimRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RemoveApplicationClaimRequest(const uint8_t *in, size_t len, RemoveApplicationClaimRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RemoveApplicationClaimRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RemoveApplicationClaimResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RemoveApplicationClaimResponse(const RemoveApplicationClaimResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RemoveApplicationClaimResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RemoveApplicationClaimResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RemoveApplicationClaimResponse(const uint8_t *in, size_t len, RemoveApplicationClaimResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RemoveApplicationClaimResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListMyApplicationClaimsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListMyApplicationClaimsRequest(const ListMyApplicationClaimsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListMyApplicationClaimsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListMyApplicationClaimsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListMyApplicationClaimsRequest(const uint8_t *in, size_t len, ListMyApplicationClaimsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListMyApplicationClaimsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SetMyApplicationClaimRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SetMyApplicationClaimRequest(const SetMyApplicationClaimRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SetMyApplicationClaimRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SetMyApplicationClaimRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SetMyApplicationClaimRequest(const uint8_t *in, size_t len, SetMyApplicationClaimRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SetMyApplicationClaimRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RemoveMyApplicationClaimRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RemoveMyApplicationClaimRequest(const RemoveMyApplicationClaimRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RemoveMyApplicationClaimRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RemoveMyApplicationClaimRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RemoveMyApplicationClaimRequest(const uint8_t *in, size_t len, RemoveMyApplicationClaimRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RemoveMyApplicationClaimRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaimsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaimsRequest(const ApplicationClaimsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaimsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaimsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaimsRequest(const uint8_t *in, size_t len, ApplicationClaimsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaimsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedApplicationClaimsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedApplicationClaimsRequest(const SignedApplicationClaimsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedApplicationClaimsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedApplicationClaimsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedApplicationClaimsRequest(const uint8_t *in, size_t len, SignedApplicationClaimsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedApplicationClaimsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationClaimsResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationClaimsResponse(const ApplicationClaimsResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationClaimsResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationClaimsResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationClaimsResponse(const uint8_t *in, size_t len, ApplicationClaimsResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationClaimsResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RpVerifyApplicationClaimsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RpVerifyApplicationClaimsRequest(const RpVerifyApplicationClaimsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RpVerifyApplicationClaimsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RpVerifyApplicationClaimsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RpVerifyApplicationClaimsRequest(const uint8_t *in, size_t len, RpVerifyApplicationClaimsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RpVerifyApplicationClaimsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationSessionChallenge to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationSessionChallenge(const ApplicationSessionChallenge *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationSessionChallenge(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationSessionChallenge. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationSessionChallenge(const uint8_t *in, size_t len, ApplicationSessionChallenge *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationSessionChallenge(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationSessionOpen to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationSessionOpen(const ApplicationSessionOpen *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationSessionOpen(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationSessionOpen. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationSessionOpen(const uint8_t *in, size_t len, ApplicationSessionOpen *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationSessionOpen(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedApplicationSessionOpen to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedApplicationSessionOpen(const SignedApplicationSessionOpen *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedApplicationSessionOpen(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedApplicationSessionOpen. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedApplicationSessionOpen(const uint8_t *in, size_t len, SignedApplicationSessionOpen *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedApplicationSessionOpen(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationSessionAccepted to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationSessionAccepted(const ApplicationSessionAccepted *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationSessionAccepted(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationSessionAccepted. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationSessionAccepted(const uint8_t *in, size_t len, ApplicationSessionAccepted *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationSessionAccepted(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ApplicationCall to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ApplicationCall(const ApplicationCall *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ApplicationCall(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ApplicationCall. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ApplicationCall(const uint8_t *in, size_t len, ApplicationCall *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ApplicationCall(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedApplicationCall to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedApplicationCall(const SignedApplicationCall *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedApplicationCall(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedApplicationCall. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedApplicationCall(const uint8_t *in, size_t len, SignedApplicationCall *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedApplicationCall(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a CreateDeviceEnrollmentTokenRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_CreateDeviceEnrollmentTokenRequest(const CreateDeviceEnrollmentTokenRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_CreateDeviceEnrollmentTokenRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a CreateDeviceEnrollmentTokenRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_CreateDeviceEnrollmentTokenRequest(const uint8_t *in, size_t len, CreateDeviceEnrollmentTokenRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_CreateDeviceEnrollmentTokenRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a CreateDeviceEnrollmentTokenResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_CreateDeviceEnrollmentTokenResponse(const CreateDeviceEnrollmentTokenResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_CreateDeviceEnrollmentTokenResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a CreateDeviceEnrollmentTokenResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_CreateDeviceEnrollmentTokenResponse(const uint8_t *in, size_t len, CreateDeviceEnrollmentTokenResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_CreateDeviceEnrollmentTokenResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceEnrollmentRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceEnrollmentRequest(const DeviceEnrollmentRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceEnrollmentRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceEnrollmentRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceEnrollmentRequest(const uint8_t *in, size_t len, DeviceEnrollmentRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceEnrollmentRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedDeviceEnrollmentRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedDeviceEnrollmentRequest(const SignedDeviceEnrollmentRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedDeviceEnrollmentRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedDeviceEnrollmentRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedDeviceEnrollmentRequest(const uint8_t *in, size_t len, SignedDeviceEnrollmentRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedDeviceEnrollmentRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a EnrollDeviceRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_EnrollDeviceRequest(const EnrollDeviceRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_EnrollDeviceRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a EnrollDeviceRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_EnrollDeviceRequest(const uint8_t *in, size_t len, EnrollDeviceRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_EnrollDeviceRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceEnrollment to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceEnrollment(const DeviceEnrollment *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceEnrollment(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceEnrollment. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceEnrollment(const uint8_t *in, size_t len, DeviceEnrollment *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceEnrollment(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedDeviceEnrollment to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedDeviceEnrollment(const SignedDeviceEnrollment *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedDeviceEnrollment(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedDeviceEnrollment. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedDeviceEnrollment(const uint8_t *in, size_t len, SignedDeviceEnrollment *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedDeviceEnrollment(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a EnrollDeviceResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_EnrollDeviceResponse(const EnrollDeviceResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_EnrollDeviceResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a EnrollDeviceResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_EnrollDeviceResponse(const uint8_t *in, size_t len, EnrollDeviceResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_EnrollDeviceResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceProof to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceProof(const DeviceProof *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceProof(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceProof. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceProof(const uint8_t *in, size_t len, DeviceProof *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceProof(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedDeviceProof to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedDeviceProof(const SignedDeviceProof *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedDeviceProof(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedDeviceProof. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedDeviceProof(const uint8_t *in, size_t len, SignedDeviceProof *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedDeviceProof(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceCreateEnrollmentTokenRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceCreateEnrollmentTokenRequest(const DeviceCreateEnrollmentTokenRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceCreateEnrollmentTokenRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceCreateEnrollmentTokenRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceCreateEnrollmentTokenRequest(const uint8_t *in, size_t len, DeviceCreateEnrollmentTokenRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceCreateEnrollmentTokenRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceAuthorizeRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceAuthorizeRequest(const DeviceAuthorizeRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceAuthorizeRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceAuthorizeRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceAuthorizeRequest(const uint8_t *in, size_t len, DeviceAuthorizeRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceAuthorizeRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceAuthorizeResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceAuthorizeResponse(const DeviceAuthorizeResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceAuthorizeResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceAuthorizeResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceAuthorizeResponse(const uint8_t *in, size_t len, DeviceAuthorizeResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceAuthorizeResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceUnenrollRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceUnenrollRequest(const DeviceUnenrollRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceUnenrollRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceUnenrollRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceUnenrollRequest(const uint8_t *in, size_t len, DeviceUnenrollRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceUnenrollRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceUnenrollResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceUnenrollResponse(const DeviceUnenrollResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceUnenrollResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceUnenrollResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceUnenrollResponse(const uint8_t *in, size_t len, DeviceUnenrollResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceUnenrollResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a GetDeviceEnrollmentStatusRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_GetDeviceEnrollmentStatusRequest(const GetDeviceEnrollmentStatusRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_GetDeviceEnrollmentStatusRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a GetDeviceEnrollmentStatusRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_GetDeviceEnrollmentStatusRequest(const uint8_t *in, size_t len, GetDeviceEnrollmentStatusRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_GetDeviceEnrollmentStatusRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceEnrollmentStatus to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceEnrollmentStatus(const DeviceEnrollmentStatus *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceEnrollmentStatus(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceEnrollmentStatus. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceEnrollmentStatus(const uint8_t *in, size_t len, DeviceEnrollmentStatus *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceEnrollmentStatus(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedDeviceEnrollmentStatus to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedDeviceEnrollmentStatus(const SignedDeviceEnrollmentStatus *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedDeviceEnrollmentStatus(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedDeviceEnrollmentStatus. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedDeviceEnrollmentStatus(const uint8_t *in, size_t len, SignedDeviceEnrollmentStatus *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedDeviceEnrollmentStatus(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a DeviceSummary to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_DeviceSummary(const DeviceSummary *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_DeviceSummary(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a DeviceSummary. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_DeviceSummary(const uint8_t *in, size_t len, DeviceSummary *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_DeviceSummary(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListDevicesResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListDevicesResponse(const ListDevicesResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListDevicesResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListDevicesResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListDevicesResponse(const uint8_t *in, size_t len, ListDevicesResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListDevicesResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeDeviceRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeDeviceRequest(const RevokeDeviceRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeDeviceRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeDeviceRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeDeviceRequest(const uint8_t *in, size_t len, RevokeDeviceRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeDeviceRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeDeviceResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeDeviceResponse(const RevokeDeviceResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeDeviceResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeDeviceResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeDeviceResponse(const uint8_t *in, size_t len, RevokeDeviceResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeDeviceResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListUserDevicesRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListUserDevicesRequest(const ListUserDevicesRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListUserDevicesRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListUserDevicesRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListUserDevicesRequest(const uint8_t *in, size_t len, ListUserDevicesRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListUserDevicesRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeUserDeviceRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeUserDeviceRequest(const RevokeUserDeviceRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeUserDeviceRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeUserDeviceRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeUserDeviceRequest(const uint8_t *in, size_t len, RevokeUserDeviceRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeUserDeviceRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }

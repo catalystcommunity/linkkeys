@@ -31,8 +31,15 @@ common configuration.
   signing rules, release policy, and user consent.
 - [Application keys](application-keys.md) explains how an application holds its
   own keys, how the home domain attests them, and how a peer verifies them.
+- [Application claims](application-claims.md) explains claims about an
+  application: the registry, the lifetime and renewal, and how an audience
+  verifies them.
+- [Application sessions](application-sessions.md) explains how one
+  application calls another as itself, with signed requests and no user.
+- [Device enrollment](device-enrollment.md) explains how a device enrolls for
+  an account and signs in at an application without a browser.
 - [Device enrollment and attestation](device-enrollment-and-attestation.md) is
-  a design proposal for device keys. Not implemented.
+  the design for device keys. A first part is built; the page shows what.
 - [Trust change control](trust-change-control.md) explains which pull requests
   are trust-critical and who must approve them.
 - [Claim endorsements](claim-endorsements.md) is a design proposal for users

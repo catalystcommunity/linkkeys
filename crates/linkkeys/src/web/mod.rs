@@ -1,3 +1,4 @@
+pub(crate) mod device_login;
 mod guard;
 mod issuer;
 mod local_rp_browser;
@@ -2039,7 +2040,10 @@ pub async fn build_userinfo_signed(
 
 /// Canonical CSIL-RPC HTTP carrier for browsers, API clients, and peer servers.
 /// Browser session identity is added to the shared dispatcher. API-key calls
-/// continue to use the envelope's auth field.
+/// continue to use the envelope's auth field. The dispatcher also gets the
+/// outbound context, as on TCP, so ops that call another domain (the `Rp` ops,
+/// `ActAs/refresh-grant`) work here too. There is no mutual TLS peer, so ops
+/// that need a proven caller domain stay refused.
 #[rocket::post("/csil/v1/rpc", format = "application/cbor", data = "<body>")]
 #[allow(clippy::too_many_arguments)]
 async fn rpc_cbor(
@@ -2068,6 +2072,14 @@ async fn rpc_cbor(
             ))
         }
     };
+    // A headless server serves no person. With the application carrier on,
+    // it serves only the services that an application calls.
+    if crate::config::headless() && !crate::config::headless_rpc_service(&request.service) {
+        return cbor_response(rpc_error(
+            csilgen_transport::Status::Forbidden,
+            "This service is not available on a headless server",
+        ));
+    }
     let needs_browser = request.auth.is_none()
         && (matches!(
             request.service.as_str(),
@@ -2176,10 +2188,13 @@ async fn rpc_cbor(
             "introspect" => {
                 let pool = pool.inner().clone();
                 let ready = ready.inner().clone();
+                let net = net.inner().clone();
+                let rt = rocket::tokio::runtime::Handle::current();
                 let body = body.clone();
                 rocket::tokio::task::spawn_blocking(move || {
-                    crate::tcp::dispatch_envelope_with_browser(
-                        &body, &ready, &pool, None, &source.0,
+                    let outbound = crate::tcp::OutboundCtx { net: &net, rt: &rt };
+                    crate::tcp::dispatch_web_envelope(
+                        &body, &ready, &pool, None, &source.0, &outbound,
                     )
                 })
                 .await
@@ -2484,16 +2499,24 @@ async fn rpc_cbor(
 
     let browser_user = browser_identity.map(|value| value.0);
 
+    // The shared dispatcher gets the same outbound context as on TCP, so an
+    // application that can use only HTTPS can use every op of its RP server.
+    // The handle is taken here, on the async task. The dispatch runs on a
+    // blocking thread, where `rt.block_on` is the supported bridge.
     let pool = pool.inner().clone();
     let ready = ready.inner().clone();
+    let net = net.inner().clone();
+    let rt = rocket::tokio::runtime::Handle::current();
     let source_key = source.0;
     let resp = rocket::tokio::task::spawn_blocking(move || {
-        crate::tcp::dispatch_envelope_with_browser(
+        let outbound = crate::tcp::OutboundCtx { net: &net, rt: &rt };
+        crate::tcp::dispatch_web_envelope(
             &body,
             &ready,
             &pool,
             browser_user.as_ref(),
             &source_key,
+            &outbound,
         )
     })
     .await
@@ -2927,7 +2950,15 @@ fn build_rocket_with_ui(
         // A headless relying party serves no person: health checks only. The
         // browser carrier is off, so Admin is reachable over TCP only.
         log::info!("Headless: browser UI, browser carrier, and password auth are off");
-        rocket::routes![healthcheck, readiness, hello_get, hello_post]
+        if crate::config::headless_application_rpc() {
+            // An application that can use only HTTPS reaches its relying
+            // party here. `rpc_cbor` refuses each service that is not for
+            // applications, so Admin stays on TCP only.
+            log::info!("Headless: the application carrier (/csil/v1/rpc) is on");
+            rocket::routes![healthcheck, readiness, hello_get, hello_post, rpc_cbor]
+        } else {
+            rocket::routes![healthcheck, readiness, hello_get, hello_post]
+        }
     } else {
         rocket::routes![
             index,

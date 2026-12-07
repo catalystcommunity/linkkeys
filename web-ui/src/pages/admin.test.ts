@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { defineControls } from "@catalystcommunity/controls";
 import { defineElements } from "@catalystcommunity/base-components";
 import { DateTimePicker } from "@catalystcommunity/date-time-picker";
-import { AppAccessMode, AppAccessTargetKind, ClaimOperator, ClaimValueType, IssuedClaimOutcome, SetRule, SigningRule } from "../generated/types.gen";
+import { AccountKind, AppAccessMode, AppAccessTargetKind, ApplicationClaimSetter, ClaimOperator, ClaimValueType, DeviceKeyProtection, IssuedClaimOutcome, KeyAlgorithm, SetRule, SigningRule } from "../generated/types.gen";
 import type { PageProps } from "../shared";
 import { t } from "../i18n";
 
@@ -30,6 +30,14 @@ const admin = vi.hoisted(() => ({
   approveClaim: vi.fn(),
   getSignInPolicy: vi.fn(),
   setSignInPolicy: vi.fn(),
+  listApplicationClaimTypes: vi.fn(),
+  setApplicationClaimType: vi.fn(),
+  removeApplicationClaimType: vi.fn(),
+  listApplicationClaims: vi.fn(),
+  setApplicationClaim: vi.fn(),
+  removeApplicationClaim: vi.fn(),
+  listUserDevices: vi.fn(),
+  revokeUserDevice: vi.fn(),
 }));
 const browserIssuer = vi.hoisted(() => ({ inspectSigningRequest: vi.fn(), issueForSigningRequest: vi.fn() }));
 
@@ -41,6 +49,11 @@ const { CsilStatus, CsilTransportError } = await import("../transport");
 const alice = { id: "u1", username: "alice", displayName: "Alice", isActive: true, createdAt: new Date("2026-01-01T00:00:00Z"), updatedAt: new Date("2026-01-01T00:00:00Z") };
 const bob = { id: "u2", username: "bob", displayName: "Bob", isActive: true, createdAt: new Date("2026-02-01T00:00:00Z"), updatedAt: new Date("2026-02-01T00:00:00Z"), passwordLocked: false };
 const carol = { id: "u3", username: "carol", displayName: "Carol", isActive: false, createdAt: new Date("2026-03-01T00:00:00Z"), updatedAt: new Date("2026-03-01T00:00:00Z") };
+const human = { ...bob, kind: AccountKind.HUMAN };
+const service = { ...bob, id: "u4", username: "weather-app", displayName: "Weather", kind: AccountKind.APPLICATION, applicationId: "weather" };
+const homepage = { claimType: "homepage_url", label: "Homepage", description: "", valueType: ClaimValueType.URL, maxBytes: 2048, setBy: ApplicationClaimSetter.ACCOUNT_OWNER };
+const verifiedApp = { claimType: "verified", label: "Verified", description: "Checked by us", valueType: ClaimValueType.BOOL, maxBytes: 5, setBy: ApplicationClaimSetter.ADMINISTRATOR };
+const tablet = { deviceKeyId: "aaaaaaaaaaaaaaaabbbbbbbb", label: "Tablet", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.OS_KEYSTORE, evidenceVerified: true, enrolledAt: new Date("2026-11-01T00:00:00Z") };
 const pronouns = { claimType: "pronouns", label: "Pronouns", description: "How to refer to you", valueType: ClaimValueType.TEXT, maxBytes: 64, setRule: SetRule.ADMIN_ONLY, signingRule: SigningRule.VERIFIED, userSettable: true, defaultAutoSign: false, requiresApproval: true, suggested: false };
 
 function context(path: string, overrides: Partial<PageProps> = {}): PageProps & { path: string } {
@@ -105,6 +118,9 @@ beforeEach(() => {
   admin.getUserAuthenticationActivity.mockResolvedValue({ activity: { successfulAuthenticationCount: 3, activeBrowserSessionCount: 1 } });
   admin.getUserClaims.mockResolvedValue({ claims: [] });
   admin.listRelations.mockResolvedValue({ relations: [] });
+  admin.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [homepage, verifiedApp] });
+  admin.listApplicationClaims.mockResolvedValue({ claims: [] });
+  admin.listUserDevices.mockResolvedValue({ devices: [] });
   vi.stubGlobal("confirm", vi.fn(() => true));
 });
 
@@ -354,5 +370,128 @@ describe("settings", () => {
     await settle();
     expect(admin.setSignInPolicy).toHaveBeenCalledWith({ signInHours: 24 });
     expect(page.querySelector('[role="status"].notice')?.textContent).toBe(t("app.settings.saved", { hours: 24 }));
+  });
+});
+
+describe("account devices and application details", () => {
+  const adminRelation = { id: "r1", subjectType: "user", subjectId: "u2", relation: "admin", objectType: "domain", objectId: "example.test", createdAt: new Date() };
+
+  it("shows both blocks for a personal account and neither for an administrator account", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    let page = await mount("/app/admin/users/u2");
+    expect(page.querySelector("#account-devices")).not.toBeNull();
+    expect(page.querySelector("#account-application-details")).not.toBeNull();
+    expect(admin.listUserDevices).toHaveBeenCalledWith({ userId: "u2" });
+    page.remove();
+
+    admin.listUserDevices.mockClear();
+    admin.listRelations.mockResolvedValue({ relations: [adminRelation] });
+    page = await mount("/app/admin/users/u2");
+    expect(page.querySelector("#account-devices")).toBeNull();
+    expect(page.querySelector("#account-application-details")).toBeNull();
+    expect(admin.listUserDevices).not.toHaveBeenCalled();
+  });
+
+  it("shows only application details for an application account, for its own id", async () => {
+    admin.getUser.mockResolvedValue({ user: service });
+    const page = await mount("/app/admin/users/u4");
+    expect(page.querySelector("#account-devices")).toBeNull();
+    const id = field(page, t("app.app_claims.field_application"));
+    expect(id.value).toBe("weather");
+    expect(id.hasAttribute("readonly")).toBe(true);
+  });
+
+  it("revokes a device only after the administrator says yes", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValueOnce({ devices: [tablet] }).mockResolvedValue({ devices: [{ ...tablet, revokedAt: new Date() }] });
+    admin.revokeUserDevice.mockResolvedValue({ revokedAt: new Date() });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount("/app/admin/users/u2");
+    const row = page.querySelector("#account-devices tbody tr")!;
+    expect(row.textContent).toContain(t("app.devices.protection_checked", { kind: t("app.devices.protection_os_keystore") }));
+    buttonNamed(row, t("app.devices.revoke")).click();
+    expect(confirm).toHaveBeenCalledWith(t("app.devices.admin_revoke_confirm", { name: "Tablet", username: "bob" }));
+    expect(admin.revokeUserDevice).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    buttonNamed(row, t("app.devices.revoke")).click();
+    await settle();
+    expect(admin.revokeUserDevice).toHaveBeenCalledWith({ userId: "u2", deviceKeyId: tablet.deviceKeyId });
+    expect(page.querySelector("#account-devices tbody push-button")).toBeNull();
+    expect(page.querySelector('#account-devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Tablet" }));
+  });
+
+  it("sets an administrator-only type, with the value as UTF-8 bytes", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.setApplicationClaim.mockResolvedValue({});
+    const page = await mount("/app/admin/users/u2");
+    const form = page.querySelector<HTMLFormElement>("#admin-application-claim-form")!;
+    const type = combo(form, t("app.account.field_detail"));
+    expect(type.options).toEqual([{ value: "homepage_url", label: "Homepage" }, { value: "verified", label: "Verified" }]);
+    type.value = "verified";
+    type.dispatchEvent(new Event("change", { bubbles: true }));
+    combo(form, t("app.app_claims.field_application")).value = "chat";
+    combo(form, t("app.account.field_value")).value = "false";
+    submit(form);
+    await settle();
+    expect(admin.setApplicationClaim).toHaveBeenCalledWith({ subjectUserId: "u2", applicationId: "chat", claimType: "verified", claimValue: new TextEncoder().encode("false") });
+  });
+
+  it("keeps the rest of the page when the device list fails", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockRejectedValue(new CsilTransportError(2, "Unknown operation"));
+    const page = await mount("/app/admin/users/u2");
+    expect(page.querySelector("h1")?.textContent).toBe("Bob");
+    expect(page.querySelector('#account-devices [role="alert"]')?.textContent).toBe(t("app.devices.load_failed"));
+    expect(page.querySelector("#account-application-details")).not.toBeNull();
+  });
+});
+
+describe("application claim types", () => {
+  it("edits a type with its setter and refuses a bad size", async () => {
+    admin.setApplicationClaimType.mockResolvedValue({});
+    const page = await mount("/app/admin/policy");
+    const section = page.querySelector("#application-claim-types")!;
+    const rows = section.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain(t("app.app_claims.set_by_owner"));
+    buttonNamed(rows[1], t("app.policy.edit")).click();
+    const form = section.querySelector<HTMLFormElement>("#application-claim-type-form")!;
+    expect(field(form, t("app.policy.field_type")).value).toBe("verified");
+    expect(combo(form, t("app.app_claims.col_set_by")).value).toBe("administrator");
+    expect(combo(form, t("app.policy.col_value_type")).value).toBe("bool");
+    field(form, t("app.policy.field_max_bytes")).value = "-1";
+    submit(form);
+    await settle();
+    expect(admin.setApplicationClaimType).not.toHaveBeenCalled();
+    expect(section.querySelector('[role="alert"]')?.textContent).toBe(t("app.policy.max_bytes_invalid"));
+    field(form, t("app.policy.field_max_bytes")).value = "16";
+    combo(form, t("app.app_claims.col_set_by")).value = "account_owner";
+    submit(form);
+    await settle();
+    expect(admin.setApplicationClaimType).toHaveBeenCalledWith({ claimType: "verified", label: "Verified", description: "Checked by us", valueType: ClaimValueType.BOOL, maxBytes: 16, setBy: ApplicationClaimSetter.ACCOUNT_OWNER });
+    expect(field(form, t("app.policy.field_type")).value).toBe("");
+  });
+
+  it("warns that removal deletes the stored claims of the type", async () => {
+    admin.removeApplicationClaimType.mockResolvedValue({ removed: true });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount("/app/admin/policy");
+    const row = page.querySelector("#application-claim-types tbody tr")!;
+    buttonNamed(row, t("app.common.remove")).click();
+    expect(confirm).toHaveBeenCalledWith(t("app.policy.app_type_remove_confirm", { name: "homepage_url" }));
+    expect(admin.removeApplicationClaimType).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    buttonNamed(row, t("app.common.remove")).click();
+    await settle();
+    expect(admin.removeApplicationClaimType).toHaveBeenCalledWith({ claimType: "homepage_url" });
+  });
+
+  it("shows a registry load failure in its own card", async () => {
+    admin.listApplicationClaimTypes.mockRejectedValue(new CsilTransportError(2, "Unknown operation"));
+    const page = await mount("/app/admin/policy");
+    expect(page.querySelector('#application-claim-types [role="alert"]')?.textContent).toBe(t("app.policy.app_types_load_failed"));
+    expect(page.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
   });
 });

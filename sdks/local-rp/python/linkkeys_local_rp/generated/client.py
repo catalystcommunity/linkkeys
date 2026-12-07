@@ -518,6 +518,38 @@ class AdminClient:
         """get-application-usage"""
         return GetApplicationUsageResponse.from_cbor(self._transport.call("Admin", "get-application-usage", req.to_cbor()))
 
+    def list_application_claim_types(self, req: EmptyRequest) -> ListApplicationClaimTypesResponse:
+        """list-application-claim-types"""
+        return ListApplicationClaimTypesResponse.from_cbor(self._transport.call("Admin", "list-application-claim-types", req.to_cbor()))
+
+    def set_application_claim_type(self, req: SetApplicationClaimTypeRequest) -> SetApplicationClaimTypeResponse:
+        """set-application-claim-type"""
+        return SetApplicationClaimTypeResponse.from_cbor(self._transport.call("Admin", "set-application-claim-type", req.to_cbor()))
+
+    def remove_application_claim_type(self, req: RemoveApplicationClaimTypeRequest) -> RemoveApplicationClaimTypeResponse:
+        """remove-application-claim-type"""
+        return RemoveApplicationClaimTypeResponse.from_cbor(self._transport.call("Admin", "remove-application-claim-type", req.to_cbor()))
+
+    def list_application_claims(self, req: ListApplicationClaimsRequest) -> ListApplicationClaimsResponse:
+        """list-application-claims"""
+        return ListApplicationClaimsResponse.from_cbor(self._transport.call("Admin", "list-application-claims", req.to_cbor()))
+
+    def set_application_claim(self, req: SetApplicationClaimRequest) -> SetApplicationClaimResponse:
+        """set-application-claim"""
+        return SetApplicationClaimResponse.from_cbor(self._transport.call("Admin", "set-application-claim", req.to_cbor()))
+
+    def remove_application_claim(self, req: RemoveApplicationClaimRequest) -> RemoveApplicationClaimResponse:
+        """remove-application-claim"""
+        return RemoveApplicationClaimResponse.from_cbor(self._transport.call("Admin", "remove-application-claim", req.to_cbor()))
+
+    def list_user_devices(self, req: ListUserDevicesRequest) -> ListDevicesResponse:
+        """list-user-devices"""
+        return ListDevicesResponse.from_cbor(self._transport.call("Admin", "list-user-devices", req.to_cbor()))
+
+    def revoke_user_device(self, req: RevokeUserDeviceRequest) -> RevokeDeviceResponse:
+        """revoke-user-device"""
+        return RevokeDeviceResponse.from_cbor(self._transport.call("Admin", "revoke-user-device", req.to_cbor()))
+
 class AccountClient:
     """Typed client for the Account service."""
     def __init__(self, transport: Transport):
@@ -591,6 +623,34 @@ class AccountClient:
         """revoke-act-as-grant"""
         return RevokeActAsGrantResponse.from_cbor(self._transport.call("Account", "revoke-act-as-grant", req.to_cbor()))
 
+    def list_application_claim_types(self, req: EmptyRequest) -> ListApplicationClaimTypesResponse:
+        """list-application-claim-types"""
+        return ListApplicationClaimTypesResponse.from_cbor(self._transport.call("Account", "list-application-claim-types", req.to_cbor()))
+
+    def list_my_application_claims(self, req: ListMyApplicationClaimsRequest) -> ListApplicationClaimsResponse:
+        """list-my-application-claims"""
+        return ListApplicationClaimsResponse.from_cbor(self._transport.call("Account", "list-my-application-claims", req.to_cbor()))
+
+    def set_my_application_claim(self, req: SetMyApplicationClaimRequest) -> SetApplicationClaimResponse:
+        """set-my-application-claim"""
+        return SetApplicationClaimResponse.from_cbor(self._transport.call("Account", "set-my-application-claim", req.to_cbor()))
+
+    def remove_my_application_claim(self, req: RemoveMyApplicationClaimRequest) -> RemoveApplicationClaimResponse:
+        """remove-my-application-claim"""
+        return RemoveApplicationClaimResponse.from_cbor(self._transport.call("Account", "remove-my-application-claim", req.to_cbor()))
+
+    def create_device_enrollment_token(self, req: CreateDeviceEnrollmentTokenRequest) -> CreateDeviceEnrollmentTokenResponse:
+        """create-device-enrollment-token"""
+        return CreateDeviceEnrollmentTokenResponse.from_cbor(self._transport.call("Account", "create-device-enrollment-token", req.to_cbor()))
+
+    def list_devices(self, req: EmptyRequest) -> ListDevicesResponse:
+        """list-devices"""
+        return ListDevicesResponse.from_cbor(self._transport.call("Account", "list-devices", req.to_cbor()))
+
+    def revoke_device(self, req: RevokeDeviceRequest) -> RevokeDeviceResponse:
+        """revoke-device"""
+        return RevokeDeviceResponse.from_cbor(self._transport.call("Account", "revoke-device", req.to_cbor()))
+
 class AttestationClient:
     """Typed client for the Attestation service."""
     def __init__(self, transport: Transport):
@@ -649,6 +709,10 @@ class RpClient:
         """verify-claims"""
         return RpVerifyClaimsResponse.from_cbor(self._transport.call("Rp", "verify-claims", req.to_cbor()))
 
+    def verify_application_claims(self, req: RpVerifyApplicationClaimsRequest) -> RpVerifyClaimsResponse:
+        """verify-application-claims"""
+        return RpVerifyClaimsResponse.from_cbor(self._transport.call("Rp", "verify-application-claims", req.to_cbor()))
+
 class ActAsClient:
     """Typed client for the ActAs service."""
     def __init__(self, transport: Transport):
@@ -670,4 +734,38 @@ class LocalRpClient:
     def redeem_claim_ticket(self, req: SignedLocalRpTicketRedemptionRequest) -> LocalRpTicketRedemptionResponse:
         """redeem-claim-ticket"""
         return LocalRpTicketRedemptionResponse.from_cbor(self._transport.call("LocalRp", "redeem-claim-ticket", req.to_cbor()))
+
+class ApplicationClaimsClient:
+    """Typed client for the ApplicationClaims service."""
+    def __init__(self, transport: Transport):
+        self._transport = transport
+
+    def get_claims(self, req: SignedApplicationClaimsRequest) -> ApplicationClaimsResponse:
+        """get-claims"""
+        return ApplicationClaimsResponse.from_cbor(self._transport.call("ApplicationClaims", "get-claims", req.to_cbor()))
+
+class DeviceClient:
+    """Typed client for the Device service."""
+    def __init__(self, transport: Transport):
+        self._transport = transport
+
+    def enroll(self, req: EnrollDeviceRequest) -> EnrollDeviceResponse:
+        """enroll"""
+        return EnrollDeviceResponse.from_cbor(self._transport.call("Device", "enroll", req.to_cbor()))
+
+    def create_enrollment_token(self, req: DeviceCreateEnrollmentTokenRequest) -> CreateDeviceEnrollmentTokenResponse:
+        """create-enrollment-token"""
+        return CreateDeviceEnrollmentTokenResponse.from_cbor(self._transport.call("Device", "create-enrollment-token", req.to_cbor()))
+
+    def authorize(self, req: DeviceAuthorizeRequest) -> DeviceAuthorizeResponse:
+        """authorize"""
+        return DeviceAuthorizeResponse.from_cbor(self._transport.call("Device", "authorize", req.to_cbor()))
+
+    def unenroll(self, req: DeviceUnenrollRequest) -> DeviceUnenrollResponse:
+        """unenroll"""
+        return DeviceUnenrollResponse.from_cbor(self._transport.call("Device", "unenroll", req.to_cbor()))
+
+    def get_enrollment_status(self, req: GetDeviceEnrollmentStatusRequest) -> SignedDeviceEnrollmentStatus:
+        """get-enrollment-status"""
+        return SignedDeviceEnrollmentStatus.from_cbor(self._transport.call("Device", "get-enrollment-status", req.to_cbor()))
 

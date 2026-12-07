@@ -225,16 +225,12 @@ not exist in the current server** — there is no `sign-request.json`,
 
 The only HTTP RPC surface that exists today is the generic envelope-in-body
 carrier at `POST /csil/v1/rpc` (`crates/linkkeys/src/web/mod.rs`), which
-runs the *same* dispatcher TCP does. But it can't complete this flow either:
-`verify-assertion` and `userinfo-fetch` make their own onward network calls
-(fetching the asserting domain's keys, redeeming the assertion), which needs
-an async runtime context (`OutboundCtx`) that `/csil/v1/rpc` never provides
-— its handler calls `dispatch_envelope(&body, &ready, &pool, None)`, and
-`dispatch_rp`'s `verify-assertion`/`userinfo-fetch` arms fail closed
-(`error_response(4, "operation unavailable on this carrier")`) whenever that
-context is `None`. Only `sign-request`/`decrypt-token` would work over HTTP;
-the flow as a whole cannot. TCP CSIL-RPC — what this guide teaches — is not
-just the recommended path, it's the only one that actually completes.
+runs the *same* dispatcher TCP does. Its handler calls
+`dispatch_web_envelope` with the same outbound context (`OutboundCtx`) as
+TCP. So `verify-assertion` and `userinfo-fetch` can make their onward network
+calls (they fetch the asserting domain's keys and redeem the assertion), and
+the full flow also completes over HTTPS. This guide teaches TCP CSIL-RPC.
+The RP server still uses TCP to reach other domains.
 
 ## Wiring it together
 

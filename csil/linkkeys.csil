@@ -253,6 +253,35 @@ IssuedClaimOutcome = &(
 ;; Hello
 ;; ============================================================
 
+;; Who can set an application claim of one type.
+;; - administrator: only an administrator of the home domain sets the claim.
+;; - account_owner: an administrator sets the claim, and a human account also
+;;   sets it for an application id that the account enrolled. An application
+;;   account never sets its own claims.
+ApplicationClaimSetter = &(
+    administrator: 1,
+    account_owner: 2
+)
+
+;; How a device says that it holds its key. The value is a statement by the
+;; device. `evidence_verified` in the enrollment record says if the home
+;; domain checked evidence for it.
+;; - hardware: a hardware key store holds the key. The key cannot be exported.
+;; - os_keystore: a software store that the operating system protects.
+;; - software: an encrypted key file.
+DeviceKeyProtection = &(
+    hardware: 1,
+    os_keystore: 2,
+    software: 3
+)
+
+;; What the home domain knows about a device enrollment.
+DeviceEnrollmentState = &(
+    enrolled: 1,
+    revoked: 2,
+    unknown: 3
+)
+
 HelloRequest = {
     ? name: text
 }
@@ -3116,6 +3145,434 @@ RevokeActAsGrantResponse = {
 }
 
 ;; ============================================================
+;; Application claims
+;; ============================================================
+;;
+;; A claim about an application, not about a person. The subject is the
+;; application: the account UUID, its home domain, and the application id. The
+;; home domain signs the claim under `linkkeys-application-claim-v1alpha`,
+;; with the application id in the signed bytes. A user claim cannot become an
+;; application claim, and an application claim cannot become a user claim.
+;;
+;; The application holds its signed claims and gives them to an audience (see
+;; "Application sessions"). The home domain is not in that path, so it cannot
+;; take a claim back from an audience. Each claim therefore has a short life:
+;; `expires_at` is always present, and the home domain signs a new copy when
+;; the application gets its claims and less than half of the life remains.
+;;
+;; Application claim types are in their own registry. They are not the user
+;; claim types.
+
+ApplicationClaim = {
+    claim_id: text,
+    application: ApplicationRef,
+    claim_type: text,
+    claim_value: bytes,
+    signatures: [* ClaimSignature],
+    ;; Signed. When the home domain made these signatures.
+    attested_at: timestamp,
+    ;; Signed. A verifier refuses the claim after this time.
+    expires_at: timestamp
+}
+
+;; The application claim types an audience asks a caller for. The caller
+;; decides what it gives. The audience decides what it does when a required
+;; claim is absent.
+ApplicationClaimRequest = {
+    required: [* text],
+    optional: [* text]
+}
+
+;; One entry of the application claim-type registry.
+ApplicationClaimTypePolicy = {
+    claim_type: text,
+    label: text,
+    description: text,
+    value_type: ClaimValueType,
+    max_bytes: int,
+    set_by: ApplicationClaimSetter
+}
+
+ListApplicationClaimTypesResponse = {
+    claim_types: [* ApplicationClaimTypePolicy]
+}
+
+;; Create or update an application claim type.
+SetApplicationClaimTypeRequest = {
+    claim_type: text,
+    label: text,
+    ? description: text,
+    value_type: ClaimValueType,
+    max_bytes: int,
+    set_by: ApplicationClaimSetter
+}
+
+SetApplicationClaimTypeResponse = {
+    claim_type: ApplicationClaimTypePolicy
+}
+
+;; Remove an application claim type and each stored claim of that type.
+RemoveApplicationClaimTypeRequest = {
+    claim_type: text
+}
+
+RemoveApplicationClaimTypeResponse = {
+    removed: bool
+}
+
+;; The application claims of one account. Without `application_id`, the claims
+;; of each application of the account.
+ListApplicationClaimsRequest = {
+    subject_user_id: text,
+    ? application_id: text
+}
+
+ListApplicationClaimsResponse = {
+    claims: [* ApplicationClaim]
+}
+
+;; Set one application claim. An application has one claim of each type: a
+;; second set replaces the value. For an application account,
+;; `application_id` must be the application id of the account.
+SetApplicationClaimRequest = {
+    subject_user_id: text,
+    application_id: text,
+    claim_type: text,
+    claim_value: bytes
+}
+
+SetApplicationClaimResponse = {
+    claim: ApplicationClaim
+}
+
+;; Remove one application claim. A copy that the application already holds
+;; stays valid until its `expires_at`.
+RemoveApplicationClaimRequest = {
+    subject_user_id: text,
+    application_id: text,
+    claim_type: text
+}
+
+RemoveApplicationClaimResponse = {
+    removed: bool
+}
+
+;; Account self-service. The calling account is the subject.
+ListMyApplicationClaimsRequest = {
+    ? application_id: text
+}
+
+;; Only a human account calls this, only for an application id that the
+;; account enrolled, and only for a claim type with `set_by: account_owner`.
+SetMyApplicationClaimRequest = {
+    application_id: text,
+    claim_type: text,
+    claim_value: bytes
+}
+
+RemoveMyApplicationClaimRequest = {
+    application_id: text,
+    claim_type: text
+}
+
+;; An application instance asks its home domain for its own signed claims. An
+;; application signing key of the instance signs the request under
+;; `linkkeys-application-claims-request-v1alpha`. The request needs no API
+;; key. The home domain accepts each `nonce` one time.
+ApplicationClaimsRequest = {
+    application: ApplicationRef,
+    instance_id: text,
+    requested_at: timestamp,
+    nonce: bytes
+}
+
+SignedApplicationClaimsRequest = {
+    request: bytes,                   ;; CBOR(ApplicationClaimsRequest)
+    signature: ApplicationKeySignature
+}
+
+ApplicationClaimsResponse = {
+    claims: [* ApplicationClaim]
+}
+
+;; Verify application claims for the calling application. The RP server gets
+;; the keys of each signing domain and checks each claim with the LinkKeys
+;; reference verifier. `application` comes from a verified application session
+;; or from the configuration of the caller, not from the claims. A claim about
+;; a different application gets `wrong_subject`. The response has the shape of
+;; `Rp/verify-claims`.
+RpVerifyApplicationClaimsRequest = {
+    application: ApplicationRef,
+    claims: [* ApplicationClaim]
+}
+
+;; ============================================================
+;; Application sessions (one application calls another as itself)
+;; ============================================================
+;;
+;; An application (the caller) proves to a second application (the audience)
+;; that it is itself. No user is in the call. The audience serves these
+;; messages in its own protocol; the LinkKeys server does not.
+;;
+;; 1. The caller asks the audience for an `ApplicationSessionChallenge`.
+;; 2. The caller signs an `ApplicationSessionOpen` with an application signing
+;;    key of its instance and sends it with its application claims.
+;; 3. The audience resolves the caller's attested keys through its RP server,
+;;    verifies the signature, and stores the session.
+;; 4. The caller signs each request with an `ApplicationCall`: the session id,
+;;    a counter that only increases, and a digest of the request.
+;;
+;; The proof binds to the request, not to the connection. It is the same on
+;; TCP and on HTTPS, and it passes through a proxy that terminates TLS. A
+;; valid session proves the origin of a call. It does not give authority. The
+;; audience decides what the caller can do.
+
+;; The audience makes this. `challenge` is 32 random bytes. The audience
+;; accepts each challenge one time.
+ApplicationSessionChallenge = {
+    audience: ApplicationRef,
+    challenge: bytes,
+    expires_at: timestamp,
+    ? requested_claims: ApplicationClaimRequest
+}
+
+;; Signed by a caller key under `linkkeys-application-session-open-v1alpha`.
+;; `session_id` is 16 to 32 random bytes that the caller makes. The audience
+;; can end the session before `expires_at`.
+ApplicationSessionOpen = {
+    caller: ApplicationRef,
+    instance_id: text,
+    audience: ApplicationRef,
+    challenge: bytes,
+    session_id: bytes,
+    opened_at: timestamp,
+    expires_at: timestamp
+}
+
+SignedApplicationSessionOpen = {
+    open: bytes,                      ;; CBOR(ApplicationSessionOpen)
+    signature: ApplicationKeySignature,
+    ;; The application claims the caller gives to this audience. Not signed
+    ;; by the caller: each claim has the signatures of the home domain.
+    claims: [* ApplicationClaim]
+}
+
+;; The answer of the audience to a session open. `expires_at` is not later
+;; than the time the caller asked for.
+ApplicationSessionAccepted = {
+    expires_at: timestamp
+}
+
+;; One request in a session. Signed under `linkkeys-application-call-v1alpha`
+;; by the key that signed the session open. `counter` starts at 1 and each
+;; value is used one time. `request_digest` is SHA-256 of the request; for a
+;; CSIL-RPC request it is the digest of the deterministic CBOR encoding of
+;; `[service, op, payload]`.
+ApplicationCall = {
+    session_id: bytes,
+    counter: int,
+    request_digest: bytes,
+    called_at: timestamp
+}
+
+;; In a CSIL-RPC envelope, the `auth` field carries this as the text
+;; `lkapp1.` followed by the base64url encoding (no padding) of its CBOR.
+SignedApplicationCall = {
+    call: bytes,                      ;; CBOR(ApplicationCall)
+    signature: ApplicationKeySignature
+}
+
+;; ============================================================
+;; Device enrollment (sign in without a browser)
+;; ============================================================
+;;
+;; A device makes a key pair and enrolls the public key for one account at the
+;; home domain of the account. The private key stays on the device. After
+;; enrollment the device signs a short `DeviceProof`, and the home domain
+;; accepts the proof as a sign-in. A device proof shows where a request came
+;; from. It does not give authority by itself.
+;;
+;; Enrollment needs a one-time token. An authenticated party makes the token:
+;; the account in a browser session or with an API key, or a device that is
+;; already enrolled for the account. The token goes from the authenticated
+;; party to the new device, never in the other direction.
+;;
+;; One enrollment is one device key for one account. `device_key_id` is the
+;; fingerprint of the public key.
+
+CreateDeviceEnrollmentTokenRequest = {
+    ;; A name for the device, shown only to the account.
+    ? label: text
+}
+
+;; `token` is shown one time. The home domain stores only its digest.
+CreateDeviceEnrollmentTokenResponse = {
+    token: text,
+    expires_at: timestamp
+}
+
+;; Signed by the new device key under
+;; `linkkeys-device-enrollment-request-v1alpha`. The signature proves that the
+;; device holds the private key. `token_digest` is SHA-256 of the token text.
+DeviceEnrollmentRequest = {
+    subject_domain: text,
+    algorithm: KeyAlgorithm,
+    public_key: bytes,
+    protection: DeviceKeyProtection,
+    token_digest: bytes,
+    requested_at: timestamp
+}
+
+SignedDeviceEnrollmentRequest = {
+    request: bytes,                   ;; CBOR(DeviceEnrollmentRequest)
+    signature: bytes
+}
+
+EnrollDeviceRequest = {
+    signed_request: SignedDeviceEnrollmentRequest,
+    token: text
+}
+
+;; The record of one enrollment. The home domain signs it one time under
+;; `linkkeys-device-enrollment-v1alpha`. It has no expiry and no renewal.
+DeviceEnrollment = {
+    subject_user_id: text,
+    subject_domain: text,
+    device_key_id: text,
+    algorithm: KeyAlgorithm,
+    public_key: bytes,
+    protection: DeviceKeyProtection,
+    evidence_verified: bool,
+    enrolled_at: timestamp
+}
+
+SignedDeviceEnrollment = {
+    enrollment: bytes,                ;; CBOR(DeviceEnrollment)
+    signatures: [* ClaimSignature]
+}
+
+EnrollDeviceResponse = {
+    enrollment: SignedDeviceEnrollment
+}
+
+;; Signed by the device key under `linkkeys-device-proof-v1alpha`. `audience`
+;; is the domain that verifies the proof. `challenge` binds the proof to one
+;; request; for an operation of the `Device` service it is SHA-256 of the
+;; deterministic CBOR encoding of `["Device", op, body]`, where `body` is a
+;; byte string that each operation defines. The life of a proof is short.
+DeviceProof = {
+    subject_user_id: text,
+    subject_domain: text,
+    device_key_id: text,
+    audience: text,
+    challenge: bytes,
+    issued_at: timestamp,
+    expires_at: timestamp
+}
+
+SignedDeviceProof = {
+    proof: bytes,                     ;; CBOR(DeviceProof)
+    signature: bytes,
+    enrollment: SignedDeviceEnrollment
+}
+
+;; An enrolled device makes an enrollment token for a new device of the same
+;; account. The challenge body is the UTF-8 bytes of `label`, or empty.
+DeviceCreateEnrollmentTokenRequest = {
+    proof: SignedDeviceProof,
+    ? label: text
+}
+
+;; Sign in at an application with no browser. `signed_request` is the
+;; URL-param-encoded SignedAuthRequest of the application, the same value a
+;; browser carries to `/auth/authorize`. The challenge body is the UTF-8
+;; bytes of `signed_request`.
+;;
+;; There is no consent page. When the request asks for claims, the account must
+;; have a saved approval for this application, and the home domain releases
+;; only the claims that the approval and the release policy of the domain
+;; cover. When they do not cover the required claims, or a requested claim is
+;; new to the account, the home domain refuses, and the user must sign in to
+;; the application one time in a browser. A request that asks for no claims
+;; needs no saved approval.
+DeviceAuthorizeRequest = {
+    signed_request: text,
+    proof: SignedDeviceProof
+}
+
+;; `redirect_url` is the callback URL of the application with the encrypted
+;; assertion, the same value a browser sign-in ends with.
+DeviceAuthorizeResponse = {
+    redirect_url: text
+}
+
+;; The device ends its own enrollment. The challenge body is empty.
+DeviceUnenrollRequest = {
+    proof: SignedDeviceProof
+}
+
+DeviceUnenrollResponse = {
+    revoked_at: timestamp
+}
+
+;; A lookup, not a search: the caller must know both identifiers.
+GetDeviceEnrollmentStatusRequest = {
+    subject_user_id: text,
+    device_key_id: text
+}
+
+;; `unknown` has no `revoked_at`. The home domain gives the same answer for a
+;; device it never enrolled and for an account that does not exist.
+DeviceEnrollmentStatus = {
+    subject_user_id: text,
+    subject_domain: text,
+    device_key_id: text,
+    state: DeviceEnrollmentState,
+    ? revoked_at: timestamp,
+    checked_at: timestamp
+}
+
+;; Signed by the home domain under
+;; `linkkeys-device-enrollment-status-v1alpha`.
+SignedDeviceEnrollmentStatus = {
+    status: bytes,                    ;; CBOR(DeviceEnrollmentStatus)
+    signatures: [* ClaimSignature]
+}
+
+;; One enrolled device, as the account or an administrator sees it.
+DeviceSummary = {
+    device_key_id: text,
+    ? label: text,
+    algorithm: KeyAlgorithm,
+    protection: DeviceKeyProtection,
+    evidence_verified: bool,
+    enrolled_at: timestamp,
+    ? last_used_at: timestamp,
+    ? revoked_at: timestamp
+}
+
+ListDevicesResponse = {
+    devices: [* DeviceSummary]
+}
+
+RevokeDeviceRequest = {
+    device_key_id: text
+}
+
+RevokeDeviceResponse = {
+    revoked_at: timestamp
+}
+
+ListUserDevicesRequest = {
+    user_id: text
+}
+
+RevokeUserDeviceRequest = {
+    user_id: text,
+    device_key_id: text
+}
+
+;; ============================================================
 ;; Services
 ;; ============================================================
 
@@ -3392,7 +3849,15 @@ service Admin {
     revoke-api-key: RevokeApiKeyRequest -> RevokeApiKeyResponse,
     get-account-limits: GetAccountLimitsRequest -> GetAccountLimitsResponse,
     set-account-limits: SetAccountLimitsRequest -> SetAccountLimitsResponse,
-    get-application-usage: GetApplicationUsageRequest -> GetApplicationUsageResponse
+    get-application-usage: GetApplicationUsageRequest -> GetApplicationUsageResponse,
+    list-application-claim-types: EmptyRequest -> ListApplicationClaimTypesResponse,
+    set-application-claim-type: SetApplicationClaimTypeRequest -> SetApplicationClaimTypeResponse,
+    remove-application-claim-type: RemoveApplicationClaimTypeRequest -> RemoveApplicationClaimTypeResponse,
+    list-application-claims: ListApplicationClaimsRequest -> ListApplicationClaimsResponse,
+    set-application-claim: SetApplicationClaimRequest -> SetApplicationClaimResponse,
+    remove-application-claim: RemoveApplicationClaimRequest -> RemoveApplicationClaimResponse,
+    list-user-devices: ListUserDevicesRequest -> ListDevicesResponse,
+    revoke-user-device: RevokeUserDeviceRequest -> RevokeDeviceResponse
 }
 
 service Account {
@@ -3412,7 +3877,14 @@ service Account {
     confirm-contact-verification: ConfirmContactVerificationRequest -> ConfirmContactVerificationResponse,
     enroll-application-instance: EnrollApplicationInstanceRequest -> EnrollApplicationInstanceResponse,
     list-act-as-grants: EmptyRequest -> ListActAsGrantsResponse,
-    revoke-act-as-grant: RevokeActAsGrantRequest -> RevokeActAsGrantResponse
+    revoke-act-as-grant: RevokeActAsGrantRequest -> RevokeActAsGrantResponse,
+    list-application-claim-types: EmptyRequest -> ListApplicationClaimTypesResponse,
+    list-my-application-claims: ListMyApplicationClaimsRequest -> ListApplicationClaimsResponse,
+    set-my-application-claim: SetMyApplicationClaimRequest -> SetApplicationClaimResponse,
+    remove-my-application-claim: RemoveMyApplicationClaimRequest -> RemoveApplicationClaimResponse,
+    create-device-enrollment-token: CreateDeviceEnrollmentTokenRequest -> CreateDeviceEnrollmentTokenResponse,
+    list-devices: EmptyRequest -> ListDevicesResponse,
+    revoke-device: RevokeDeviceRequest -> RevokeDeviceResponse
 }
 
 ;; Attested claims (server-to-server). An issuer deposits a claim it signed about
@@ -3434,7 +3906,8 @@ service Rp {
     resolve-application-keys: RpResolveApplicationKeysRequest -> RpResolveApplicationKeysResponse,
     act-as-refresh-grant: RpActAsRefreshRequest -> RefreshActAsGrantResponse,
     resolve-act-as-revocations: RpResolveActAsRevocationsRequest -> GetActAsGrantRevocationsResponse,
-    verify-claims: RpVerifyClaimsRequest -> RpVerifyClaimsResponse
+    verify-claims: RpVerifyClaimsRequest -> RpVerifyClaimsResponse,
+    verify-application-claims: RpVerifyApplicationClaimsRequest -> RpVerifyClaimsResponse
 }
 
 ;; Act-as grants, wire operations. No operation takes an API key.
@@ -3447,10 +3920,33 @@ service ActAs {
     get-grant-revocations: GetActAsGrantRevocationsRequest -> GetActAsGrantRevocationsResponse
 }
 
-;; DNS-less local RP wire operation. Claim-ticket redemption is TCP CSIL-RPC
-;; only (no HTTP route), authenticated at the application layer by the signed
-;; redemption request rather than mutual TLS — an unauthenticated TLS peer is
-;; allowed here the same way domain-key/revocation fetch already allow one.
+;; DNS-less local RP wire operation. Claim-ticket redemption is CSIL-RPC only
+;; (TCP, and `POST /csil/v1/rpc` on a server that is not headless; there is no
+;; dedicated HTTP route). It is authenticated at the application layer by the
+;; signed redemption request rather than mutual TLS — an unauthenticated TLS
+;; peer is allowed here the same way domain-key/revocation fetch already allow
+;; one.
 service LocalRp {
     redeem-claim-ticket: SignedLocalRpTicketRedemptionRequest -> LocalRpTicketRedemptionResponse
+}
+
+;; An application instance reads its own signed application claims. No
+;; operation takes an API key: the signed request is the authentication, as
+;; for `ApplicationKeys`.
+service ApplicationClaims {
+    get-claims: SignedApplicationClaimsRequest -> ApplicationClaimsResponse
+}
+
+;; Device enrollment and sign-in without a browser. No operation takes an API
+;; key. `enroll` is authenticated by the one-time token and the signature of
+;; the new key. `create-enrollment-token`, `authorize`, and `unenroll` are
+;; authenticated by a device proof. `get-enrollment-status` is a public,
+;; rate-limited lookup. The account side (make a token in a browser, list and
+;; revoke devices) is on `Account`.
+service Device {
+    enroll: EnrollDeviceRequest -> EnrollDeviceResponse,
+    create-enrollment-token: DeviceCreateEnrollmentTokenRequest -> CreateDeviceEnrollmentTokenResponse,
+    authorize: DeviceAuthorizeRequest -> DeviceAuthorizeResponse,
+    unenroll: DeviceUnenrollRequest -> DeviceUnenrollResponse,
+    get-enrollment-status: GetDeviceEnrollmentStatusRequest -> SignedDeviceEnrollmentStatus
 }

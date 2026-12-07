@@ -268,4 +268,36 @@ public final class AdminClient {
     public GetApplicationUsageResponse getApplicationUsage(GetApplicationUsageRequest req) throws ClientException {
         return CsilCbor.decodeGetApplicationUsageResponse(transport.call("Admin", "get-application-usage", CsilCbor.encodeGetApplicationUsageRequest(req)));
     }
+
+    public ListApplicationClaimTypesResponse listApplicationClaimTypes(EmptyRequest req) throws ClientException {
+        return CsilCbor.decodeListApplicationClaimTypesResponse(transport.call("Admin", "list-application-claim-types", CsilCbor.encodeEmptyRequest(req)));
+    }
+
+    public SetApplicationClaimTypeResponse setApplicationClaimType(SetApplicationClaimTypeRequest req) throws ClientException {
+        return CsilCbor.decodeSetApplicationClaimTypeResponse(transport.call("Admin", "set-application-claim-type", CsilCbor.encodeSetApplicationClaimTypeRequest(req)));
+    }
+
+    public RemoveApplicationClaimTypeResponse removeApplicationClaimType(RemoveApplicationClaimTypeRequest req) throws ClientException {
+        return CsilCbor.decodeRemoveApplicationClaimTypeResponse(transport.call("Admin", "remove-application-claim-type", CsilCbor.encodeRemoveApplicationClaimTypeRequest(req)));
+    }
+
+    public ListApplicationClaimsResponse listApplicationClaims(ListApplicationClaimsRequest req) throws ClientException {
+        return CsilCbor.decodeListApplicationClaimsResponse(transport.call("Admin", "list-application-claims", CsilCbor.encodeListApplicationClaimsRequest(req)));
+    }
+
+    public SetApplicationClaimResponse setApplicationClaim(SetApplicationClaimRequest req) throws ClientException {
+        return CsilCbor.decodeSetApplicationClaimResponse(transport.call("Admin", "set-application-claim", CsilCbor.encodeSetApplicationClaimRequest(req)));
+    }
+
+    public RemoveApplicationClaimResponse removeApplicationClaim(RemoveApplicationClaimRequest req) throws ClientException {
+        return CsilCbor.decodeRemoveApplicationClaimResponse(transport.call("Admin", "remove-application-claim", CsilCbor.encodeRemoveApplicationClaimRequest(req)));
+    }
+
+    public ListDevicesResponse listUserDevices(ListUserDevicesRequest req) throws ClientException {
+        return CsilCbor.decodeListDevicesResponse(transport.call("Admin", "list-user-devices", CsilCbor.encodeListUserDevicesRequest(req)));
+    }
+
+    public RevokeDeviceResponse revokeUserDevice(RevokeUserDeviceRequest req) throws ClientException {
+        return CsilCbor.decodeRevokeDeviceResponse(transport.call("Admin", "revoke-user-device", CsilCbor.encodeRevokeUserDeviceRequest(req)));
+    }
 }

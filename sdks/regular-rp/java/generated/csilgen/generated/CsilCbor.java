@@ -9003,6 +9003,1209 @@ public final class CsilCbor {
         return decRevokeActAsGrantResponse(decode(data));
     }
 
+    static CborValue encApplicationClaim(ApplicationClaim v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("claim_id"), new CborText(v.claimId())));
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("signatures"), encArray(v.signatures(), csilElem0 -> encClaimSignature(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("application"), encApplicationRef(v.application())));
+        csilEntries.add(new CborEntry(new CborText("attested_at"), encTimestamp(v.attestedAt())));
+        csilEntries.add(new CborEntry(new CborText("claim_value"), new CborBytes(v.claimValue())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationClaim decApplicationClaim(CborValue csilRoot) {
+        String claimId = asText(require(csilRoot, "claim_id"));
+        ApplicationRef application = decApplicationRef(require(csilRoot, "application"));
+        String claimType = asText(require(csilRoot, "claim_type"));
+        byte[] claimValue = asBytes(require(csilRoot, "claim_value"));
+        List<ClaimSignature> signatures = decArray(require(csilRoot, "signatures"), csilE0 -> decClaimSignature(csilE0));
+        Instant attestedAt = asTimestamp(require(csilRoot, "attested_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new ApplicationClaim(claimId, application, claimType, claimValue, signatures, attestedAt, expiresAt);
+    }
+
+    public static byte[] encodeApplicationClaim(ApplicationClaim v) {
+        return encode(encApplicationClaim(v));
+    }
+
+    public static ApplicationClaim decodeApplicationClaim(byte[] data) {
+        return decApplicationClaim(decode(data));
+    }
+
+    static CborValue encApplicationClaimRequest(ApplicationClaimRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("optional"), encArray(v.optional(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("required"), encArray(v.required(), csilElem0 -> new CborText(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationClaimRequest decApplicationClaimRequest(CborValue csilRoot) {
+        List<String> required = decArray(require(csilRoot, "required"), csilE0 -> asText(csilE0));
+        List<String> optional = decArray(require(csilRoot, "optional"), csilE0 -> asText(csilE0));
+        return new ApplicationClaimRequest(required, optional);
+    }
+
+    public static byte[] encodeApplicationClaimRequest(ApplicationClaimRequest v) {
+        return encode(encApplicationClaimRequest(v));
+    }
+
+    public static ApplicationClaimRequest decodeApplicationClaimRequest(byte[] data) {
+        return decApplicationClaimRequest(decode(data));
+    }
+
+    static CborValue encApplicationClaimTypePolicy(ApplicationClaimTypePolicy v) {
+        List<CborEntry> csilEntries = new ArrayList<>(6);
+        csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
+        csilEntries.add(new CborEntry(new CborText("set_by"), encApplicationClaimSetter(v.setBy())));
+        csilEntries.add(new CborEntry(new CborText("max_bytes"), new CborInt(v.maxBytes())));
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("value_type"), encClaimValueType(v.valueType())));
+        csilEntries.add(new CborEntry(new CborText("description"), new CborText(v.description())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationClaimTypePolicy decApplicationClaimTypePolicy(CborValue csilRoot) {
+        String claimType = asText(require(csilRoot, "claim_type"));
+        String label = asText(require(csilRoot, "label"));
+        String description = asText(require(csilRoot, "description"));
+        ClaimValueType valueType = decClaimValueType(require(csilRoot, "value_type"));
+        long maxBytes = asI64(require(csilRoot, "max_bytes"));
+        ApplicationClaimSetter setBy = decApplicationClaimSetter(require(csilRoot, "set_by"));
+        return new ApplicationClaimTypePolicy(claimType, label, description, valueType, maxBytes, setBy);
+    }
+
+    public static byte[] encodeApplicationClaimTypePolicy(ApplicationClaimTypePolicy v) {
+        return encode(encApplicationClaimTypePolicy(v));
+    }
+
+    public static ApplicationClaimTypePolicy decodeApplicationClaimTypePolicy(byte[] data) {
+        return decApplicationClaimTypePolicy(decode(data));
+    }
+
+    static CborValue encListApplicationClaimTypesResponse(ListApplicationClaimTypesResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claim_types"), encArray(v.claimTypes(), csilElem0 -> encApplicationClaimTypePolicy(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ListApplicationClaimTypesResponse decListApplicationClaimTypesResponse(CborValue csilRoot) {
+        List<ApplicationClaimTypePolicy> claimTypes = decArray(require(csilRoot, "claim_types"), csilE0 -> decApplicationClaimTypePolicy(csilE0));
+        return new ListApplicationClaimTypesResponse(claimTypes);
+    }
+
+    public static byte[] encodeListApplicationClaimTypesResponse(ListApplicationClaimTypesResponse v) {
+        return encode(encListApplicationClaimTypesResponse(v));
+    }
+
+    public static ListApplicationClaimTypesResponse decodeListApplicationClaimTypesResponse(byte[] data) {
+        return decListApplicationClaimTypesResponse(decode(data));
+    }
+
+    static CborValue encSetApplicationClaimTypeRequest(SetApplicationClaimTypeRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(6);
+        csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
+        csilEntries.add(new CborEntry(new CborText("set_by"), encApplicationClaimSetter(v.setBy())));
+        csilEntries.add(new CborEntry(new CborText("max_bytes"), new CborInt(v.maxBytes())));
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("value_type"), encClaimValueType(v.valueType())));
+        if (v.description() != null) {
+            csilEntries.add(new CborEntry(new CborText("description"), new CborText(v.description())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static SetApplicationClaimTypeRequest decSetApplicationClaimTypeRequest(CborValue csilRoot) {
+        String claimType = asText(require(csilRoot, "claim_type"));
+        String label = asText(require(csilRoot, "label"));
+        String description;
+        {
+            CborValue csilField = mapGet(csilRoot, "description");
+            description = csilField != null ? asText(csilField) : null;
+        }
+        ClaimValueType valueType = decClaimValueType(require(csilRoot, "value_type"));
+        long maxBytes = asI64(require(csilRoot, "max_bytes"));
+        ApplicationClaimSetter setBy = decApplicationClaimSetter(require(csilRoot, "set_by"));
+        return new SetApplicationClaimTypeRequest(claimType, label, description, valueType, maxBytes, setBy);
+    }
+
+    public static byte[] encodeSetApplicationClaimTypeRequest(SetApplicationClaimTypeRequest v) {
+        return encode(encSetApplicationClaimTypeRequest(v));
+    }
+
+    public static SetApplicationClaimTypeRequest decodeSetApplicationClaimTypeRequest(byte[] data) {
+        return decSetApplicationClaimTypeRequest(decode(data));
+    }
+
+    static CborValue encSetApplicationClaimTypeResponse(SetApplicationClaimTypeResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), encApplicationClaimTypePolicy(v.claimType())));
+        return new CborMap(csilEntries);
+    }
+
+    static SetApplicationClaimTypeResponse decSetApplicationClaimTypeResponse(CborValue csilRoot) {
+        ApplicationClaimTypePolicy claimType = decApplicationClaimTypePolicy(require(csilRoot, "claim_type"));
+        return new SetApplicationClaimTypeResponse(claimType);
+    }
+
+    public static byte[] encodeSetApplicationClaimTypeResponse(SetApplicationClaimTypeResponse v) {
+        return encode(encSetApplicationClaimTypeResponse(v));
+    }
+
+    public static SetApplicationClaimTypeResponse decodeSetApplicationClaimTypeResponse(byte[] data) {
+        return decSetApplicationClaimTypeResponse(decode(data));
+    }
+
+    static CborValue encRemoveApplicationClaimTypeRequest(RemoveApplicationClaimTypeRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        return new CborMap(csilEntries);
+    }
+
+    static RemoveApplicationClaimTypeRequest decRemoveApplicationClaimTypeRequest(CborValue csilRoot) {
+        String claimType = asText(require(csilRoot, "claim_type"));
+        return new RemoveApplicationClaimTypeRequest(claimType);
+    }
+
+    public static byte[] encodeRemoveApplicationClaimTypeRequest(RemoveApplicationClaimTypeRequest v) {
+        return encode(encRemoveApplicationClaimTypeRequest(v));
+    }
+
+    public static RemoveApplicationClaimTypeRequest decodeRemoveApplicationClaimTypeRequest(byte[] data) {
+        return decRemoveApplicationClaimTypeRequest(decode(data));
+    }
+
+    static CborValue encRemoveApplicationClaimTypeResponse(RemoveApplicationClaimTypeResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("removed"), new CborBool(v.removed())));
+        return new CborMap(csilEntries);
+    }
+
+    static RemoveApplicationClaimTypeResponse decRemoveApplicationClaimTypeResponse(CborValue csilRoot) {
+        boolean removed = asBool(require(csilRoot, "removed"));
+        return new RemoveApplicationClaimTypeResponse(removed);
+    }
+
+    public static byte[] encodeRemoveApplicationClaimTypeResponse(RemoveApplicationClaimTypeResponse v) {
+        return encode(encRemoveApplicationClaimTypeResponse(v));
+    }
+
+    public static RemoveApplicationClaimTypeResponse decodeRemoveApplicationClaimTypeResponse(byte[] data) {
+        return decRemoveApplicationClaimTypeResponse(decode(data));
+    }
+
+    static CborValue encListApplicationClaimsRequest(ListApplicationClaimsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        if (v.applicationId() != null) {
+            csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        }
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static ListApplicationClaimsRequest decListApplicationClaimsRequest(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String applicationId;
+        {
+            CborValue csilField = mapGet(csilRoot, "application_id");
+            applicationId = csilField != null ? asText(csilField) : null;
+        }
+        return new ListApplicationClaimsRequest(subjectUserId, applicationId);
+    }
+
+    public static byte[] encodeListApplicationClaimsRequest(ListApplicationClaimsRequest v) {
+        return encode(encListApplicationClaimsRequest(v));
+    }
+
+    public static ListApplicationClaimsRequest decodeListApplicationClaimsRequest(byte[] data) {
+        return decListApplicationClaimsRequest(decode(data));
+    }
+
+    static CborValue encListApplicationClaimsResponse(ListApplicationClaimsResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claims"), encArray(v.claims(), csilElem0 -> encApplicationClaim(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ListApplicationClaimsResponse decListApplicationClaimsResponse(CborValue csilRoot) {
+        List<ApplicationClaim> claims = decArray(require(csilRoot, "claims"), csilE0 -> decApplicationClaim(csilE0));
+        return new ListApplicationClaimsResponse(claims);
+    }
+
+    public static byte[] encodeListApplicationClaimsResponse(ListApplicationClaimsResponse v) {
+        return encode(encListApplicationClaimsResponse(v));
+    }
+
+    public static ListApplicationClaimsResponse decodeListApplicationClaimsResponse(byte[] data) {
+        return decListApplicationClaimsResponse(decode(data));
+    }
+
+    static CborValue encSetApplicationClaimRequest(SetApplicationClaimRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("claim_value"), new CborBytes(v.claimValue())));
+        csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static SetApplicationClaimRequest decSetApplicationClaimRequest(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String applicationId = asText(require(csilRoot, "application_id"));
+        String claimType = asText(require(csilRoot, "claim_type"));
+        byte[] claimValue = asBytes(require(csilRoot, "claim_value"));
+        return new SetApplicationClaimRequest(subjectUserId, applicationId, claimType, claimValue);
+    }
+
+    public static byte[] encodeSetApplicationClaimRequest(SetApplicationClaimRequest v) {
+        return encode(encSetApplicationClaimRequest(v));
+    }
+
+    public static SetApplicationClaimRequest decodeSetApplicationClaimRequest(byte[] data) {
+        return decSetApplicationClaimRequest(decode(data));
+    }
+
+    static CborValue encSetApplicationClaimResponse(SetApplicationClaimResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claim"), encApplicationClaim(v.claim())));
+        return new CborMap(csilEntries);
+    }
+
+    static SetApplicationClaimResponse decSetApplicationClaimResponse(CborValue csilRoot) {
+        ApplicationClaim claim = decApplicationClaim(require(csilRoot, "claim"));
+        return new SetApplicationClaimResponse(claim);
+    }
+
+    public static byte[] encodeSetApplicationClaimResponse(SetApplicationClaimResponse v) {
+        return encode(encSetApplicationClaimResponse(v));
+    }
+
+    public static SetApplicationClaimResponse decodeSetApplicationClaimResponse(byte[] data) {
+        return decSetApplicationClaimResponse(decode(data));
+    }
+
+    static CborValue encRemoveApplicationClaimRequest(RemoveApplicationClaimRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RemoveApplicationClaimRequest decRemoveApplicationClaimRequest(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String applicationId = asText(require(csilRoot, "application_id"));
+        String claimType = asText(require(csilRoot, "claim_type"));
+        return new RemoveApplicationClaimRequest(subjectUserId, applicationId, claimType);
+    }
+
+    public static byte[] encodeRemoveApplicationClaimRequest(RemoveApplicationClaimRequest v) {
+        return encode(encRemoveApplicationClaimRequest(v));
+    }
+
+    public static RemoveApplicationClaimRequest decodeRemoveApplicationClaimRequest(byte[] data) {
+        return decRemoveApplicationClaimRequest(decode(data));
+    }
+
+    static CborValue encRemoveApplicationClaimResponse(RemoveApplicationClaimResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("removed"), new CborBool(v.removed())));
+        return new CborMap(csilEntries);
+    }
+
+    static RemoveApplicationClaimResponse decRemoveApplicationClaimResponse(CborValue csilRoot) {
+        boolean removed = asBool(require(csilRoot, "removed"));
+        return new RemoveApplicationClaimResponse(removed);
+    }
+
+    public static byte[] encodeRemoveApplicationClaimResponse(RemoveApplicationClaimResponse v) {
+        return encode(encRemoveApplicationClaimResponse(v));
+    }
+
+    public static RemoveApplicationClaimResponse decodeRemoveApplicationClaimResponse(byte[] data) {
+        return decRemoveApplicationClaimResponse(decode(data));
+    }
+
+    static CborValue encListMyApplicationClaimsRequest(ListMyApplicationClaimsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        if (v.applicationId() != null) {
+            csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static ListMyApplicationClaimsRequest decListMyApplicationClaimsRequest(CborValue csilRoot) {
+        String applicationId;
+        {
+            CborValue csilField = mapGet(csilRoot, "application_id");
+            applicationId = csilField != null ? asText(csilField) : null;
+        }
+        return new ListMyApplicationClaimsRequest(applicationId);
+    }
+
+    public static byte[] encodeListMyApplicationClaimsRequest(ListMyApplicationClaimsRequest v) {
+        return encode(encListMyApplicationClaimsRequest(v));
+    }
+
+    public static ListMyApplicationClaimsRequest decodeListMyApplicationClaimsRequest(byte[] data) {
+        return decListMyApplicationClaimsRequest(decode(data));
+    }
+
+    static CborValue encSetMyApplicationClaimRequest(SetMyApplicationClaimRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("claim_value"), new CborBytes(v.claimValue())));
+        csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        return new CborMap(csilEntries);
+    }
+
+    static SetMyApplicationClaimRequest decSetMyApplicationClaimRequest(CborValue csilRoot) {
+        String applicationId = asText(require(csilRoot, "application_id"));
+        String claimType = asText(require(csilRoot, "claim_type"));
+        byte[] claimValue = asBytes(require(csilRoot, "claim_value"));
+        return new SetMyApplicationClaimRequest(applicationId, claimType, claimValue);
+    }
+
+    public static byte[] encodeSetMyApplicationClaimRequest(SetMyApplicationClaimRequest v) {
+        return encode(encSetMyApplicationClaimRequest(v));
+    }
+
+    public static SetMyApplicationClaimRequest decodeSetMyApplicationClaimRequest(byte[] data) {
+        return decSetMyApplicationClaimRequest(decode(data));
+    }
+
+    static CborValue encRemoveMyApplicationClaimRequest(RemoveMyApplicationClaimRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("claim_type"), new CborText(v.claimType())));
+        csilEntries.add(new CborEntry(new CborText("application_id"), new CborText(v.applicationId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RemoveMyApplicationClaimRequest decRemoveMyApplicationClaimRequest(CborValue csilRoot) {
+        String applicationId = asText(require(csilRoot, "application_id"));
+        String claimType = asText(require(csilRoot, "claim_type"));
+        return new RemoveMyApplicationClaimRequest(applicationId, claimType);
+    }
+
+    public static byte[] encodeRemoveMyApplicationClaimRequest(RemoveMyApplicationClaimRequest v) {
+        return encode(encRemoveMyApplicationClaimRequest(v));
+    }
+
+    public static RemoveMyApplicationClaimRequest decodeRemoveMyApplicationClaimRequest(byte[] data) {
+        return decRemoveMyApplicationClaimRequest(decode(data));
+    }
+
+    static CborValue encApplicationClaimsRequest(ApplicationClaimsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("nonce"), new CborBytes(v.nonce())));
+        csilEntries.add(new CborEntry(new CborText("application"), encApplicationRef(v.application())));
+        csilEntries.add(new CborEntry(new CborText("instance_id"), new CborText(v.instanceId())));
+        csilEntries.add(new CborEntry(new CborText("requested_at"), encTimestamp(v.requestedAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationClaimsRequest decApplicationClaimsRequest(CborValue csilRoot) {
+        ApplicationRef application = decApplicationRef(require(csilRoot, "application"));
+        String instanceId = asText(require(csilRoot, "instance_id"));
+        Instant requestedAt = asTimestamp(require(csilRoot, "requested_at"));
+        byte[] nonce = asBytes(require(csilRoot, "nonce"));
+        return new ApplicationClaimsRequest(application, instanceId, requestedAt, nonce);
+    }
+
+    public static byte[] encodeApplicationClaimsRequest(ApplicationClaimsRequest v) {
+        return encode(encApplicationClaimsRequest(v));
+    }
+
+    public static ApplicationClaimsRequest decodeApplicationClaimsRequest(byte[] data) {
+        return decApplicationClaimsRequest(decode(data));
+    }
+
+    static CborValue encSignedApplicationClaimsRequest(SignedApplicationClaimsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("request"), new CborBytes(v.request())));
+        csilEntries.add(new CborEntry(new CborText("signature"), encApplicationKeySignature(v.signature())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedApplicationClaimsRequest decSignedApplicationClaimsRequest(CborValue csilRoot) {
+        byte[] request = asBytes(require(csilRoot, "request"));
+        ApplicationKeySignature signature = decApplicationKeySignature(require(csilRoot, "signature"));
+        return new SignedApplicationClaimsRequest(request, signature);
+    }
+
+    public static byte[] encodeSignedApplicationClaimsRequest(SignedApplicationClaimsRequest v) {
+        return encode(encSignedApplicationClaimsRequest(v));
+    }
+
+    public static SignedApplicationClaimsRequest decodeSignedApplicationClaimsRequest(byte[] data) {
+        return decSignedApplicationClaimsRequest(decode(data));
+    }
+
+    static CborValue encApplicationClaimsResponse(ApplicationClaimsResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("claims"), encArray(v.claims(), csilElem0 -> encApplicationClaim(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationClaimsResponse decApplicationClaimsResponse(CborValue csilRoot) {
+        List<ApplicationClaim> claims = decArray(require(csilRoot, "claims"), csilE0 -> decApplicationClaim(csilE0));
+        return new ApplicationClaimsResponse(claims);
+    }
+
+    public static byte[] encodeApplicationClaimsResponse(ApplicationClaimsResponse v) {
+        return encode(encApplicationClaimsResponse(v));
+    }
+
+    public static ApplicationClaimsResponse decodeApplicationClaimsResponse(byte[] data) {
+        return decApplicationClaimsResponse(decode(data));
+    }
+
+    static CborValue encRpVerifyApplicationClaimsRequest(RpVerifyApplicationClaimsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("claims"), encArray(v.claims(), csilElem0 -> encApplicationClaim(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("application"), encApplicationRef(v.application())));
+        return new CborMap(csilEntries);
+    }
+
+    static RpVerifyApplicationClaimsRequest decRpVerifyApplicationClaimsRequest(CborValue csilRoot) {
+        ApplicationRef application = decApplicationRef(require(csilRoot, "application"));
+        List<ApplicationClaim> claims = decArray(require(csilRoot, "claims"), csilE0 -> decApplicationClaim(csilE0));
+        return new RpVerifyApplicationClaimsRequest(application, claims);
+    }
+
+    public static byte[] encodeRpVerifyApplicationClaimsRequest(RpVerifyApplicationClaimsRequest v) {
+        return encode(encRpVerifyApplicationClaimsRequest(v));
+    }
+
+    public static RpVerifyApplicationClaimsRequest decodeRpVerifyApplicationClaimsRequest(byte[] data) {
+        return decRpVerifyApplicationClaimsRequest(decode(data));
+    }
+
+    static CborValue encApplicationSessionChallenge(ApplicationSessionChallenge v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("audience"), encApplicationRef(v.audience())));
+        csilEntries.add(new CborEntry(new CborText("challenge"), new CborBytes(v.challenge())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        if (v.requestedClaims() != null) {
+            csilEntries.add(new CborEntry(new CborText("requested_claims"), encApplicationClaimRequest(v.requestedClaims())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationSessionChallenge decApplicationSessionChallenge(CborValue csilRoot) {
+        ApplicationRef audience = decApplicationRef(require(csilRoot, "audience"));
+        byte[] challenge = asBytes(require(csilRoot, "challenge"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        ApplicationClaimRequest requestedClaims;
+        {
+            CborValue csilField = mapGet(csilRoot, "requested_claims");
+            requestedClaims = csilField != null ? decApplicationClaimRequest(csilField) : null;
+        }
+        return new ApplicationSessionChallenge(audience, challenge, expiresAt, requestedClaims);
+    }
+
+    public static byte[] encodeApplicationSessionChallenge(ApplicationSessionChallenge v) {
+        return encode(encApplicationSessionChallenge(v));
+    }
+
+    public static ApplicationSessionChallenge decodeApplicationSessionChallenge(byte[] data) {
+        return decApplicationSessionChallenge(decode(data));
+    }
+
+    static CborValue encApplicationSessionOpen(ApplicationSessionOpen v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("caller"), encApplicationRef(v.caller())));
+        csilEntries.add(new CborEntry(new CborText("audience"), encApplicationRef(v.audience())));
+        csilEntries.add(new CborEntry(new CborText("challenge"), new CborBytes(v.challenge())));
+        csilEntries.add(new CborEntry(new CborText("opened_at"), encTimestamp(v.openedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("session_id"), new CborBytes(v.sessionId())));
+        csilEntries.add(new CborEntry(new CborText("instance_id"), new CborText(v.instanceId())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationSessionOpen decApplicationSessionOpen(CborValue csilRoot) {
+        ApplicationRef caller = decApplicationRef(require(csilRoot, "caller"));
+        String instanceId = asText(require(csilRoot, "instance_id"));
+        ApplicationRef audience = decApplicationRef(require(csilRoot, "audience"));
+        byte[] challenge = asBytes(require(csilRoot, "challenge"));
+        byte[] sessionId = asBytes(require(csilRoot, "session_id"));
+        Instant openedAt = asTimestamp(require(csilRoot, "opened_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new ApplicationSessionOpen(caller, instanceId, audience, challenge, sessionId, openedAt, expiresAt);
+    }
+
+    public static byte[] encodeApplicationSessionOpen(ApplicationSessionOpen v) {
+        return encode(encApplicationSessionOpen(v));
+    }
+
+    public static ApplicationSessionOpen decodeApplicationSessionOpen(byte[] data) {
+        return decApplicationSessionOpen(decode(data));
+    }
+
+    static CborValue encSignedApplicationSessionOpen(SignedApplicationSessionOpen v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("open"), new CborBytes(v.open())));
+        csilEntries.add(new CborEntry(new CborText("claims"), encArray(v.claims(), csilElem0 -> encApplicationClaim(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("signature"), encApplicationKeySignature(v.signature())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedApplicationSessionOpen decSignedApplicationSessionOpen(CborValue csilRoot) {
+        byte[] open = asBytes(require(csilRoot, "open"));
+        ApplicationKeySignature signature = decApplicationKeySignature(require(csilRoot, "signature"));
+        List<ApplicationClaim> claims = decArray(require(csilRoot, "claims"), csilE0 -> decApplicationClaim(csilE0));
+        return new SignedApplicationSessionOpen(open, signature, claims);
+    }
+
+    public static byte[] encodeSignedApplicationSessionOpen(SignedApplicationSessionOpen v) {
+        return encode(encSignedApplicationSessionOpen(v));
+    }
+
+    public static SignedApplicationSessionOpen decodeSignedApplicationSessionOpen(byte[] data) {
+        return decSignedApplicationSessionOpen(decode(data));
+    }
+
+    static CborValue encApplicationSessionAccepted(ApplicationSessionAccepted v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationSessionAccepted decApplicationSessionAccepted(CborValue csilRoot) {
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new ApplicationSessionAccepted(expiresAt);
+    }
+
+    public static byte[] encodeApplicationSessionAccepted(ApplicationSessionAccepted v) {
+        return encode(encApplicationSessionAccepted(v));
+    }
+
+    public static ApplicationSessionAccepted decodeApplicationSessionAccepted(byte[] data) {
+        return decApplicationSessionAccepted(decode(data));
+    }
+
+    static CborValue encApplicationCall(ApplicationCall v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("counter"), new CborInt(v.counter())));
+        csilEntries.add(new CborEntry(new CborText("called_at"), encTimestamp(v.calledAt())));
+        csilEntries.add(new CborEntry(new CborText("session_id"), new CborBytes(v.sessionId())));
+        csilEntries.add(new CborEntry(new CborText("request_digest"), new CborBytes(v.requestDigest())));
+        return new CborMap(csilEntries);
+    }
+
+    static ApplicationCall decApplicationCall(CborValue csilRoot) {
+        byte[] sessionId = asBytes(require(csilRoot, "session_id"));
+        long counter = asI64(require(csilRoot, "counter"));
+        byte[] requestDigest = asBytes(require(csilRoot, "request_digest"));
+        Instant calledAt = asTimestamp(require(csilRoot, "called_at"));
+        return new ApplicationCall(sessionId, counter, requestDigest, calledAt);
+    }
+
+    public static byte[] encodeApplicationCall(ApplicationCall v) {
+        return encode(encApplicationCall(v));
+    }
+
+    public static ApplicationCall decodeApplicationCall(byte[] data) {
+        return decApplicationCall(decode(data));
+    }
+
+    static CborValue encSignedApplicationCall(SignedApplicationCall v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("call"), new CborBytes(v.call())));
+        csilEntries.add(new CborEntry(new CborText("signature"), encApplicationKeySignature(v.signature())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedApplicationCall decSignedApplicationCall(CborValue csilRoot) {
+        byte[] call = asBytes(require(csilRoot, "call"));
+        ApplicationKeySignature signature = decApplicationKeySignature(require(csilRoot, "signature"));
+        return new SignedApplicationCall(call, signature);
+    }
+
+    public static byte[] encodeSignedApplicationCall(SignedApplicationCall v) {
+        return encode(encSignedApplicationCall(v));
+    }
+
+    public static SignedApplicationCall decodeSignedApplicationCall(byte[] data) {
+        return decSignedApplicationCall(decode(data));
+    }
+
+    static CborValue encCreateDeviceEnrollmentTokenRequest(CreateDeviceEnrollmentTokenRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        if (v.label() != null) {
+            csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static CreateDeviceEnrollmentTokenRequest decCreateDeviceEnrollmentTokenRequest(CborValue csilRoot) {
+        String label;
+        {
+            CborValue csilField = mapGet(csilRoot, "label");
+            label = csilField != null ? asText(csilField) : null;
+        }
+        return new CreateDeviceEnrollmentTokenRequest(label);
+    }
+
+    public static byte[] encodeCreateDeviceEnrollmentTokenRequest(CreateDeviceEnrollmentTokenRequest v) {
+        return encode(encCreateDeviceEnrollmentTokenRequest(v));
+    }
+
+    public static CreateDeviceEnrollmentTokenRequest decodeCreateDeviceEnrollmentTokenRequest(byte[] data) {
+        return decCreateDeviceEnrollmentTokenRequest(decode(data));
+    }
+
+    static CborValue encCreateDeviceEnrollmentTokenResponse(CreateDeviceEnrollmentTokenResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("token"), new CborText(v.token())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static CreateDeviceEnrollmentTokenResponse decCreateDeviceEnrollmentTokenResponse(CborValue csilRoot) {
+        String token = asText(require(csilRoot, "token"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new CreateDeviceEnrollmentTokenResponse(token, expiresAt);
+    }
+
+    public static byte[] encodeCreateDeviceEnrollmentTokenResponse(CreateDeviceEnrollmentTokenResponse v) {
+        return encode(encCreateDeviceEnrollmentTokenResponse(v));
+    }
+
+    public static CreateDeviceEnrollmentTokenResponse decodeCreateDeviceEnrollmentTokenResponse(byte[] data) {
+        return decCreateDeviceEnrollmentTokenResponse(decode(data));
+    }
+
+    static CborValue encDeviceEnrollmentRequest(DeviceEnrollmentRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(6);
+        csilEntries.add(new CborEntry(new CborText("algorithm"), encKeyAlgorithm(v.algorithm())));
+        csilEntries.add(new CborEntry(new CborText("protection"), encDeviceKeyProtection(v.protection())));
+        csilEntries.add(new CborEntry(new CborText("public_key"), new CborBytes(v.publicKey())));
+        csilEntries.add(new CborEntry(new CborText("requested_at"), encTimestamp(v.requestedAt())));
+        csilEntries.add(new CborEntry(new CborText("token_digest"), new CborBytes(v.tokenDigest())));
+        csilEntries.add(new CborEntry(new CborText("subject_domain"), new CborText(v.subjectDomain())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceEnrollmentRequest decDeviceEnrollmentRequest(CborValue csilRoot) {
+        String subjectDomain = asText(require(csilRoot, "subject_domain"));
+        KeyAlgorithm algorithm = decKeyAlgorithm(require(csilRoot, "algorithm"));
+        byte[] publicKey = asBytes(require(csilRoot, "public_key"));
+        DeviceKeyProtection protection = decDeviceKeyProtection(require(csilRoot, "protection"));
+        byte[] tokenDigest = asBytes(require(csilRoot, "token_digest"));
+        Instant requestedAt = asTimestamp(require(csilRoot, "requested_at"));
+        return new DeviceEnrollmentRequest(subjectDomain, algorithm, publicKey, protection, tokenDigest, requestedAt);
+    }
+
+    public static byte[] encodeDeviceEnrollmentRequest(DeviceEnrollmentRequest v) {
+        return encode(encDeviceEnrollmentRequest(v));
+    }
+
+    public static DeviceEnrollmentRequest decodeDeviceEnrollmentRequest(byte[] data) {
+        return decDeviceEnrollmentRequest(decode(data));
+    }
+
+    static CborValue encSignedDeviceEnrollmentRequest(SignedDeviceEnrollmentRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("request"), new CborBytes(v.request())));
+        csilEntries.add(new CborEntry(new CborText("signature"), new CborBytes(v.signature())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedDeviceEnrollmentRequest decSignedDeviceEnrollmentRequest(CborValue csilRoot) {
+        byte[] request = asBytes(require(csilRoot, "request"));
+        byte[] signature = asBytes(require(csilRoot, "signature"));
+        return new SignedDeviceEnrollmentRequest(request, signature);
+    }
+
+    public static byte[] encodeSignedDeviceEnrollmentRequest(SignedDeviceEnrollmentRequest v) {
+        return encode(encSignedDeviceEnrollmentRequest(v));
+    }
+
+    public static SignedDeviceEnrollmentRequest decodeSignedDeviceEnrollmentRequest(byte[] data) {
+        return decSignedDeviceEnrollmentRequest(decode(data));
+    }
+
+    static CborValue encEnrollDeviceRequest(EnrollDeviceRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("token"), new CborText(v.token())));
+        csilEntries.add(new CborEntry(new CborText("signed_request"), encSignedDeviceEnrollmentRequest(v.signedRequest())));
+        return new CborMap(csilEntries);
+    }
+
+    static EnrollDeviceRequest decEnrollDeviceRequest(CborValue csilRoot) {
+        SignedDeviceEnrollmentRequest signedRequest = decSignedDeviceEnrollmentRequest(require(csilRoot, "signed_request"));
+        String token = asText(require(csilRoot, "token"));
+        return new EnrollDeviceRequest(signedRequest, token);
+    }
+
+    public static byte[] encodeEnrollDeviceRequest(EnrollDeviceRequest v) {
+        return encode(encEnrollDeviceRequest(v));
+    }
+
+    public static EnrollDeviceRequest decodeEnrollDeviceRequest(byte[] data) {
+        return decEnrollDeviceRequest(decode(data));
+    }
+
+    static CborValue encDeviceEnrollment(DeviceEnrollment v) {
+        List<CborEntry> csilEntries = new ArrayList<>(8);
+        csilEntries.add(new CborEntry(new CborText("algorithm"), encKeyAlgorithm(v.algorithm())));
+        csilEntries.add(new CborEntry(new CborText("protection"), encDeviceKeyProtection(v.protection())));
+        csilEntries.add(new CborEntry(new CborText("public_key"), new CborBytes(v.publicKey())));
+        csilEntries.add(new CborEntry(new CborText("enrolled_at"), encTimestamp(v.enrolledAt())));
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        csilEntries.add(new CborEntry(new CborText("subject_domain"), new CborText(v.subjectDomain())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        csilEntries.add(new CborEntry(new CborText("evidence_verified"), new CborBool(v.evidenceVerified())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceEnrollment decDeviceEnrollment(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String subjectDomain = asText(require(csilRoot, "subject_domain"));
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        KeyAlgorithm algorithm = decKeyAlgorithm(require(csilRoot, "algorithm"));
+        byte[] publicKey = asBytes(require(csilRoot, "public_key"));
+        DeviceKeyProtection protection = decDeviceKeyProtection(require(csilRoot, "protection"));
+        boolean evidenceVerified = asBool(require(csilRoot, "evidence_verified"));
+        Instant enrolledAt = asTimestamp(require(csilRoot, "enrolled_at"));
+        return new DeviceEnrollment(subjectUserId, subjectDomain, deviceKeyId, algorithm, publicKey, protection, evidenceVerified, enrolledAt);
+    }
+
+    public static byte[] encodeDeviceEnrollment(DeviceEnrollment v) {
+        return encode(encDeviceEnrollment(v));
+    }
+
+    public static DeviceEnrollment decodeDeviceEnrollment(byte[] data) {
+        return decDeviceEnrollment(decode(data));
+    }
+
+    static CborValue encSignedDeviceEnrollment(SignedDeviceEnrollment v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("enrollment"), new CborBytes(v.enrollment())));
+        csilEntries.add(new CborEntry(new CborText("signatures"), encArray(v.signatures(), csilElem0 -> encClaimSignature(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedDeviceEnrollment decSignedDeviceEnrollment(CborValue csilRoot) {
+        byte[] enrollment = asBytes(require(csilRoot, "enrollment"));
+        List<ClaimSignature> signatures = decArray(require(csilRoot, "signatures"), csilE0 -> decClaimSignature(csilE0));
+        return new SignedDeviceEnrollment(enrollment, signatures);
+    }
+
+    public static byte[] encodeSignedDeviceEnrollment(SignedDeviceEnrollment v) {
+        return encode(encSignedDeviceEnrollment(v));
+    }
+
+    public static SignedDeviceEnrollment decodeSignedDeviceEnrollment(byte[] data) {
+        return decSignedDeviceEnrollment(decode(data));
+    }
+
+    static CborValue encEnrollDeviceResponse(EnrollDeviceResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("enrollment"), encSignedDeviceEnrollment(v.enrollment())));
+        return new CborMap(csilEntries);
+    }
+
+    static EnrollDeviceResponse decEnrollDeviceResponse(CborValue csilRoot) {
+        SignedDeviceEnrollment enrollment = decSignedDeviceEnrollment(require(csilRoot, "enrollment"));
+        return new EnrollDeviceResponse(enrollment);
+    }
+
+    public static byte[] encodeEnrollDeviceResponse(EnrollDeviceResponse v) {
+        return encode(encEnrollDeviceResponse(v));
+    }
+
+    public static EnrollDeviceResponse decodeEnrollDeviceResponse(byte[] data) {
+        return decEnrollDeviceResponse(decode(data));
+    }
+
+    static CborValue encDeviceProof(DeviceProof v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("audience"), new CborText(v.audience())));
+        csilEntries.add(new CborEntry(new CborText("challenge"), new CborBytes(v.challenge())));
+        csilEntries.add(new CborEntry(new CborText("issued_at"), encTimestamp(v.issuedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        csilEntries.add(new CborEntry(new CborText("subject_domain"), new CborText(v.subjectDomain())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceProof decDeviceProof(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String subjectDomain = asText(require(csilRoot, "subject_domain"));
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        String audience = asText(require(csilRoot, "audience"));
+        byte[] challenge = asBytes(require(csilRoot, "challenge"));
+        Instant issuedAt = asTimestamp(require(csilRoot, "issued_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new DeviceProof(subjectUserId, subjectDomain, deviceKeyId, audience, challenge, issuedAt, expiresAt);
+    }
+
+    public static byte[] encodeDeviceProof(DeviceProof v) {
+        return encode(encDeviceProof(v));
+    }
+
+    public static DeviceProof decodeDeviceProof(byte[] data) {
+        return decDeviceProof(decode(data));
+    }
+
+    static CborValue encSignedDeviceProof(SignedDeviceProof v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("proof"), new CborBytes(v.proof())));
+        csilEntries.add(new CborEntry(new CborText("signature"), new CborBytes(v.signature())));
+        csilEntries.add(new CborEntry(new CborText("enrollment"), encSignedDeviceEnrollment(v.enrollment())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedDeviceProof decSignedDeviceProof(CborValue csilRoot) {
+        byte[] proof = asBytes(require(csilRoot, "proof"));
+        byte[] signature = asBytes(require(csilRoot, "signature"));
+        SignedDeviceEnrollment enrollment = decSignedDeviceEnrollment(require(csilRoot, "enrollment"));
+        return new SignedDeviceProof(proof, signature, enrollment);
+    }
+
+    public static byte[] encodeSignedDeviceProof(SignedDeviceProof v) {
+        return encode(encSignedDeviceProof(v));
+    }
+
+    public static SignedDeviceProof decodeSignedDeviceProof(byte[] data) {
+        return decSignedDeviceProof(decode(data));
+    }
+
+    static CborValue encDeviceCreateEnrollmentTokenRequest(DeviceCreateEnrollmentTokenRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        if (v.label() != null) {
+            csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
+        }
+        csilEntries.add(new CborEntry(new CborText("proof"), encSignedDeviceProof(v.proof())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceCreateEnrollmentTokenRequest decDeviceCreateEnrollmentTokenRequest(CborValue csilRoot) {
+        SignedDeviceProof proof = decSignedDeviceProof(require(csilRoot, "proof"));
+        String label;
+        {
+            CborValue csilField = mapGet(csilRoot, "label");
+            label = csilField != null ? asText(csilField) : null;
+        }
+        return new DeviceCreateEnrollmentTokenRequest(proof, label);
+    }
+
+    public static byte[] encodeDeviceCreateEnrollmentTokenRequest(DeviceCreateEnrollmentTokenRequest v) {
+        return encode(encDeviceCreateEnrollmentTokenRequest(v));
+    }
+
+    public static DeviceCreateEnrollmentTokenRequest decodeDeviceCreateEnrollmentTokenRequest(byte[] data) {
+        return decDeviceCreateEnrollmentTokenRequest(decode(data));
+    }
+
+    static CborValue encDeviceAuthorizeRequest(DeviceAuthorizeRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("proof"), encSignedDeviceProof(v.proof())));
+        csilEntries.add(new CborEntry(new CborText("signed_request"), new CborText(v.signedRequest())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceAuthorizeRequest decDeviceAuthorizeRequest(CborValue csilRoot) {
+        String signedRequest = asText(require(csilRoot, "signed_request"));
+        SignedDeviceProof proof = decSignedDeviceProof(require(csilRoot, "proof"));
+        return new DeviceAuthorizeRequest(signedRequest, proof);
+    }
+
+    public static byte[] encodeDeviceAuthorizeRequest(DeviceAuthorizeRequest v) {
+        return encode(encDeviceAuthorizeRequest(v));
+    }
+
+    public static DeviceAuthorizeRequest decodeDeviceAuthorizeRequest(byte[] data) {
+        return decDeviceAuthorizeRequest(decode(data));
+    }
+
+    static CborValue encDeviceAuthorizeResponse(DeviceAuthorizeResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("redirect_url"), new CborText(v.redirectUrl())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceAuthorizeResponse decDeviceAuthorizeResponse(CborValue csilRoot) {
+        String redirectUrl = asText(require(csilRoot, "redirect_url"));
+        return new DeviceAuthorizeResponse(redirectUrl);
+    }
+
+    public static byte[] encodeDeviceAuthorizeResponse(DeviceAuthorizeResponse v) {
+        return encode(encDeviceAuthorizeResponse(v));
+    }
+
+    public static DeviceAuthorizeResponse decodeDeviceAuthorizeResponse(byte[] data) {
+        return decDeviceAuthorizeResponse(decode(data));
+    }
+
+    static CborValue encDeviceUnenrollRequest(DeviceUnenrollRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("proof"), encSignedDeviceProof(v.proof())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceUnenrollRequest decDeviceUnenrollRequest(CborValue csilRoot) {
+        SignedDeviceProof proof = decSignedDeviceProof(require(csilRoot, "proof"));
+        return new DeviceUnenrollRequest(proof);
+    }
+
+    public static byte[] encodeDeviceUnenrollRequest(DeviceUnenrollRequest v) {
+        return encode(encDeviceUnenrollRequest(v));
+    }
+
+    public static DeviceUnenrollRequest decodeDeviceUnenrollRequest(byte[] data) {
+        return decDeviceUnenrollRequest(decode(data));
+    }
+
+    static CborValue encDeviceUnenrollResponse(DeviceUnenrollResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceUnenrollResponse decDeviceUnenrollResponse(CborValue csilRoot) {
+        Instant revokedAt = asTimestamp(require(csilRoot, "revoked_at"));
+        return new DeviceUnenrollResponse(revokedAt);
+    }
+
+    public static byte[] encodeDeviceUnenrollResponse(DeviceUnenrollResponse v) {
+        return encode(encDeviceUnenrollResponse(v));
+    }
+
+    public static DeviceUnenrollResponse decodeDeviceUnenrollResponse(byte[] data) {
+        return decDeviceUnenrollResponse(decode(data));
+    }
+
+    static CborValue encGetDeviceEnrollmentStatusRequest(GetDeviceEnrollmentStatusRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static GetDeviceEnrollmentStatusRequest decGetDeviceEnrollmentStatusRequest(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        return new GetDeviceEnrollmentStatusRequest(subjectUserId, deviceKeyId);
+    }
+
+    public static byte[] encodeGetDeviceEnrollmentStatusRequest(GetDeviceEnrollmentStatusRequest v) {
+        return encode(encGetDeviceEnrollmentStatusRequest(v));
+    }
+
+    public static GetDeviceEnrollmentStatusRequest decodeGetDeviceEnrollmentStatusRequest(byte[] data) {
+        return decGetDeviceEnrollmentStatusRequest(decode(data));
+    }
+
+    static CborValue encDeviceEnrollmentStatus(DeviceEnrollmentStatus v) {
+        List<CborEntry> csilEntries = new ArrayList<>(6);
+        csilEntries.add(new CborEntry(new CborText("state"), encDeviceEnrollmentState(v.state())));
+        csilEntries.add(new CborEntry(new CborText("checked_at"), encTimestamp(v.checkedAt())));
+        if (v.revokedAt() != null) {
+            csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        }
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        csilEntries.add(new CborEntry(new CborText("subject_domain"), new CborText(v.subjectDomain())));
+        csilEntries.add(new CborEntry(new CborText("subject_user_id"), new CborText(v.subjectUserId())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceEnrollmentStatus decDeviceEnrollmentStatus(CborValue csilRoot) {
+        String subjectUserId = asText(require(csilRoot, "subject_user_id"));
+        String subjectDomain = asText(require(csilRoot, "subject_domain"));
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        DeviceEnrollmentState state = decDeviceEnrollmentState(require(csilRoot, "state"));
+        Instant revokedAt;
+        {
+            CborValue csilField = mapGet(csilRoot, "revoked_at");
+            revokedAt = csilField != null ? asTimestamp(csilField) : null;
+        }
+        Instant checkedAt = asTimestamp(require(csilRoot, "checked_at"));
+        return new DeviceEnrollmentStatus(subjectUserId, subjectDomain, deviceKeyId, state, revokedAt, checkedAt);
+    }
+
+    public static byte[] encodeDeviceEnrollmentStatus(DeviceEnrollmentStatus v) {
+        return encode(encDeviceEnrollmentStatus(v));
+    }
+
+    public static DeviceEnrollmentStatus decodeDeviceEnrollmentStatus(byte[] data) {
+        return decDeviceEnrollmentStatus(decode(data));
+    }
+
+    static CborValue encSignedDeviceEnrollmentStatus(SignedDeviceEnrollmentStatus v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("status"), new CborBytes(v.status())));
+        csilEntries.add(new CborEntry(new CborText("signatures"), encArray(v.signatures(), csilElem0 -> encClaimSignature(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedDeviceEnrollmentStatus decSignedDeviceEnrollmentStatus(CborValue csilRoot) {
+        byte[] status = asBytes(require(csilRoot, "status"));
+        List<ClaimSignature> signatures = decArray(require(csilRoot, "signatures"), csilE0 -> decClaimSignature(csilE0));
+        return new SignedDeviceEnrollmentStatus(status, signatures);
+    }
+
+    public static byte[] encodeSignedDeviceEnrollmentStatus(SignedDeviceEnrollmentStatus v) {
+        return encode(encSignedDeviceEnrollmentStatus(v));
+    }
+
+    public static SignedDeviceEnrollmentStatus decodeSignedDeviceEnrollmentStatus(byte[] data) {
+        return decSignedDeviceEnrollmentStatus(decode(data));
+    }
+
+    static CborValue encDeviceSummary(DeviceSummary v) {
+        List<CborEntry> csilEntries = new ArrayList<>(8);
+        if (v.label() != null) {
+            csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
+        }
+        csilEntries.add(new CborEntry(new CborText("algorithm"), encKeyAlgorithm(v.algorithm())));
+        csilEntries.add(new CborEntry(new CborText("protection"), encDeviceKeyProtection(v.protection())));
+        if (v.revokedAt() != null) {
+            csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        }
+        csilEntries.add(new CborEntry(new CborText("enrolled_at"), encTimestamp(v.enrolledAt())));
+        if (v.lastUsedAt() != null) {
+            csilEntries.add(new CborEntry(new CborText("last_used_at"), encTimestamp(v.lastUsedAt())));
+        }
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        csilEntries.add(new CborEntry(new CborText("evidence_verified"), new CborBool(v.evidenceVerified())));
+        return new CborMap(csilEntries);
+    }
+
+    static DeviceSummary decDeviceSummary(CborValue csilRoot) {
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        String label;
+        {
+            CborValue csilField = mapGet(csilRoot, "label");
+            label = csilField != null ? asText(csilField) : null;
+        }
+        KeyAlgorithm algorithm = decKeyAlgorithm(require(csilRoot, "algorithm"));
+        DeviceKeyProtection protection = decDeviceKeyProtection(require(csilRoot, "protection"));
+        boolean evidenceVerified = asBool(require(csilRoot, "evidence_verified"));
+        Instant enrolledAt = asTimestamp(require(csilRoot, "enrolled_at"));
+        Instant lastUsedAt;
+        {
+            CborValue csilField = mapGet(csilRoot, "last_used_at");
+            lastUsedAt = csilField != null ? asTimestamp(csilField) : null;
+        }
+        Instant revokedAt;
+        {
+            CborValue csilField = mapGet(csilRoot, "revoked_at");
+            revokedAt = csilField != null ? asTimestamp(csilField) : null;
+        }
+        return new DeviceSummary(deviceKeyId, label, algorithm, protection, evidenceVerified, enrolledAt, lastUsedAt, revokedAt);
+    }
+
+    public static byte[] encodeDeviceSummary(DeviceSummary v) {
+        return encode(encDeviceSummary(v));
+    }
+
+    public static DeviceSummary decodeDeviceSummary(byte[] data) {
+        return decDeviceSummary(decode(data));
+    }
+
+    static CborValue encListDevicesResponse(ListDevicesResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("devices"), encArray(v.devices(), csilElem0 -> encDeviceSummary(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ListDevicesResponse decListDevicesResponse(CborValue csilRoot) {
+        List<DeviceSummary> devices = decArray(require(csilRoot, "devices"), csilE0 -> decDeviceSummary(csilE0));
+        return new ListDevicesResponse(devices);
+    }
+
+    public static byte[] encodeListDevicesResponse(ListDevicesResponse v) {
+        return encode(encListDevicesResponse(v));
+    }
+
+    public static ListDevicesResponse decodeListDevicesResponse(byte[] data) {
+        return decListDevicesResponse(decode(data));
+    }
+
+    static CborValue encRevokeDeviceRequest(RevokeDeviceRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeDeviceRequest decRevokeDeviceRequest(CborValue csilRoot) {
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        return new RevokeDeviceRequest(deviceKeyId);
+    }
+
+    public static byte[] encodeRevokeDeviceRequest(RevokeDeviceRequest v) {
+        return encode(encRevokeDeviceRequest(v));
+    }
+
+    public static RevokeDeviceRequest decodeRevokeDeviceRequest(byte[] data) {
+        return decRevokeDeviceRequest(decode(data));
+    }
+
+    static CborValue encRevokeDeviceResponse(RevokeDeviceResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeDeviceResponse decRevokeDeviceResponse(CborValue csilRoot) {
+        Instant revokedAt = asTimestamp(require(csilRoot, "revoked_at"));
+        return new RevokeDeviceResponse(revokedAt);
+    }
+
+    public static byte[] encodeRevokeDeviceResponse(RevokeDeviceResponse v) {
+        return encode(encRevokeDeviceResponse(v));
+    }
+
+    public static RevokeDeviceResponse decodeRevokeDeviceResponse(byte[] data) {
+        return decRevokeDeviceResponse(decode(data));
+    }
+
+    static CborValue encListUserDevicesRequest(ListUserDevicesRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
+        return new CborMap(csilEntries);
+    }
+
+    static ListUserDevicesRequest decListUserDevicesRequest(CborValue csilRoot) {
+        String userId = asText(require(csilRoot, "user_id"));
+        return new ListUserDevicesRequest(userId);
+    }
+
+    public static byte[] encodeListUserDevicesRequest(ListUserDevicesRequest v) {
+        return encode(encListUserDevicesRequest(v));
+    }
+
+    public static ListUserDevicesRequest decodeListUserDevicesRequest(byte[] data) {
+        return decListUserDevicesRequest(decode(data));
+    }
+
+    static CborValue encRevokeUserDeviceRequest(RevokeUserDeviceRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
+        csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeUserDeviceRequest decRevokeUserDeviceRequest(CborValue csilRoot) {
+        String userId = asText(require(csilRoot, "user_id"));
+        String deviceKeyId = asText(require(csilRoot, "device_key_id"));
+        return new RevokeUserDeviceRequest(userId, deviceKeyId);
+    }
+
+    public static byte[] encodeRevokeUserDeviceRequest(RevokeUserDeviceRequest v) {
+        return encode(encRevokeUserDeviceRequest(v));
+    }
+
+    public static RevokeUserDeviceRequest decodeRevokeUserDeviceRequest(byte[] data) {
+        return decRevokeUserDeviceRequest(decode(data));
+    }
+
     static CborValue encPreviewReleasePolicyRequest(PreviewReleasePolicyRequest v) {
         List<CborEntry> csilEntries = new ArrayList<>(8);
         csilEntries.add(new CborEntry(new CborText("audience"), new CborText(v.audience())));
@@ -9583,6 +10786,33 @@ public final class CsilCbor {
 
     static IssuedClaimOutcome decIssuedClaimOutcome(CborValue root) {
         try { return IssuedClaimOutcome.fromNumber(asI64(root)); }
+        catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
+    }
+
+    static CborValue encApplicationClaimSetter(ApplicationClaimSetter v) {
+        return new CborInt(v.toNumber());
+    }
+
+    static ApplicationClaimSetter decApplicationClaimSetter(CborValue root) {
+        try { return ApplicationClaimSetter.fromNumber(asI64(root)); }
+        catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
+    }
+
+    static CborValue encDeviceKeyProtection(DeviceKeyProtection v) {
+        return new CborInt(v.toNumber());
+    }
+
+    static DeviceKeyProtection decDeviceKeyProtection(CborValue root) {
+        try { return DeviceKeyProtection.fromNumber(asI64(root)); }
+        catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
+    }
+
+    static CborValue encDeviceEnrollmentState(DeviceEnrollmentState v) {
+        return new CborInt(v.toNumber());
+    }
+
+    static DeviceEnrollmentState decDeviceEnrollmentState(CborValue root) {
+        try { return DeviceEnrollmentState.fromNumber(asI64(root)); }
         catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
     }
 

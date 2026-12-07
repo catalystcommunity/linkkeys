@@ -1,0 +1,22 @@
+[package]
+name = "linkkeys-device"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+# The client side of device enrollment: a CLI links this crate to enroll a
+# device key for an account and to sign in with it. It reads and writes files,
+# so it is not part of liblinkkeys. It has no network code: the caller gives a
+# `Transport`. It does not depend on the server crate, diesel, or tokio.
+
+[dependencies]
+liblinkkeys = { path = "../liblinkkeys" }
+# Get the public key of a stored seed. liblinkkeys has no function for it.
+# Already a dependency of liblinkkeys and of the server crate; same version.
+ed25519-dalek = "3"
+# Zero the device private key after use. Already a dependency of liblinkkeys
+# and of the server crate.
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
+# `OffsetDateTime` is in the public API (proof times, status times). Already a
+# dependency of liblinkkeys; the same version and features.
+time = { version = "0.3.47", default-features = false, features = ["std"] }

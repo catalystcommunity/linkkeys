@@ -623,18 +623,18 @@ document.
 
 ## A note on the HTTP routes in `docs/DEPLOYING-RP.md`
 
-That document's "Web App Integration" section lists
+Earlier versions of that document's "Web App Integration" section listed
 `POST /v1alpha/sign-request.json`, `/v1alpha/decrypt-token.json`, and
-`/v1alpha/verify-assertion.json` as bearer-token HTTP routes. As of the
-current server code, **these routes are not registered** — searching
+`/v1alpha/verify-assertion.json` as bearer-token HTTP routes. In the current
+server code, **these routes are not registered** — searching
 `crates/linkkeys/src/web/` for their handlers turns up nothing, and the only
 callers of the shared `sign_request_core` / `decrypt_token_core` /
 `verify_assertion_core` functions in `crates/linkkeys/src/web/rp.rs` are
 `crates/linkkeys/src/tcp/mod.rs`'s `dispatch_rp` and the test suite. The
-`Rp` service is served exclusively over TCP CSIL-RPC now, matching the
-TCP-first migration elsewhere in this codebase (the S2S HTTP routes in
-`crates/linkkeys/src/web/mod.rs` carry the same
-`// TODO: deprecated, remove later` markers). `demoappsite/src/main.rs` —
+`Rp` service is served over CSIL-RPC only: on TCP, and on the HTTPS carrier
+`POST /csil/v1/rpc`, which has the same outbound context as TCP. This
+matches the TCP-first migration elsewhere in this codebase (the server removed
+the `/v1alpha/*` S2S HTTP routes too). `demoappsite/src/main.rs` —
 the Rust reference RP web app checked into this repo — bears this out: its
 `rp_call` helper drives everything through
 `linkkeys_rpc_client::send_request(..., "Rp", op, payload, Some(&api_key))`

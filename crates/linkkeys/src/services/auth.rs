@@ -9,6 +9,8 @@ pub const CREDENTIAL_TYPE_PASSWORD: &str = "password";
 pub const CREDENTIAL_TYPE_API_KEY: &str = "api_key";
 pub const METHOD_TYPE_PASSWORD: &str = "password";
 pub const METHOD_TYPE_API_KEY: &str = "api_key";
+/// A sign-in by an enrolled device key (`services::device`). One factor.
+pub const METHOD_TYPE_DEVICE: &str = "device";
 
 /// Convert a login name to the username stored by this provider.
 ///

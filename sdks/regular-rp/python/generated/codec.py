@@ -9575,6 +9575,1373 @@ def _revoke_act_as_grant_response_from_cbor(data: bytes) -> "RevokeActAsGrantRes
 RevokeActAsGrantResponse.to_cbor = _revoke_act_as_grant_response_to_cbor
 RevokeActAsGrantResponse.from_cbor = staticmethod(_revoke_act_as_grant_response_from_cbor)
 
+def _encode_application_claim_value(v: "ApplicationClaim") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_id"] = v.claim_id
+    csil_m["claim_type"] = v.claim_type
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["signatures"] = [_encode_claim_signature_value(csil_e) for csil_e in v.signatures]
+    csil_m["application"] = _encode_application_ref_value(v.application)
+    csil_m["attested_at"] = CborTag(0, _csil_ts_to_text(v.attested_at))
+    csil_m["claim_value"] = v.claim_value
+    return csil_m
+
+def _decode_application_claim_value(tree: Any) -> "ApplicationClaim":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationClaim(
+        claim_id=_csil_expect_text(tree["claim_id"]),
+        application=_decode_application_ref_value(tree["application"]),
+        claim_type=_csil_expect_text(tree["claim_type"]),
+        claim_value=_csil_expect_bytes(tree["claim_value"]),
+        signatures=[_decode_claim_signature_value(csil_e) for csil_e in _csil_expect_array(tree["signatures"])],
+        attested_at=_csil_ts_from_tree(tree["attested_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _application_claim_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_claim_value(self))
+
+
+def _application_claim_from_cbor(data: bytes) -> "ApplicationClaim":
+    return _decode_application_claim_value(cbor_decode(data))
+
+
+ApplicationClaim.to_cbor = _application_claim_to_cbor
+ApplicationClaim.from_cbor = staticmethod(_application_claim_from_cbor)
+
+def _encode_application_claim_request_value(v: "ApplicationClaimRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["optional"] = v.optional
+    csil_m["required"] = v.required
+    return csil_m
+
+def _decode_application_claim_request_value(tree: Any) -> "ApplicationClaimRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationClaimRequest(
+        required=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["required"])],
+        optional=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["optional"])],
+    )
+
+
+def _application_claim_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_claim_request_value(self))
+
+
+def _application_claim_request_from_cbor(data: bytes) -> "ApplicationClaimRequest":
+    return _decode_application_claim_request_value(cbor_decode(data))
+
+
+ApplicationClaimRequest.to_cbor = _application_claim_request_to_cbor
+ApplicationClaimRequest.from_cbor = staticmethod(_application_claim_request_from_cbor)
+
+def _encode_application_claim_type_policy_value(v: "ApplicationClaimTypePolicy") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["label"] = v.label
+    csil_m["set_by"] = _encode_application_claim_setter_value(v.set_by)
+    csil_m["max_bytes"] = v.max_bytes
+    csil_m["claim_type"] = v.claim_type
+    csil_m["value_type"] = _encode_claim_value_type_value(v.value_type)
+    csil_m["description"] = v.description
+    return csil_m
+
+def _decode_application_claim_type_policy_value(tree: Any) -> "ApplicationClaimTypePolicy":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationClaimTypePolicy(
+        claim_type=_csil_expect_text(tree["claim_type"]),
+        label=_csil_expect_text(tree["label"]),
+        description=_csil_expect_text(tree["description"]),
+        value_type=_decode_claim_value_type_value(tree["value_type"]),
+        max_bytes=_csil_expect_int(tree["max_bytes"]),
+        set_by=_decode_application_claim_setter_value(tree["set_by"]),
+    )
+
+
+def _application_claim_type_policy_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_claim_type_policy_value(self))
+
+
+def _application_claim_type_policy_from_cbor(data: bytes) -> "ApplicationClaimTypePolicy":
+    return _decode_application_claim_type_policy_value(cbor_decode(data))
+
+
+ApplicationClaimTypePolicy.to_cbor = _application_claim_type_policy_to_cbor
+ApplicationClaimTypePolicy.from_cbor = staticmethod(_application_claim_type_policy_from_cbor)
+
+def _encode_list_application_claim_types_response_value(v: "ListApplicationClaimTypesResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_types"] = [_encode_application_claim_type_policy_value(csil_e) for csil_e in v.claim_types]
+    return csil_m
+
+def _decode_list_application_claim_types_response_value(tree: Any) -> "ListApplicationClaimTypesResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListApplicationClaimTypesResponse(
+        claim_types=[_decode_application_claim_type_policy_value(csil_e) for csil_e in _csil_expect_array(tree["claim_types"])],
+    )
+
+
+def _list_application_claim_types_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_application_claim_types_response_value(self))
+
+
+def _list_application_claim_types_response_from_cbor(data: bytes) -> "ListApplicationClaimTypesResponse":
+    return _decode_list_application_claim_types_response_value(cbor_decode(data))
+
+
+ListApplicationClaimTypesResponse.to_cbor = _list_application_claim_types_response_to_cbor
+ListApplicationClaimTypesResponse.from_cbor = staticmethod(_list_application_claim_types_response_from_cbor)
+
+def _encode_set_application_claim_type_request_value(v: "SetApplicationClaimTypeRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["label"] = v.label
+    csil_m["set_by"] = _encode_application_claim_setter_value(v.set_by)
+    csil_m["max_bytes"] = v.max_bytes
+    csil_m["claim_type"] = v.claim_type
+    csil_m["value_type"] = _encode_claim_value_type_value(v.value_type)
+    csil_x = v.description
+    if csil_x is not None:
+        csil_m["description"] = csil_x
+    return csil_m
+
+def _decode_set_application_claim_type_request_value(tree: Any) -> "SetApplicationClaimTypeRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SetApplicationClaimTypeRequest(
+        claim_type=_csil_expect_text(tree["claim_type"]),
+        label=_csil_expect_text(tree["label"]),
+        description=(None if tree.get("description") is None else _csil_expect_text(tree["description"])),
+        value_type=_decode_claim_value_type_value(tree["value_type"]),
+        max_bytes=_csil_expect_int(tree["max_bytes"]),
+        set_by=_decode_application_claim_setter_value(tree["set_by"]),
+    )
+
+
+def _set_application_claim_type_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_set_application_claim_type_request_value(self))
+
+
+def _set_application_claim_type_request_from_cbor(data: bytes) -> "SetApplicationClaimTypeRequest":
+    return _decode_set_application_claim_type_request_value(cbor_decode(data))
+
+
+SetApplicationClaimTypeRequest.to_cbor = _set_application_claim_type_request_to_cbor
+SetApplicationClaimTypeRequest.from_cbor = staticmethod(_set_application_claim_type_request_from_cbor)
+
+def _encode_set_application_claim_type_response_value(v: "SetApplicationClaimTypeResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = _encode_application_claim_type_policy_value(v.claim_type)
+    return csil_m
+
+def _decode_set_application_claim_type_response_value(tree: Any) -> "SetApplicationClaimTypeResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SetApplicationClaimTypeResponse(
+        claim_type=_decode_application_claim_type_policy_value(tree["claim_type"]),
+    )
+
+
+def _set_application_claim_type_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_set_application_claim_type_response_value(self))
+
+
+def _set_application_claim_type_response_from_cbor(data: bytes) -> "SetApplicationClaimTypeResponse":
+    return _decode_set_application_claim_type_response_value(cbor_decode(data))
+
+
+SetApplicationClaimTypeResponse.to_cbor = _set_application_claim_type_response_to_cbor
+SetApplicationClaimTypeResponse.from_cbor = staticmethod(_set_application_claim_type_response_from_cbor)
+
+def _encode_remove_application_claim_type_request_value(v: "RemoveApplicationClaimTypeRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = v.claim_type
+    return csil_m
+
+def _decode_remove_application_claim_type_request_value(tree: Any) -> "RemoveApplicationClaimTypeRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RemoveApplicationClaimTypeRequest(
+        claim_type=_csil_expect_text(tree["claim_type"]),
+    )
+
+
+def _remove_application_claim_type_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_remove_application_claim_type_request_value(self))
+
+
+def _remove_application_claim_type_request_from_cbor(data: bytes) -> "RemoveApplicationClaimTypeRequest":
+    return _decode_remove_application_claim_type_request_value(cbor_decode(data))
+
+
+RemoveApplicationClaimTypeRequest.to_cbor = _remove_application_claim_type_request_to_cbor
+RemoveApplicationClaimTypeRequest.from_cbor = staticmethod(_remove_application_claim_type_request_from_cbor)
+
+def _encode_remove_application_claim_type_response_value(v: "RemoveApplicationClaimTypeResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["removed"] = v.removed
+    return csil_m
+
+def _decode_remove_application_claim_type_response_value(tree: Any) -> "RemoveApplicationClaimTypeResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RemoveApplicationClaimTypeResponse(
+        removed=_csil_expect_bool(tree["removed"]),
+    )
+
+
+def _remove_application_claim_type_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_remove_application_claim_type_response_value(self))
+
+
+def _remove_application_claim_type_response_from_cbor(data: bytes) -> "RemoveApplicationClaimTypeResponse":
+    return _decode_remove_application_claim_type_response_value(cbor_decode(data))
+
+
+RemoveApplicationClaimTypeResponse.to_cbor = _remove_application_claim_type_response_to_cbor
+RemoveApplicationClaimTypeResponse.from_cbor = staticmethod(_remove_application_claim_type_response_from_cbor)
+
+def _encode_list_application_claims_request_value(v: "ListApplicationClaimsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.application_id
+    if csil_x is not None:
+        csil_m["application_id"] = csil_x
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_list_application_claims_request_value(tree: Any) -> "ListApplicationClaimsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListApplicationClaimsRequest(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        application_id=(None if tree.get("application_id") is None else _csil_expect_text(tree["application_id"])),
+    )
+
+
+def _list_application_claims_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_application_claims_request_value(self))
+
+
+def _list_application_claims_request_from_cbor(data: bytes) -> "ListApplicationClaimsRequest":
+    return _decode_list_application_claims_request_value(cbor_decode(data))
+
+
+ListApplicationClaimsRequest.to_cbor = _list_application_claims_request_to_cbor
+ListApplicationClaimsRequest.from_cbor = staticmethod(_list_application_claims_request_from_cbor)
+
+def _encode_list_application_claims_response_value(v: "ListApplicationClaimsResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claims"] = [_encode_application_claim_value(csil_e) for csil_e in v.claims]
+    return csil_m
+
+def _decode_list_application_claims_response_value(tree: Any) -> "ListApplicationClaimsResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListApplicationClaimsResponse(
+        claims=[_decode_application_claim_value(csil_e) for csil_e in _csil_expect_array(tree["claims"])],
+    )
+
+
+def _list_application_claims_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_application_claims_response_value(self))
+
+
+def _list_application_claims_response_from_cbor(data: bytes) -> "ListApplicationClaimsResponse":
+    return _decode_list_application_claims_response_value(cbor_decode(data))
+
+
+ListApplicationClaimsResponse.to_cbor = _list_application_claims_response_to_cbor
+ListApplicationClaimsResponse.from_cbor = staticmethod(_list_application_claims_response_from_cbor)
+
+def _encode_set_application_claim_request_value(v: "SetApplicationClaimRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = v.claim_type
+    csil_m["claim_value"] = v.claim_value
+    csil_m["application_id"] = v.application_id
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_set_application_claim_request_value(tree: Any) -> "SetApplicationClaimRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SetApplicationClaimRequest(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        application_id=_csil_expect_text(tree["application_id"]),
+        claim_type=_csil_expect_text(tree["claim_type"]),
+        claim_value=_csil_expect_bytes(tree["claim_value"]),
+    )
+
+
+def _set_application_claim_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_set_application_claim_request_value(self))
+
+
+def _set_application_claim_request_from_cbor(data: bytes) -> "SetApplicationClaimRequest":
+    return _decode_set_application_claim_request_value(cbor_decode(data))
+
+
+SetApplicationClaimRequest.to_cbor = _set_application_claim_request_to_cbor
+SetApplicationClaimRequest.from_cbor = staticmethod(_set_application_claim_request_from_cbor)
+
+def _encode_set_application_claim_response_value(v: "SetApplicationClaimResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim"] = _encode_application_claim_value(v.claim)
+    return csil_m
+
+def _decode_set_application_claim_response_value(tree: Any) -> "SetApplicationClaimResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SetApplicationClaimResponse(
+        claim=_decode_application_claim_value(tree["claim"]),
+    )
+
+
+def _set_application_claim_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_set_application_claim_response_value(self))
+
+
+def _set_application_claim_response_from_cbor(data: bytes) -> "SetApplicationClaimResponse":
+    return _decode_set_application_claim_response_value(cbor_decode(data))
+
+
+SetApplicationClaimResponse.to_cbor = _set_application_claim_response_to_cbor
+SetApplicationClaimResponse.from_cbor = staticmethod(_set_application_claim_response_from_cbor)
+
+def _encode_remove_application_claim_request_value(v: "RemoveApplicationClaimRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = v.claim_type
+    csil_m["application_id"] = v.application_id
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_remove_application_claim_request_value(tree: Any) -> "RemoveApplicationClaimRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RemoveApplicationClaimRequest(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        application_id=_csil_expect_text(tree["application_id"]),
+        claim_type=_csil_expect_text(tree["claim_type"]),
+    )
+
+
+def _remove_application_claim_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_remove_application_claim_request_value(self))
+
+
+def _remove_application_claim_request_from_cbor(data: bytes) -> "RemoveApplicationClaimRequest":
+    return _decode_remove_application_claim_request_value(cbor_decode(data))
+
+
+RemoveApplicationClaimRequest.to_cbor = _remove_application_claim_request_to_cbor
+RemoveApplicationClaimRequest.from_cbor = staticmethod(_remove_application_claim_request_from_cbor)
+
+def _encode_remove_application_claim_response_value(v: "RemoveApplicationClaimResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["removed"] = v.removed
+    return csil_m
+
+def _decode_remove_application_claim_response_value(tree: Any) -> "RemoveApplicationClaimResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RemoveApplicationClaimResponse(
+        removed=_csil_expect_bool(tree["removed"]),
+    )
+
+
+def _remove_application_claim_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_remove_application_claim_response_value(self))
+
+
+def _remove_application_claim_response_from_cbor(data: bytes) -> "RemoveApplicationClaimResponse":
+    return _decode_remove_application_claim_response_value(cbor_decode(data))
+
+
+RemoveApplicationClaimResponse.to_cbor = _remove_application_claim_response_to_cbor
+RemoveApplicationClaimResponse.from_cbor = staticmethod(_remove_application_claim_response_from_cbor)
+
+def _encode_list_my_application_claims_request_value(v: "ListMyApplicationClaimsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.application_id
+    if csil_x is not None:
+        csil_m["application_id"] = csil_x
+    return csil_m
+
+def _decode_list_my_application_claims_request_value(tree: Any) -> "ListMyApplicationClaimsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListMyApplicationClaimsRequest(
+        application_id=(None if tree.get("application_id") is None else _csil_expect_text(tree["application_id"])),
+    )
+
+
+def _list_my_application_claims_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_my_application_claims_request_value(self))
+
+
+def _list_my_application_claims_request_from_cbor(data: bytes) -> "ListMyApplicationClaimsRequest":
+    return _decode_list_my_application_claims_request_value(cbor_decode(data))
+
+
+ListMyApplicationClaimsRequest.to_cbor = _list_my_application_claims_request_to_cbor
+ListMyApplicationClaimsRequest.from_cbor = staticmethod(_list_my_application_claims_request_from_cbor)
+
+def _encode_set_my_application_claim_request_value(v: "SetMyApplicationClaimRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = v.claim_type
+    csil_m["claim_value"] = v.claim_value
+    csil_m["application_id"] = v.application_id
+    return csil_m
+
+def _decode_set_my_application_claim_request_value(tree: Any) -> "SetMyApplicationClaimRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SetMyApplicationClaimRequest(
+        application_id=_csil_expect_text(tree["application_id"]),
+        claim_type=_csil_expect_text(tree["claim_type"]),
+        claim_value=_csil_expect_bytes(tree["claim_value"]),
+    )
+
+
+def _set_my_application_claim_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_set_my_application_claim_request_value(self))
+
+
+def _set_my_application_claim_request_from_cbor(data: bytes) -> "SetMyApplicationClaimRequest":
+    return _decode_set_my_application_claim_request_value(cbor_decode(data))
+
+
+SetMyApplicationClaimRequest.to_cbor = _set_my_application_claim_request_to_cbor
+SetMyApplicationClaimRequest.from_cbor = staticmethod(_set_my_application_claim_request_from_cbor)
+
+def _encode_remove_my_application_claim_request_value(v: "RemoveMyApplicationClaimRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claim_type"] = v.claim_type
+    csil_m["application_id"] = v.application_id
+    return csil_m
+
+def _decode_remove_my_application_claim_request_value(tree: Any) -> "RemoveMyApplicationClaimRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RemoveMyApplicationClaimRequest(
+        application_id=_csil_expect_text(tree["application_id"]),
+        claim_type=_csil_expect_text(tree["claim_type"]),
+    )
+
+
+def _remove_my_application_claim_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_remove_my_application_claim_request_value(self))
+
+
+def _remove_my_application_claim_request_from_cbor(data: bytes) -> "RemoveMyApplicationClaimRequest":
+    return _decode_remove_my_application_claim_request_value(cbor_decode(data))
+
+
+RemoveMyApplicationClaimRequest.to_cbor = _remove_my_application_claim_request_to_cbor
+RemoveMyApplicationClaimRequest.from_cbor = staticmethod(_remove_my_application_claim_request_from_cbor)
+
+def _encode_application_claims_request_value(v: "ApplicationClaimsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["nonce"] = v.nonce
+    csil_m["application"] = _encode_application_ref_value(v.application)
+    csil_m["instance_id"] = v.instance_id
+    csil_m["requested_at"] = CborTag(0, _csil_ts_to_text(v.requested_at))
+    return csil_m
+
+def _decode_application_claims_request_value(tree: Any) -> "ApplicationClaimsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationClaimsRequest(
+        application=_decode_application_ref_value(tree["application"]),
+        instance_id=_csil_expect_text(tree["instance_id"]),
+        requested_at=_csil_ts_from_tree(tree["requested_at"]),
+        nonce=_csil_expect_bytes(tree["nonce"]),
+    )
+
+
+def _application_claims_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_claims_request_value(self))
+
+
+def _application_claims_request_from_cbor(data: bytes) -> "ApplicationClaimsRequest":
+    return _decode_application_claims_request_value(cbor_decode(data))
+
+
+ApplicationClaimsRequest.to_cbor = _application_claims_request_to_cbor
+ApplicationClaimsRequest.from_cbor = staticmethod(_application_claims_request_from_cbor)
+
+def _encode_signed_application_claims_request_value(v: "SignedApplicationClaimsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["request"] = v.request
+    csil_m["signature"] = _encode_application_key_signature_value(v.signature)
+    return csil_m
+
+def _decode_signed_application_claims_request_value(tree: Any) -> "SignedApplicationClaimsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedApplicationClaimsRequest(
+        request=_csil_expect_bytes(tree["request"]),
+        signature=_decode_application_key_signature_value(tree["signature"]),
+    )
+
+
+def _signed_application_claims_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_application_claims_request_value(self))
+
+
+def _signed_application_claims_request_from_cbor(data: bytes) -> "SignedApplicationClaimsRequest":
+    return _decode_signed_application_claims_request_value(cbor_decode(data))
+
+
+SignedApplicationClaimsRequest.to_cbor = _signed_application_claims_request_to_cbor
+SignedApplicationClaimsRequest.from_cbor = staticmethod(_signed_application_claims_request_from_cbor)
+
+def _encode_application_claims_response_value(v: "ApplicationClaimsResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claims"] = [_encode_application_claim_value(csil_e) for csil_e in v.claims]
+    return csil_m
+
+def _decode_application_claims_response_value(tree: Any) -> "ApplicationClaimsResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationClaimsResponse(
+        claims=[_decode_application_claim_value(csil_e) for csil_e in _csil_expect_array(tree["claims"])],
+    )
+
+
+def _application_claims_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_claims_response_value(self))
+
+
+def _application_claims_response_from_cbor(data: bytes) -> "ApplicationClaimsResponse":
+    return _decode_application_claims_response_value(cbor_decode(data))
+
+
+ApplicationClaimsResponse.to_cbor = _application_claims_response_to_cbor
+ApplicationClaimsResponse.from_cbor = staticmethod(_application_claims_response_from_cbor)
+
+def _encode_rp_verify_application_claims_request_value(v: "RpVerifyApplicationClaimsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["claims"] = [_encode_application_claim_value(csil_e) for csil_e in v.claims]
+    csil_m["application"] = _encode_application_ref_value(v.application)
+    return csil_m
+
+def _decode_rp_verify_application_claims_request_value(tree: Any) -> "RpVerifyApplicationClaimsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RpVerifyApplicationClaimsRequest(
+        application=_decode_application_ref_value(tree["application"]),
+        claims=[_decode_application_claim_value(csil_e) for csil_e in _csil_expect_array(tree["claims"])],
+    )
+
+
+def _rp_verify_application_claims_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_rp_verify_application_claims_request_value(self))
+
+
+def _rp_verify_application_claims_request_from_cbor(data: bytes) -> "RpVerifyApplicationClaimsRequest":
+    return _decode_rp_verify_application_claims_request_value(cbor_decode(data))
+
+
+RpVerifyApplicationClaimsRequest.to_cbor = _rp_verify_application_claims_request_to_cbor
+RpVerifyApplicationClaimsRequest.from_cbor = staticmethod(_rp_verify_application_claims_request_from_cbor)
+
+def _encode_application_session_challenge_value(v: "ApplicationSessionChallenge") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["audience"] = _encode_application_ref_value(v.audience)
+    csil_m["challenge"] = v.challenge
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_x = v.requested_claims
+    if csil_x is not None:
+        csil_m["requested_claims"] = _encode_application_claim_request_value(csil_x)
+    return csil_m
+
+def _decode_application_session_challenge_value(tree: Any) -> "ApplicationSessionChallenge":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationSessionChallenge(
+        audience=_decode_application_ref_value(tree["audience"]),
+        challenge=_csil_expect_bytes(tree["challenge"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+        requested_claims=(None if tree.get("requested_claims") is None else _decode_application_claim_request_value(tree["requested_claims"])),
+    )
+
+
+def _application_session_challenge_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_session_challenge_value(self))
+
+
+def _application_session_challenge_from_cbor(data: bytes) -> "ApplicationSessionChallenge":
+    return _decode_application_session_challenge_value(cbor_decode(data))
+
+
+ApplicationSessionChallenge.to_cbor = _application_session_challenge_to_cbor
+ApplicationSessionChallenge.from_cbor = staticmethod(_application_session_challenge_from_cbor)
+
+def _encode_application_session_open_value(v: "ApplicationSessionOpen") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["caller"] = _encode_application_ref_value(v.caller)
+    csil_m["audience"] = _encode_application_ref_value(v.audience)
+    csil_m["challenge"] = v.challenge
+    csil_m["opened_at"] = CborTag(0, _csil_ts_to_text(v.opened_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["session_id"] = v.session_id
+    csil_m["instance_id"] = v.instance_id
+    return csil_m
+
+def _decode_application_session_open_value(tree: Any) -> "ApplicationSessionOpen":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationSessionOpen(
+        caller=_decode_application_ref_value(tree["caller"]),
+        instance_id=_csil_expect_text(tree["instance_id"]),
+        audience=_decode_application_ref_value(tree["audience"]),
+        challenge=_csil_expect_bytes(tree["challenge"]),
+        session_id=_csil_expect_bytes(tree["session_id"]),
+        opened_at=_csil_ts_from_tree(tree["opened_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _application_session_open_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_session_open_value(self))
+
+
+def _application_session_open_from_cbor(data: bytes) -> "ApplicationSessionOpen":
+    return _decode_application_session_open_value(cbor_decode(data))
+
+
+ApplicationSessionOpen.to_cbor = _application_session_open_to_cbor
+ApplicationSessionOpen.from_cbor = staticmethod(_application_session_open_from_cbor)
+
+def _encode_signed_application_session_open_value(v: "SignedApplicationSessionOpen") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["open"] = v.open
+    csil_m["claims"] = [_encode_application_claim_value(csil_e) for csil_e in v.claims]
+    csil_m["signature"] = _encode_application_key_signature_value(v.signature)
+    return csil_m
+
+def _decode_signed_application_session_open_value(tree: Any) -> "SignedApplicationSessionOpen":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedApplicationSessionOpen(
+        open=_csil_expect_bytes(tree["open"]),
+        signature=_decode_application_key_signature_value(tree["signature"]),
+        claims=[_decode_application_claim_value(csil_e) for csil_e in _csil_expect_array(tree["claims"])],
+    )
+
+
+def _signed_application_session_open_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_application_session_open_value(self))
+
+
+def _signed_application_session_open_from_cbor(data: bytes) -> "SignedApplicationSessionOpen":
+    return _decode_signed_application_session_open_value(cbor_decode(data))
+
+
+SignedApplicationSessionOpen.to_cbor = _signed_application_session_open_to_cbor
+SignedApplicationSessionOpen.from_cbor = staticmethod(_signed_application_session_open_from_cbor)
+
+def _encode_application_session_accepted_value(v: "ApplicationSessionAccepted") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    return csil_m
+
+def _decode_application_session_accepted_value(tree: Any) -> "ApplicationSessionAccepted":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationSessionAccepted(
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _application_session_accepted_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_session_accepted_value(self))
+
+
+def _application_session_accepted_from_cbor(data: bytes) -> "ApplicationSessionAccepted":
+    return _decode_application_session_accepted_value(cbor_decode(data))
+
+
+ApplicationSessionAccepted.to_cbor = _application_session_accepted_to_cbor
+ApplicationSessionAccepted.from_cbor = staticmethod(_application_session_accepted_from_cbor)
+
+def _encode_application_call_value(v: "ApplicationCall") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["counter"] = v.counter
+    csil_m["called_at"] = CborTag(0, _csil_ts_to_text(v.called_at))
+    csil_m["session_id"] = v.session_id
+    csil_m["request_digest"] = v.request_digest
+    return csil_m
+
+def _decode_application_call_value(tree: Any) -> "ApplicationCall":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ApplicationCall(
+        session_id=_csil_expect_bytes(tree["session_id"]),
+        counter=_csil_expect_int(tree["counter"]),
+        request_digest=_csil_expect_bytes(tree["request_digest"]),
+        called_at=_csil_ts_from_tree(tree["called_at"]),
+    )
+
+
+def _application_call_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_application_call_value(self))
+
+
+def _application_call_from_cbor(data: bytes) -> "ApplicationCall":
+    return _decode_application_call_value(cbor_decode(data))
+
+
+ApplicationCall.to_cbor = _application_call_to_cbor
+ApplicationCall.from_cbor = staticmethod(_application_call_from_cbor)
+
+def _encode_signed_application_call_value(v: "SignedApplicationCall") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["call"] = v.call
+    csil_m["signature"] = _encode_application_key_signature_value(v.signature)
+    return csil_m
+
+def _decode_signed_application_call_value(tree: Any) -> "SignedApplicationCall":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedApplicationCall(
+        call=_csil_expect_bytes(tree["call"]),
+        signature=_decode_application_key_signature_value(tree["signature"]),
+    )
+
+
+def _signed_application_call_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_application_call_value(self))
+
+
+def _signed_application_call_from_cbor(data: bytes) -> "SignedApplicationCall":
+    return _decode_signed_application_call_value(cbor_decode(data))
+
+
+SignedApplicationCall.to_cbor = _signed_application_call_to_cbor
+SignedApplicationCall.from_cbor = staticmethod(_signed_application_call_from_cbor)
+
+def _encode_create_device_enrollment_token_request_value(v: "CreateDeviceEnrollmentTokenRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.label
+    if csil_x is not None:
+        csil_m["label"] = csil_x
+    return csil_m
+
+def _decode_create_device_enrollment_token_request_value(tree: Any) -> "CreateDeviceEnrollmentTokenRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return CreateDeviceEnrollmentTokenRequest(
+        label=(None if tree.get("label") is None else _csil_expect_text(tree["label"])),
+    )
+
+
+def _create_device_enrollment_token_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_create_device_enrollment_token_request_value(self))
+
+
+def _create_device_enrollment_token_request_from_cbor(data: bytes) -> "CreateDeviceEnrollmentTokenRequest":
+    return _decode_create_device_enrollment_token_request_value(cbor_decode(data))
+
+
+CreateDeviceEnrollmentTokenRequest.to_cbor = _create_device_enrollment_token_request_to_cbor
+CreateDeviceEnrollmentTokenRequest.from_cbor = staticmethod(_create_device_enrollment_token_request_from_cbor)
+
+def _encode_create_device_enrollment_token_response_value(v: "CreateDeviceEnrollmentTokenResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["token"] = v.token
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    return csil_m
+
+def _decode_create_device_enrollment_token_response_value(tree: Any) -> "CreateDeviceEnrollmentTokenResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return CreateDeviceEnrollmentTokenResponse(
+        token=_csil_expect_text(tree["token"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _create_device_enrollment_token_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_create_device_enrollment_token_response_value(self))
+
+
+def _create_device_enrollment_token_response_from_cbor(data: bytes) -> "CreateDeviceEnrollmentTokenResponse":
+    return _decode_create_device_enrollment_token_response_value(cbor_decode(data))
+
+
+CreateDeviceEnrollmentTokenResponse.to_cbor = _create_device_enrollment_token_response_to_cbor
+CreateDeviceEnrollmentTokenResponse.from_cbor = staticmethod(_create_device_enrollment_token_response_from_cbor)
+
+def _encode_device_enrollment_request_value(v: "DeviceEnrollmentRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["algorithm"] = _encode_key_algorithm_value(v.algorithm)
+    csil_m["protection"] = _encode_device_key_protection_value(v.protection)
+    csil_m["public_key"] = v.public_key
+    csil_m["requested_at"] = CborTag(0, _csil_ts_to_text(v.requested_at))
+    csil_m["token_digest"] = v.token_digest
+    csil_m["subject_domain"] = v.subject_domain
+    return csil_m
+
+def _decode_device_enrollment_request_value(tree: Any) -> "DeviceEnrollmentRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceEnrollmentRequest(
+        subject_domain=_csil_expect_text(tree["subject_domain"]),
+        algorithm=_decode_key_algorithm_value(tree["algorithm"]),
+        public_key=_csil_expect_bytes(tree["public_key"]),
+        protection=_decode_device_key_protection_value(tree["protection"]),
+        token_digest=_csil_expect_bytes(tree["token_digest"]),
+        requested_at=_csil_ts_from_tree(tree["requested_at"]),
+    )
+
+
+def _device_enrollment_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_enrollment_request_value(self))
+
+
+def _device_enrollment_request_from_cbor(data: bytes) -> "DeviceEnrollmentRequest":
+    return _decode_device_enrollment_request_value(cbor_decode(data))
+
+
+DeviceEnrollmentRequest.to_cbor = _device_enrollment_request_to_cbor
+DeviceEnrollmentRequest.from_cbor = staticmethod(_device_enrollment_request_from_cbor)
+
+def _encode_signed_device_enrollment_request_value(v: "SignedDeviceEnrollmentRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["request"] = v.request
+    csil_m["signature"] = v.signature
+    return csil_m
+
+def _decode_signed_device_enrollment_request_value(tree: Any) -> "SignedDeviceEnrollmentRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedDeviceEnrollmentRequest(
+        request=_csil_expect_bytes(tree["request"]),
+        signature=_csil_expect_bytes(tree["signature"]),
+    )
+
+
+def _signed_device_enrollment_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_device_enrollment_request_value(self))
+
+
+def _signed_device_enrollment_request_from_cbor(data: bytes) -> "SignedDeviceEnrollmentRequest":
+    return _decode_signed_device_enrollment_request_value(cbor_decode(data))
+
+
+SignedDeviceEnrollmentRequest.to_cbor = _signed_device_enrollment_request_to_cbor
+SignedDeviceEnrollmentRequest.from_cbor = staticmethod(_signed_device_enrollment_request_from_cbor)
+
+def _encode_enroll_device_request_value(v: "EnrollDeviceRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["token"] = v.token
+    csil_m["signed_request"] = _encode_signed_device_enrollment_request_value(v.signed_request)
+    return csil_m
+
+def _decode_enroll_device_request_value(tree: Any) -> "EnrollDeviceRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return EnrollDeviceRequest(
+        signed_request=_decode_signed_device_enrollment_request_value(tree["signed_request"]),
+        token=_csil_expect_text(tree["token"]),
+    )
+
+
+def _enroll_device_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_enroll_device_request_value(self))
+
+
+def _enroll_device_request_from_cbor(data: bytes) -> "EnrollDeviceRequest":
+    return _decode_enroll_device_request_value(cbor_decode(data))
+
+
+EnrollDeviceRequest.to_cbor = _enroll_device_request_to_cbor
+EnrollDeviceRequest.from_cbor = staticmethod(_enroll_device_request_from_cbor)
+
+def _encode_device_enrollment_value(v: "DeviceEnrollment") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["algorithm"] = _encode_key_algorithm_value(v.algorithm)
+    csil_m["protection"] = _encode_device_key_protection_value(v.protection)
+    csil_m["public_key"] = v.public_key
+    csil_m["enrolled_at"] = CborTag(0, _csil_ts_to_text(v.enrolled_at))
+    csil_m["device_key_id"] = v.device_key_id
+    csil_m["subject_domain"] = v.subject_domain
+    csil_m["subject_user_id"] = v.subject_user_id
+    csil_m["evidence_verified"] = v.evidence_verified
+    return csil_m
+
+def _decode_device_enrollment_value(tree: Any) -> "DeviceEnrollment":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceEnrollment(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        subject_domain=_csil_expect_text(tree["subject_domain"]),
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+        algorithm=_decode_key_algorithm_value(tree["algorithm"]),
+        public_key=_csil_expect_bytes(tree["public_key"]),
+        protection=_decode_device_key_protection_value(tree["protection"]),
+        evidence_verified=_csil_expect_bool(tree["evidence_verified"]),
+        enrolled_at=_csil_ts_from_tree(tree["enrolled_at"]),
+    )
+
+
+def _device_enrollment_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_enrollment_value(self))
+
+
+def _device_enrollment_from_cbor(data: bytes) -> "DeviceEnrollment":
+    return _decode_device_enrollment_value(cbor_decode(data))
+
+
+DeviceEnrollment.to_cbor = _device_enrollment_to_cbor
+DeviceEnrollment.from_cbor = staticmethod(_device_enrollment_from_cbor)
+
+def _encode_signed_device_enrollment_value(v: "SignedDeviceEnrollment") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["enrollment"] = v.enrollment
+    csil_m["signatures"] = [_encode_claim_signature_value(csil_e) for csil_e in v.signatures]
+    return csil_m
+
+def _decode_signed_device_enrollment_value(tree: Any) -> "SignedDeviceEnrollment":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedDeviceEnrollment(
+        enrollment=_csil_expect_bytes(tree["enrollment"]),
+        signatures=[_decode_claim_signature_value(csil_e) for csil_e in _csil_expect_array(tree["signatures"])],
+    )
+
+
+def _signed_device_enrollment_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_device_enrollment_value(self))
+
+
+def _signed_device_enrollment_from_cbor(data: bytes) -> "SignedDeviceEnrollment":
+    return _decode_signed_device_enrollment_value(cbor_decode(data))
+
+
+SignedDeviceEnrollment.to_cbor = _signed_device_enrollment_to_cbor
+SignedDeviceEnrollment.from_cbor = staticmethod(_signed_device_enrollment_from_cbor)
+
+def _encode_enroll_device_response_value(v: "EnrollDeviceResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["enrollment"] = _encode_signed_device_enrollment_value(v.enrollment)
+    return csil_m
+
+def _decode_enroll_device_response_value(tree: Any) -> "EnrollDeviceResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return EnrollDeviceResponse(
+        enrollment=_decode_signed_device_enrollment_value(tree["enrollment"]),
+    )
+
+
+def _enroll_device_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_enroll_device_response_value(self))
+
+
+def _enroll_device_response_from_cbor(data: bytes) -> "EnrollDeviceResponse":
+    return _decode_enroll_device_response_value(cbor_decode(data))
+
+
+EnrollDeviceResponse.to_cbor = _enroll_device_response_to_cbor
+EnrollDeviceResponse.from_cbor = staticmethod(_enroll_device_response_from_cbor)
+
+def _encode_device_proof_value(v: "DeviceProof") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["audience"] = v.audience
+    csil_m["challenge"] = v.challenge
+    csil_m["issued_at"] = CborTag(0, _csil_ts_to_text(v.issued_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["device_key_id"] = v.device_key_id
+    csil_m["subject_domain"] = v.subject_domain
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_device_proof_value(tree: Any) -> "DeviceProof":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceProof(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        subject_domain=_csil_expect_text(tree["subject_domain"]),
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+        audience=_csil_expect_text(tree["audience"]),
+        challenge=_csil_expect_bytes(tree["challenge"]),
+        issued_at=_csil_ts_from_tree(tree["issued_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _device_proof_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_proof_value(self))
+
+
+def _device_proof_from_cbor(data: bytes) -> "DeviceProof":
+    return _decode_device_proof_value(cbor_decode(data))
+
+
+DeviceProof.to_cbor = _device_proof_to_cbor
+DeviceProof.from_cbor = staticmethod(_device_proof_from_cbor)
+
+def _encode_signed_device_proof_value(v: "SignedDeviceProof") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["proof"] = v.proof
+    csil_m["signature"] = v.signature
+    csil_m["enrollment"] = _encode_signed_device_enrollment_value(v.enrollment)
+    return csil_m
+
+def _decode_signed_device_proof_value(tree: Any) -> "SignedDeviceProof":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedDeviceProof(
+        proof=_csil_expect_bytes(tree["proof"]),
+        signature=_csil_expect_bytes(tree["signature"]),
+        enrollment=_decode_signed_device_enrollment_value(tree["enrollment"]),
+    )
+
+
+def _signed_device_proof_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_device_proof_value(self))
+
+
+def _signed_device_proof_from_cbor(data: bytes) -> "SignedDeviceProof":
+    return _decode_signed_device_proof_value(cbor_decode(data))
+
+
+SignedDeviceProof.to_cbor = _signed_device_proof_to_cbor
+SignedDeviceProof.from_cbor = staticmethod(_signed_device_proof_from_cbor)
+
+def _encode_device_create_enrollment_token_request_value(v: "DeviceCreateEnrollmentTokenRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.label
+    if csil_x is not None:
+        csil_m["label"] = csil_x
+    csil_m["proof"] = _encode_signed_device_proof_value(v.proof)
+    return csil_m
+
+def _decode_device_create_enrollment_token_request_value(tree: Any) -> "DeviceCreateEnrollmentTokenRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceCreateEnrollmentTokenRequest(
+        proof=_decode_signed_device_proof_value(tree["proof"]),
+        label=(None if tree.get("label") is None else _csil_expect_text(tree["label"])),
+    )
+
+
+def _device_create_enrollment_token_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_create_enrollment_token_request_value(self))
+
+
+def _device_create_enrollment_token_request_from_cbor(data: bytes) -> "DeviceCreateEnrollmentTokenRequest":
+    return _decode_device_create_enrollment_token_request_value(cbor_decode(data))
+
+
+DeviceCreateEnrollmentTokenRequest.to_cbor = _device_create_enrollment_token_request_to_cbor
+DeviceCreateEnrollmentTokenRequest.from_cbor = staticmethod(_device_create_enrollment_token_request_from_cbor)
+
+def _encode_device_authorize_request_value(v: "DeviceAuthorizeRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["proof"] = _encode_signed_device_proof_value(v.proof)
+    csil_m["signed_request"] = v.signed_request
+    return csil_m
+
+def _decode_device_authorize_request_value(tree: Any) -> "DeviceAuthorizeRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceAuthorizeRequest(
+        signed_request=_csil_expect_text(tree["signed_request"]),
+        proof=_decode_signed_device_proof_value(tree["proof"]),
+    )
+
+
+def _device_authorize_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_authorize_request_value(self))
+
+
+def _device_authorize_request_from_cbor(data: bytes) -> "DeviceAuthorizeRequest":
+    return _decode_device_authorize_request_value(cbor_decode(data))
+
+
+DeviceAuthorizeRequest.to_cbor = _device_authorize_request_to_cbor
+DeviceAuthorizeRequest.from_cbor = staticmethod(_device_authorize_request_from_cbor)
+
+def _encode_device_authorize_response_value(v: "DeviceAuthorizeResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["redirect_url"] = v.redirect_url
+    return csil_m
+
+def _decode_device_authorize_response_value(tree: Any) -> "DeviceAuthorizeResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceAuthorizeResponse(
+        redirect_url=_csil_expect_text(tree["redirect_url"]),
+    )
+
+
+def _device_authorize_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_authorize_response_value(self))
+
+
+def _device_authorize_response_from_cbor(data: bytes) -> "DeviceAuthorizeResponse":
+    return _decode_device_authorize_response_value(cbor_decode(data))
+
+
+DeviceAuthorizeResponse.to_cbor = _device_authorize_response_to_cbor
+DeviceAuthorizeResponse.from_cbor = staticmethod(_device_authorize_response_from_cbor)
+
+def _encode_device_unenroll_request_value(v: "DeviceUnenrollRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["proof"] = _encode_signed_device_proof_value(v.proof)
+    return csil_m
+
+def _decode_device_unenroll_request_value(tree: Any) -> "DeviceUnenrollRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceUnenrollRequest(
+        proof=_decode_signed_device_proof_value(tree["proof"]),
+    )
+
+
+def _device_unenroll_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_unenroll_request_value(self))
+
+
+def _device_unenroll_request_from_cbor(data: bytes) -> "DeviceUnenrollRequest":
+    return _decode_device_unenroll_request_value(cbor_decode(data))
+
+
+DeviceUnenrollRequest.to_cbor = _device_unenroll_request_to_cbor
+DeviceUnenrollRequest.from_cbor = staticmethod(_device_unenroll_request_from_cbor)
+
+def _encode_device_unenroll_response_value(v: "DeviceUnenrollResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(v.revoked_at))
+    return csil_m
+
+def _decode_device_unenroll_response_value(tree: Any) -> "DeviceUnenrollResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceUnenrollResponse(
+        revoked_at=_csil_ts_from_tree(tree["revoked_at"]),
+    )
+
+
+def _device_unenroll_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_unenroll_response_value(self))
+
+
+def _device_unenroll_response_from_cbor(data: bytes) -> "DeviceUnenrollResponse":
+    return _decode_device_unenroll_response_value(cbor_decode(data))
+
+
+DeviceUnenrollResponse.to_cbor = _device_unenroll_response_to_cbor
+DeviceUnenrollResponse.from_cbor = staticmethod(_device_unenroll_response_from_cbor)
+
+def _encode_get_device_enrollment_status_request_value(v: "GetDeviceEnrollmentStatusRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["device_key_id"] = v.device_key_id
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_get_device_enrollment_status_request_value(tree: Any) -> "GetDeviceEnrollmentStatusRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return GetDeviceEnrollmentStatusRequest(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+    )
+
+
+def _get_device_enrollment_status_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_get_device_enrollment_status_request_value(self))
+
+
+def _get_device_enrollment_status_request_from_cbor(data: bytes) -> "GetDeviceEnrollmentStatusRequest":
+    return _decode_get_device_enrollment_status_request_value(cbor_decode(data))
+
+
+GetDeviceEnrollmentStatusRequest.to_cbor = _get_device_enrollment_status_request_to_cbor
+GetDeviceEnrollmentStatusRequest.from_cbor = staticmethod(_get_device_enrollment_status_request_from_cbor)
+
+def _encode_device_enrollment_status_value(v: "DeviceEnrollmentStatus") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["state"] = _encode_device_enrollment_state_value(v.state)
+    csil_m["checked_at"] = CborTag(0, _csil_ts_to_text(v.checked_at))
+    csil_x = v.revoked_at
+    if csil_x is not None:
+        csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(csil_x))
+    csil_m["device_key_id"] = v.device_key_id
+    csil_m["subject_domain"] = v.subject_domain
+    csil_m["subject_user_id"] = v.subject_user_id
+    return csil_m
+
+def _decode_device_enrollment_status_value(tree: Any) -> "DeviceEnrollmentStatus":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceEnrollmentStatus(
+        subject_user_id=_csil_expect_text(tree["subject_user_id"]),
+        subject_domain=_csil_expect_text(tree["subject_domain"]),
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+        state=_decode_device_enrollment_state_value(tree["state"]),
+        revoked_at=(None if tree.get("revoked_at") is None else _csil_ts_from_tree(tree["revoked_at"])),
+        checked_at=_csil_ts_from_tree(tree["checked_at"]),
+    )
+
+
+def _device_enrollment_status_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_enrollment_status_value(self))
+
+
+def _device_enrollment_status_from_cbor(data: bytes) -> "DeviceEnrollmentStatus":
+    return _decode_device_enrollment_status_value(cbor_decode(data))
+
+
+DeviceEnrollmentStatus.to_cbor = _device_enrollment_status_to_cbor
+DeviceEnrollmentStatus.from_cbor = staticmethod(_device_enrollment_status_from_cbor)
+
+def _encode_signed_device_enrollment_status_value(v: "SignedDeviceEnrollmentStatus") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["status"] = v.status
+    csil_m["signatures"] = [_encode_claim_signature_value(csil_e) for csil_e in v.signatures]
+    return csil_m
+
+def _decode_signed_device_enrollment_status_value(tree: Any) -> "SignedDeviceEnrollmentStatus":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedDeviceEnrollmentStatus(
+        status=_csil_expect_bytes(tree["status"]),
+        signatures=[_decode_claim_signature_value(csil_e) for csil_e in _csil_expect_array(tree["signatures"])],
+    )
+
+
+def _signed_device_enrollment_status_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_device_enrollment_status_value(self))
+
+
+def _signed_device_enrollment_status_from_cbor(data: bytes) -> "SignedDeviceEnrollmentStatus":
+    return _decode_signed_device_enrollment_status_value(cbor_decode(data))
+
+
+SignedDeviceEnrollmentStatus.to_cbor = _signed_device_enrollment_status_to_cbor
+SignedDeviceEnrollmentStatus.from_cbor = staticmethod(_signed_device_enrollment_status_from_cbor)
+
+def _encode_device_summary_value(v: "DeviceSummary") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.label
+    if csil_x is not None:
+        csil_m["label"] = csil_x
+    csil_m["algorithm"] = _encode_key_algorithm_value(v.algorithm)
+    csil_m["protection"] = _encode_device_key_protection_value(v.protection)
+    csil_x = v.revoked_at
+    if csil_x is not None:
+        csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(csil_x))
+    csil_m["enrolled_at"] = CborTag(0, _csil_ts_to_text(v.enrolled_at))
+    csil_x = v.last_used_at
+    if csil_x is not None:
+        csil_m["last_used_at"] = CborTag(0, _csil_ts_to_text(csil_x))
+    csil_m["device_key_id"] = v.device_key_id
+    csil_m["evidence_verified"] = v.evidence_verified
+    return csil_m
+
+def _decode_device_summary_value(tree: Any) -> "DeviceSummary":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return DeviceSummary(
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+        label=(None if tree.get("label") is None else _csil_expect_text(tree["label"])),
+        algorithm=_decode_key_algorithm_value(tree["algorithm"]),
+        protection=_decode_device_key_protection_value(tree["protection"]),
+        evidence_verified=_csil_expect_bool(tree["evidence_verified"]),
+        enrolled_at=_csil_ts_from_tree(tree["enrolled_at"]),
+        last_used_at=(None if tree.get("last_used_at") is None else _csil_ts_from_tree(tree["last_used_at"])),
+        revoked_at=(None if tree.get("revoked_at") is None else _csil_ts_from_tree(tree["revoked_at"])),
+    )
+
+
+def _device_summary_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_device_summary_value(self))
+
+
+def _device_summary_from_cbor(data: bytes) -> "DeviceSummary":
+    return _decode_device_summary_value(cbor_decode(data))
+
+
+DeviceSummary.to_cbor = _device_summary_to_cbor
+DeviceSummary.from_cbor = staticmethod(_device_summary_from_cbor)
+
+def _encode_list_devices_response_value(v: "ListDevicesResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["devices"] = [_encode_device_summary_value(csil_e) for csil_e in v.devices]
+    return csil_m
+
+def _decode_list_devices_response_value(tree: Any) -> "ListDevicesResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListDevicesResponse(
+        devices=[_decode_device_summary_value(csil_e) for csil_e in _csil_expect_array(tree["devices"])],
+    )
+
+
+def _list_devices_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_devices_response_value(self))
+
+
+def _list_devices_response_from_cbor(data: bytes) -> "ListDevicesResponse":
+    return _decode_list_devices_response_value(cbor_decode(data))
+
+
+ListDevicesResponse.to_cbor = _list_devices_response_to_cbor
+ListDevicesResponse.from_cbor = staticmethod(_list_devices_response_from_cbor)
+
+def _encode_revoke_device_request_value(v: "RevokeDeviceRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["device_key_id"] = v.device_key_id
+    return csil_m
+
+def _decode_revoke_device_request_value(tree: Any) -> "RevokeDeviceRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeDeviceRequest(
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+    )
+
+
+def _revoke_device_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_device_request_value(self))
+
+
+def _revoke_device_request_from_cbor(data: bytes) -> "RevokeDeviceRequest":
+    return _decode_revoke_device_request_value(cbor_decode(data))
+
+
+RevokeDeviceRequest.to_cbor = _revoke_device_request_to_cbor
+RevokeDeviceRequest.from_cbor = staticmethod(_revoke_device_request_from_cbor)
+
+def _encode_revoke_device_response_value(v: "RevokeDeviceResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(v.revoked_at))
+    return csil_m
+
+def _decode_revoke_device_response_value(tree: Any) -> "RevokeDeviceResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeDeviceResponse(
+        revoked_at=_csil_ts_from_tree(tree["revoked_at"]),
+    )
+
+
+def _revoke_device_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_device_response_value(self))
+
+
+def _revoke_device_response_from_cbor(data: bytes) -> "RevokeDeviceResponse":
+    return _decode_revoke_device_response_value(cbor_decode(data))
+
+
+RevokeDeviceResponse.to_cbor = _revoke_device_response_to_cbor
+RevokeDeviceResponse.from_cbor = staticmethod(_revoke_device_response_from_cbor)
+
+def _encode_list_user_devices_request_value(v: "ListUserDevicesRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["user_id"] = v.user_id
+    return csil_m
+
+def _decode_list_user_devices_request_value(tree: Any) -> "ListUserDevicesRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListUserDevicesRequest(
+        user_id=_csil_expect_text(tree["user_id"]),
+    )
+
+
+def _list_user_devices_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_user_devices_request_value(self))
+
+
+def _list_user_devices_request_from_cbor(data: bytes) -> "ListUserDevicesRequest":
+    return _decode_list_user_devices_request_value(cbor_decode(data))
+
+
+ListUserDevicesRequest.to_cbor = _list_user_devices_request_to_cbor
+ListUserDevicesRequest.from_cbor = staticmethod(_list_user_devices_request_from_cbor)
+
+def _encode_revoke_user_device_request_value(v: "RevokeUserDeviceRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["user_id"] = v.user_id
+    csil_m["device_key_id"] = v.device_key_id
+    return csil_m
+
+def _decode_revoke_user_device_request_value(tree: Any) -> "RevokeUserDeviceRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeUserDeviceRequest(
+        user_id=_csil_expect_text(tree["user_id"]),
+        device_key_id=_csil_expect_text(tree["device_key_id"]),
+    )
+
+
+def _revoke_user_device_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_user_device_request_value(self))
+
+
+def _revoke_user_device_request_from_cbor(data: bytes) -> "RevokeUserDeviceRequest":
+    return _decode_revoke_user_device_request_value(cbor_decode(data))
+
+
+RevokeUserDeviceRequest.to_cbor = _revoke_user_device_request_to_cbor
+RevokeUserDeviceRequest.from_cbor = staticmethod(_revoke_user_device_request_from_cbor)
+
 def _encode_preview_release_policy_request_value(v: "PreviewReleasePolicyRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
     csil_m["audience"] = v.audience
@@ -10197,6 +11564,39 @@ def _encode_issued_claim_outcome_value(value):
 def _decode_issued_claim_outcome_value(value):
     try:
         return IssuedClaimOutcome.from_number(_csil_expect_int(value))
+    except ValueError as exc:
+        raise CsilDecodeError(str(exc)) from exc
+
+
+def _encode_application_claim_setter_value(value):
+    return ApplicationClaimSetter(value).wire_number
+
+
+def _decode_application_claim_setter_value(value):
+    try:
+        return ApplicationClaimSetter.from_number(_csil_expect_int(value))
+    except ValueError as exc:
+        raise CsilDecodeError(str(exc)) from exc
+
+
+def _encode_device_key_protection_value(value):
+    return DeviceKeyProtection(value).wire_number
+
+
+def _decode_device_key_protection_value(value):
+    try:
+        return DeviceKeyProtection.from_number(_csil_expect_int(value))
+    except ValueError as exc:
+        raise CsilDecodeError(str(exc)) from exc
+
+
+def _encode_device_enrollment_state_value(value):
+    return DeviceEnrollmentState(value).wire_number
+
+
+def _decode_device_enrollment_state_value(value):
+    try:
+        return DeviceEnrollmentState.from_number(_csil_expect_int(value))
     except ValueError as exc:
         raise CsilDecodeError(str(exc)) from exc
 

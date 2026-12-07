@@ -160,6 +160,62 @@ func RequireClaimsVerifiedBy(ctx context.Context, transport api.Transport, domai
 	return out, nil
 }
 
+// VerifyApplicationClaims asks the application's own RP to verify
+// application claims about application (Rp/verify-application-claims). It
+// returns one ClaimCheck for each claim, in the same order. It refuses an
+// answer that does not match the request.
+//
+// Take application from a verified session (VerifiedApplicationSession.Caller)
+// or from your configuration, never from the claims. A claim about another
+// application gets claim_status wrong_subject.
+//
+// ClaimCheck.Verified follows the application-claim rule: it is true only
+// when the claim is current, each signing domain verified, and the home
+// domain of the application is one of the signing domains. Use
+// ApplicationClaimVerified to find a claim of one type.
+func VerifyApplicationClaims(ctx context.Context, transport api.Transport, application api.ApplicationRef, claims []api.ApplicationClaim) ([]api.ClaimCheck, error) {
+	if strings.TrimSpace(application.SubjectUserId) == "" || strings.TrimSpace(application.SubjectDomain) == "" ||
+		strings.TrimSpace(application.ApplicationId) == "" {
+		return nil, &ProtocolError{Detail: "application must have all three fields"}
+	}
+	resp, err := api.NewRpClient(transport).VerifyApplicationClaims(ctx, api.RpVerifyApplicationClaimsRequest{
+		Application: application,
+		Claims:      claims,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Checks) != len(claims) {
+		return nil, &ProtocolError{Detail: fmt.Sprintf("verify-application-claims returned %d checks for %d claims", len(resp.Checks), len(claims))}
+	}
+	for i, check := range resp.Checks {
+		if check.ClaimId != claims[i].ClaimId || check.ClaimType != claims[i].ClaimType {
+			return nil, &ProtocolError{Detail: fmt.Sprintf("verify-application-claims check %d names another claim", i)}
+		}
+	}
+	return resp.Checks, nil
+}
+
+// ApplicationClaimVerified gives the first claim of claimType that the home
+// domain of application verified, and true. checks are the results for
+// claims, in the same order (VerifyApplicationClaims or
+// CheckApplicationClaim). A claim counts when its check is Verified and the
+// home domain's signatures are valid (VerifiedBy). Verified is false when
+// the home domain did not sign, so a claim that only another domain signed
+// never counts.
+func ApplicationClaimVerified(checks []api.ClaimCheck, claims []api.ApplicationClaim, application api.ApplicationRef, claimType string) (api.ApplicationClaim, bool) {
+	for i, check := range checks {
+		if i >= len(claims) || check.ClaimType != claimType || claims[i].ClaimType != claimType ||
+			!SameApplication(claims[i].Application, application) {
+			continue
+		}
+		if check.Verified && VerifiedBy(check, application.SubjectDomain) {
+			return claims[i], true
+		}
+	}
+	return api.ApplicationClaim{}, false
+}
+
 func hasClaimType(claims []api.Claim, claimType string) bool {
 	for _, c := range claims {
 		if c.ClaimType == claimType {
