@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineControls } from "@catalystcommunity/controls";
-import { ClaimValueType, SetClaimOutcome, SigningRule } from "../generated/types.gen";
+import { defineElements } from "@catalystcommunity/base-components";
+import { DateTimePicker } from "@catalystcommunity/date-time-picker";
+import { AccountKind, ApplicationClaimSetter, ClaimValueType, DeviceKeyProtection, KeyAlgorithm, SetClaimOutcome, SigningRule } from "../generated/types.gen";
 import type { PageProps } from "../shared";
+import { t } from "../i18n";
 
 const account = vi.hoisted(() => ({
   getMyInfo: vi.fn(),
@@ -20,6 +23,13 @@ const account = vi.hoisted(() => ({
   createProfile: vi.fn(),
   revokeActAsGrant: vi.fn(),
   requestVerification: vi.fn(),
+  listDevices: vi.fn(),
+  createDeviceEnrollmentToken: vi.fn(),
+  revokeDevice: vi.fn(),
+  listApplicationClaimTypes: vi.fn(),
+  listMyApplicationClaims: vi.fn(),
+  setMyApplicationClaim: vi.fn(),
+  removeMyApplicationClaim: vi.fn(),
 }));
 
 vi.mock("../transport", async (original) => ({ ...(await original<typeof import("../transport")>()), api: { account } }));
@@ -34,6 +44,30 @@ const policies = [
   { claimType: "born", label: "Born", datatype: ClaimValueType.DATE, maxBytes: 10, signingRule: SigningRule.UNSIGNED },
   { claimType: "passport", label: "Passport", datatype: ClaimValueType.TEXT, maxBytes: 32, signingRule: SigningRule.VERIFIED },
 ];
+
+const person = { id: "u1", username: "alice", displayName: "Alice", kind: AccountKind.HUMAN, isActive: true };
+const appTypes = [
+  { claimType: "homepage_url", label: "Homepage", description: "The web page of the application.", valueType: ClaimValueType.URL, maxBytes: 2048, setBy: ApplicationClaimSetter.ACCOUNT_OWNER },
+  { claimType: "open_source", label: "Open source", description: "", valueType: ClaimValueType.BOOL, maxBytes: 5, setBy: ApplicationClaimSetter.ACCOUNT_OWNER },
+  { claimType: "publisher", label: "Publisher", description: "", valueType: ClaimValueType.TEXT, maxBytes: 256, setBy: ApplicationClaimSetter.ADMINISTRATOR },
+];
+const laptop = { deviceKeyId: "0123456789abcdef0123456789abcdef", label: "Laptop", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.HARDWARE, evidenceVerified: false, enrolledAt: new Date("2026-11-01T00:00:00Z") };
+const oldPhone = { deviceKeyId: "fedcba9876543210fedcba9876543210", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.SOFTWARE, evidenceVerified: false, enrolledAt: new Date("2026-10-01T00:00:00Z"), revokedAt: new Date("2026-10-15T00:00:00Z") };
+
+function appClaim(applicationId: string, claimType: string, value: string) {
+  return { claimId: `${applicationId}-${claimType}`, application: { subjectUserId: "u1", subjectDomain: "example.test", applicationId }, claimType, claimValue: new TextEncoder().encode(value), signatures: [], attestedAt: new Date(), expiresAt: new Date() };
+}
+
+/** Use a personal account in `get-my-info`. */
+function asPerson(overrides: Record<string, unknown> = {}, relations: unknown[] = []): void {
+  account.getMyInfo.mockResolvedValue({ user: { ...person, ...overrides }, relations, claims: [] });
+}
+
+function buttonNamed(root: Element, text: string): ZestPushButton {
+  const found = [...root.querySelectorAll<ZestPushButton>("push-button")].find((element) => element.textContent?.trim() === text);
+  if (!found) throw new Error(`No button ${text}`);
+  return found;
+}
 
 function context(overrides: Partial<PageProps> = {}): PageProps {
   return {
@@ -64,7 +98,10 @@ function field(page: HTMLElement, name: string): ZestTextField {
   return page.querySelector<ZestTextField>(`text-field[name="${name}"]`)!;
 }
 
-beforeAll(() => defineControls());
+beforeAll(() => {
+  defineControls();
+  defineElements({ "date-time-picker": DateTimePicker });
+});
 
 beforeEach(() => {
   for (const mock of Object.values(account)) mock.mockReset();
@@ -73,6 +110,9 @@ beforeEach(() => {
   account.listSettablePolicies.mockResolvedValue({ policies });
   account.getMyClaimSettings.mockResolvedValue({ settings: [{ claimType: "nickname", sharedWithEveryApp: true, keepVerified: false }], profiles: [], maxProfiles: 1 });
   account.listActAsGrants.mockResolvedValue({ grants: [] });
+  account.listDevices.mockResolvedValue({ devices: [] });
+  account.listApplicationClaimTypes.mockResolvedValue({ claimTypes: appTypes });
+  account.listMyApplicationClaims.mockResolvedValue({ claims: [] });
 });
 
 afterEach(() => {
@@ -219,5 +259,204 @@ describe("account page", () => {
     submit(form);
     await settle();
     expect(account.requestVerification).toHaveBeenCalledWith({ issuerDomain: "shop.example", requestedClaimTypes: ["email"] });
+  });
+});
+
+describe("devices", () => {
+  it("shows the devices and application sections only for a personal account", async () => {
+    let page = await mount();
+    expect(page.querySelector("#devices")).toBeNull();
+    expect(page.querySelector("#application-details")).toBeNull();
+    page.remove();
+
+    for (const [overrides, relations] of [
+      [{}, [{ id: "r1", subjectType: "user", subjectId: "u1", relation: "admin", objectType: "domain", objectId: "example.test", createdAt: new Date() }]],
+      [{ kind: AccountKind.APPLICATION, applicationId: "app" }, []],
+    ] as const) {
+      asPerson(overrides, [...relations]);
+      page = await mount();
+      expect(page.querySelector("#devices")).toBeNull();
+      expect(page.querySelector("#application-details")).toBeNull();
+      page.remove();
+    }
+    expect(account.listDevices).not.toHaveBeenCalled();
+
+    asPerson();
+    page = await mount();
+    expect(page.querySelector("#devices")).not.toBeNull();
+    expect(page.querySelector("#application-details")).not.toBeNull();
+  });
+
+  it("lists devices, and a revoked device stays in the list with no revoke button", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValue({ devices: [laptop, oldPhone] });
+    const page = await mount();
+    const rows = page.querySelectorAll("#devices tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("Laptop");
+    expect(rows[0].textContent).toContain(t("app.devices.protection_hardware"));
+    expect(rows[0].querySelector("code")?.textContent).toBe("0123456789abcdef…");
+    expect(rows[0].querySelector("code")?.getAttribute("title")).toBe(laptop.deviceKeyId);
+    expect(rows[1].textContent).toContain(t("app.devices.unnamed"));
+    expect(rows[1].textContent).toContain(t("app.devices.state_revoked", { when: oldPhone.revokedAt.toLocaleString() }));
+    expect(rows[1].querySelector("push-button")).toBeNull();
+  });
+
+  it("asks before it revokes a device, and does nothing when the person says no", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValueOnce({ devices: [laptop] }).mockResolvedValue({ devices: [{ ...laptop, revokedAt: new Date("2026-12-01T00:00:00Z") }] });
+    account.revokeDevice.mockResolvedValue({ revokedAt: new Date() });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount();
+    const revoke = page.querySelector<ZestPushButton>("#devices tbody push-button")!;
+    revoke.click();
+    await settle();
+    expect(confirm).toHaveBeenCalledWith(t("app.devices.revoke_confirm", { name: "Laptop" }));
+    expect(account.revokeDevice).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    revoke.click();
+    await settle();
+    expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId });
+    expect(page.querySelector("#devices tbody push-button")).toBeNull();
+    expect(page.querySelector('#devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Laptop" }));
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the enrollment token one time and removes it when the panel closes", async () => {
+    asPerson();
+    const token = "lk-device-token-SECRET-123";
+    const expiresAt = new Date("2026-12-06T12:10:00Z");
+    account.createDeviceEnrollmentToken.mockResolvedValue({ token, expiresAt });
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const page = await mount();
+    const section = page.querySelector("#devices")!;
+    section.querySelector<ZestTextField>('text-field[name="device-label"]')!.value = " Build server ";
+    submit(section.querySelector<HTMLFormElement>("#device-token-form")!);
+    await settle();
+    expect(account.createDeviceEnrollmentToken).toHaveBeenCalledWith({ label: "Build server" });
+    const panel = section.querySelector("[data-device-token]")!;
+    expect(panel.querySelector<ZestTextArea>("text-area")!.value).toBe(token);
+    expect(panel.textContent).toContain(t("app.devices.token_expires", { until: expiresAt.toLocaleString() }));
+    expect(panel.textContent).toContain(t("app.devices.token_once"));
+    expect(panel.textContent).toContain(t("app.devices.token_warning"));
+    expect(section.querySelector<ZestTextField>('text-field[name="device-label"]')!.value).toBe("");
+
+    buttonNamed(panel, t("app.devices.token_copy")).click();
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(token);
+
+    const area = panel.querySelector<ZestTextArea>("text-area")!;
+    buttonNamed(panel, t("app.devices.token_close")).click();
+    expect(section.querySelector("[data-device-token]")).toBeNull();
+    expect(area.value).toBe("");
+    expect(page.innerHTML).not.toContain(token);
+    expect(page.textContent).not.toContain(token);
+    vi.unstubAllGlobals();
+  });
+
+  it("makes a new token in place of an open one", async () => {
+    asPerson();
+    account.createDeviceEnrollmentToken.mockResolvedValueOnce({ token: "first-token", expiresAt: new Date() }).mockResolvedValueOnce({ token: "second-token", expiresAt: new Date() });
+    const page = await mount();
+    const form = page.querySelector<HTMLFormElement>("#device-token-form")!;
+    submit(form);
+    await settle();
+    submit(form);
+    await settle();
+    expect(page.querySelectorAll("[data-device-token]")).toHaveLength(1);
+    expect(page.innerHTML).not.toContain("first-token");
+    expect(page.querySelector<ZestTextArea>("[data-device-token] text-area")!.value).toBe("second-token");
+  });
+});
+
+describe("application details", () => {
+  it("groups the claims by application and lets the person change only owner types", async () => {
+    asPerson();
+    account.listMyApplicationClaims.mockResolvedValue({ claims: [appClaim("weather", "publisher", "Acme"), appClaim("chat", "homepage_url", "https://chat.example")] });
+    const page = await mount();
+    const section = page.querySelector("#application-details")!;
+    expect([...section.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
+      t("app.app_claims.group_title", { application: "chat" }),
+      t("app.app_claims.group_title", { application: "weather" }),
+      t("app.app_claims.form_title"),
+    ]);
+    const rows = section.querySelectorAll("tbody tr");
+    expect(rows[0].querySelector("push-button")).not.toBeNull();
+    expect(rows[1].querySelector("push-button")).toBeNull();
+    expect(rows[1].textContent).toContain(t("app.app_claims.read_only"));
+    const types = section.querySelector<ZestComboBox>('combo-box[name="application-claim-type"]')!;
+    expect(types.options.map((option) => (option as { value: string }).value)).toEqual(["homepage_url", "open_source"]);
+    const applications = section.querySelector<ZestComboBox>('combo-box[name="application-id"]')!;
+    expect(applications.options.map((option) => (option as { value: string }).value)).toEqual(["chat", "weather"]);
+  });
+
+  it("shows only a note when no type is for the account to set", async () => {
+    asPerson();
+    account.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [appTypes[2]] });
+    const page = await mount();
+    const section = page.querySelector("#application-details")!;
+    expect(section.querySelector("#application-claim-form")).toBeNull();
+    expect(section.textContent).toContain(t("app.app_claims.admin_only"));
+  });
+
+  it("sends a typed application id and the value as UTF-8 bytes", async () => {
+    asPerson();
+    account.setMyApplicationClaim.mockResolvedValue({});
+    const page = await mount();
+    const form = page.querySelector<HTMLFormElement>("#application-claim-form")!;
+    const types = form.querySelector<ZestComboBox>('combo-box[name="application-claim-type"]')!;
+    types.value = "open_source";
+    types.dispatchEvent(new Event("change", { bubbles: true }));
+    form.querySelector<ZestComboBox>('combo-box[name="application-id"]')!.value = " weather ";
+    const value = form.querySelector<ZestComboBox>('combo-box[name="application-claim-value"]')!;
+    expect(value.options.map((option) => (option as { value: string }).value)).toEqual(["", "true", "false"]);
+    value.value = "true";
+    submit(form);
+    await settle();
+    expect(account.setMyApplicationClaim).toHaveBeenCalledWith({ applicationId: "weather", claimType: "open_source", claimValue: new TextEncoder().encode("true") });
+    expect(page.querySelector('#application-details [role="status"].notice')?.textContent).toBe(t("app.app_claims.saved", { label: "Open source", application: "weather" }));
+  });
+
+  it("says clearly when the account did not enroll the application", async () => {
+    asPerson();
+    const { CsilTransportError: TransportError } = await import("../transport");
+    account.setMyApplicationClaim.mockRejectedValue(new TransportError(2, "no such application for this account"));
+    const page = await mount();
+    const form = page.querySelector<HTMLFormElement>("#application-claim-form")!;
+    form.querySelector<ZestComboBox>('combo-box[name="application-id"]')!.value = "someone-else";
+    form.querySelector<ZestTextField>('text-field[name="application-claim-value"]')!.value = "https://x.example";
+    submit(form);
+    await settle();
+    expect(page.querySelector('#application-details [role="alert"]')?.textContent).toBe(t("app.app_claims.not_enrolled"));
+  });
+
+  it("refuses a value longer than the type allows before it calls the server", async () => {
+    asPerson();
+    account.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [{ ...appTypes[0], maxBytes: 4 }] });
+    const page = await mount();
+    const form = page.querySelector<HTMLFormElement>("#application-claim-form")!;
+    form.querySelector<ZestComboBox>('combo-box[name="application-id"]')!.value = "chat";
+    form.querySelector<ZestTextField>('text-field[name="application-claim-value"]')!.value = "https://long.example";
+    submit(form);
+    await settle();
+    expect(account.setMyApplicationClaim).not.toHaveBeenCalled();
+    expect(page.querySelector('#application-details [role="alert"]')?.textContent).toBe(t("app.claim.too_long", { label: "Homepage", max: 4 }));
+  });
+
+  it("asks before it removes a detail", async () => {
+    asPerson();
+    account.listMyApplicationClaims.mockResolvedValue({ claims: [appClaim("chat", "homepage_url", "https://chat.example")] });
+    account.removeMyApplicationClaim.mockResolvedValue({ removed: true });
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount();
+    page.querySelector<ZestPushButton>("#application-details tbody push-button")!.click();
+    await settle();
+    expect(confirm).toHaveBeenCalledWith(t("app.app_claims.remove_confirm", { label: "Homepage", application: "chat" }));
+    expect(account.removeMyApplicationClaim).toHaveBeenCalledWith({ applicationId: "chat", claimType: "homepage_url" });
+    vi.unstubAllGlobals();
   });
 });

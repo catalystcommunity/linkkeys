@@ -1,0 +1,1371 @@
+//! Device enrollment and device sign-in, server side: tokens, enrollment,
+//! device-proof authentication, unenroll, the signed status, list and revoke
+//! for the account and for administrators, and `Device/authorize`.
+//!
+//! The pure rules are tested in `liblinkkeys::device`. These tests check what
+//! the server adds: stored state, single use, the live enrollment table,
+//! account rules, replay refusal, and the dispatch surface. Each test runs in
+//! its own rolled-back transaction (DataUtils pattern).
+
+mod common;
+
+use common::data_factory::{
+    create_app_access_policy, create_auth_credential, create_domain_key, create_user, DataMap,
+};
+use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
+use liblinkkeys::claims::DomainKeySet;
+use liblinkkeys::crypto::{self, SigningAlgorithm};
+use liblinkkeys::device as dev;
+use liblinkkeys::generated::codec;
+use liblinkkeys::generated::types::{
+    AuthenticationRequirements, ClaimRequest, CreateDeviceEnrollmentTokenRequest,
+    DeviceAuthorizeRequest, DeviceCreateEnrollmentTokenRequest, DeviceEnrollmentRequest,
+    DeviceEnrollmentState, DeviceKeyProtection, DeviceProof, DeviceUnenrollRequest,
+    DomainPublicKey, EnrollDeviceRequest, GetDeviceEnrollmentStatusRequest, KeyAlgorithm,
+    ListUserDevicesRequest, RequestedClaim, RevokeDeviceRequest, RevokeUserDeviceRequest,
+    SignedDeviceEnrollment, SignedDeviceProof,
+};
+use linkkeys::db::models::{DomainKey, User};
+use linkkeys::db::DbPool;
+use linkkeys::services::auth;
+use linkkeys::services::device as svc;
+use serde_json::json;
+use std::sync::{Mutex, MutexGuard};
+use time::{Duration, OffsetDateTime};
+
+const DOMAIN: &str = "devices.test";
+const PASSPHRASE: &[u8] = b"test-passphrase";
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+/// The warm domain signer is a process-wide cache, not keyed by pool. Each
+/// test has its own rolled-back transaction with its own domain key, so the
+/// tests that sign run one at a time and drop the cache first.
+static SIGNING: Mutex<()> = Mutex::new(());
+
+struct Env {
+    pool: DbPool,
+    domain_key: DomainKey,
+    _guard: MutexGuard<'static, ()>,
+}
+
+fn setup() -> Env {
+    let guard = SIGNING.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("DOMAIN_NAME", DOMAIN);
+    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    // Many anonymous `Device` calls come from one test source.
+    std::env::set_var("PUBLIC_READ_BURST", "1000000");
+    std::env::set_var("PUBLIC_READ_RATE_PER_MINUTE", "1000000");
+    linkkeys::services::warm_signer::invalidate();
+    let pool = common::create_test_pool();
+    let domain_key = create_domain_key(&pool);
+    Env {
+        pool,
+        domain_key,
+        _guard: guard,
+    }
+}
+
+fn now() -> OffsetDateTime {
+    liblinkkeys::timestamp::now_whole_seconds()
+}
+
+fn home_keys(env: &Env) -> DomainKeySet {
+    DomainKeySet {
+        domain: DOMAIN.to_string(),
+        keys: vec![DomainPublicKey::from(&env.domain_key)],
+    }
+}
+
+fn api_key_for(pool: &DbPool, user_id: &str) -> String {
+    let (api_key, hash) = auth::generate_api_key(user_id);
+    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
+    api_key
+}
+
+/// A device key pair.
+struct Device {
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
+}
+
+impl Device {
+    fn new() -> Self {
+        let (vk, sk) = crypto::generate_ed25519_keypair();
+        Self {
+            public_key: vk.as_bytes().to_vec(),
+            private_key: sk.to_bytes().to_vec(),
+        }
+    }
+
+    fn key_id(&self) -> String {
+        dev::device_key_id(KeyAlgorithm::Ed25519, &self.public_key)
+    }
+
+    fn enroll_request(&self, token: &str, at: OffsetDateTime) -> EnrollDeviceRequest {
+        let request = DeviceEnrollmentRequest {
+            subject_domain: DOMAIN.to_string(),
+            algorithm: KeyAlgorithm::Ed25519,
+            public_key: self.public_key.clone(),
+            protection: DeviceKeyProtection::Software,
+            token_digest: dev::token_digest(token).to_vec(),
+            requested_at: at,
+        };
+        EnrollDeviceRequest {
+            signed_request: dev::sign_enrollment_request(&request, &self.private_key).unwrap(),
+            token: token.to_string(),
+        }
+    }
+
+    fn proof(
+        &self,
+        enrollment: &SignedDeviceEnrollment,
+        op: &str,
+        body: &[u8],
+        at: OffsetDateTime,
+    ) -> SignedDeviceProof {
+        let record = codec::decode_device_enrollment(&enrollment.enrollment).unwrap();
+        let proof = DeviceProof {
+            subject_user_id: record.subject_user_id,
+            subject_domain: record.subject_domain,
+            device_key_id: record.device_key_id,
+            audience: DOMAIN.to_string(),
+            challenge: dev::device_operation_challenge(op, body).to_vec(),
+            issued_at: at,
+            expires_at: at + Duration::seconds(60),
+        };
+        dev::sign_device_proof(&proof, enrollment.clone(), &self.private_key).unwrap()
+    }
+}
+
+fn token_for(pool: &DbPool, user: &User, label: Option<&str>, at: OffsetDateTime) -> String {
+    svc::create_enrollment_token(
+        pool,
+        user,
+        CreateDeviceEnrollmentTokenRequest {
+            label: label.map(str::to_string),
+        },
+        at,
+    )
+    .expect("token issued")
+    .token
+}
+
+/// Enroll a new device for `user` through the service.
+fn enrolled(pool: &DbPool, user: &User) -> (Device, SignedDeviceEnrollment) {
+    let at = now();
+    let device = Device::new();
+    let token = token_for(pool, user, Some("laptop"), at);
+    let response = svc::enroll(pool, device.enroll_request(&token, at), at).expect("enrolled");
+    (device, response.enrollment)
+}
+
+/// The transport status for a refusal (`Forbidden`).
+const FORBIDDEN: i32 = 4;
+
+/// A reply: the transport status, and the payload, or the error text when
+/// the status is not 0.
+struct Reply {
+    status: i32,
+    payload: Vec<u8>,
+}
+
+fn reply_of(bytes: &[u8]) -> Reply {
+    let response = csilgen_transport::rpc::RpcResponse::decode(bytes).expect("response decodes");
+    let status = response.status.code() as i32;
+    let payload = match response.error {
+        Some(message) if status != 0 => message.into_bytes(),
+        _ => response.payload,
+    };
+    Reply { status, payload }
+}
+
+fn envelope(service: &str, op: &str, payload: Vec<u8>, auth: Option<&str>) -> Vec<u8> {
+    let mut request = csilgen_transport::rpc::RpcRequest::new(service, op, payload);
+    if let Some(auth) = auth {
+        request = request.with_auth(auth);
+    }
+    request.encode().unwrap()
+}
+
+/// Dispatch with no outbound context, as the plain test carrier does.
+fn call_authed(
+    service: &str,
+    op: &str,
+    payload: Vec<u8>,
+    auth: Option<&str>,
+    pool: &DbPool,
+    client_domain: Option<&str>,
+) -> (i32, Vec<u8>) {
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let reply = reply_of(&linkkeys::tcp::dispatch_envelope(
+        &envelope(service, op, payload, auth),
+        &ready,
+        pool,
+        client_domain,
+    ));
+    (reply.status, reply.payload)
+}
+
+/// Dispatch through the HTTPS carrier with an outbound context on `net`.
+fn call_with_net(
+    service: &str,
+    op: &str,
+    payload: Vec<u8>,
+    auth: Option<&str>,
+    pool: &DbPool,
+    net: &linkkeys::net::Net,
+) -> Reply {
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let outbound = linkkeys::tcp::OutboundCtx {
+        net,
+        rt: runtime.handle(),
+    };
+    reply_of(&linkkeys::tcp::dispatch_web_envelope(
+        &envelope(service, op, payload, auth),
+        &ready,
+        pool,
+        None,
+        "test-peer",
+        &outbound,
+    ))
+}
+
+fn device_call(pool: &DbPool, op: &str, payload: Vec<u8>) -> (i32, Vec<u8>) {
+    call_authed("Device", op, payload, None, pool, None)
+}
+
+fn error_text(body: &[u8]) -> String {
+    String::from_utf8_lossy(body).to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Tokens
+// ---------------------------------------------------------------------------
+
+#[test]
+fn token_is_stored_as_digest_with_label_and_expiry() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let response = svc::create_enrollment_token(
+        &env.pool,
+        &user,
+        CreateDeviceEnrollmentTokenRequest {
+            label: Some("  Work laptop\u{202e}  ".to_string()),
+        },
+        at,
+    )
+    .unwrap();
+    assert!(response.token.len() >= 43, "the token has 256 bits");
+    assert_eq!(
+        response.expires_at,
+        at + Duration::seconds(svc::config().token_ttl_seconds)
+    );
+    let stored = env
+        .pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&response.token))
+        .unwrap()
+        .expect("stored by digest");
+    assert_eq!(stored.user_id, user.id);
+    assert_eq!(stored.label.as_deref(), Some("Work laptop"));
+    assert_eq!(stored.created_by_device_key_id, None);
+    assert_ne!(stored.token_hash, response.token.as_bytes());
+}
+
+#[test]
+fn token_label_is_bounded() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let err = svc::create_enrollment_token(
+        &env.pool,
+        &user,
+        CreateDeviceEnrollmentTokenRequest {
+            label: Some("x".repeat(svc::MAX_LABEL_CHARS + 1)),
+        },
+        now(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, 400);
+}
+
+#[test]
+fn unused_tokens_are_limited_and_expired_ones_do_not_count() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let past = now() - Duration::hours(1);
+    // Expired tokens: made an hour ago with a short life.
+    for _ in 0..svc::MAX_UNUSED_TOKENS_PER_ACCOUNT {
+        token_for(&env.pool, &user, None, past);
+    }
+    let at = now();
+    let mut tokens = Vec::new();
+    for _ in 0..svc::MAX_UNUSED_TOKENS_PER_ACCOUNT {
+        tokens.push(token_for(&env.pool, &user, None, at));
+    }
+    let err = svc::create_enrollment_token(
+        &env.pool,
+        &user,
+        CreateDeviceEnrollmentTokenRequest { label: None },
+        at,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, 429, "{}", err.message);
+
+    // The expired tokens were removed, not only skipped.
+    let old = env
+        .pool
+        .delete_expired_device_enrollment_tokens(at)
+        .unwrap();
+    assert_eq!(old, 0, "issuing a token already removed the expired ones");
+
+    // Another account has its own limit.
+    let other = create_user(&env.pool, &DataMap::new());
+    token_for(&env.pool, &other, None, at);
+
+    // A used token frees a place.
+    let device = Device::new();
+    svc::enroll(&env.pool, device.enroll_request(&tokens[0], at), at).unwrap();
+    token_for(&env.pool, &user, None, at);
+}
+
+#[test]
+fn admin_and_application_accounts_cannot_make_tokens() {
+    let env = setup();
+    let admin = env
+        .pool
+        .create_admin_account("root-admin", "Root", "fakehash")
+        .unwrap();
+    let app = env
+        .pool
+        .create_account("app-account", "App", Some("the-app"))
+        .unwrap();
+    for user in [&admin, &app] {
+        let err = svc::create_enrollment_token(
+            &env.pool,
+            user,
+            CreateDeviceEnrollmentTokenRequest { label: None },
+            now(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, 403, "{}", err.message);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Enrollment
+// ---------------------------------------------------------------------------
+
+#[test]
+fn enroll_happy_path_verifies_against_the_domain_keys_and_is_stored_verbatim() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let device = Device::new();
+    let token = token_for(&env.pool, &user, Some("phone"), at);
+
+    let payload = codec::encode_enroll_device_request(&device.enroll_request(&token, at)).unwrap();
+    let (status, body) = device_call(&env.pool, "enroll", payload);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let response = codec::decode_enroll_device_response(&body).unwrap();
+
+    let verified = dev::verify_device_enrollment(&response.enrollment, &home_keys(&env))
+        .expect("the record verifies against the domain keys");
+    assert_eq!(verified.subject_user_id(), user.id);
+    assert_eq!(verified.subject_domain(), DOMAIN);
+    assert_eq!(verified.device_key_id(), device.key_id());
+    assert_eq!(verified.public_key(), device.public_key);
+    assert!(!verified.evidence_verified());
+
+    let row = env
+        .pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .expect("stored");
+    assert_eq!(row.user_id, user.id);
+    assert_eq!(row.label.as_deref(), Some("phone"));
+    assert_eq!(row.algorithm, "ed25519");
+    assert_eq!(row.protection, "software");
+    assert_eq!(
+        row.signed_enrollment,
+        codec::encode_signed_device_enrollment(&response.enrollment).unwrap()
+    );
+    // The label is shown to the account only. It is not in the signed record.
+    let record = codec::decode_device_enrollment(&response.enrollment.enrollment).unwrap();
+    assert!(!format!("{record:?}").contains("phone"));
+}
+
+#[test]
+fn wrong_expired_and_used_tokens_get_one_answer() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+
+    let wrong = svc::enroll(
+        &env.pool,
+        Device::new().enroll_request("not-a-token", at),
+        at,
+    )
+    .unwrap_err();
+
+    let expired_token = token_for(&env.pool, &user, None, at - Duration::hours(1));
+    let expired = svc::enroll(
+        &env.pool,
+        Device::new().enroll_request(&expired_token, at),
+        at,
+    )
+    .unwrap_err();
+
+    let used_token = token_for(&env.pool, &user, None, at);
+    svc::enroll(&env.pool, Device::new().enroll_request(&used_token, at), at).unwrap();
+    let used =
+        svc::enroll(&env.pool, Device::new().enroll_request(&used_token, at), at).unwrap_err();
+
+    let shape = |e: &liblinkkeys::generated::services::ServiceError| (e.code, e.message.clone());
+    assert_eq!(wrong.code, 403);
+    assert_eq!(shape(&wrong), shape(&expired));
+    assert_eq!(shape(&wrong), shape(&used));
+}
+
+#[test]
+fn a_token_is_single_use_under_concurrent_calls() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let token = token_for(&env.pool, &user, None, at);
+    let requests: Vec<_> = (0..4)
+        .map(|_| Device::new().enroll_request(&token, at))
+        .collect();
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = requests
+            .into_iter()
+            .map(|request| {
+                let pool = env.pool.clone();
+                scope.spawn(move || svc::enroll(&pool, request, at))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert_eq!(
+        env.pool
+            .list_device_enrollments_for_user(&user.id)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_device_key_enrolls_only_once_and_the_token_stays_usable() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let device = Device::new();
+    let first = token_for(&env.pool, &user, None, at);
+    svc::enroll(&env.pool, device.enroll_request(&first, at), at).unwrap();
+
+    let second = token_for(&env.pool, &user, None, at);
+    let err = svc::enroll(&env.pool, device.enroll_request(&second, at), at).unwrap_err();
+    assert_eq!(err.code, 409, "{}", err.message);
+    // The refused enrollment rolled back: the token is not used.
+    let stored = env
+        .pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&second))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.used_at, None);
+    svc::enroll(&env.pool, Device::new().enroll_request(&second, at), at).unwrap();
+}
+
+#[test]
+fn enroll_refuses_a_request_for_another_domain_or_token() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let token = token_for(&env.pool, &user, None, at);
+    let device = Device::new();
+    let mut request = device.enroll_request("some-other-token", at);
+    request.token = token.clone();
+    let err = svc::enroll(&env.pool, request, at).unwrap_err();
+    assert_eq!(err.code, 400, "{}", err.message);
+
+    let stale = device.enroll_request(&token, at - Duration::hours(2));
+    let err = svc::enroll(&env.pool, stale, at).unwrap_err();
+    assert_eq!(err.code, 400, "{}", err.message);
+}
+
+#[test]
+fn a_deactivated_account_cannot_enroll_with_an_old_token() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let token = token_for(&env.pool, &user, None, at);
+    env.pool.deactivate_user(&user.id).unwrap();
+    let err = svc::enroll(&env.pool, Device::new().enroll_request(&token, at), at).unwrap_err();
+    assert_eq!(err.code, 403);
+}
+
+// ---------------------------------------------------------------------------
+// Device-proof authentication
+// ---------------------------------------------------------------------------
+
+#[test]
+fn proof_auth_happy_path_sets_last_used() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    let auth = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap();
+    assert_eq!(auth.user().id, user.id);
+    assert_eq!(auth.device_key_id(), device.key_id());
+    let row = env
+        .pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.last_used_at, Some(at));
+}
+
+#[test]
+fn a_replayed_proof_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap();
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
+    assert_eq!(err.code, 403);
+    assert!(err.message.contains("already used"), "{}", err.message);
+}
+
+#[test]
+fn a_proof_for_another_operation_or_body_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at)
+        .unwrap_err();
+    assert_eq!(err.code, 403);
+    assert!(err.message.contains("challenge"), "{}", err.message);
+
+    let proof = device.proof(&enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, b"a", at);
+    let err =
+        svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, b"b", at)
+            .unwrap_err();
+    assert!(err.message.contains("challenge"), "{}", err.message);
+}
+
+#[test]
+fn a_revoked_device_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    svc::revoke_device(&env.pool, &user, &device.key_id(), at).unwrap();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
+    assert_eq!(err.code, 403);
+    assert!(err.message.contains("not enrolled"), "{}", err.message);
+}
+
+#[test]
+fn a_deactivated_account_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    env.pool.deactivate_user(&user.id).unwrap();
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
+    assert_eq!(err.code, 403);
+}
+
+#[test]
+fn a_key_that_is_not_enrolled_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (_device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+
+    // A key that holds a record the domain signed, but whose own row is gone:
+    // a record of another key, with a proof by that other key, fails in the
+    // library; a valid record for a key with no row fails at the table.
+    let stranger = Device::new();
+    let mut record = codec::decode_device_enrollment(&enrollment.enrollment).unwrap();
+    record.device_key_id = stranger.key_id();
+    record.public_key = stranger.public_key.clone();
+    let forged = SignedDeviceEnrollment {
+        enrollment: codec::encode_device_enrollment(&record).unwrap(),
+        signatures: enrollment.signatures.clone(),
+    };
+    let proof = stranger.proof(&forged, svc::OP_UNENROLL, &[], at);
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
+    assert_eq!(
+        err.code, 403,
+        "a record the domain did not sign: {}",
+        err.message
+    );
+
+    // A record that the domain really signed for this key, with no row: sign
+    // it with the domain key the way enrollment does, but store nothing.
+    let verified = dev::verify_enrollment_request(
+        &stranger.enroll_request("t", at).signed_request,
+        DOMAIN,
+        "t",
+        at,
+        300,
+    )
+    .unwrap();
+    let sk =
+        crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
+    let signed = dev::sign_device_enrollment(
+        &verified,
+        &user.id,
+        DOMAIN,
+        at,
+        &[liblinkkeys::claims::ClaimSigner {
+            domain: DOMAIN,
+            key_id: &env.domain_key.id,
+            algorithm: SigningAlgorithm::Ed25519,
+            private_key_bytes: &sk,
+        }],
+    )
+    .unwrap();
+    let proof = stranger.proof(&signed, svc::OP_UNENROLL, &[], at);
+    let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
+    assert_eq!(err.code, 403);
+    assert!(err.message.contains("not enrolled"), "{}", err.message);
+}
+
+// ---------------------------------------------------------------------------
+// Device operations through dispatch
+// ---------------------------------------------------------------------------
+
+#[test]
+fn device_makes_a_token_for_a_new_device_and_unenrolls_itself() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+
+    let label = "tablet";
+    let request = DeviceCreateEnrollmentTokenRequest {
+        proof: device.proof(
+            &enrollment,
+            svc::OP_CREATE_ENROLLMENT_TOKEN,
+            label.as_bytes(),
+            now(),
+        ),
+        label: Some(label.to_string()),
+    };
+    let (status, body) = device_call(
+        &env.pool,
+        "create-enrollment-token",
+        codec::encode_device_create_enrollment_token_request(&request).unwrap(),
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let token = codec::decode_create_device_enrollment_token_response(&body)
+        .unwrap()
+        .token;
+    let stored = env
+        .pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&token))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.created_by_device_key_id, Some(device.key_id()));
+    assert_eq!(stored.user_id, user.id);
+
+    let at = now();
+    let second = Device::new();
+    let payload = codec::encode_enroll_device_request(&second.enroll_request(&token, at)).unwrap();
+    let (status, body) = device_call(&env.pool, "enroll", payload);
+    assert_eq!(status, 0, "{}", error_text(&body));
+
+    let request = DeviceUnenrollRequest {
+        proof: device.proof(&enrollment, svc::OP_UNENROLL, &[], now()),
+    };
+    let (status, body) = device_call(
+        &env.pool,
+        "unenroll",
+        codec::encode_device_unenroll_request(&request).unwrap(),
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let revoked_at = codec::decode_device_unenroll_response(&body)
+        .unwrap()
+        .revoked_at;
+    let row = env
+        .pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.revoked_at, Some(revoked_at));
+
+    // The device cannot act after it unenrolled.
+    let request = DeviceUnenrollRequest {
+        proof: device.proof(&enrollment, svc::OP_UNENROLL, &[], now()),
+    };
+    let (status, _) = device_call(
+        &env.pool,
+        "unenroll",
+        codec::encode_device_unenroll_request(&request).unwrap(),
+    );
+    assert_ne!(status, 0);
+}
+
+#[test]
+fn authorize_needs_the_outbound_context() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let request = DeviceAuthorizeRequest {
+        signed_request: "x".to_string(),
+        proof: device.proof(&enrollment, svc::OP_AUTHORIZE, b"x", now()),
+    };
+    let (status, body) = device_call(
+        &env.pool,
+        "authorize",
+        codec::encode_device_authorize_request(&request).unwrap(),
+    );
+    assert_ne!(status, 0);
+    assert!(error_text(&body).contains("unavailable"));
+}
+
+// ---------------------------------------------------------------------------
+// Enrollment status
+// ---------------------------------------------------------------------------
+
+fn status_of(
+    env: &Env,
+    subject_user_id: &str,
+    device_key_id: &str,
+) -> (Vec<u8>, DeviceEnrollmentState) {
+    let request = GetDeviceEnrollmentStatusRequest {
+        subject_user_id: subject_user_id.to_string(),
+        device_key_id: device_key_id.to_string(),
+    };
+    let (status, body) = device_call(
+        &env.pool,
+        "get-enrollment-status",
+        codec::encode_get_device_enrollment_status_request(&request).unwrap(),
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let signed = codec::decode_signed_device_enrollment_status(&body).unwrap();
+    let verified =
+        dev::verify_enrollment_status(&signed, &home_keys(env), subject_user_id, device_key_id)
+            .expect("the status verifies against the domain keys");
+    (signed.status, verified.state())
+}
+
+#[test]
+fn status_for_enrolled_revoked_and_unknown() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let bob = create_user(&env.pool, &DataMap::new());
+    let (device, _) = enrolled(&env.pool, &alice);
+
+    let (_, state) = status_of(&env, &alice.id, &device.key_id());
+    assert_eq!(state, DeviceEnrollmentState::Enrolled);
+
+    // The three unknown cases.
+    let unknown_device = status_of(&env, &alice.id, &Device::new().key_id());
+    let other_account = status_of(&env, &bob.id, &device.key_id());
+    let unknown_account = status_of(&env, &uuid::Uuid::now_v7().to_string(), &device.key_id());
+    let shape = |bytes: &[u8]| {
+        let mut status = codec::decode_device_enrollment_status(bytes).unwrap();
+        status.subject_user_id = String::new();
+        status.device_key_id = String::new();
+        status.checked_at = OffsetDateTime::UNIX_EPOCH;
+        status
+    };
+    for (bytes, state) in [&unknown_device, &other_account, &unknown_account] {
+        assert_eq!(*state, DeviceEnrollmentState::Unknown);
+        assert_eq!(shape(bytes), shape(&unknown_device.0));
+    }
+
+    let revoked_at = svc::revoke_device(&env.pool, &alice, &device.key_id(), now())
+        .unwrap()
+        .revoked_at;
+    let (bytes, state) = status_of(&env, &alice.id, &device.key_id());
+    assert_eq!(state, DeviceEnrollmentState::Revoked);
+    assert_eq!(
+        codec::decode_device_enrollment_status(&bytes)
+            .unwrap()
+            .revoked_at,
+        Some(revoked_at)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// List and revoke: account and administrator
+// ---------------------------------------------------------------------------
+
+#[test]
+fn account_lists_and_revokes_only_its_own_devices() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let bob = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let (alice_device, _) = enrolled(&env.pool, &alice);
+    let (bob_device, _) = enrolled(&env.pool, &bob);
+
+    // Token through the Account service.
+    let (status, body) = call_authed(
+        "Account",
+        "create-device-enrollment-token",
+        codec::encode_create_device_enrollment_token_request(&CreateDeviceEnrollmentTokenRequest {
+            label: None,
+        })
+        .unwrap(),
+        Some(&alice_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert!(
+        !codec::decode_create_device_enrollment_token_response(&body)
+            .unwrap()
+            .token
+            .is_empty()
+    );
+
+    let (status, body) = call_authed(
+        "Account",
+        "list-devices",
+        codec::encode_empty_request(&liblinkkeys::generated::types::EmptyRequest {}).unwrap(),
+        Some(&alice_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let devices = codec::decode_list_devices_response(&body).unwrap().devices;
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].device_key_id, alice_device.key_id());
+    assert_eq!(devices[0].label.as_deref(), Some("laptop"));
+
+    let revoke = |device_key_id: String| {
+        call_authed(
+            "Account",
+            "revoke-device",
+            codec::encode_revoke_device_request(&RevokeDeviceRequest { device_key_id }).unwrap(),
+            Some(&alice_key),
+            &env.pool,
+            None,
+        )
+    };
+    // Bob's device is not Alice's to revoke, and the answer is "no such
+    // device", the same as for a key that does not exist.
+    let (status, body) = revoke(bob_device.key_id());
+    assert_ne!(status, 0);
+    let (status2, body2) = revoke(Device::new().key_id());
+    assert_eq!((status, error_text(&body)), (status2, error_text(&body2)));
+    assert_eq!(
+        env.pool
+            .find_device_enrollment(&bob_device.key_id())
+            .unwrap()
+            .unwrap()
+            .revoked_at,
+        None
+    );
+
+    // Revocation is permanent and idempotent.
+    let (status, body) = revoke(alice_device.key_id());
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let first = codec::decode_revoke_device_response(&body)
+        .unwrap()
+        .revoked_at;
+    let (status, body) = revoke(alice_device.key_id());
+    assert_eq!(status, 0);
+    assert_eq!(
+        codec::decode_revoke_device_response(&body)
+            .unwrap()
+            .revoked_at,
+        first
+    );
+}
+
+#[test]
+fn administrator_lists_and_revokes_devices_of_a_user() {
+    let env = setup();
+    let admin = env
+        .pool
+        .create_admin_account("device-admin", "Admin", "fakehash")
+        .unwrap();
+    let admin_key = api_key_for(&env.pool, &admin.id);
+    let plain = create_user(&env.pool, &DataMap::new());
+    let plain_key = api_key_for(&env.pool, &plain.id);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, _) = enrolled(&env.pool, &user);
+
+    let list = |key: &str| {
+        call_authed(
+            "Admin",
+            "list-user-devices",
+            codec::encode_list_user_devices_request(&ListUserDevicesRequest {
+                user_id: user.id.clone(),
+            })
+            .unwrap(),
+            Some(key),
+            &env.pool,
+            None,
+        )
+    };
+    let (status, _) = list(&plain_key);
+    assert_eq!(
+        status, FORBIDDEN,
+        "a caller without manage_users is refused"
+    );
+    let (status, body) = list(&admin_key);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let devices = codec::decode_list_devices_response(&body).unwrap().devices;
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].device_key_id, device.key_id());
+
+    let revoke = || {
+        call_authed(
+            "Admin",
+            "revoke-user-device",
+            codec::encode_revoke_user_device_request(&RevokeUserDeviceRequest {
+                user_id: user.id.clone(),
+                device_key_id: device.key_id(),
+            })
+            .unwrap(),
+            Some(&admin_key),
+            &env.pool,
+            None,
+        )
+    };
+    let (status, body) = revoke();
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let first = codec::decode_revoke_device_response(&body)
+        .unwrap()
+        .revoked_at;
+    let (_, body) = revoke();
+    assert_eq!(
+        codec::decode_revoke_device_response(&body)
+            .unwrap()
+            .revoked_at,
+        first
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Device/authorize
+// ---------------------------------------------------------------------------
+
+/// The application of the relying party. This domain is its own relying
+/// party, so its keys are local and the test needs no network.
+fn rp_application() -> liblinkkeys::generated::types::RelyingPartyApplication {
+    liblinkkeys::generated::types::RelyingPartyApplication {
+        application: liblinkkeys::generated::types::ApplicationRef {
+            subject_user_id: "00000000-0000-0000-0000-0000000000cd".to_string(),
+            subject_domain: DOMAIN.to_string(),
+            application_id: "device-app".to_string(),
+        },
+        display_name: "Device App".to_string(),
+    }
+}
+
+struct Rp {
+    encryption_private: Vec<u8>,
+}
+
+/// A vouched encryption key, so finalize can seal the assertion for this
+/// domain as relying party.
+fn rp_keys(env: &Env) -> Rp {
+    let (_public, encryption_private) =
+        common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    Rp { encryption_private }
+}
+
+fn signed_request(env: &Env, nonce: &str, claims: bool, factors: Option<i64>) -> String {
+    let sk =
+        crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
+    let claim_request = claims.then(|| ClaimRequest {
+        required: vec![RequestedClaim {
+            claim_type: "email".to_string(),
+            datatype: liblinkkeys::claim_policy::ValueType::Email,
+            verified_by: None,
+        }],
+        optional: Vec::new(),
+    });
+    let mut request = build_auth_request(
+        DOMAIN,
+        &format!("https://{DOMAIN}/cb"),
+        nonce,
+        &env.domain_key.id,
+        claim_request,
+        None,
+        rp_application(),
+    );
+    request.relying_party_claims = None;
+    request.authentication_requirements =
+        factors.map(|minimum_factor_count| AuthenticationRequirements {
+            minimum_factor_count,
+        });
+    let signed =
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+    liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
+}
+
+fn authorize(
+    env: &Env,
+    device: &Device,
+    enrollment: &SignedDeviceEnrollment,
+    signed_request: &str,
+) -> Reply {
+    let request = DeviceAuthorizeRequest {
+        signed_request: signed_request.to_string(),
+        proof: device.proof(
+            enrollment,
+            svc::OP_AUTHORIZE,
+            signed_request.as_bytes(),
+            now(),
+        ),
+    };
+    call_with_net(
+        "Device",
+        "authorize",
+        codec::encode_device_authorize_request(&request).unwrap(),
+        None,
+        &env.pool,
+        &common::net::offline_net(),
+    )
+}
+
+/// A user with an `email` value and a saved approval of `email` for the
+/// application.
+fn user_with_standing_grant(env: &Env) -> User {
+    let user = create_user(&env.pool, &DataMap::new());
+    env.pool
+        .create_claim(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            "email",
+            b"device@example.com",
+            &[],
+            None,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+        )
+        .unwrap();
+    let issued_at = now();
+    env.pool
+        .upsert_consent_grant(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            DOMAIN,
+            DOMAIN,
+            Some(&rp_application().application),
+            &["email".to_string()],
+            &["email".to_string()],
+            b"grant",
+            None,
+            issued_at,
+            issued_at + Duration::days(30),
+        )
+        .unwrap();
+    user
+}
+
+#[test]
+fn authorize_with_a_standing_grant_signs_in_end_to_end() {
+    let env = setup();
+    let rp = rp_keys(&env);
+    let user = user_with_standing_grant(&env);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let nonce = "device-nonce-1";
+
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, nonce, true, None),
+    );
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+    let redirect_url = codec::decode_device_authorize_response(&reply.payload)
+        .unwrap()
+        .redirect_url;
+    let prefix = format!("https://{DOMAIN}/cb?encrypted_token=");
+    assert!(redirect_url.starts_with(&prefix), "{redirect_url}");
+
+    // Open the token the way the relying party does and verify the assertion.
+    let token =
+        liblinkkeys::encoding::encrypted_token_from_url_param(&redirect_url[prefix.len()..])
+            .unwrap();
+    let private: [u8; 32] = rp.encryption_private.as_slice().try_into().unwrap();
+    let suite = crypto::resolve_aead_suite(token.suite.as_ref());
+    let plaintext = crypto::sealed_box_decrypt(
+        &token.ephemeral_public_key,
+        &token.nonce,
+        &token.ciphertext,
+        &private,
+        &suite,
+    )
+    .unwrap();
+    let assertion = liblinkkeys::generated::decode_signed_identity_assertion(&plaintext).unwrap();
+    let verified = liblinkkeys::assertions::verify_assertion(
+        &assertion,
+        &[DomainPublicKey::from(&env.domain_key)],
+    )
+    .unwrap();
+    assert_eq!(verified.user_id, user.id);
+    assert_eq!(verified.domain, DOMAIN);
+    assert_eq!(verified.nonce, nonce);
+
+    // The approval was not widened.
+    let grant = env
+        .pool
+        .find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .unwrap();
+    assert_eq!(grant.claim_types, vec!["email".to_string()]);
+
+    // The sign-in is recorded as an authentication of the account.
+    let activity = env
+        .pool
+        .find_user_authentication_activity(&user.id)
+        .unwrap()
+        .expect("activity recorded");
+    assert_eq!(activity.successful_authentication_count, 1);
+
+    // The login request is single use.
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, nonce, true, None),
+    );
+    assert_ne!(reply.status, 0);
+}
+
+#[test]
+fn authorize_without_claims_needs_no_grant() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "device-nonce-plain", false, None),
+    );
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+}
+
+#[test]
+fn authorize_without_a_standing_grant_is_refused_when_claims_are_requested() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    env.pool
+        .create_claim(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            "email",
+            b"device@example.com",
+            &[],
+            None,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+        )
+        .unwrap();
+    // Even a forced release does not replace the first approval.
+    env.pool
+        .upsert_release_policy(DOMAIN, "email", "forced_allow")
+        .unwrap();
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "device-nonce-2", true, None),
+    );
+    assert_ne!(reply.status, 0);
+    assert!(
+        error_text(&reply.payload).contains("in a browser"),
+        "{}",
+        error_text(&reply.payload)
+    );
+    assert!(env
+        .pool
+        .find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn authorize_is_refused_when_an_app_access_policy_blocks() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = user_with_standing_grant(&env);
+    create_app_access_policy(
+        &env.pool,
+        &DataMap::from([("patterns".to_string(), json!([DOMAIN]))]),
+    );
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "device-nonce-3", true, None),
+    );
+    assert_eq!(reply.status, FORBIDDEN, "{}", error_text(&reply.payload));
+    assert!(error_text(&reply.payload).contains("cannot sign in"));
+}
+
+#[test]
+fn authorize_is_refused_when_more_than_one_factor_is_required() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = user_with_standing_grant(&env);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "device-nonce-4", true, Some(2)),
+    );
+    assert_eq!(reply.status, FORBIDDEN, "{}", error_text(&reply.payload));
+    assert!(
+        error_text(&reply.payload).contains("one factor"),
+        "{}",
+        error_text(&reply.payload)
+    );
+
+    // One factor is enough.
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "device-nonce-5", true, Some(1)),
+    );
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+}
+
+#[test]
+fn authorize_proof_is_bound_to_the_signed_request() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = user_with_standing_grant(&env);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let request = DeviceAuthorizeRequest {
+        signed_request: signed_request(&env, "device-nonce-6", true, None),
+        proof: device.proof(&enrollment, svc::OP_AUTHORIZE, b"another request", now()),
+    };
+    let reply = call_with_net(
+        "Device",
+        "authorize",
+        codec::encode_device_authorize_request(&request).unwrap(),
+        None,
+        &env.pool,
+        &common::net::offline_net(),
+    );
+    assert_eq!(reply.status, FORBIDDEN);
+    assert!(error_text(&reply.payload).contains("challenge"));
+}
+
+// ---------------------------------------------------------------------------
+// Domain key rotation and purge
+// ---------------------------------------------------------------------------
+
+/// An enrollment record has no expiry. It must still verify after the domain
+/// key that signed it is revoked and a new key takes its place.
+#[test]
+fn an_enrolled_device_still_works_after_the_domain_key_is_rotated() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    // Enroll a few seconds in the past, so the revocation below is after the
+    // signed `enrolled_at` whatever the clock does in this second.
+    let enrolled_at = now() - Duration::seconds(5);
+    let device = Device::new();
+    let token = token_for(&env.pool, &user, None, enrolled_at);
+    let enrollment = svc::enroll(
+        &env.pool,
+        device.enroll_request(&token, enrolled_at),
+        enrolled_at,
+    )
+    .expect("enrolled")
+    .enrollment;
+
+    env.pool
+        .revoke_domain_key(&env.domain_key.id)
+        .expect("old key revoked");
+    create_domain_key(&env.pool);
+    linkkeys::services::warm_signer::invalidate();
+
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    let auth = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at)
+        .expect("the proof is accepted after the rotation");
+    assert_eq!(auth.device_key_id(), device.key_id());
+}
+
+/// A purge keeps the `users` row. It must still end the devices of the
+/// account and remove the label, which is a name the person chose.
+#[test]
+fn a_purge_revokes_devices_and_removes_tokens_and_labels() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let unused = token_for(&env.pool, &user, Some("spare"), at);
+
+    env.pool
+        .purge_user_tombstone(&user.id, Some("test"))
+        .expect("purged");
+
+    let row = env
+        .pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .expect("the row stays");
+    assert!(row.revoked_at.is_some());
+    assert_eq!(row.label, None);
+    assert!(env
+        .pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&unused))
+        .unwrap()
+        .is_none());
+
+    let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
+    assert!(svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).is_err());
+}
+
+/// A stolen device key must not keep access through tokens it made before
+/// the owner revoked it. A token the account made itself stays.
+#[test]
+fn revoking_a_device_ends_the_unused_tokens_it_made() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+
+    let proof = device.proof(&enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at);
+    let auth =
+        svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at)
+            .unwrap();
+    let from_device = svc::device_create_enrollment_token(&env.pool, &auth, None, at)
+        .unwrap()
+        .token;
+    let from_account = token_for(&env.pool, &user, None, at);
+
+    svc::revoke_device(&env.pool, &user, &device.key_id(), at).unwrap();
+
+    let attacker = Device::new();
+    assert!(svc::enroll(&env.pool, attacker.enroll_request(&from_device, at), at).is_err());
+    assert!(env
+        .pool
+        .find_device_enrollment(&attacker.key_id())
+        .unwrap()
+        .is_none());
+
+    let owner = Device::new();
+    svc::enroll(&env.pool, owner.enroll_request(&from_account, at), at)
+        .expect("the token of the account still works");
+}

@@ -132,8 +132,11 @@ accounts cannot make act-as grants.
 | `BrowserAuthorization/complete-act-as` | Browser | Browser session |
 | `Account/list-act-as-grants` | Browser or TCP | User session or API key |
 | `Account/revoke-act-as-grant` | Browser or TCP | User session or API key |
-| `ActAs/refresh-grant` | TCP only | The grantee's signature |
+| `ActAs/refresh-grant` | TCP or browser carrier | The grantee's signature |
 | `ActAs/get-grant-revocations` | TCP or browser carrier | None. Rate limited. |
 
 `ActAs/refresh-grant` may need to fetch the grantee's keys from its home
-domain, so it is available only on the TCP carrier.
+domain. Both carriers give it the outbound context for that fetch. The fetch
+itself is server-to-server and uses TCP. On a headless server, the browser
+carrier (`/csil/v1/rpc`) serves `ActAs` only when
+`HEADLESS_APPLICATION_RPC=true`.

@@ -581,6 +581,9 @@ public static class Codec
         AccountKind csilTyped => AccountKindToCborValue(csilTyped),
         RpErrorCode csilTyped => RpErrorCodeToCborValue(csilTyped),
         IssuedClaimOutcome csilTyped => IssuedClaimOutcomeToCborValue(csilTyped),
+        ApplicationClaimSetter csilTyped => ApplicationClaimSetterToCborValue(csilTyped),
+        DeviceKeyProtection csilTyped => DeviceKeyProtectionToCborValue(csilTyped),
+        DeviceEnrollmentState csilTyped => DeviceEnrollmentStateToCborValue(csilTyped),
         HelloRequest csilTyped => HelloRequestToCborValue(csilTyped),
         HelloResponse csilTyped => HelloResponseToCborValue(csilTyped),
         GuestbookEntry csilTyped => GuestbookEntryToCborValue(csilTyped),
@@ -908,6 +911,57 @@ public static class Codec
         ListActAsGrantsResponse csilTyped => ListActAsGrantsResponseToCborValue(csilTyped),
         RevokeActAsGrantRequest csilTyped => RevokeActAsGrantRequestToCborValue(csilTyped),
         RevokeActAsGrantResponse csilTyped => RevokeActAsGrantResponseToCborValue(csilTyped),
+        ApplicationClaim csilTyped => ApplicationClaimToCborValue(csilTyped),
+        ApplicationClaimRequest csilTyped => ApplicationClaimRequestToCborValue(csilTyped),
+        ApplicationClaimTypePolicy csilTyped => ApplicationClaimTypePolicyToCborValue(csilTyped),
+        ListApplicationClaimTypesResponse csilTyped => ListApplicationClaimTypesResponseToCborValue(csilTyped),
+        SetApplicationClaimTypeRequest csilTyped => SetApplicationClaimTypeRequestToCborValue(csilTyped),
+        SetApplicationClaimTypeResponse csilTyped => SetApplicationClaimTypeResponseToCborValue(csilTyped),
+        RemoveApplicationClaimTypeRequest csilTyped => RemoveApplicationClaimTypeRequestToCborValue(csilTyped),
+        RemoveApplicationClaimTypeResponse csilTyped => RemoveApplicationClaimTypeResponseToCborValue(csilTyped),
+        ListApplicationClaimsRequest csilTyped => ListApplicationClaimsRequestToCborValue(csilTyped),
+        ListApplicationClaimsResponse csilTyped => ListApplicationClaimsResponseToCborValue(csilTyped),
+        SetApplicationClaimRequest csilTyped => SetApplicationClaimRequestToCborValue(csilTyped),
+        SetApplicationClaimResponse csilTyped => SetApplicationClaimResponseToCborValue(csilTyped),
+        RemoveApplicationClaimRequest csilTyped => RemoveApplicationClaimRequestToCborValue(csilTyped),
+        RemoveApplicationClaimResponse csilTyped => RemoveApplicationClaimResponseToCborValue(csilTyped),
+        ListMyApplicationClaimsRequest csilTyped => ListMyApplicationClaimsRequestToCborValue(csilTyped),
+        SetMyApplicationClaimRequest csilTyped => SetMyApplicationClaimRequestToCborValue(csilTyped),
+        RemoveMyApplicationClaimRequest csilTyped => RemoveMyApplicationClaimRequestToCborValue(csilTyped),
+        ApplicationClaimsRequest csilTyped => ApplicationClaimsRequestToCborValue(csilTyped),
+        SignedApplicationClaimsRequest csilTyped => SignedApplicationClaimsRequestToCborValue(csilTyped),
+        ApplicationClaimsResponse csilTyped => ApplicationClaimsResponseToCborValue(csilTyped),
+        RpVerifyApplicationClaimsRequest csilTyped => RpVerifyApplicationClaimsRequestToCborValue(csilTyped),
+        ApplicationSessionChallenge csilTyped => ApplicationSessionChallengeToCborValue(csilTyped),
+        ApplicationSessionOpen csilTyped => ApplicationSessionOpenToCborValue(csilTyped),
+        SignedApplicationSessionOpen csilTyped => SignedApplicationSessionOpenToCborValue(csilTyped),
+        ApplicationSessionAccepted csilTyped => ApplicationSessionAcceptedToCborValue(csilTyped),
+        ApplicationCall csilTyped => ApplicationCallToCborValue(csilTyped),
+        SignedApplicationCall csilTyped => SignedApplicationCallToCborValue(csilTyped),
+        CreateDeviceEnrollmentTokenRequest csilTyped => CreateDeviceEnrollmentTokenRequestToCborValue(csilTyped),
+        CreateDeviceEnrollmentTokenResponse csilTyped => CreateDeviceEnrollmentTokenResponseToCborValue(csilTyped),
+        DeviceEnrollmentRequest csilTyped => DeviceEnrollmentRequestToCborValue(csilTyped),
+        SignedDeviceEnrollmentRequest csilTyped => SignedDeviceEnrollmentRequestToCborValue(csilTyped),
+        EnrollDeviceRequest csilTyped => EnrollDeviceRequestToCborValue(csilTyped),
+        DeviceEnrollment csilTyped => DeviceEnrollmentToCborValue(csilTyped),
+        SignedDeviceEnrollment csilTyped => SignedDeviceEnrollmentToCborValue(csilTyped),
+        EnrollDeviceResponse csilTyped => EnrollDeviceResponseToCborValue(csilTyped),
+        DeviceProof csilTyped => DeviceProofToCborValue(csilTyped),
+        SignedDeviceProof csilTyped => SignedDeviceProofToCborValue(csilTyped),
+        DeviceCreateEnrollmentTokenRequest csilTyped => DeviceCreateEnrollmentTokenRequestToCborValue(csilTyped),
+        DeviceAuthorizeRequest csilTyped => DeviceAuthorizeRequestToCborValue(csilTyped),
+        DeviceAuthorizeResponse csilTyped => DeviceAuthorizeResponseToCborValue(csilTyped),
+        DeviceUnenrollRequest csilTyped => DeviceUnenrollRequestToCborValue(csilTyped),
+        DeviceUnenrollResponse csilTyped => DeviceUnenrollResponseToCborValue(csilTyped),
+        GetDeviceEnrollmentStatusRequest csilTyped => GetDeviceEnrollmentStatusRequestToCborValue(csilTyped),
+        DeviceEnrollmentStatus csilTyped => DeviceEnrollmentStatusToCborValue(csilTyped),
+        SignedDeviceEnrollmentStatus csilTyped => SignedDeviceEnrollmentStatusToCborValue(csilTyped),
+        DeviceSummary csilTyped => DeviceSummaryToCborValue(csilTyped),
+        ListDevicesResponse csilTyped => ListDevicesResponseToCborValue(csilTyped),
+        RevokeDeviceRequest csilTyped => RevokeDeviceRequestToCborValue(csilTyped),
+        RevokeDeviceResponse csilTyped => RevokeDeviceResponseToCborValue(csilTyped),
+        ListUserDevicesRequest csilTyped => ListUserDevicesRequestToCborValue(csilTyped),
+        RevokeUserDeviceRequest csilTyped => RevokeUserDeviceRequestToCborValue(csilTyped),
         PreviewReleasePolicyRequest csilTyped => PreviewReleasePolicyRequestToCborValue(csilTyped),
         PreviewReleaseRow csilTyped => PreviewReleaseRowToCborValue(csilTyped),
         PreviewReleasePolicyResponse csilTyped => PreviewReleasePolicyResponseToCborValue(csilTyped),
@@ -951,6 +1005,9 @@ public static class Codec
         if (csilType == typeof(AccountKind)) return AccountKindFromCborValue(value);
         if (csilType == typeof(RpErrorCode)) return RpErrorCodeFromCborValue(value);
         if (csilType == typeof(IssuedClaimOutcome)) return IssuedClaimOutcomeFromCborValue(value);
+        if (csilType == typeof(ApplicationClaimSetter)) return ApplicationClaimSetterFromCborValue(value);
+        if (csilType == typeof(DeviceKeyProtection)) return DeviceKeyProtectionFromCborValue(value);
+        if (csilType == typeof(DeviceEnrollmentState)) return DeviceEnrollmentStateFromCborValue(value);
         if (csilType == typeof(HelloRequest)) return HelloRequestFromCborValue(value);
         if (csilType == typeof(HelloResponse)) return HelloResponseFromCborValue(value);
         if (csilType == typeof(GuestbookEntry)) return GuestbookEntryFromCborValue(value);
@@ -1278,6 +1335,57 @@ public static class Codec
         if (csilType == typeof(ListActAsGrantsResponse)) return ListActAsGrantsResponseFromCborValue(value);
         if (csilType == typeof(RevokeActAsGrantRequest)) return RevokeActAsGrantRequestFromCborValue(value);
         if (csilType == typeof(RevokeActAsGrantResponse)) return RevokeActAsGrantResponseFromCborValue(value);
+        if (csilType == typeof(ApplicationClaim)) return ApplicationClaimFromCborValue(value);
+        if (csilType == typeof(ApplicationClaimRequest)) return ApplicationClaimRequestFromCborValue(value);
+        if (csilType == typeof(ApplicationClaimTypePolicy)) return ApplicationClaimTypePolicyFromCborValue(value);
+        if (csilType == typeof(ListApplicationClaimTypesResponse)) return ListApplicationClaimTypesResponseFromCborValue(value);
+        if (csilType == typeof(SetApplicationClaimTypeRequest)) return SetApplicationClaimTypeRequestFromCborValue(value);
+        if (csilType == typeof(SetApplicationClaimTypeResponse)) return SetApplicationClaimTypeResponseFromCborValue(value);
+        if (csilType == typeof(RemoveApplicationClaimTypeRequest)) return RemoveApplicationClaimTypeRequestFromCborValue(value);
+        if (csilType == typeof(RemoveApplicationClaimTypeResponse)) return RemoveApplicationClaimTypeResponseFromCborValue(value);
+        if (csilType == typeof(ListApplicationClaimsRequest)) return ListApplicationClaimsRequestFromCborValue(value);
+        if (csilType == typeof(ListApplicationClaimsResponse)) return ListApplicationClaimsResponseFromCborValue(value);
+        if (csilType == typeof(SetApplicationClaimRequest)) return SetApplicationClaimRequestFromCborValue(value);
+        if (csilType == typeof(SetApplicationClaimResponse)) return SetApplicationClaimResponseFromCborValue(value);
+        if (csilType == typeof(RemoveApplicationClaimRequest)) return RemoveApplicationClaimRequestFromCborValue(value);
+        if (csilType == typeof(RemoveApplicationClaimResponse)) return RemoveApplicationClaimResponseFromCborValue(value);
+        if (csilType == typeof(ListMyApplicationClaimsRequest)) return ListMyApplicationClaimsRequestFromCborValue(value);
+        if (csilType == typeof(SetMyApplicationClaimRequest)) return SetMyApplicationClaimRequestFromCborValue(value);
+        if (csilType == typeof(RemoveMyApplicationClaimRequest)) return RemoveMyApplicationClaimRequestFromCborValue(value);
+        if (csilType == typeof(ApplicationClaimsRequest)) return ApplicationClaimsRequestFromCborValue(value);
+        if (csilType == typeof(SignedApplicationClaimsRequest)) return SignedApplicationClaimsRequestFromCborValue(value);
+        if (csilType == typeof(ApplicationClaimsResponse)) return ApplicationClaimsResponseFromCborValue(value);
+        if (csilType == typeof(RpVerifyApplicationClaimsRequest)) return RpVerifyApplicationClaimsRequestFromCborValue(value);
+        if (csilType == typeof(ApplicationSessionChallenge)) return ApplicationSessionChallengeFromCborValue(value);
+        if (csilType == typeof(ApplicationSessionOpen)) return ApplicationSessionOpenFromCborValue(value);
+        if (csilType == typeof(SignedApplicationSessionOpen)) return SignedApplicationSessionOpenFromCborValue(value);
+        if (csilType == typeof(ApplicationSessionAccepted)) return ApplicationSessionAcceptedFromCborValue(value);
+        if (csilType == typeof(ApplicationCall)) return ApplicationCallFromCborValue(value);
+        if (csilType == typeof(SignedApplicationCall)) return SignedApplicationCallFromCborValue(value);
+        if (csilType == typeof(CreateDeviceEnrollmentTokenRequest)) return CreateDeviceEnrollmentTokenRequestFromCborValue(value);
+        if (csilType == typeof(CreateDeviceEnrollmentTokenResponse)) return CreateDeviceEnrollmentTokenResponseFromCborValue(value);
+        if (csilType == typeof(DeviceEnrollmentRequest)) return DeviceEnrollmentRequestFromCborValue(value);
+        if (csilType == typeof(SignedDeviceEnrollmentRequest)) return SignedDeviceEnrollmentRequestFromCborValue(value);
+        if (csilType == typeof(EnrollDeviceRequest)) return EnrollDeviceRequestFromCborValue(value);
+        if (csilType == typeof(DeviceEnrollment)) return DeviceEnrollmentFromCborValue(value);
+        if (csilType == typeof(SignedDeviceEnrollment)) return SignedDeviceEnrollmentFromCborValue(value);
+        if (csilType == typeof(EnrollDeviceResponse)) return EnrollDeviceResponseFromCborValue(value);
+        if (csilType == typeof(DeviceProof)) return DeviceProofFromCborValue(value);
+        if (csilType == typeof(SignedDeviceProof)) return SignedDeviceProofFromCborValue(value);
+        if (csilType == typeof(DeviceCreateEnrollmentTokenRequest)) return DeviceCreateEnrollmentTokenRequestFromCborValue(value);
+        if (csilType == typeof(DeviceAuthorizeRequest)) return DeviceAuthorizeRequestFromCborValue(value);
+        if (csilType == typeof(DeviceAuthorizeResponse)) return DeviceAuthorizeResponseFromCborValue(value);
+        if (csilType == typeof(DeviceUnenrollRequest)) return DeviceUnenrollRequestFromCborValue(value);
+        if (csilType == typeof(DeviceUnenrollResponse)) return DeviceUnenrollResponseFromCborValue(value);
+        if (csilType == typeof(GetDeviceEnrollmentStatusRequest)) return GetDeviceEnrollmentStatusRequestFromCborValue(value);
+        if (csilType == typeof(DeviceEnrollmentStatus)) return DeviceEnrollmentStatusFromCborValue(value);
+        if (csilType == typeof(SignedDeviceEnrollmentStatus)) return SignedDeviceEnrollmentStatusFromCborValue(value);
+        if (csilType == typeof(DeviceSummary)) return DeviceSummaryFromCborValue(value);
+        if (csilType == typeof(ListDevicesResponse)) return ListDevicesResponseFromCborValue(value);
+        if (csilType == typeof(RevokeDeviceRequest)) return RevokeDeviceRequestFromCborValue(value);
+        if (csilType == typeof(RevokeDeviceResponse)) return RevokeDeviceResponseFromCborValue(value);
+        if (csilType == typeof(ListUserDevicesRequest)) return ListUserDevicesRequestFromCborValue(value);
+        if (csilType == typeof(RevokeUserDeviceRequest)) return RevokeUserDeviceRequestFromCborValue(value);
         if (csilType == typeof(PreviewReleasePolicyRequest)) return PreviewReleasePolicyRequestFromCborValue(value);
         if (csilType == typeof(PreviewReleaseRow)) return PreviewReleaseRowFromCborValue(value);
         if (csilType == typeof(PreviewReleasePolicyResponse)) return PreviewReleasePolicyResponseFromCborValue(value);
@@ -1593,6 +1701,36 @@ public static class Codec
     {
         try { return IssuedClaimOutcomeNumbers.FromNumber(Cbor.AsI64(value)); }
         catch (System.ArgumentOutOfRangeException) { throw new CborException("invalid IssuedClaimOutcome value"); }
+    }
+
+    public static CborValue ApplicationClaimSetterToCborValue(ApplicationClaimSetter value) => System.Enum.IsDefined(typeof(ApplicationClaimSetter), value)
+        ? new CborValue.Int(value.ToNumber())
+        : throw new CborException("invalid ApplicationClaimSetter");
+
+    public static ApplicationClaimSetter ApplicationClaimSetterFromCborValue(CborValue value)
+    {
+        try { return ApplicationClaimSetterNumbers.FromNumber(Cbor.AsI64(value)); }
+        catch (System.ArgumentOutOfRangeException) { throw new CborException("invalid ApplicationClaimSetter value"); }
+    }
+
+    public static CborValue DeviceKeyProtectionToCborValue(DeviceKeyProtection value) => System.Enum.IsDefined(typeof(DeviceKeyProtection), value)
+        ? new CborValue.Int(value.ToNumber())
+        : throw new CborException("invalid DeviceKeyProtection");
+
+    public static DeviceKeyProtection DeviceKeyProtectionFromCborValue(CborValue value)
+    {
+        try { return DeviceKeyProtectionNumbers.FromNumber(Cbor.AsI64(value)); }
+        catch (System.ArgumentOutOfRangeException) { throw new CborException("invalid DeviceKeyProtection value"); }
+    }
+
+    public static CborValue DeviceEnrollmentStateToCborValue(DeviceEnrollmentState value) => System.Enum.IsDefined(typeof(DeviceEnrollmentState), value)
+        ? new CborValue.Int(value.ToNumber())
+        : throw new CborException("invalid DeviceEnrollmentState");
+
+    public static DeviceEnrollmentState DeviceEnrollmentStateFromCborValue(CborValue value)
+    {
+        try { return DeviceEnrollmentStateNumbers.FromNumber(Cbor.AsI64(value)); }
+        catch (System.ArgumentOutOfRangeException) { throw new CborException("invalid DeviceEnrollmentState value"); }
     }
 
     /// <summary>The canonical CBOR value tree for a HelloRequest.</summary>
@@ -9749,6 +9887,1215 @@ public static class Codec
         return new RevokeActAsGrantResponse
         {
             RevokedAt = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationClaim.</summary>
+    public static CborValue ApplicationClaimToCborValue(ApplicationClaim value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_id"), new CborValue.Text(value.ClaimId)));
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("signatures"), new CborValue.Array(value.Signatures.Select(csilElem => (CborValue)ClaimSignatureToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("application"), ApplicationRefToCborValue(value.Application)));
+        csilEntries.Add((new CborValue.Text("attested_at"), Cbor.EncTimestamp(value.AttestedAt)));
+        csilEntries.Add((new CborValue.Text("claim_value"), new CborValue.Bytes(value.ClaimValue)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationClaim from a decoded CBOR value tree.</summary>
+    public static ApplicationClaim ApplicationClaimFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "claim_id"));
+        var csilField1 = ApplicationRefFromCborValue(Cbor.Require(value, "application"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "claim_value"));
+        var csilField4 = Cbor.AsArray(Cbor.Require(value, "signatures")).Select(csilElem => ClaimSignatureFromCborValue(csilElem)).ToList();
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "attested_at"));
+        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new ApplicationClaim
+        {
+            ClaimId = csilField0,
+            Application = csilField1,
+            ClaimType = csilField2,
+            ClaimValue = csilField3,
+            Signatures = csilField4,
+            AttestedAt = csilField5,
+            ExpiresAt = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationClaimRequest.</summary>
+    public static CborValue ApplicationClaimRequestToCborValue(ApplicationClaimRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("optional"), new CborValue.Array(value.Optional.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("required"), new CborValue.Array(value.Required.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationClaimRequest from a decoded CBOR value tree.</summary>
+    public static ApplicationClaimRequest ApplicationClaimRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "required")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "optional")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        return new ApplicationClaimRequest
+        {
+            Required = csilField0,
+            Optional = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationClaimTypePolicy.</summary>
+    public static CborValue ApplicationClaimTypePolicyToCborValue(ApplicationClaimTypePolicy value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("label"), new CborValue.Text(value.Label)));
+        csilEntries.Add((new CborValue.Text("set_by"), ApplicationClaimSetterToCborValue(value.SetBy)));
+        csilEntries.Add((new CborValue.Text("max_bytes"), new CborValue.Int(value.MaxBytes)));
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("value_type"), ClaimValueTypeToCborValue(value.ValueType)));
+        csilEntries.Add((new CborValue.Text("description"), new CborValue.Text(value.Description)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationClaimTypePolicy from a decoded CBOR value tree.</summary>
+    public static ApplicationClaimTypePolicy ApplicationClaimTypePolicyFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "label"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "description"));
+        var csilField3 = ClaimValueTypeFromCborValue(Cbor.Require(value, "value_type"));
+        var csilField4 = Cbor.AsI64(Cbor.Require(value, "max_bytes"));
+        var csilField5 = ApplicationClaimSetterFromCborValue(Cbor.Require(value, "set_by"));
+        return new ApplicationClaimTypePolicy
+        {
+            ClaimType = csilField0,
+            Label = csilField1,
+            Description = csilField2,
+            ValueType = csilField3,
+            MaxBytes = csilField4,
+            SetBy = csilField5,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListApplicationClaimTypesResponse.</summary>
+    public static CborValue ListApplicationClaimTypesResponseToCborValue(ListApplicationClaimTypesResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_types"), new CborValue.Array(value.ClaimTypes.Select(csilElem => (CborValue)ApplicationClaimTypePolicyToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListApplicationClaimTypesResponse from a decoded CBOR value tree.</summary>
+    public static ListApplicationClaimTypesResponse ListApplicationClaimTypesResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "claim_types")).Select(csilElem => ApplicationClaimTypePolicyFromCborValue(csilElem)).ToList();
+        return new ListApplicationClaimTypesResponse
+        {
+            ClaimTypes = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SetApplicationClaimTypeRequest.</summary>
+    public static CborValue SetApplicationClaimTypeRequestToCborValue(SetApplicationClaimTypeRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("label"), new CborValue.Text(value.Label)));
+        csilEntries.Add((new CborValue.Text("set_by"), ApplicationClaimSetterToCborValue(value.SetBy)));
+        csilEntries.Add((new CborValue.Text("max_bytes"), new CborValue.Int(value.MaxBytes)));
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("value_type"), ClaimValueTypeToCborValue(value.ValueType)));
+        if (value.Description is { } csilV5)
+        {
+            csilEntries.Add((new CborValue.Text("description"), new CborValue.Text(csilV5)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SetApplicationClaimTypeRequest from a decoded CBOR value tree.</summary>
+    public static SetApplicationClaimTypeRequest SetApplicationClaimTypeRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "label"));
+        string? csilField2 = Cbor.MapGet(value, "description") is { } csilRaw2 ? Cbor.AsText(csilRaw2) : null;
+        var csilField3 = ClaimValueTypeFromCborValue(Cbor.Require(value, "value_type"));
+        var csilField4 = Cbor.AsI64(Cbor.Require(value, "max_bytes"));
+        var csilField5 = ApplicationClaimSetterFromCborValue(Cbor.Require(value, "set_by"));
+        return new SetApplicationClaimTypeRequest
+        {
+            ClaimType = csilField0,
+            Label = csilField1,
+            Description = csilField2,
+            ValueType = csilField3,
+            MaxBytes = csilField4,
+            SetBy = csilField5,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SetApplicationClaimTypeResponse.</summary>
+    public static CborValue SetApplicationClaimTypeResponseToCborValue(SetApplicationClaimTypeResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), ApplicationClaimTypePolicyToCborValue(value.ClaimType)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SetApplicationClaimTypeResponse from a decoded CBOR value tree.</summary>
+    public static SetApplicationClaimTypeResponse SetApplicationClaimTypeResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationClaimTypePolicyFromCborValue(Cbor.Require(value, "claim_type"));
+        return new SetApplicationClaimTypeResponse
+        {
+            ClaimType = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RemoveApplicationClaimTypeRequest.</summary>
+    public static CborValue RemoveApplicationClaimTypeRequestToCborValue(RemoveApplicationClaimTypeRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RemoveApplicationClaimTypeRequest from a decoded CBOR value tree.</summary>
+    public static RemoveApplicationClaimTypeRequest RemoveApplicationClaimTypeRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        return new RemoveApplicationClaimTypeRequest
+        {
+            ClaimType = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RemoveApplicationClaimTypeResponse.</summary>
+    public static CborValue RemoveApplicationClaimTypeResponseToCborValue(RemoveApplicationClaimTypeResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("removed"), new CborValue.Bool(value.Removed)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RemoveApplicationClaimTypeResponse from a decoded CBOR value tree.</summary>
+    public static RemoveApplicationClaimTypeResponse RemoveApplicationClaimTypeResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBool(Cbor.Require(value, "removed"));
+        return new RemoveApplicationClaimTypeResponse
+        {
+            Removed = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListApplicationClaimsRequest.</summary>
+    public static CborValue ListApplicationClaimsRequestToCborValue(ListApplicationClaimsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.ApplicationId is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(csilV0)));
+        }
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListApplicationClaimsRequest from a decoded CBOR value tree.</summary>
+    public static ListApplicationClaimsRequest ListApplicationClaimsRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        string? csilField1 = Cbor.MapGet(value, "application_id") is { } csilRaw1 ? Cbor.AsText(csilRaw1) : null;
+        return new ListApplicationClaimsRequest
+        {
+            SubjectUserId = csilField0,
+            ApplicationId = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListApplicationClaimsResponse.</summary>
+    public static CborValue ListApplicationClaimsResponseToCborValue(ListApplicationClaimsResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claims"), new CborValue.Array(value.Claims.Select(csilElem => (CborValue)ApplicationClaimToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListApplicationClaimsResponse from a decoded CBOR value tree.</summary>
+    public static ListApplicationClaimsResponse ListApplicationClaimsResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "claims")).Select(csilElem => ApplicationClaimFromCborValue(csilElem)).ToList();
+        return new ListApplicationClaimsResponse
+        {
+            Claims = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SetApplicationClaimRequest.</summary>
+    public static CborValue SetApplicationClaimRequestToCborValue(SetApplicationClaimRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("claim_value"), new CborValue.Bytes(value.ClaimValue)));
+        csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(value.ApplicationId)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SetApplicationClaimRequest from a decoded CBOR value tree.</summary>
+    public static SetApplicationClaimRequest SetApplicationClaimRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "application_id"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "claim_value"));
+        return new SetApplicationClaimRequest
+        {
+            SubjectUserId = csilField0,
+            ApplicationId = csilField1,
+            ClaimType = csilField2,
+            ClaimValue = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SetApplicationClaimResponse.</summary>
+    public static CborValue SetApplicationClaimResponseToCborValue(SetApplicationClaimResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim"), ApplicationClaimToCborValue(value.Claim)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SetApplicationClaimResponse from a decoded CBOR value tree.</summary>
+    public static SetApplicationClaimResponse SetApplicationClaimResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationClaimFromCborValue(Cbor.Require(value, "claim"));
+        return new SetApplicationClaimResponse
+        {
+            Claim = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RemoveApplicationClaimRequest.</summary>
+    public static CborValue RemoveApplicationClaimRequestToCborValue(RemoveApplicationClaimRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(value.ApplicationId)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RemoveApplicationClaimRequest from a decoded CBOR value tree.</summary>
+    public static RemoveApplicationClaimRequest RemoveApplicationClaimRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "application_id"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        return new RemoveApplicationClaimRequest
+        {
+            SubjectUserId = csilField0,
+            ApplicationId = csilField1,
+            ClaimType = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RemoveApplicationClaimResponse.</summary>
+    public static CborValue RemoveApplicationClaimResponseToCborValue(RemoveApplicationClaimResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("removed"), new CborValue.Bool(value.Removed)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RemoveApplicationClaimResponse from a decoded CBOR value tree.</summary>
+    public static RemoveApplicationClaimResponse RemoveApplicationClaimResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBool(Cbor.Require(value, "removed"));
+        return new RemoveApplicationClaimResponse
+        {
+            Removed = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListMyApplicationClaimsRequest.</summary>
+    public static CborValue ListMyApplicationClaimsRequestToCborValue(ListMyApplicationClaimsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.ApplicationId is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(csilV0)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListMyApplicationClaimsRequest from a decoded CBOR value tree.</summary>
+    public static ListMyApplicationClaimsRequest ListMyApplicationClaimsRequestFromCborValue(CborValue value)
+    {
+        string? csilField0 = Cbor.MapGet(value, "application_id") is { } csilRaw0 ? Cbor.AsText(csilRaw0) : null;
+        return new ListMyApplicationClaimsRequest
+        {
+            ApplicationId = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SetMyApplicationClaimRequest.</summary>
+    public static CborValue SetMyApplicationClaimRequestToCborValue(SetMyApplicationClaimRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("claim_value"), new CborValue.Bytes(value.ClaimValue)));
+        csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(value.ApplicationId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SetMyApplicationClaimRequest from a decoded CBOR value tree.</summary>
+    public static SetMyApplicationClaimRequest SetMyApplicationClaimRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "application_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "claim_value"));
+        return new SetMyApplicationClaimRequest
+        {
+            ApplicationId = csilField0,
+            ClaimType = csilField1,
+            ClaimValue = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RemoveMyApplicationClaimRequest.</summary>
+    public static CborValue RemoveMyApplicationClaimRequestToCborValue(RemoveMyApplicationClaimRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claim_type"), new CborValue.Text(value.ClaimType)));
+        csilEntries.Add((new CborValue.Text("application_id"), new CborValue.Text(value.ApplicationId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RemoveMyApplicationClaimRequest from a decoded CBOR value tree.</summary>
+    public static RemoveMyApplicationClaimRequest RemoveMyApplicationClaimRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "application_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "claim_type"));
+        return new RemoveMyApplicationClaimRequest
+        {
+            ApplicationId = csilField0,
+            ClaimType = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationClaimsRequest.</summary>
+    public static CborValue ApplicationClaimsRequestToCborValue(ApplicationClaimsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("nonce"), new CborValue.Bytes(value.Nonce)));
+        csilEntries.Add((new CborValue.Text("application"), ApplicationRefToCborValue(value.Application)));
+        csilEntries.Add((new CborValue.Text("instance_id"), new CborValue.Text(value.InstanceId)));
+        csilEntries.Add((new CborValue.Text("requested_at"), Cbor.EncTimestamp(value.RequestedAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationClaimsRequest from a decoded CBOR value tree.</summary>
+    public static ApplicationClaimsRequest ApplicationClaimsRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationRefFromCborValue(Cbor.Require(value, "application"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "instance_id"));
+        var csilField2 = Cbor.AsTimestamp(Cbor.Require(value, "requested_at"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "nonce"));
+        return new ApplicationClaimsRequest
+        {
+            Application = csilField0,
+            InstanceId = csilField1,
+            RequestedAt = csilField2,
+            Nonce = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedApplicationClaimsRequest.</summary>
+    public static CborValue SignedApplicationClaimsRequestToCborValue(SignedApplicationClaimsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("request"), new CborValue.Bytes(value.Request)));
+        csilEntries.Add((new CborValue.Text("signature"), ApplicationKeySignatureToCborValue(value.Signature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedApplicationClaimsRequest from a decoded CBOR value tree.</summary>
+    public static SignedApplicationClaimsRequest SignedApplicationClaimsRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "request"));
+        var csilField1 = ApplicationKeySignatureFromCborValue(Cbor.Require(value, "signature"));
+        return new SignedApplicationClaimsRequest
+        {
+            Request = csilField0,
+            Signature = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationClaimsResponse.</summary>
+    public static CborValue ApplicationClaimsResponseToCborValue(ApplicationClaimsResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claims"), new CborValue.Array(value.Claims.Select(csilElem => (CborValue)ApplicationClaimToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationClaimsResponse from a decoded CBOR value tree.</summary>
+    public static ApplicationClaimsResponse ApplicationClaimsResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "claims")).Select(csilElem => ApplicationClaimFromCborValue(csilElem)).ToList();
+        return new ApplicationClaimsResponse
+        {
+            Claims = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RpVerifyApplicationClaimsRequest.</summary>
+    public static CborValue RpVerifyApplicationClaimsRequestToCborValue(RpVerifyApplicationClaimsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("claims"), new CborValue.Array(value.Claims.Select(csilElem => (CborValue)ApplicationClaimToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("application"), ApplicationRefToCborValue(value.Application)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RpVerifyApplicationClaimsRequest from a decoded CBOR value tree.</summary>
+    public static RpVerifyApplicationClaimsRequest RpVerifyApplicationClaimsRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationRefFromCborValue(Cbor.Require(value, "application"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "claims")).Select(csilElem => ApplicationClaimFromCborValue(csilElem)).ToList();
+        return new RpVerifyApplicationClaimsRequest
+        {
+            Application = csilField0,
+            Claims = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationSessionChallenge.</summary>
+    public static CborValue ApplicationSessionChallengeToCborValue(ApplicationSessionChallenge value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("audience"), ApplicationRefToCborValue(value.Audience)));
+        csilEntries.Add((new CborValue.Text("challenge"), new CborValue.Bytes(value.Challenge)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        if (value.RequestedClaims is { } csilV3)
+        {
+            csilEntries.Add((new CborValue.Text("requested_claims"), ApplicationClaimRequestToCborValue(csilV3)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationSessionChallenge from a decoded CBOR value tree.</summary>
+    public static ApplicationSessionChallenge ApplicationSessionChallengeFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationRefFromCborValue(Cbor.Require(value, "audience"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "challenge"));
+        var csilField2 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        ApplicationClaimRequest? csilField3 = Cbor.MapGet(value, "requested_claims") is { } csilRaw3 ? ApplicationClaimRequestFromCborValue(csilRaw3) : null;
+        return new ApplicationSessionChallenge
+        {
+            Audience = csilField0,
+            Challenge = csilField1,
+            ExpiresAt = csilField2,
+            RequestedClaims = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationSessionOpen.</summary>
+    public static CborValue ApplicationSessionOpenToCborValue(ApplicationSessionOpen value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("caller"), ApplicationRefToCborValue(value.Caller)));
+        csilEntries.Add((new CborValue.Text("audience"), ApplicationRefToCborValue(value.Audience)));
+        csilEntries.Add((new CborValue.Text("challenge"), new CborValue.Bytes(value.Challenge)));
+        csilEntries.Add((new CborValue.Text("opened_at"), Cbor.EncTimestamp(value.OpenedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("session_id"), new CborValue.Bytes(value.SessionId)));
+        csilEntries.Add((new CborValue.Text("instance_id"), new CborValue.Text(value.InstanceId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationSessionOpen from a decoded CBOR value tree.</summary>
+    public static ApplicationSessionOpen ApplicationSessionOpenFromCborValue(CborValue value)
+    {
+        var csilField0 = ApplicationRefFromCborValue(Cbor.Require(value, "caller"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "instance_id"));
+        var csilField2 = ApplicationRefFromCborValue(Cbor.Require(value, "audience"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "challenge"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "session_id"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "opened_at"));
+        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new ApplicationSessionOpen
+        {
+            Caller = csilField0,
+            InstanceId = csilField1,
+            Audience = csilField2,
+            Challenge = csilField3,
+            SessionId = csilField4,
+            OpenedAt = csilField5,
+            ExpiresAt = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedApplicationSessionOpen.</summary>
+    public static CborValue SignedApplicationSessionOpenToCborValue(SignedApplicationSessionOpen value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("open"), new CborValue.Bytes(value.Open)));
+        csilEntries.Add((new CborValue.Text("claims"), new CborValue.Array(value.Claims.Select(csilElem => (CborValue)ApplicationClaimToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("signature"), ApplicationKeySignatureToCborValue(value.Signature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedApplicationSessionOpen from a decoded CBOR value tree.</summary>
+    public static SignedApplicationSessionOpen SignedApplicationSessionOpenFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "open"));
+        var csilField1 = ApplicationKeySignatureFromCborValue(Cbor.Require(value, "signature"));
+        var csilField2 = Cbor.AsArray(Cbor.Require(value, "claims")).Select(csilElem => ApplicationClaimFromCborValue(csilElem)).ToList();
+        return new SignedApplicationSessionOpen
+        {
+            Open = csilField0,
+            Signature = csilField1,
+            Claims = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationSessionAccepted.</summary>
+    public static CborValue ApplicationSessionAcceptedToCborValue(ApplicationSessionAccepted value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationSessionAccepted from a decoded CBOR value tree.</summary>
+    public static ApplicationSessionAccepted ApplicationSessionAcceptedFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new ApplicationSessionAccepted
+        {
+            ExpiresAt = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ApplicationCall.</summary>
+    public static CborValue ApplicationCallToCborValue(ApplicationCall value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("counter"), new CborValue.Int(value.Counter)));
+        csilEntries.Add((new CborValue.Text("called_at"), Cbor.EncTimestamp(value.CalledAt)));
+        csilEntries.Add((new CborValue.Text("session_id"), new CborValue.Bytes(value.SessionId)));
+        csilEntries.Add((new CborValue.Text("request_digest"), new CborValue.Bytes(value.RequestDigest)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ApplicationCall from a decoded CBOR value tree.</summary>
+    public static ApplicationCall ApplicationCallFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "session_id"));
+        var csilField1 = Cbor.AsI64(Cbor.Require(value, "counter"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "request_digest"));
+        var csilField3 = Cbor.AsTimestamp(Cbor.Require(value, "called_at"));
+        return new ApplicationCall
+        {
+            SessionId = csilField0,
+            Counter = csilField1,
+            RequestDigest = csilField2,
+            CalledAt = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedApplicationCall.</summary>
+    public static CborValue SignedApplicationCallToCborValue(SignedApplicationCall value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("call"), new CborValue.Bytes(value.Call)));
+        csilEntries.Add((new CborValue.Text("signature"), ApplicationKeySignatureToCborValue(value.Signature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedApplicationCall from a decoded CBOR value tree.</summary>
+    public static SignedApplicationCall SignedApplicationCallFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "call"));
+        var csilField1 = ApplicationKeySignatureFromCborValue(Cbor.Require(value, "signature"));
+        return new SignedApplicationCall
+        {
+            Call = csilField0,
+            Signature = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a CreateDeviceEnrollmentTokenRequest.</summary>
+    public static CborValue CreateDeviceEnrollmentTokenRequestToCborValue(CreateDeviceEnrollmentTokenRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.Label is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("label"), new CborValue.Text(csilV0)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a CreateDeviceEnrollmentTokenRequest from a decoded CBOR value tree.</summary>
+    public static CreateDeviceEnrollmentTokenRequest CreateDeviceEnrollmentTokenRequestFromCborValue(CborValue value)
+    {
+        string? csilField0 = Cbor.MapGet(value, "label") is { } csilRaw0 ? Cbor.AsText(csilRaw0) : null;
+        return new CreateDeviceEnrollmentTokenRequest
+        {
+            Label = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a CreateDeviceEnrollmentTokenResponse.</summary>
+    public static CborValue CreateDeviceEnrollmentTokenResponseToCborValue(CreateDeviceEnrollmentTokenResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("token"), new CborValue.Text(value.Token)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a CreateDeviceEnrollmentTokenResponse from a decoded CBOR value tree.</summary>
+    public static CreateDeviceEnrollmentTokenResponse CreateDeviceEnrollmentTokenResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "token"));
+        var csilField1 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new CreateDeviceEnrollmentTokenResponse
+        {
+            Token = csilField0,
+            ExpiresAt = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceEnrollmentRequest.</summary>
+    public static CborValue DeviceEnrollmentRequestToCborValue(DeviceEnrollmentRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("algorithm"), KeyAlgorithmToCborValue(value.Algorithm)));
+        csilEntries.Add((new CborValue.Text("protection"), DeviceKeyProtectionToCborValue(value.Protection)));
+        csilEntries.Add((new CborValue.Text("public_key"), new CborValue.Bytes(value.PublicKey)));
+        csilEntries.Add((new CborValue.Text("requested_at"), Cbor.EncTimestamp(value.RequestedAt)));
+        csilEntries.Add((new CborValue.Text("token_digest"), new CborValue.Bytes(value.TokenDigest)));
+        csilEntries.Add((new CborValue.Text("subject_domain"), new CborValue.Text(value.SubjectDomain)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceEnrollmentRequest from a decoded CBOR value tree.</summary>
+    public static DeviceEnrollmentRequest DeviceEnrollmentRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_domain"));
+        var csilField1 = KeyAlgorithmFromCborValue(Cbor.Require(value, "algorithm"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "public_key"));
+        var csilField3 = DeviceKeyProtectionFromCborValue(Cbor.Require(value, "protection"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "token_digest"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "requested_at"));
+        return new DeviceEnrollmentRequest
+        {
+            SubjectDomain = csilField0,
+            Algorithm = csilField1,
+            PublicKey = csilField2,
+            Protection = csilField3,
+            TokenDigest = csilField4,
+            RequestedAt = csilField5,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedDeviceEnrollmentRequest.</summary>
+    public static CborValue SignedDeviceEnrollmentRequestToCborValue(SignedDeviceEnrollmentRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("request"), new CborValue.Bytes(value.Request)));
+        csilEntries.Add((new CborValue.Text("signature"), new CborValue.Bytes(value.Signature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedDeviceEnrollmentRequest from a decoded CBOR value tree.</summary>
+    public static SignedDeviceEnrollmentRequest SignedDeviceEnrollmentRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "request"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "signature"));
+        return new SignedDeviceEnrollmentRequest
+        {
+            Request = csilField0,
+            Signature = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a EnrollDeviceRequest.</summary>
+    public static CborValue EnrollDeviceRequestToCborValue(EnrollDeviceRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("token"), new CborValue.Text(value.Token)));
+        csilEntries.Add((new CborValue.Text("signed_request"), SignedDeviceEnrollmentRequestToCborValue(value.SignedRequest)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a EnrollDeviceRequest from a decoded CBOR value tree.</summary>
+    public static EnrollDeviceRequest EnrollDeviceRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = SignedDeviceEnrollmentRequestFromCborValue(Cbor.Require(value, "signed_request"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "token"));
+        return new EnrollDeviceRequest
+        {
+            SignedRequest = csilField0,
+            Token = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceEnrollment.</summary>
+    public static CborValue DeviceEnrollmentToCborValue(DeviceEnrollment value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("algorithm"), KeyAlgorithmToCborValue(value.Algorithm)));
+        csilEntries.Add((new CborValue.Text("protection"), DeviceKeyProtectionToCborValue(value.Protection)));
+        csilEntries.Add((new CborValue.Text("public_key"), new CborValue.Bytes(value.PublicKey)));
+        csilEntries.Add((new CborValue.Text("enrolled_at"), Cbor.EncTimestamp(value.EnrolledAt)));
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        csilEntries.Add((new CborValue.Text("subject_domain"), new CborValue.Text(value.SubjectDomain)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        csilEntries.Add((new CborValue.Text("evidence_verified"), new CborValue.Bool(value.EvidenceVerified)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceEnrollment from a decoded CBOR value tree.</summary>
+    public static DeviceEnrollment DeviceEnrollmentFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "subject_domain"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        var csilField3 = KeyAlgorithmFromCborValue(Cbor.Require(value, "algorithm"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "public_key"));
+        var csilField5 = DeviceKeyProtectionFromCborValue(Cbor.Require(value, "protection"));
+        var csilField6 = Cbor.AsBool(Cbor.Require(value, "evidence_verified"));
+        var csilField7 = Cbor.AsTimestamp(Cbor.Require(value, "enrolled_at"));
+        return new DeviceEnrollment
+        {
+            SubjectUserId = csilField0,
+            SubjectDomain = csilField1,
+            DeviceKeyId = csilField2,
+            Algorithm = csilField3,
+            PublicKey = csilField4,
+            Protection = csilField5,
+            EvidenceVerified = csilField6,
+            EnrolledAt = csilField7,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedDeviceEnrollment.</summary>
+    public static CborValue SignedDeviceEnrollmentToCborValue(SignedDeviceEnrollment value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("enrollment"), new CborValue.Bytes(value.Enrollment)));
+        csilEntries.Add((new CborValue.Text("signatures"), new CborValue.Array(value.Signatures.Select(csilElem => (CborValue)ClaimSignatureToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedDeviceEnrollment from a decoded CBOR value tree.</summary>
+    public static SignedDeviceEnrollment SignedDeviceEnrollmentFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "enrollment"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "signatures")).Select(csilElem => ClaimSignatureFromCborValue(csilElem)).ToList();
+        return new SignedDeviceEnrollment
+        {
+            Enrollment = csilField0,
+            Signatures = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a EnrollDeviceResponse.</summary>
+    public static CborValue EnrollDeviceResponseToCborValue(EnrollDeviceResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("enrollment"), SignedDeviceEnrollmentToCborValue(value.Enrollment)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a EnrollDeviceResponse from a decoded CBOR value tree.</summary>
+    public static EnrollDeviceResponse EnrollDeviceResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = SignedDeviceEnrollmentFromCborValue(Cbor.Require(value, "enrollment"));
+        return new EnrollDeviceResponse
+        {
+            Enrollment = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceProof.</summary>
+    public static CborValue DeviceProofToCborValue(DeviceProof value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("audience"), new CborValue.Text(value.Audience)));
+        csilEntries.Add((new CborValue.Text("challenge"), new CborValue.Bytes(value.Challenge)));
+        csilEntries.Add((new CborValue.Text("issued_at"), Cbor.EncTimestamp(value.IssuedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        csilEntries.Add((new CborValue.Text("subject_domain"), new CborValue.Text(value.SubjectDomain)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceProof from a decoded CBOR value tree.</summary>
+    public static DeviceProof DeviceProofFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "subject_domain"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        var csilField3 = Cbor.AsText(Cbor.Require(value, "audience"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "challenge"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "issued_at"));
+        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new DeviceProof
+        {
+            SubjectUserId = csilField0,
+            SubjectDomain = csilField1,
+            DeviceKeyId = csilField2,
+            Audience = csilField3,
+            Challenge = csilField4,
+            IssuedAt = csilField5,
+            ExpiresAt = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedDeviceProof.</summary>
+    public static CborValue SignedDeviceProofToCborValue(SignedDeviceProof value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("proof"), new CborValue.Bytes(value.Proof)));
+        csilEntries.Add((new CborValue.Text("signature"), new CborValue.Bytes(value.Signature)));
+        csilEntries.Add((new CborValue.Text("enrollment"), SignedDeviceEnrollmentToCborValue(value.Enrollment)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedDeviceProof from a decoded CBOR value tree.</summary>
+    public static SignedDeviceProof SignedDeviceProofFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "proof"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "signature"));
+        var csilField2 = SignedDeviceEnrollmentFromCborValue(Cbor.Require(value, "enrollment"));
+        return new SignedDeviceProof
+        {
+            Proof = csilField0,
+            Signature = csilField1,
+            Enrollment = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceCreateEnrollmentTokenRequest.</summary>
+    public static CborValue DeviceCreateEnrollmentTokenRequestToCborValue(DeviceCreateEnrollmentTokenRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.Label is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("label"), new CborValue.Text(csilV0)));
+        }
+        csilEntries.Add((new CborValue.Text("proof"), SignedDeviceProofToCborValue(value.Proof)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceCreateEnrollmentTokenRequest from a decoded CBOR value tree.</summary>
+    public static DeviceCreateEnrollmentTokenRequest DeviceCreateEnrollmentTokenRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = SignedDeviceProofFromCborValue(Cbor.Require(value, "proof"));
+        string? csilField1 = Cbor.MapGet(value, "label") is { } csilRaw1 ? Cbor.AsText(csilRaw1) : null;
+        return new DeviceCreateEnrollmentTokenRequest
+        {
+            Proof = csilField0,
+            Label = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceAuthorizeRequest.</summary>
+    public static CborValue DeviceAuthorizeRequestToCborValue(DeviceAuthorizeRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("proof"), SignedDeviceProofToCborValue(value.Proof)));
+        csilEntries.Add((new CborValue.Text("signed_request"), new CborValue.Text(value.SignedRequest)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceAuthorizeRequest from a decoded CBOR value tree.</summary>
+    public static DeviceAuthorizeRequest DeviceAuthorizeRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "signed_request"));
+        var csilField1 = SignedDeviceProofFromCborValue(Cbor.Require(value, "proof"));
+        return new DeviceAuthorizeRequest
+        {
+            SignedRequest = csilField0,
+            Proof = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceAuthorizeResponse.</summary>
+    public static CborValue DeviceAuthorizeResponseToCborValue(DeviceAuthorizeResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("redirect_url"), new CborValue.Text(value.RedirectUrl)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceAuthorizeResponse from a decoded CBOR value tree.</summary>
+    public static DeviceAuthorizeResponse DeviceAuthorizeResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "redirect_url"));
+        return new DeviceAuthorizeResponse
+        {
+            RedirectUrl = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceUnenrollRequest.</summary>
+    public static CborValue DeviceUnenrollRequestToCborValue(DeviceUnenrollRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("proof"), SignedDeviceProofToCborValue(value.Proof)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceUnenrollRequest from a decoded CBOR value tree.</summary>
+    public static DeviceUnenrollRequest DeviceUnenrollRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = SignedDeviceProofFromCborValue(Cbor.Require(value, "proof"));
+        return new DeviceUnenrollRequest
+        {
+            Proof = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceUnenrollResponse.</summary>
+    public static CborValue DeviceUnenrollResponseToCborValue(DeviceUnenrollResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(value.RevokedAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceUnenrollResponse from a decoded CBOR value tree.</summary>
+    public static DeviceUnenrollResponse DeviceUnenrollResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsTimestamp(Cbor.Require(value, "revoked_at"));
+        return new DeviceUnenrollResponse
+        {
+            RevokedAt = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a GetDeviceEnrollmentStatusRequest.</summary>
+    public static CborValue GetDeviceEnrollmentStatusRequestToCborValue(GetDeviceEnrollmentStatusRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a GetDeviceEnrollmentStatusRequest from a decoded CBOR value tree.</summary>
+    public static GetDeviceEnrollmentStatusRequest GetDeviceEnrollmentStatusRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        return new GetDeviceEnrollmentStatusRequest
+        {
+            SubjectUserId = csilField0,
+            DeviceKeyId = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceEnrollmentStatus.</summary>
+    public static CborValue DeviceEnrollmentStatusToCborValue(DeviceEnrollmentStatus value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("state"), DeviceEnrollmentStateToCborValue(value.State)));
+        csilEntries.Add((new CborValue.Text("checked_at"), Cbor.EncTimestamp(value.CheckedAt)));
+        if (value.RevokedAt is { } csilV2)
+        {
+            csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(csilV2)));
+        }
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        csilEntries.Add((new CborValue.Text("subject_domain"), new CborValue.Text(value.SubjectDomain)));
+        csilEntries.Add((new CborValue.Text("subject_user_id"), new CborValue.Text(value.SubjectUserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceEnrollmentStatus from a decoded CBOR value tree.</summary>
+    public static DeviceEnrollmentStatus DeviceEnrollmentStatusFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject_user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "subject_domain"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        var csilField3 = DeviceEnrollmentStateFromCborValue(Cbor.Require(value, "state"));
+        System.DateTimeOffset? csilField4 = Cbor.MapGet(value, "revoked_at") is { } csilRaw4 ? Cbor.AsTimestamp(csilRaw4) : null;
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "checked_at"));
+        return new DeviceEnrollmentStatus
+        {
+            SubjectUserId = csilField0,
+            SubjectDomain = csilField1,
+            DeviceKeyId = csilField2,
+            State = csilField3,
+            RevokedAt = csilField4,
+            CheckedAt = csilField5,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedDeviceEnrollmentStatus.</summary>
+    public static CborValue SignedDeviceEnrollmentStatusToCborValue(SignedDeviceEnrollmentStatus value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("status"), new CborValue.Bytes(value.Status)));
+        csilEntries.Add((new CborValue.Text("signatures"), new CborValue.Array(value.Signatures.Select(csilElem => (CborValue)ClaimSignatureToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedDeviceEnrollmentStatus from a decoded CBOR value tree.</summary>
+    public static SignedDeviceEnrollmentStatus SignedDeviceEnrollmentStatusFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "status"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "signatures")).Select(csilElem => ClaimSignatureFromCborValue(csilElem)).ToList();
+        return new SignedDeviceEnrollmentStatus
+        {
+            Status = csilField0,
+            Signatures = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a DeviceSummary.</summary>
+    public static CborValue DeviceSummaryToCborValue(DeviceSummary value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.Label is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("label"), new CborValue.Text(csilV0)));
+        }
+        csilEntries.Add((new CborValue.Text("algorithm"), KeyAlgorithmToCborValue(value.Algorithm)));
+        csilEntries.Add((new CborValue.Text("protection"), DeviceKeyProtectionToCborValue(value.Protection)));
+        if (value.RevokedAt is { } csilV3)
+        {
+            csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(csilV3)));
+        }
+        csilEntries.Add((new CborValue.Text("enrolled_at"), Cbor.EncTimestamp(value.EnrolledAt)));
+        if (value.LastUsedAt is { } csilV5)
+        {
+            csilEntries.Add((new CborValue.Text("last_used_at"), Cbor.EncTimestamp(csilV5)));
+        }
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        csilEntries.Add((new CborValue.Text("evidence_verified"), new CborValue.Bool(value.EvidenceVerified)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a DeviceSummary from a decoded CBOR value tree.</summary>
+    public static DeviceSummary DeviceSummaryFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        string? csilField1 = Cbor.MapGet(value, "label") is { } csilRaw1 ? Cbor.AsText(csilRaw1) : null;
+        var csilField2 = KeyAlgorithmFromCborValue(Cbor.Require(value, "algorithm"));
+        var csilField3 = DeviceKeyProtectionFromCborValue(Cbor.Require(value, "protection"));
+        var csilField4 = Cbor.AsBool(Cbor.Require(value, "evidence_verified"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "enrolled_at"));
+        System.DateTimeOffset? csilField6 = Cbor.MapGet(value, "last_used_at") is { } csilRaw6 ? Cbor.AsTimestamp(csilRaw6) : null;
+        System.DateTimeOffset? csilField7 = Cbor.MapGet(value, "revoked_at") is { } csilRaw7 ? Cbor.AsTimestamp(csilRaw7) : null;
+        return new DeviceSummary
+        {
+            DeviceKeyId = csilField0,
+            Label = csilField1,
+            Algorithm = csilField2,
+            Protection = csilField3,
+            EvidenceVerified = csilField4,
+            EnrolledAt = csilField5,
+            LastUsedAt = csilField6,
+            RevokedAt = csilField7,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListDevicesResponse.</summary>
+    public static CborValue ListDevicesResponseToCborValue(ListDevicesResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("devices"), new CborValue.Array(value.Devices.Select(csilElem => (CborValue)DeviceSummaryToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListDevicesResponse from a decoded CBOR value tree.</summary>
+    public static ListDevicesResponse ListDevicesResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "devices")).Select(csilElem => DeviceSummaryFromCborValue(csilElem)).ToList();
+        return new ListDevicesResponse
+        {
+            Devices = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeDeviceRequest.</summary>
+    public static CborValue RevokeDeviceRequestToCborValue(RevokeDeviceRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeDeviceRequest from a decoded CBOR value tree.</summary>
+    public static RevokeDeviceRequest RevokeDeviceRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        return new RevokeDeviceRequest
+        {
+            DeviceKeyId = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeDeviceResponse.</summary>
+    public static CborValue RevokeDeviceResponseToCborValue(RevokeDeviceResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(value.RevokedAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeDeviceResponse from a decoded CBOR value tree.</summary>
+    public static RevokeDeviceResponse RevokeDeviceResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsTimestamp(Cbor.Require(value, "revoked_at"));
+        return new RevokeDeviceResponse
+        {
+            RevokedAt = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListUserDevicesRequest.</summary>
+    public static CborValue ListUserDevicesRequestToCborValue(ListUserDevicesRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListUserDevicesRequest from a decoded CBOR value tree.</summary>
+    public static ListUserDevicesRequest ListUserDevicesRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "user_id"));
+        return new ListUserDevicesRequest
+        {
+            UserId = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeUserDeviceRequest.</summary>
+    public static CborValue RevokeUserDeviceRequestToCborValue(RevokeUserDeviceRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
+        csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeUserDeviceRequest from a decoded CBOR value tree.</summary>
+    public static RevokeUserDeviceRequest RevokeUserDeviceRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        return new RevokeUserDeviceRequest
+        {
+            UserId = csilField0,
+            DeviceKeyId = csilField1,
         };
     }
 

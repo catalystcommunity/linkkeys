@@ -1259,6 +1259,94 @@ pub const AdminClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_GetApplicationUsageResponse(alloc, csil_respb, out);
     }
+
+    /// Invoke Admin/list-application-claim-types with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_application_claim_types(self: AdminClient, alloc: std.mem.Allocator, req: *const types.EmptyRequest, out: *types.ListApplicationClaimTypesResponse) anyerror!void {
+        const csil_reqb = try codec.encode_EmptyRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "list-application-claim-types", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListApplicationClaimTypesResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/set-application-claim-type with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn set_application_claim_type(self: AdminClient, alloc: std.mem.Allocator, req: *const types.SetApplicationClaimTypeRequest, out: *types.SetApplicationClaimTypeResponse) anyerror!void {
+        const csil_reqb = try codec.encode_SetApplicationClaimTypeRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "set-application-claim-type", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_SetApplicationClaimTypeResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/remove-application-claim-type with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn remove_application_claim_type(self: AdminClient, alloc: std.mem.Allocator, req: *const types.RemoveApplicationClaimTypeRequest, out: *types.RemoveApplicationClaimTypeResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RemoveApplicationClaimTypeRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "remove-application-claim-type", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RemoveApplicationClaimTypeResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/list-application-claims with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_application_claims(self: AdminClient, alloc: std.mem.Allocator, req: *const types.ListApplicationClaimsRequest, out: *types.ListApplicationClaimsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_ListApplicationClaimsRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "list-application-claims", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListApplicationClaimsResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/set-application-claim with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn set_application_claim(self: AdminClient, alloc: std.mem.Allocator, req: *const types.SetApplicationClaimRequest, out: *types.SetApplicationClaimResponse) anyerror!void {
+        const csil_reqb = try codec.encode_SetApplicationClaimRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "set-application-claim", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_SetApplicationClaimResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/remove-application-claim with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn remove_application_claim(self: AdminClient, alloc: std.mem.Allocator, req: *const types.RemoveApplicationClaimRequest, out: *types.RemoveApplicationClaimResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RemoveApplicationClaimRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "remove-application-claim", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RemoveApplicationClaimResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/list-user-devices with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_user_devices(self: AdminClient, alloc: std.mem.Allocator, req: *const types.ListUserDevicesRequest, out: *types.ListDevicesResponse) anyerror!void {
+        const csil_reqb = try codec.encode_ListUserDevicesRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "list-user-devices", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListDevicesResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/revoke-user-device with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn revoke_user_device(self: AdminClient, alloc: std.mem.Allocator, req: *const types.RevokeUserDeviceRequest, out: *types.RevokeDeviceResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RevokeUserDeviceRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "revoke-user-device", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RevokeDeviceResponse(alloc, csil_respb, out);
+    }
 };
 
 /// AccountClient is a typed client for the Account service over a CsilgenTransport.
@@ -1455,6 +1543,83 @@ pub const AccountClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_RevokeActAsGrantResponse(alloc, csil_respb, out);
     }
+
+    /// Invoke Account/list-application-claim-types with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_application_claim_types(self: AccountClient, alloc: std.mem.Allocator, req: *const types.EmptyRequest, out: *types.ListApplicationClaimTypesResponse) anyerror!void {
+        const csil_reqb = try codec.encode_EmptyRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "list-application-claim-types", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListApplicationClaimTypesResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/list-my-application-claims with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_my_application_claims(self: AccountClient, alloc: std.mem.Allocator, req: *const types.ListMyApplicationClaimsRequest, out: *types.ListApplicationClaimsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_ListMyApplicationClaimsRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "list-my-application-claims", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListApplicationClaimsResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/set-my-application-claim with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn set_my_application_claim(self: AccountClient, alloc: std.mem.Allocator, req: *const types.SetMyApplicationClaimRequest, out: *types.SetApplicationClaimResponse) anyerror!void {
+        const csil_reqb = try codec.encode_SetMyApplicationClaimRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "set-my-application-claim", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_SetApplicationClaimResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/remove-my-application-claim with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn remove_my_application_claim(self: AccountClient, alloc: std.mem.Allocator, req: *const types.RemoveMyApplicationClaimRequest, out: *types.RemoveApplicationClaimResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RemoveMyApplicationClaimRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "remove-my-application-claim", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RemoveApplicationClaimResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/create-device-enrollment-token with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn create_device_enrollment_token(self: AccountClient, alloc: std.mem.Allocator, req: *const types.CreateDeviceEnrollmentTokenRequest, out: *types.CreateDeviceEnrollmentTokenResponse) anyerror!void {
+        const csil_reqb = try codec.encode_CreateDeviceEnrollmentTokenRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "create-device-enrollment-token", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_CreateDeviceEnrollmentTokenResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/list-devices with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_devices(self: AccountClient, alloc: std.mem.Allocator, req: *const types.EmptyRequest, out: *types.ListDevicesResponse) anyerror!void {
+        const csil_reqb = try codec.encode_EmptyRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "list-devices", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListDevicesResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/revoke-device with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn revoke_device(self: AccountClient, alloc: std.mem.Allocator, req: *const types.RevokeDeviceRequest, out: *types.RevokeDeviceResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RevokeDeviceRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "revoke-device", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RevokeDeviceResponse(alloc, csil_respb, out);
+    }
 };
 
 /// AttestationClient is a typed client for the Attestation service over a CsilgenTransport.
@@ -1602,6 +1767,17 @@ pub const RpClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_RpVerifyClaimsResponse(alloc, csil_respb, out);
     }
+
+    /// Invoke Rp/verify-application-claims with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn verify_application_claims(self: RpClient, alloc: std.mem.Allocator, req: *const types.RpVerifyApplicationClaimsRequest, out: *types.RpVerifyClaimsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RpVerifyApplicationClaimsRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Rp", "verify-application-claims", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RpVerifyClaimsResponse(alloc, csil_respb, out);
+    }
 };
 
 /// ActAsClient is a typed client for the ActAs service over a CsilgenTransport.
@@ -1652,5 +1828,89 @@ pub const LocalRpClient = struct {
         const csil_respb = try self.transport.call(self.transport.ptr, alloc, "LocalRp", "redeem-claim-ticket", csil_reqb);
         defer alloc.free(csil_respb);
         try codec.decode_LocalRpTicketRedemptionResponse(alloc, csil_respb, out);
+    }
+};
+
+/// ApplicationClaimsClient is a typed client for the ApplicationClaims service over a CsilgenTransport.
+pub const ApplicationClaimsClient = struct {
+    transport: CsilgenTransport,
+
+    pub fn init(transport: CsilgenTransport) ApplicationClaimsClient {
+        return .{ .transport = transport };
+    }
+
+    /// Invoke ApplicationClaims/get-claims with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn get_claims(self: ApplicationClaimsClient, alloc: std.mem.Allocator, req: *const types.SignedApplicationClaimsRequest, out: *types.ApplicationClaimsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_SignedApplicationClaimsRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "ApplicationClaims", "get-claims", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ApplicationClaimsResponse(alloc, csil_respb, out);
+    }
+};
+
+/// DeviceClient is a typed client for the Device service over a CsilgenTransport.
+pub const DeviceClient = struct {
+    transport: CsilgenTransport,
+
+    pub fn init(transport: CsilgenTransport) DeviceClient {
+        return .{ .transport = transport };
+    }
+
+    /// Invoke Device/enroll with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn enroll(self: DeviceClient, alloc: std.mem.Allocator, req: *const types.EnrollDeviceRequest, out: *types.EnrollDeviceResponse) anyerror!void {
+        const csil_reqb = try codec.encode_EnrollDeviceRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Device", "enroll", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_EnrollDeviceResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Device/create-enrollment-token with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn create_enrollment_token(self: DeviceClient, alloc: std.mem.Allocator, req: *const types.DeviceCreateEnrollmentTokenRequest, out: *types.CreateDeviceEnrollmentTokenResponse) anyerror!void {
+        const csil_reqb = try codec.encode_DeviceCreateEnrollmentTokenRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Device", "create-enrollment-token", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_CreateDeviceEnrollmentTokenResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Device/authorize with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn authorize(self: DeviceClient, alloc: std.mem.Allocator, req: *const types.DeviceAuthorizeRequest, out: *types.DeviceAuthorizeResponse) anyerror!void {
+        const csil_reqb = try codec.encode_DeviceAuthorizeRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Device", "authorize", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_DeviceAuthorizeResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Device/unenroll with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn unenroll(self: DeviceClient, alloc: std.mem.Allocator, req: *const types.DeviceUnenrollRequest, out: *types.DeviceUnenrollResponse) anyerror!void {
+        const csil_reqb = try codec.encode_DeviceUnenrollRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Device", "unenroll", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_DeviceUnenrollResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Device/get-enrollment-status with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn get_enrollment_status(self: DeviceClient, alloc: std.mem.Allocator, req: *const types.GetDeviceEnrollmentStatusRequest, out: *types.SignedDeviceEnrollmentStatus) anyerror!void {
+        const csil_reqb = try codec.encode_GetDeviceEnrollmentStatusRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Device", "get-enrollment-status", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_SignedDeviceEnrollmentStatus(alloc, csil_respb, out);
     }
 };

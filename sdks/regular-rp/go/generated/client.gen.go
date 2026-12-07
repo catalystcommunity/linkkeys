@@ -1887,6 +1887,142 @@ func (c *AdminClient) GetApplicationUsage(ctx context.Context, req GetApplicatio
 	return value, nil
 }
 
+func (c *AdminClient) ListApplicationClaimTypes(ctx context.Context, req EmptyRequest) (ListApplicationClaimTypesResponse, error) {
+	var csilZero ListApplicationClaimTypesResponse
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "list-application-claim-types", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListApplicationClaimTypesResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) SetApplicationClaimType(ctx context.Context, req SetApplicationClaimTypeRequest) (SetApplicationClaimTypeResponse, error) {
+	var csilZero SetApplicationClaimTypeResponse
+	csilReq, csilErr := EncodeSetApplicationClaimTypeRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "set-application-claim-type", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeSetApplicationClaimTypeResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) RemoveApplicationClaimType(ctx context.Context, req RemoveApplicationClaimTypeRequest) (RemoveApplicationClaimTypeResponse, error) {
+	var csilZero RemoveApplicationClaimTypeResponse
+	csilReq, csilErr := EncodeRemoveApplicationClaimTypeRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "remove-application-claim-type", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRemoveApplicationClaimTypeResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) ListApplicationClaims(ctx context.Context, req ListApplicationClaimsRequest) (ListApplicationClaimsResponse, error) {
+	var csilZero ListApplicationClaimsResponse
+	csilReq, csilErr := EncodeListApplicationClaimsRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "list-application-claims", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListApplicationClaimsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) SetApplicationClaim(ctx context.Context, req SetApplicationClaimRequest) (SetApplicationClaimResponse, error) {
+	var csilZero SetApplicationClaimResponse
+	csilReq, csilErr := EncodeSetApplicationClaimRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "set-application-claim", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeSetApplicationClaimResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) RemoveApplicationClaim(ctx context.Context, req RemoveApplicationClaimRequest) (RemoveApplicationClaimResponse, error) {
+	var csilZero RemoveApplicationClaimResponse
+	csilReq, csilErr := EncodeRemoveApplicationClaimRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "remove-application-claim", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRemoveApplicationClaimResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) ListUserDevices(ctx context.Context, req ListUserDevicesRequest) (ListDevicesResponse, error) {
+	var csilZero ListDevicesResponse
+	csilReq, csilErr := EncodeListUserDevicesRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "list-user-devices", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListDevicesResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) RevokeUserDevice(ctx context.Context, req RevokeUserDeviceRequest) (RevokeDeviceResponse, error) {
+	var csilZero RevokeDeviceResponse
+	csilReq, csilErr := EncodeRevokeUserDeviceRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "revoke-user-device", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRevokeDeviceResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // AccountClient is a typed client for the Account service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type AccountClient struct {
@@ -2186,6 +2322,125 @@ func (c *AccountClient) RevokeActAsGrant(ctx context.Context, req RevokeActAsGra
 	return value, nil
 }
 
+func (c *AccountClient) ListApplicationClaimTypes(ctx context.Context, req EmptyRequest) (ListApplicationClaimTypesResponse, error) {
+	var csilZero ListApplicationClaimTypesResponse
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "list-application-claim-types", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListApplicationClaimTypesResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) ListMyApplicationClaims(ctx context.Context, req ListMyApplicationClaimsRequest) (ListApplicationClaimsResponse, error) {
+	var csilZero ListApplicationClaimsResponse
+	csilReq, csilErr := EncodeListMyApplicationClaimsRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "list-my-application-claims", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListApplicationClaimsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) SetMyApplicationClaim(ctx context.Context, req SetMyApplicationClaimRequest) (SetApplicationClaimResponse, error) {
+	var csilZero SetApplicationClaimResponse
+	csilReq, csilErr := EncodeSetMyApplicationClaimRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "set-my-application-claim", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeSetApplicationClaimResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) RemoveMyApplicationClaim(ctx context.Context, req RemoveMyApplicationClaimRequest) (RemoveApplicationClaimResponse, error) {
+	var csilZero RemoveApplicationClaimResponse
+	csilReq, csilErr := EncodeRemoveMyApplicationClaimRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "remove-my-application-claim", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRemoveApplicationClaimResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) CreateDeviceEnrollmentToken(ctx context.Context, req CreateDeviceEnrollmentTokenRequest) (CreateDeviceEnrollmentTokenResponse, error) {
+	var csilZero CreateDeviceEnrollmentTokenResponse
+	csilReq, csilErr := EncodeCreateDeviceEnrollmentTokenRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "create-device-enrollment-token", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeCreateDeviceEnrollmentTokenResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) ListDevices(ctx context.Context, req EmptyRequest) (ListDevicesResponse, error) {
+	var csilZero ListDevicesResponse
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "list-devices", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListDevicesResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) RevokeDevice(ctx context.Context, req RevokeDeviceRequest) (RevokeDeviceResponse, error) {
+	var csilZero RevokeDeviceResponse
+	csilReq, csilErr := EncodeRevokeDeviceRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "revoke-device", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRevokeDeviceResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // AttestationClient is a typed client for the Attestation service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type AttestationClient struct {
@@ -2409,6 +2664,23 @@ func (c *RpClient) VerifyClaims(ctx context.Context, req RpVerifyClaimsRequest) 
 	return value, nil
 }
 
+func (c *RpClient) VerifyApplicationClaims(ctx context.Context, req RpVerifyApplicationClaimsRequest) (RpVerifyClaimsResponse, error) {
+	var csilZero RpVerifyClaimsResponse
+	csilReq, csilErr := EncodeRpVerifyApplicationClaimsRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Rp", "verify-application-claims", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRpVerifyClaimsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // ActAsClient is a typed client for the ActAs service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type ActAsClient struct {
@@ -2474,6 +2746,128 @@ func (c *LocalRpClient) RedeemClaimTicket(ctx context.Context, req SignedLocalRp
 		return csilZero, csilErr
 	}
 	value, err := DecodeLocalRpTicketRedemptionResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+// ApplicationClaimsClient is a typed client for the ApplicationClaims service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type ApplicationClaimsClient struct {
+	transport Transport
+}
+
+func NewApplicationClaimsClient(transport Transport) *ApplicationClaimsClient {
+	return &ApplicationClaimsClient{transport: transport}
+}
+
+func (c *ApplicationClaimsClient) GetClaims(ctx context.Context, req SignedApplicationClaimsRequest) (ApplicationClaimsResponse, error) {
+	var csilZero ApplicationClaimsResponse
+	csilReq, csilErr := EncodeSignedApplicationClaimsRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "ApplicationClaims", "get-claims", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeApplicationClaimsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+// DeviceClient is a typed client for the Device service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type DeviceClient struct {
+	transport Transport
+}
+
+func NewDeviceClient(transport Transport) *DeviceClient {
+	return &DeviceClient{transport: transport}
+}
+
+func (c *DeviceClient) Enroll(ctx context.Context, req EnrollDeviceRequest) (EnrollDeviceResponse, error) {
+	var csilZero EnrollDeviceResponse
+	csilReq, csilErr := EncodeEnrollDeviceRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Device", "enroll", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEnrollDeviceResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *DeviceClient) CreateEnrollmentToken(ctx context.Context, req DeviceCreateEnrollmentTokenRequest) (CreateDeviceEnrollmentTokenResponse, error) {
+	var csilZero CreateDeviceEnrollmentTokenResponse
+	csilReq, csilErr := EncodeDeviceCreateEnrollmentTokenRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Device", "create-enrollment-token", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeCreateDeviceEnrollmentTokenResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *DeviceClient) Authorize(ctx context.Context, req DeviceAuthorizeRequest) (DeviceAuthorizeResponse, error) {
+	var csilZero DeviceAuthorizeResponse
+	csilReq, csilErr := EncodeDeviceAuthorizeRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Device", "authorize", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeDeviceAuthorizeResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *DeviceClient) Unenroll(ctx context.Context, req DeviceUnenrollRequest) (DeviceUnenrollResponse, error) {
+	var csilZero DeviceUnenrollResponse
+	csilReq, csilErr := EncodeDeviceUnenrollRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Device", "unenroll", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeDeviceUnenrollResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *DeviceClient) GetEnrollmentStatus(ctx context.Context, req GetDeviceEnrollmentStatusRequest) (SignedDeviceEnrollmentStatus, error) {
+	var csilZero SignedDeviceEnrollmentStatus
+	csilReq, csilErr := EncodeGetDeviceEnrollmentStatusRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Device", "get-enrollment-status", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeSignedDeviceEnrollmentStatus(csilResp)
 	if err != nil {
 		return csilZero, &RPCDecodeError{err}
 	}

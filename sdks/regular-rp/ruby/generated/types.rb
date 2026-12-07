@@ -595,6 +595,71 @@ class IssuedClaimOutcome < String
   end
 end
 
+class ApplicationClaimSetter < String
+  ADMINISTRATOR = new("administrator").freeze
+  ACCOUNT_OWNER = new("account_owner").freeze
+  NUMBERS = {ADMINISTRATOR => 1, ACCOUNT_OWNER => 2}.freeze
+  BY_NUMBER = NUMBERS.invert.freeze
+  def self.to_number(value)
+    NUMBERS.fetch(value) { raise ArgumentError, "unknown ApplicationClaimSetter member" }
+  end
+
+  def self.from_number(value)
+    BY_NUMBER.fetch(value) { raise ArgumentError, "unknown ApplicationClaimSetter number" }
+  end
+
+  MEMBERS_BY_WIRE = [ADMINISTRATOR, ACCOUNT_OWNER].to_h { |v| [v, v] }.freeze
+  private_class_method :new
+
+  def self.from_wire(value)
+    MEMBERS_BY_WIRE.fetch(value) { raise ArgumentError, "unknown ApplicationClaimSetter value: #{value.inspect}" }
+  end
+end
+
+class DeviceKeyProtection < String
+  HARDWARE = new("hardware").freeze
+  OS_KEYSTORE = new("os_keystore").freeze
+  SOFTWARE = new("software").freeze
+  NUMBERS = {HARDWARE => 1, OS_KEYSTORE => 2, SOFTWARE => 3}.freeze
+  BY_NUMBER = NUMBERS.invert.freeze
+  def self.to_number(value)
+    NUMBERS.fetch(value) { raise ArgumentError, "unknown DeviceKeyProtection member" }
+  end
+
+  def self.from_number(value)
+    BY_NUMBER.fetch(value) { raise ArgumentError, "unknown DeviceKeyProtection number" }
+  end
+
+  MEMBERS_BY_WIRE = [HARDWARE, OS_KEYSTORE, SOFTWARE].to_h { |v| [v, v] }.freeze
+  private_class_method :new
+
+  def self.from_wire(value)
+    MEMBERS_BY_WIRE.fetch(value) { raise ArgumentError, "unknown DeviceKeyProtection value: #{value.inspect}" }
+  end
+end
+
+class DeviceEnrollmentState < String
+  ENROLLED = new("enrolled").freeze
+  REVOKED = new("revoked").freeze
+  UNKNOWN = new("unknown").freeze
+  NUMBERS = {ENROLLED => 1, REVOKED => 2, UNKNOWN => 3}.freeze
+  BY_NUMBER = NUMBERS.invert.freeze
+  def self.to_number(value)
+    NUMBERS.fetch(value) { raise ArgumentError, "unknown DeviceEnrollmentState member" }
+  end
+
+  def self.from_number(value)
+    BY_NUMBER.fetch(value) { raise ArgumentError, "unknown DeviceEnrollmentState number" }
+  end
+
+  MEMBERS_BY_WIRE = [ENROLLED, REVOKED, UNKNOWN].to_h { |v| [v, v] }.freeze
+  private_class_method :new
+
+  def self.from_wire(value)
+    MEMBERS_BY_WIRE.fetch(value) { raise ArgumentError, "unknown DeviceEnrollmentState value: #{value.inspect}" }
+  end
+end
+
 # name [String]
 HelloRequest = Data.define(:name) do
   def initialize(name: nil)
@@ -2607,6 +2672,278 @@ RevokeActAsGrantRequest = Data.define(:grant_id)
 
 # revoked_at [Time]
 RevokeActAsGrantResponse = Data.define(:revoked_at)
+
+# claim_id [String]
+# application [ApplicationRef]
+# claim_type [String]
+# claim_value [String]
+# signatures [Array<ClaimSignature>]
+# attested_at [Time]
+# expires_at [Time]
+ApplicationClaim = Data.define(:claim_id, :application, :claim_type, :claim_value, :signatures, :attested_at, :expires_at)
+
+# required [Array<String>]
+# optional [Array<String>]
+ApplicationClaimRequest = Data.define(:required, :optional)
+
+# claim_type [String]
+# label [String]
+# description [String]
+# value_type [ClaimValueType]
+# max_bytes [Integer]
+# set_by [ApplicationClaimSetter]
+ApplicationClaimTypePolicy = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_by)
+
+# claim_types [Array<ApplicationClaimTypePolicy>]
+ListApplicationClaimTypesResponse = Data.define(:claim_types)
+
+# claim_type [String]
+# label [String]
+# description [String]
+# value_type [ClaimValueType]
+# max_bytes [Integer]
+# set_by [ApplicationClaimSetter]
+SetApplicationClaimTypeRequest = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_by) do
+  def initialize(claim_type:, label:, value_type:, max_bytes:, set_by:, description: nil)
+    super
+  end
+end
+
+# claim_type [ApplicationClaimTypePolicy]
+SetApplicationClaimTypeResponse = Data.define(:claim_type)
+
+# claim_type [String]
+RemoveApplicationClaimTypeRequest = Data.define(:claim_type)
+
+# removed [Boolean]
+RemoveApplicationClaimTypeResponse = Data.define(:removed)
+
+# subject_user_id [String]
+# application_id [String]
+ListApplicationClaimsRequest = Data.define(:subject_user_id, :application_id) do
+  def initialize(subject_user_id:, application_id: nil)
+    super
+  end
+end
+
+# claims [Array<ApplicationClaim>]
+ListApplicationClaimsResponse = Data.define(:claims)
+
+# subject_user_id [String]
+# application_id [String]
+# claim_type [String]
+# claim_value [String]
+SetApplicationClaimRequest = Data.define(:subject_user_id, :application_id, :claim_type, :claim_value)
+
+# claim [ApplicationClaim]
+SetApplicationClaimResponse = Data.define(:claim)
+
+# subject_user_id [String]
+# application_id [String]
+# claim_type [String]
+RemoveApplicationClaimRequest = Data.define(:subject_user_id, :application_id, :claim_type)
+
+# removed [Boolean]
+RemoveApplicationClaimResponse = Data.define(:removed)
+
+# application_id [String]
+ListMyApplicationClaimsRequest = Data.define(:application_id) do
+  def initialize(application_id: nil)
+    super
+  end
+end
+
+# application_id [String]
+# claim_type [String]
+# claim_value [String]
+SetMyApplicationClaimRequest = Data.define(:application_id, :claim_type, :claim_value)
+
+# application_id [String]
+# claim_type [String]
+RemoveMyApplicationClaimRequest = Data.define(:application_id, :claim_type)
+
+# application [ApplicationRef]
+# instance_id [String]
+# requested_at [Time]
+# nonce [String]
+ApplicationClaimsRequest = Data.define(:application, :instance_id, :requested_at, :nonce)
+
+# request [String]
+# signature [ApplicationKeySignature]
+SignedApplicationClaimsRequest = Data.define(:request, :signature)
+
+# claims [Array<ApplicationClaim>]
+ApplicationClaimsResponse = Data.define(:claims)
+
+# application [ApplicationRef]
+# claims [Array<ApplicationClaim>]
+RpVerifyApplicationClaimsRequest = Data.define(:application, :claims)
+
+# audience [ApplicationRef]
+# challenge [String]
+# expires_at [Time]
+# requested_claims [ApplicationClaimRequest]
+ApplicationSessionChallenge = Data.define(:audience, :challenge, :expires_at, :requested_claims) do
+  def initialize(audience:, challenge:, expires_at:, requested_claims: nil)
+    super
+  end
+end
+
+# caller [ApplicationRef] (Ruby member: caller_)
+# instance_id [String]
+# audience [ApplicationRef]
+# challenge [String]
+# session_id [String]
+# opened_at [Time]
+# expires_at [Time]
+ApplicationSessionOpen = Data.define(:caller_, :instance_id, :audience, :challenge, :session_id, :opened_at, :expires_at)
+
+# open [String] (Ruby member: open_)
+# signature [ApplicationKeySignature]
+# claims [Array<ApplicationClaim>]
+SignedApplicationSessionOpen = Data.define(:open_, :signature, :claims)
+
+# expires_at [Time]
+ApplicationSessionAccepted = Data.define(:expires_at)
+
+# session_id [String]
+# counter [Integer]
+# request_digest [String]
+# called_at [Time]
+ApplicationCall = Data.define(:session_id, :counter, :request_digest, :called_at)
+
+# call [String]
+# signature [ApplicationKeySignature]
+SignedApplicationCall = Data.define(:call, :signature)
+
+# label [String]
+CreateDeviceEnrollmentTokenRequest = Data.define(:label) do
+  def initialize(label: nil)
+    super
+  end
+end
+
+# token [String]
+# expires_at [Time]
+CreateDeviceEnrollmentTokenResponse = Data.define(:token, :expires_at)
+
+# subject_domain [String]
+# algorithm [KeyAlgorithm]
+# public_key [String]
+# protection [DeviceKeyProtection]
+# token_digest [String]
+# requested_at [Time]
+DeviceEnrollmentRequest = Data.define(:subject_domain, :algorithm, :public_key, :protection, :token_digest, :requested_at)
+
+# request [String]
+# signature [String]
+SignedDeviceEnrollmentRequest = Data.define(:request, :signature)
+
+# signed_request [SignedDeviceEnrollmentRequest]
+# token [String]
+EnrollDeviceRequest = Data.define(:signed_request, :token)
+
+# subject_user_id [String]
+# subject_domain [String]
+# device_key_id [String]
+# algorithm [KeyAlgorithm]
+# public_key [String]
+# protection [DeviceKeyProtection]
+# evidence_verified [Boolean]
+# enrolled_at [Time]
+DeviceEnrollment = Data.define(:subject_user_id, :subject_domain, :device_key_id, :algorithm, :public_key, :protection, :evidence_verified, :enrolled_at)
+
+# enrollment [String]
+# signatures [Array<ClaimSignature>]
+SignedDeviceEnrollment = Data.define(:enrollment, :signatures)
+
+# enrollment [SignedDeviceEnrollment]
+EnrollDeviceResponse = Data.define(:enrollment)
+
+# subject_user_id [String]
+# subject_domain [String]
+# device_key_id [String]
+# audience [String]
+# challenge [String]
+# issued_at [Time]
+# expires_at [Time]
+DeviceProof = Data.define(:subject_user_id, :subject_domain, :device_key_id, :audience, :challenge, :issued_at, :expires_at)
+
+# proof [String]
+# signature [String]
+# enrollment [SignedDeviceEnrollment]
+SignedDeviceProof = Data.define(:proof, :signature, :enrollment)
+
+# proof [SignedDeviceProof]
+# label [String]
+DeviceCreateEnrollmentTokenRequest = Data.define(:proof, :label) do
+  def initialize(proof:, label: nil)
+    super
+  end
+end
+
+# signed_request [String]
+# proof [SignedDeviceProof]
+DeviceAuthorizeRequest = Data.define(:signed_request, :proof)
+
+# redirect_url [String]
+DeviceAuthorizeResponse = Data.define(:redirect_url)
+
+# proof [SignedDeviceProof]
+DeviceUnenrollRequest = Data.define(:proof)
+
+# revoked_at [Time]
+DeviceUnenrollResponse = Data.define(:revoked_at)
+
+# subject_user_id [String]
+# device_key_id [String]
+GetDeviceEnrollmentStatusRequest = Data.define(:subject_user_id, :device_key_id)
+
+# subject_user_id [String]
+# subject_domain [String]
+# device_key_id [String]
+# state [DeviceEnrollmentState]
+# revoked_at [Time]
+# checked_at [Time]
+DeviceEnrollmentStatus = Data.define(:subject_user_id, :subject_domain, :device_key_id, :state, :revoked_at, :checked_at) do
+  def initialize(subject_user_id:, subject_domain:, device_key_id:, state:, checked_at:, revoked_at: nil)
+    super
+  end
+end
+
+# status [String]
+# signatures [Array<ClaimSignature>]
+SignedDeviceEnrollmentStatus = Data.define(:status, :signatures)
+
+# device_key_id [String]
+# label [String]
+# algorithm [KeyAlgorithm]
+# protection [DeviceKeyProtection]
+# evidence_verified [Boolean]
+# enrolled_at [Time]
+# last_used_at [Time]
+# revoked_at [Time]
+DeviceSummary = Data.define(:device_key_id, :label, :algorithm, :protection, :evidence_verified, :enrolled_at, :last_used_at, :revoked_at) do
+  def initialize(device_key_id:, algorithm:, protection:, evidence_verified:, enrolled_at:, label: nil, last_used_at: nil, revoked_at: nil)
+    super
+  end
+end
+
+# devices [Array<DeviceSummary>]
+ListDevicesResponse = Data.define(:devices)
+
+# device_key_id [String]
+RevokeDeviceRequest = Data.define(:device_key_id)
+
+# revoked_at [Time]
+RevokeDeviceResponse = Data.define(:revoked_at)
+
+# user_id [String]
+ListUserDevicesRequest = Data.define(:user_id)
+
+# user_id [String]
+# device_key_id [String]
+RevokeUserDeviceRequest = Data.define(:user_id, :device_key_id)
 
 # audience [String]
 # required_claims [Array<String>]

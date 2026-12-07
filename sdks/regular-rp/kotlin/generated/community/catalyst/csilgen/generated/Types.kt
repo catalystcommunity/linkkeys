@@ -314,6 +314,38 @@ enum class IssuedClaimOutcome(val label: String, val wireNumber: Long) {
     }
 }
 
+enum class ApplicationClaimSetter(val label: String, val wireNumber: Long) {
+    Administrator("administrator", 1L),
+    AccountOwner("account_owner", 2L);
+
+    companion object {
+        private val byNumber = values().associateBy { it.wireNumber }
+        fun fromNumber(number: Long): ApplicationClaimSetter? = byNumber[number]
+    }
+}
+
+enum class DeviceKeyProtection(val label: String, val wireNumber: Long) {
+    Hardware("hardware", 1L),
+    OsKeystore("os_keystore", 2L),
+    Software("software", 3L);
+
+    companion object {
+        private val byNumber = values().associateBy { it.wireNumber }
+        fun fromNumber(number: Long): DeviceKeyProtection? = byNumber[number]
+    }
+}
+
+enum class DeviceEnrollmentState(val label: String, val wireNumber: Long) {
+    Enrolled("enrolled", 1L),
+    Revoked("revoked", 2L),
+    Unknown("unknown", 3L);
+
+    companion object {
+        private val byNumber = values().associateBy { it.wireNumber }
+        fun fromNumber(number: Long): DeviceEnrollmentState? = byNumber[number]
+    }
+}
+
 /** HelloRequest record. */
 data class HelloRequest(
     val name: String? = null
@@ -4015,6 +4047,738 @@ data class RevokeActAsGrantRequest(
 data class RevokeActAsGrantResponse(
     // wire key: revoked_at
     val revokedAt: java.time.Instant
+)
+
+/** ApplicationClaim record. */
+data class ApplicationClaim(
+    // wire key: claim_id
+    val claimId: String,
+    val application: ApplicationRef,
+    // wire key: claim_type
+    val claimType: String,
+    // wire key: claim_value
+    val claimValue: ByteArray,
+    val signatures: List<ClaimSignature>,
+    // wire key: attested_at
+    val attestedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ApplicationClaim) return false
+        if (claimId != other.claimId) return false
+        if (application != other.application) return false
+        if (claimType != other.claimType) return false
+        if (!claimValue.contentEquals(other.claimValue)) return false
+        if (signatures != other.signatures) return false
+        if (attestedAt != other.attestedAt) return false
+        if (expiresAt != other.expiresAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = claimId.hashCode()
+        result = 31 * result + application.hashCode()
+        result = 31 * result + claimType.hashCode()
+        result = 31 * result + claimValue.contentHashCode()
+        result = 31 * result + signatures.hashCode()
+        result = 31 * result + attestedAt.hashCode()
+        result = 31 * result + expiresAt.hashCode()
+        return result
+    }
+}
+
+/** ApplicationClaimRequest record. */
+data class ApplicationClaimRequest(
+    val required: List<String>,
+    val optional: List<String>
+)
+
+/** ApplicationClaimTypePolicy record. */
+data class ApplicationClaimTypePolicy(
+    // wire key: claim_type
+    val claimType: String,
+    val label: String,
+    val description: String,
+    // wire key: value_type
+    val valueType: ClaimValueType,
+    // wire key: max_bytes
+    val maxBytes: Long,
+    // wire key: set_by
+    val setBy: ApplicationClaimSetter
+)
+
+/** ListApplicationClaimTypesResponse record. */
+data class ListApplicationClaimTypesResponse(
+    // wire key: claim_types
+    val claimTypes: List<ApplicationClaimTypePolicy>
+)
+
+/** SetApplicationClaimTypeRequest record. */
+data class SetApplicationClaimTypeRequest(
+    // wire key: claim_type
+    val claimType: String,
+    val label: String,
+    val description: String? = null,
+    // wire key: value_type
+    val valueType: ClaimValueType,
+    // wire key: max_bytes
+    val maxBytes: Long,
+    // wire key: set_by
+    val setBy: ApplicationClaimSetter
+)
+
+/** SetApplicationClaimTypeResponse record. */
+data class SetApplicationClaimTypeResponse(
+    // wire key: claim_type
+    val claimType: ApplicationClaimTypePolicy
+)
+
+/** RemoveApplicationClaimTypeRequest record. */
+data class RemoveApplicationClaimTypeRequest(
+    // wire key: claim_type
+    val claimType: String
+)
+
+/** RemoveApplicationClaimTypeResponse record. */
+data class RemoveApplicationClaimTypeResponse(
+    val removed: Boolean
+)
+
+/** ListApplicationClaimsRequest record. */
+data class ListApplicationClaimsRequest(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: application_id
+    val applicationId: String? = null
+)
+
+/** ListApplicationClaimsResponse record. */
+data class ListApplicationClaimsResponse(
+    val claims: List<ApplicationClaim>
+)
+
+/** SetApplicationClaimRequest record. */
+data class SetApplicationClaimRequest(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: application_id
+    val applicationId: String,
+    // wire key: claim_type
+    val claimType: String,
+    // wire key: claim_value
+    val claimValue: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SetApplicationClaimRequest) return false
+        if (subjectUserId != other.subjectUserId) return false
+        if (applicationId != other.applicationId) return false
+        if (claimType != other.claimType) return false
+        if (!claimValue.contentEquals(other.claimValue)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = subjectUserId.hashCode()
+        result = 31 * result + applicationId.hashCode()
+        result = 31 * result + claimType.hashCode()
+        result = 31 * result + claimValue.contentHashCode()
+        return result
+    }
+}
+
+/** SetApplicationClaimResponse record. */
+data class SetApplicationClaimResponse(
+    val claim: ApplicationClaim
+)
+
+/** RemoveApplicationClaimRequest record. */
+data class RemoveApplicationClaimRequest(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: application_id
+    val applicationId: String,
+    // wire key: claim_type
+    val claimType: String
+)
+
+/** RemoveApplicationClaimResponse record. */
+data class RemoveApplicationClaimResponse(
+    val removed: Boolean
+)
+
+/** ListMyApplicationClaimsRequest record. */
+data class ListMyApplicationClaimsRequest(
+    // wire key: application_id
+    val applicationId: String? = null
+)
+
+/** SetMyApplicationClaimRequest record. */
+data class SetMyApplicationClaimRequest(
+    // wire key: application_id
+    val applicationId: String,
+    // wire key: claim_type
+    val claimType: String,
+    // wire key: claim_value
+    val claimValue: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SetMyApplicationClaimRequest) return false
+        if (applicationId != other.applicationId) return false
+        if (claimType != other.claimType) return false
+        if (!claimValue.contentEquals(other.claimValue)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = applicationId.hashCode()
+        result = 31 * result + claimType.hashCode()
+        result = 31 * result + claimValue.contentHashCode()
+        return result
+    }
+}
+
+/** RemoveMyApplicationClaimRequest record. */
+data class RemoveMyApplicationClaimRequest(
+    // wire key: application_id
+    val applicationId: String,
+    // wire key: claim_type
+    val claimType: String
+)
+
+/** ApplicationClaimsRequest record. */
+data class ApplicationClaimsRequest(
+    val application: ApplicationRef,
+    // wire key: instance_id
+    val instanceId: String,
+    // wire key: requested_at
+    val requestedAt: java.time.Instant,
+    val nonce: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ApplicationClaimsRequest) return false
+        if (application != other.application) return false
+        if (instanceId != other.instanceId) return false
+        if (requestedAt != other.requestedAt) return false
+        if (!nonce.contentEquals(other.nonce)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = application.hashCode()
+        result = 31 * result + instanceId.hashCode()
+        result = 31 * result + requestedAt.hashCode()
+        result = 31 * result + nonce.contentHashCode()
+        return result
+    }
+}
+
+/** SignedApplicationClaimsRequest record. */
+data class SignedApplicationClaimsRequest(
+    val request: ByteArray,
+    val signature: ApplicationKeySignature
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedApplicationClaimsRequest) return false
+        if (!request.contentEquals(other.request)) return false
+        if (signature != other.signature) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = request.contentHashCode()
+        result = 31 * result + signature.hashCode()
+        return result
+    }
+}
+
+/** ApplicationClaimsResponse record. */
+data class ApplicationClaimsResponse(
+    val claims: List<ApplicationClaim>
+)
+
+/** RpVerifyApplicationClaimsRequest record. */
+data class RpVerifyApplicationClaimsRequest(
+    val application: ApplicationRef,
+    val claims: List<ApplicationClaim>
+)
+
+/** ApplicationSessionChallenge record. */
+data class ApplicationSessionChallenge(
+    val audience: ApplicationRef,
+    val challenge: ByteArray,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant,
+    // wire key: requested_claims
+    val requestedClaims: ApplicationClaimRequest? = null
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ApplicationSessionChallenge) return false
+        if (audience != other.audience) return false
+        if (!challenge.contentEquals(other.challenge)) return false
+        if (expiresAt != other.expiresAt) return false
+        if (requestedClaims != other.requestedClaims) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = audience.hashCode()
+        result = 31 * result + challenge.contentHashCode()
+        result = 31 * result + expiresAt.hashCode()
+        result = 31 * result + requestedClaims.hashCode()
+        return result
+    }
+}
+
+/** ApplicationSessionOpen record. */
+data class ApplicationSessionOpen(
+    val caller: ApplicationRef,
+    // wire key: instance_id
+    val instanceId: String,
+    val audience: ApplicationRef,
+    val challenge: ByteArray,
+    // wire key: session_id
+    val sessionId: ByteArray,
+    // wire key: opened_at
+    val openedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ApplicationSessionOpen) return false
+        if (caller != other.caller) return false
+        if (instanceId != other.instanceId) return false
+        if (audience != other.audience) return false
+        if (!challenge.contentEquals(other.challenge)) return false
+        if (!sessionId.contentEquals(other.sessionId)) return false
+        if (openedAt != other.openedAt) return false
+        if (expiresAt != other.expiresAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = caller.hashCode()
+        result = 31 * result + instanceId.hashCode()
+        result = 31 * result + audience.hashCode()
+        result = 31 * result + challenge.contentHashCode()
+        result = 31 * result + sessionId.contentHashCode()
+        result = 31 * result + openedAt.hashCode()
+        result = 31 * result + expiresAt.hashCode()
+        return result
+    }
+}
+
+/** SignedApplicationSessionOpen record. */
+data class SignedApplicationSessionOpen(
+    val open: ByteArray,
+    val signature: ApplicationKeySignature,
+    val claims: List<ApplicationClaim>
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedApplicationSessionOpen) return false
+        if (!open.contentEquals(other.open)) return false
+        if (signature != other.signature) return false
+        if (claims != other.claims) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = open.contentHashCode()
+        result = 31 * result + signature.hashCode()
+        result = 31 * result + claims.hashCode()
+        return result
+    }
+}
+
+/** ApplicationSessionAccepted record. */
+data class ApplicationSessionAccepted(
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+)
+
+/** ApplicationCall record. */
+data class ApplicationCall(
+    // wire key: session_id
+    val sessionId: ByteArray,
+    val counter: Long,
+    // wire key: request_digest
+    val requestDigest: ByteArray,
+    // wire key: called_at
+    val calledAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ApplicationCall) return false
+        if (!sessionId.contentEquals(other.sessionId)) return false
+        if (counter != other.counter) return false
+        if (!requestDigest.contentEquals(other.requestDigest)) return false
+        if (calledAt != other.calledAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = sessionId.contentHashCode()
+        result = 31 * result + counter.hashCode()
+        result = 31 * result + requestDigest.contentHashCode()
+        result = 31 * result + calledAt.hashCode()
+        return result
+    }
+}
+
+/** SignedApplicationCall record. */
+data class SignedApplicationCall(
+    val call: ByteArray,
+    val signature: ApplicationKeySignature
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedApplicationCall) return false
+        if (!call.contentEquals(other.call)) return false
+        if (signature != other.signature) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = call.contentHashCode()
+        result = 31 * result + signature.hashCode()
+        return result
+    }
+}
+
+/** CreateDeviceEnrollmentTokenRequest record. */
+data class CreateDeviceEnrollmentTokenRequest(
+    val label: String? = null
+)
+
+/** CreateDeviceEnrollmentTokenResponse record. */
+data class CreateDeviceEnrollmentTokenResponse(
+    val token: String,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+)
+
+/** DeviceEnrollmentRequest record. */
+data class DeviceEnrollmentRequest(
+    // wire key: subject_domain
+    val subjectDomain: String,
+    val algorithm: KeyAlgorithm,
+    // wire key: public_key
+    val publicKey: ByteArray,
+    val protection: DeviceKeyProtection,
+    // wire key: token_digest
+    val tokenDigest: ByteArray,
+    // wire key: requested_at
+    val requestedAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DeviceEnrollmentRequest) return false
+        if (subjectDomain != other.subjectDomain) return false
+        if (algorithm != other.algorithm) return false
+        if (!publicKey.contentEquals(other.publicKey)) return false
+        if (protection != other.protection) return false
+        if (!tokenDigest.contentEquals(other.tokenDigest)) return false
+        if (requestedAt != other.requestedAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = subjectDomain.hashCode()
+        result = 31 * result + algorithm.hashCode()
+        result = 31 * result + publicKey.contentHashCode()
+        result = 31 * result + protection.hashCode()
+        result = 31 * result + tokenDigest.contentHashCode()
+        result = 31 * result + requestedAt.hashCode()
+        return result
+    }
+}
+
+/** SignedDeviceEnrollmentRequest record. */
+data class SignedDeviceEnrollmentRequest(
+    val request: ByteArray,
+    val signature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedDeviceEnrollmentRequest) return false
+        if (!request.contentEquals(other.request)) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = request.contentHashCode()
+        result = 31 * result + signature.contentHashCode()
+        return result
+    }
+}
+
+/** EnrollDeviceRequest record. */
+data class EnrollDeviceRequest(
+    // wire key: signed_request
+    val signedRequest: SignedDeviceEnrollmentRequest,
+    val token: String
+)
+
+/** DeviceEnrollment record. */
+data class DeviceEnrollment(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: subject_domain
+    val subjectDomain: String,
+    // wire key: device_key_id
+    val deviceKeyId: String,
+    val algorithm: KeyAlgorithm,
+    // wire key: public_key
+    val publicKey: ByteArray,
+    val protection: DeviceKeyProtection,
+    // wire key: evidence_verified
+    val evidenceVerified: Boolean,
+    // wire key: enrolled_at
+    val enrolledAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DeviceEnrollment) return false
+        if (subjectUserId != other.subjectUserId) return false
+        if (subjectDomain != other.subjectDomain) return false
+        if (deviceKeyId != other.deviceKeyId) return false
+        if (algorithm != other.algorithm) return false
+        if (!publicKey.contentEquals(other.publicKey)) return false
+        if (protection != other.protection) return false
+        if (evidenceVerified != other.evidenceVerified) return false
+        if (enrolledAt != other.enrolledAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = subjectUserId.hashCode()
+        result = 31 * result + subjectDomain.hashCode()
+        result = 31 * result + deviceKeyId.hashCode()
+        result = 31 * result + algorithm.hashCode()
+        result = 31 * result + publicKey.contentHashCode()
+        result = 31 * result + protection.hashCode()
+        result = 31 * result + evidenceVerified.hashCode()
+        result = 31 * result + enrolledAt.hashCode()
+        return result
+    }
+}
+
+/** SignedDeviceEnrollment record. */
+data class SignedDeviceEnrollment(
+    val enrollment: ByteArray,
+    val signatures: List<ClaimSignature>
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedDeviceEnrollment) return false
+        if (!enrollment.contentEquals(other.enrollment)) return false
+        if (signatures != other.signatures) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = enrollment.contentHashCode()
+        result = 31 * result + signatures.hashCode()
+        return result
+    }
+}
+
+/** EnrollDeviceResponse record. */
+data class EnrollDeviceResponse(
+    val enrollment: SignedDeviceEnrollment
+)
+
+/** DeviceProof record. */
+data class DeviceProof(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: subject_domain
+    val subjectDomain: String,
+    // wire key: device_key_id
+    val deviceKeyId: String,
+    val audience: String,
+    val challenge: ByteArray,
+    // wire key: issued_at
+    val issuedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DeviceProof) return false
+        if (subjectUserId != other.subjectUserId) return false
+        if (subjectDomain != other.subjectDomain) return false
+        if (deviceKeyId != other.deviceKeyId) return false
+        if (audience != other.audience) return false
+        if (!challenge.contentEquals(other.challenge)) return false
+        if (issuedAt != other.issuedAt) return false
+        if (expiresAt != other.expiresAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = subjectUserId.hashCode()
+        result = 31 * result + subjectDomain.hashCode()
+        result = 31 * result + deviceKeyId.hashCode()
+        result = 31 * result + audience.hashCode()
+        result = 31 * result + challenge.contentHashCode()
+        result = 31 * result + issuedAt.hashCode()
+        result = 31 * result + expiresAt.hashCode()
+        return result
+    }
+}
+
+/** SignedDeviceProof record. */
+data class SignedDeviceProof(
+    val proof: ByteArray,
+    val signature: ByteArray,
+    val enrollment: SignedDeviceEnrollment
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedDeviceProof) return false
+        if (!proof.contentEquals(other.proof)) return false
+        if (!signature.contentEquals(other.signature)) return false
+        if (enrollment != other.enrollment) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = proof.contentHashCode()
+        result = 31 * result + signature.contentHashCode()
+        result = 31 * result + enrollment.hashCode()
+        return result
+    }
+}
+
+/** DeviceCreateEnrollmentTokenRequest record. */
+data class DeviceCreateEnrollmentTokenRequest(
+    val proof: SignedDeviceProof,
+    val label: String? = null
+)
+
+/** DeviceAuthorizeRequest record. */
+data class DeviceAuthorizeRequest(
+    // wire key: signed_request
+    val signedRequest: String,
+    val proof: SignedDeviceProof
+)
+
+/** DeviceAuthorizeResponse record. */
+data class DeviceAuthorizeResponse(
+    // wire key: redirect_url
+    val redirectUrl: String
+)
+
+/** DeviceUnenrollRequest record. */
+data class DeviceUnenrollRequest(
+    val proof: SignedDeviceProof
+)
+
+/** DeviceUnenrollResponse record. */
+data class DeviceUnenrollResponse(
+    // wire key: revoked_at
+    val revokedAt: java.time.Instant
+)
+
+/** GetDeviceEnrollmentStatusRequest record. */
+data class GetDeviceEnrollmentStatusRequest(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: device_key_id
+    val deviceKeyId: String
+)
+
+/** DeviceEnrollmentStatus record. */
+data class DeviceEnrollmentStatus(
+    // wire key: subject_user_id
+    val subjectUserId: String,
+    // wire key: subject_domain
+    val subjectDomain: String,
+    // wire key: device_key_id
+    val deviceKeyId: String,
+    val state: DeviceEnrollmentState,
+    // wire key: revoked_at
+    val revokedAt: java.time.Instant? = null,
+    // wire key: checked_at
+    val checkedAt: java.time.Instant
+)
+
+/** SignedDeviceEnrollmentStatus record. */
+data class SignedDeviceEnrollmentStatus(
+    val status: ByteArray,
+    val signatures: List<ClaimSignature>
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedDeviceEnrollmentStatus) return false
+        if (!status.contentEquals(other.status)) return false
+        if (signatures != other.signatures) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = status.contentHashCode()
+        result = 31 * result + signatures.hashCode()
+        return result
+    }
+}
+
+/** DeviceSummary record. */
+data class DeviceSummary(
+    // wire key: device_key_id
+    val deviceKeyId: String,
+    val label: String? = null,
+    val algorithm: KeyAlgorithm,
+    val protection: DeviceKeyProtection,
+    // wire key: evidence_verified
+    val evidenceVerified: Boolean,
+    // wire key: enrolled_at
+    val enrolledAt: java.time.Instant,
+    // wire key: last_used_at
+    val lastUsedAt: java.time.Instant? = null,
+    // wire key: revoked_at
+    val revokedAt: java.time.Instant? = null
+)
+
+/** ListDevicesResponse record. */
+data class ListDevicesResponse(
+    val devices: List<DeviceSummary>
+)
+
+/** RevokeDeviceRequest record. */
+data class RevokeDeviceRequest(
+    // wire key: device_key_id
+    val deviceKeyId: String
+)
+
+/** RevokeDeviceResponse record. */
+data class RevokeDeviceResponse(
+    // wire key: revoked_at
+    val revokedAt: java.time.Instant
+)
+
+/** ListUserDevicesRequest record. */
+data class ListUserDevicesRequest(
+    // wire key: user_id
+    val userId: String
+)
+
+/** RevokeUserDeviceRequest record. */
+data class RevokeUserDeviceRequest(
+    // wire key: user_id
+    val userId: String,
+    // wire key: device_key_id
+    val deviceKeyId: String
 )
 
 /** PreviewReleasePolicyRequest record. */

@@ -207,6 +207,9 @@ pub fn excluded_ephemeral_table_names() -> &'static [&'static str] {
         // Open RP logins live at most an hour; a restore ends them, and the
         // application starts a new login.
         "rp_login_nonces",
+        // A device enrollment token is a one-time bearer secret that lives
+        // minutes. A restore must not bring one back.
+        "device_enrollment_tokens",
     ]
 }
 
@@ -277,6 +280,13 @@ const SNAPSHOT_TABLES: &[&str] = &[
     // Kept so a restore never drops the claim requirement of a login that
     // `userinfo-fetch` has yet to finish (the RP enforces it there).
     "rp_login_claim_requirements",
+    // Application claims: what this domain signs about applications. A
+    // restore without them would remove every application claim.
+    "application_claim_types",
+    "application_claims",
+    // Device enrollments: the sign-in devices of each account, with the
+    // signed enrollment records.
+    "device_enrollments",
 ];
 
 #[cfg(feature = "sqlite")]
@@ -416,6 +426,21 @@ mod sqlite_backend {
         id: String, target_key_id: String, target_fingerprint: String, revoked_at: String,
         cert: Vec<u8>, created_at: String,
     });
+    backup_row!(ApplicationClaimTypeBackupRow => application_claim_types {
+        claim_type: String, label: String, description: String, value_type: String,
+        max_bytes: i32, set_by: String, created_at: String, updated_at: String,
+    });
+    backup_row!(ApplicationClaimBackupRow => application_claims {
+        id: String, subject_user_id: String, application_id: String, claim_type: String,
+        claim_value: Vec<u8>, signed_claim: Vec<u8>, attested_at: String, expires_at: String,
+        set_by_user_id: Option<String>, created_at: String, updated_at: String,
+    });
+    backup_row!(DeviceEnrollmentBackupRow => device_enrollments {
+        id: String, user_id: String, device_key_id: String, algorithm: String,
+        public_key: Vec<u8>, protection: String, evidence_verified: bool, label: Option<String>,
+        signed_enrollment: Vec<u8>, enrolled_at: String, last_used_at: Option<String>,
+        revoked_at: Option<String>,
+    });
     backup_row!(ApplicationInstanceBackupRow => application_instances {
         id: String, subject_user_id: String, application_id: String, instance_id: String,
         enrolled_at: String, trust_reset_count: i64, last_trust_reset_at: Option<String>,
@@ -554,6 +579,9 @@ mod sqlite_backend {
             $op!("application_users", application_users, ApplicationUserBackupRow, $($arg)*);
             $op!("rp_usage_days", rp_usage_days, RpUsageDayBackupRow, $($arg)*);
             $op!("rp_login_claim_requirements", rp_login_claim_requirements, RpLoginClaimRequirementsBackupRow, $($arg)*);
+            $op!("application_claim_types", application_claim_types, ApplicationClaimTypeBackupRow, $($arg)*);
+            $op!("application_claims", application_claims, ApplicationClaimBackupRow, $($arg)*);
+            $op!("device_enrollments", device_enrollments, DeviceEnrollmentBackupRow, $($arg)*);
         };
     }
 

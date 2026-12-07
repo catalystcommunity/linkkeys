@@ -1292,6 +1292,142 @@ func (v *IssuedClaimOutcome) UnmarshalText(text []byte) error {
 	return nil
 }
 
+type ApplicationClaimSetter int64
+
+const (
+	ApplicationClaimSetterAdministrator ApplicationClaimSetter = 1
+	ApplicationClaimSetterAccountOwner  ApplicationClaimSetter = 2
+)
+
+func (v ApplicationClaimSetter) ToNumber() int64 {
+	return int64(v)
+}
+
+func ApplicationClaimSetterFromNumber(number int64) (ApplicationClaimSetter, error) {
+	v := ApplicationClaimSetter(number)
+	switch v {
+	case ApplicationClaimSetterAdministrator, ApplicationClaimSetterAccountOwner:
+		return v, nil
+	}
+	return 0, fmt.Errorf("unknown ApplicationClaimSetter value %d", number)
+}
+
+func (v ApplicationClaimSetter) MarshalText() ([]byte, error) {
+	switch v {
+	case ApplicationClaimSetterAdministrator:
+		return []byte("administrator"), nil
+	case ApplicationClaimSetterAccountOwner:
+		return []byte("account_owner"), nil
+	}
+	return nil, fmt.Errorf("unknown ApplicationClaimSetter value %d", v)
+}
+
+func (v *ApplicationClaimSetter) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "administrator":
+		*v = ApplicationClaimSetterAdministrator
+	case "account_owner":
+		*v = ApplicationClaimSetterAccountOwner
+	default:
+		return fmt.Errorf("unknown ApplicationClaimSetter label %q", text)
+	}
+	return nil
+}
+
+type DeviceKeyProtection int64
+
+const (
+	DeviceKeyProtectionHardware   DeviceKeyProtection = 1
+	DeviceKeyProtectionOsKeystore DeviceKeyProtection = 2
+	DeviceKeyProtectionSoftware   DeviceKeyProtection = 3
+)
+
+func (v DeviceKeyProtection) ToNumber() int64 {
+	return int64(v)
+}
+
+func DeviceKeyProtectionFromNumber(number int64) (DeviceKeyProtection, error) {
+	v := DeviceKeyProtection(number)
+	switch v {
+	case DeviceKeyProtectionHardware, DeviceKeyProtectionOsKeystore, DeviceKeyProtectionSoftware:
+		return v, nil
+	}
+	return 0, fmt.Errorf("unknown DeviceKeyProtection value %d", number)
+}
+
+func (v DeviceKeyProtection) MarshalText() ([]byte, error) {
+	switch v {
+	case DeviceKeyProtectionHardware:
+		return []byte("hardware"), nil
+	case DeviceKeyProtectionOsKeystore:
+		return []byte("os_keystore"), nil
+	case DeviceKeyProtectionSoftware:
+		return []byte("software"), nil
+	}
+	return nil, fmt.Errorf("unknown DeviceKeyProtection value %d", v)
+}
+
+func (v *DeviceKeyProtection) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "hardware":
+		*v = DeviceKeyProtectionHardware
+	case "os_keystore":
+		*v = DeviceKeyProtectionOsKeystore
+	case "software":
+		*v = DeviceKeyProtectionSoftware
+	default:
+		return fmt.Errorf("unknown DeviceKeyProtection label %q", text)
+	}
+	return nil
+}
+
+type DeviceEnrollmentState int64
+
+const (
+	DeviceEnrollmentStateEnrolled DeviceEnrollmentState = 1
+	DeviceEnrollmentStateRevoked  DeviceEnrollmentState = 2
+	DeviceEnrollmentStateUnknown  DeviceEnrollmentState = 3
+)
+
+func (v DeviceEnrollmentState) ToNumber() int64 {
+	return int64(v)
+}
+
+func DeviceEnrollmentStateFromNumber(number int64) (DeviceEnrollmentState, error) {
+	v := DeviceEnrollmentState(number)
+	switch v {
+	case DeviceEnrollmentStateEnrolled, DeviceEnrollmentStateRevoked, DeviceEnrollmentStateUnknown:
+		return v, nil
+	}
+	return 0, fmt.Errorf("unknown DeviceEnrollmentState value %d", number)
+}
+
+func (v DeviceEnrollmentState) MarshalText() ([]byte, error) {
+	switch v {
+	case DeviceEnrollmentStateEnrolled:
+		return []byte("enrolled"), nil
+	case DeviceEnrollmentStateRevoked:
+		return []byte("revoked"), nil
+	case DeviceEnrollmentStateUnknown:
+		return []byte("unknown"), nil
+	}
+	return nil, fmt.Errorf("unknown DeviceEnrollmentState value %d", v)
+}
+
+func (v *DeviceEnrollmentState) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "enrolled":
+		*v = DeviceEnrollmentStateEnrolled
+	case "revoked":
+		*v = DeviceEnrollmentStateRevoked
+	case "unknown":
+		*v = DeviceEnrollmentStateUnknown
+	default:
+		return fmt.Errorf("unknown DeviceEnrollmentState label %q", text)
+	}
+	return nil
+}
+
 // HelloRequest represents a structured data type
 type HelloRequest struct {
 	Name *string `json:"name,omitempty" yaml:"name,omitempty"`
@@ -3725,6 +3861,348 @@ type RevokeActAsGrantRequest struct {
 // RevokeActAsGrantResponse represents a structured data type
 type RevokeActAsGrantResponse struct {
 	RevokedAt time.Time `json:"revoked_at" yaml:"revoked_at"`
+}
+
+// ApplicationClaim represents a structured data type
+type ApplicationClaim struct {
+	ClaimId     string           `json:"claim_id" yaml:"claim_id"`
+	Application ApplicationRef   `json:"application" yaml:"application"`
+	ClaimType   string           `json:"claim_type" yaml:"claim_type"`
+	ClaimValue  []byte           `json:"claim_value" yaml:"claim_value"`
+	Signatures  []ClaimSignature `json:"signatures" yaml:"signatures"`
+	AttestedAt  time.Time        `json:"attested_at" yaml:"attested_at"`
+	ExpiresAt   time.Time        `json:"expires_at" yaml:"expires_at"`
+}
+
+// ApplicationClaimRequest represents a structured data type
+type ApplicationClaimRequest struct {
+	Required []string `json:"required" yaml:"required"`
+	Optional []string `json:"optional" yaml:"optional"`
+}
+
+// ApplicationClaimTypePolicy represents a structured data type
+type ApplicationClaimTypePolicy struct {
+	ClaimType   string                 `json:"claim_type" yaml:"claim_type"`
+	Label       string                 `json:"label" yaml:"label"`
+	Description string                 `json:"description" yaml:"description"`
+	ValueType   ClaimValueType         `json:"value_type" yaml:"value_type"`
+	MaxBytes    int64                  `json:"max_bytes" yaml:"max_bytes"`
+	SetBy       ApplicationClaimSetter `json:"set_by" yaml:"set_by"`
+}
+
+// ListApplicationClaimTypesResponse represents a structured data type
+type ListApplicationClaimTypesResponse struct {
+	ClaimTypes []ApplicationClaimTypePolicy `json:"claim_types" yaml:"claim_types"`
+}
+
+// SetApplicationClaimTypeRequest represents a structured data type
+type SetApplicationClaimTypeRequest struct {
+	ClaimType   string                 `json:"claim_type" yaml:"claim_type"`
+	Label       string                 `json:"label" yaml:"label"`
+	Description *string                `json:"description,omitempty" yaml:"description,omitempty"`
+	ValueType   ClaimValueType         `json:"value_type" yaml:"value_type"`
+	MaxBytes    int64                  `json:"max_bytes" yaml:"max_bytes"`
+	SetBy       ApplicationClaimSetter `json:"set_by" yaml:"set_by"`
+}
+
+// SetApplicationClaimTypeResponse represents a structured data type
+type SetApplicationClaimTypeResponse struct {
+	ClaimType ApplicationClaimTypePolicy `json:"claim_type" yaml:"claim_type"`
+}
+
+// RemoveApplicationClaimTypeRequest represents a structured data type
+type RemoveApplicationClaimTypeRequest struct {
+	ClaimType string `json:"claim_type" yaml:"claim_type"`
+}
+
+// RemoveApplicationClaimTypeResponse represents a structured data type
+type RemoveApplicationClaimTypeResponse struct {
+	Removed bool `json:"removed" yaml:"removed"`
+}
+
+// ListApplicationClaimsRequest represents a structured data type
+type ListApplicationClaimsRequest struct {
+	SubjectUserId string  `json:"subject_user_id" yaml:"subject_user_id"`
+	ApplicationId *string `json:"application_id,omitempty" yaml:"application_id,omitempty"`
+}
+
+// ListApplicationClaimsResponse represents a structured data type
+type ListApplicationClaimsResponse struct {
+	Claims []ApplicationClaim `json:"claims" yaml:"claims"`
+}
+
+// SetApplicationClaimRequest represents a structured data type
+type SetApplicationClaimRequest struct {
+	SubjectUserId string `json:"subject_user_id" yaml:"subject_user_id"`
+	ApplicationId string `json:"application_id" yaml:"application_id"`
+	ClaimType     string `json:"claim_type" yaml:"claim_type"`
+	ClaimValue    []byte `json:"claim_value" yaml:"claim_value"`
+}
+
+// SetApplicationClaimResponse represents a structured data type
+type SetApplicationClaimResponse struct {
+	Claim ApplicationClaim `json:"claim" yaml:"claim"`
+}
+
+// RemoveApplicationClaimRequest represents a structured data type
+type RemoveApplicationClaimRequest struct {
+	SubjectUserId string `json:"subject_user_id" yaml:"subject_user_id"`
+	ApplicationId string `json:"application_id" yaml:"application_id"`
+	ClaimType     string `json:"claim_type" yaml:"claim_type"`
+}
+
+// RemoveApplicationClaimResponse represents a structured data type
+type RemoveApplicationClaimResponse struct {
+	Removed bool `json:"removed" yaml:"removed"`
+}
+
+// ListMyApplicationClaimsRequest represents a structured data type
+type ListMyApplicationClaimsRequest struct {
+	ApplicationId *string `json:"application_id,omitempty" yaml:"application_id,omitempty"`
+}
+
+// SetMyApplicationClaimRequest represents a structured data type
+type SetMyApplicationClaimRequest struct {
+	ApplicationId string `json:"application_id" yaml:"application_id"`
+	ClaimType     string `json:"claim_type" yaml:"claim_type"`
+	ClaimValue    []byte `json:"claim_value" yaml:"claim_value"`
+}
+
+// RemoveMyApplicationClaimRequest represents a structured data type
+type RemoveMyApplicationClaimRequest struct {
+	ApplicationId string `json:"application_id" yaml:"application_id"`
+	ClaimType     string `json:"claim_type" yaml:"claim_type"`
+}
+
+// ApplicationClaimsRequest represents a structured data type
+type ApplicationClaimsRequest struct {
+	Application ApplicationRef `json:"application" yaml:"application"`
+	InstanceId  string         `json:"instance_id" yaml:"instance_id"`
+	RequestedAt time.Time      `json:"requested_at" yaml:"requested_at"`
+	Nonce       []byte         `json:"nonce" yaml:"nonce"`
+}
+
+// SignedApplicationClaimsRequest represents a structured data type
+type SignedApplicationClaimsRequest struct {
+	Request   []byte                  `json:"request" yaml:"request"`
+	Signature ApplicationKeySignature `json:"signature" yaml:"signature"`
+}
+
+// ApplicationClaimsResponse represents a structured data type
+type ApplicationClaimsResponse struct {
+	Claims []ApplicationClaim `json:"claims" yaml:"claims"`
+}
+
+// RpVerifyApplicationClaimsRequest represents a structured data type
+type RpVerifyApplicationClaimsRequest struct {
+	Application ApplicationRef     `json:"application" yaml:"application"`
+	Claims      []ApplicationClaim `json:"claims" yaml:"claims"`
+}
+
+// ApplicationSessionChallenge represents a structured data type
+type ApplicationSessionChallenge struct {
+	Audience        ApplicationRef           `json:"audience" yaml:"audience"`
+	Challenge       []byte                   `json:"challenge" yaml:"challenge"`
+	ExpiresAt       time.Time                `json:"expires_at" yaml:"expires_at"`
+	RequestedClaims *ApplicationClaimRequest `json:"requested_claims,omitempty" yaml:"requested_claims,omitempty"`
+}
+
+// ApplicationSessionOpen represents a structured data type
+type ApplicationSessionOpen struct {
+	Caller     ApplicationRef `json:"caller" yaml:"caller"`
+	InstanceId string         `json:"instance_id" yaml:"instance_id"`
+	Audience   ApplicationRef `json:"audience" yaml:"audience"`
+	Challenge  []byte         `json:"challenge" yaml:"challenge"`
+	SessionId  []byte         `json:"session_id" yaml:"session_id"`
+	OpenedAt   time.Time      `json:"opened_at" yaml:"opened_at"`
+	ExpiresAt  time.Time      `json:"expires_at" yaml:"expires_at"`
+}
+
+// SignedApplicationSessionOpen represents a structured data type
+type SignedApplicationSessionOpen struct {
+	Open      []byte                  `json:"open" yaml:"open"`
+	Signature ApplicationKeySignature `json:"signature" yaml:"signature"`
+	Claims    []ApplicationClaim      `json:"claims" yaml:"claims"`
+}
+
+// ApplicationSessionAccepted represents a structured data type
+type ApplicationSessionAccepted struct {
+	ExpiresAt time.Time `json:"expires_at" yaml:"expires_at"`
+}
+
+// ApplicationCall represents a structured data type
+type ApplicationCall struct {
+	SessionId     []byte    `json:"session_id" yaml:"session_id"`
+	Counter       int64     `json:"counter" yaml:"counter"`
+	RequestDigest []byte    `json:"request_digest" yaml:"request_digest"`
+	CalledAt      time.Time `json:"called_at" yaml:"called_at"`
+}
+
+// SignedApplicationCall represents a structured data type
+type SignedApplicationCall struct {
+	Call      []byte                  `json:"call" yaml:"call"`
+	Signature ApplicationKeySignature `json:"signature" yaml:"signature"`
+}
+
+// CreateDeviceEnrollmentTokenRequest represents a structured data type
+type CreateDeviceEnrollmentTokenRequest struct {
+	Label *string `json:"label,omitempty" yaml:"label,omitempty"`
+}
+
+// CreateDeviceEnrollmentTokenResponse represents a structured data type
+type CreateDeviceEnrollmentTokenResponse struct {
+	Token     string    `json:"token" yaml:"token"`
+	ExpiresAt time.Time `json:"expires_at" yaml:"expires_at"`
+}
+
+// DeviceEnrollmentRequest represents a structured data type
+type DeviceEnrollmentRequest struct {
+	SubjectDomain string              `json:"subject_domain" yaml:"subject_domain"`
+	Algorithm     KeyAlgorithm        `json:"algorithm" yaml:"algorithm"`
+	PublicKey     []byte              `json:"public_key" yaml:"public_key"`
+	Protection    DeviceKeyProtection `json:"protection" yaml:"protection"`
+	TokenDigest   []byte              `json:"token_digest" yaml:"token_digest"`
+	RequestedAt   time.Time           `json:"requested_at" yaml:"requested_at"`
+}
+
+// SignedDeviceEnrollmentRequest represents a structured data type
+type SignedDeviceEnrollmentRequest struct {
+	Request   []byte `json:"request" yaml:"request"`
+	Signature []byte `json:"signature" yaml:"signature"`
+}
+
+// EnrollDeviceRequest represents a structured data type
+type EnrollDeviceRequest struct {
+	SignedRequest SignedDeviceEnrollmentRequest `json:"signed_request" yaml:"signed_request"`
+	Token         string                        `json:"token" yaml:"token"`
+}
+
+// DeviceEnrollment represents a structured data type
+type DeviceEnrollment struct {
+	SubjectUserId    string              `json:"subject_user_id" yaml:"subject_user_id"`
+	SubjectDomain    string              `json:"subject_domain" yaml:"subject_domain"`
+	DeviceKeyId      string              `json:"device_key_id" yaml:"device_key_id"`
+	Algorithm        KeyAlgorithm        `json:"algorithm" yaml:"algorithm"`
+	PublicKey        []byte              `json:"public_key" yaml:"public_key"`
+	Protection       DeviceKeyProtection `json:"protection" yaml:"protection"`
+	EvidenceVerified bool                `json:"evidence_verified" yaml:"evidence_verified"`
+	EnrolledAt       time.Time           `json:"enrolled_at" yaml:"enrolled_at"`
+}
+
+// SignedDeviceEnrollment represents a structured data type
+type SignedDeviceEnrollment struct {
+	Enrollment []byte           `json:"enrollment" yaml:"enrollment"`
+	Signatures []ClaimSignature `json:"signatures" yaml:"signatures"`
+}
+
+// EnrollDeviceResponse represents a structured data type
+type EnrollDeviceResponse struct {
+	Enrollment SignedDeviceEnrollment `json:"enrollment" yaml:"enrollment"`
+}
+
+// DeviceProof represents a structured data type
+type DeviceProof struct {
+	SubjectUserId string    `json:"subject_user_id" yaml:"subject_user_id"`
+	SubjectDomain string    `json:"subject_domain" yaml:"subject_domain"`
+	DeviceKeyId   string    `json:"device_key_id" yaml:"device_key_id"`
+	Audience      string    `json:"audience" yaml:"audience"`
+	Challenge     []byte    `json:"challenge" yaml:"challenge"`
+	IssuedAt      time.Time `json:"issued_at" yaml:"issued_at"`
+	ExpiresAt     time.Time `json:"expires_at" yaml:"expires_at"`
+}
+
+// SignedDeviceProof represents a structured data type
+type SignedDeviceProof struct {
+	Proof      []byte                 `json:"proof" yaml:"proof"`
+	Signature  []byte                 `json:"signature" yaml:"signature"`
+	Enrollment SignedDeviceEnrollment `json:"enrollment" yaml:"enrollment"`
+}
+
+// DeviceCreateEnrollmentTokenRequest represents a structured data type
+type DeviceCreateEnrollmentTokenRequest struct {
+	Proof SignedDeviceProof `json:"proof" yaml:"proof"`
+	Label *string           `json:"label,omitempty" yaml:"label,omitempty"`
+}
+
+// DeviceAuthorizeRequest represents a structured data type
+type DeviceAuthorizeRequest struct {
+	SignedRequest string            `json:"signed_request" yaml:"signed_request"`
+	Proof         SignedDeviceProof `json:"proof" yaml:"proof"`
+}
+
+// DeviceAuthorizeResponse represents a structured data type
+type DeviceAuthorizeResponse struct {
+	RedirectUrl string `json:"redirect_url" yaml:"redirect_url"`
+}
+
+// DeviceUnenrollRequest represents a structured data type
+type DeviceUnenrollRequest struct {
+	Proof SignedDeviceProof `json:"proof" yaml:"proof"`
+}
+
+// DeviceUnenrollResponse represents a structured data type
+type DeviceUnenrollResponse struct {
+	RevokedAt time.Time `json:"revoked_at" yaml:"revoked_at"`
+}
+
+// GetDeviceEnrollmentStatusRequest represents a structured data type
+type GetDeviceEnrollmentStatusRequest struct {
+	SubjectUserId string `json:"subject_user_id" yaml:"subject_user_id"`
+	DeviceKeyId   string `json:"device_key_id" yaml:"device_key_id"`
+}
+
+// DeviceEnrollmentStatus represents a structured data type
+type DeviceEnrollmentStatus struct {
+	SubjectUserId string                `json:"subject_user_id" yaml:"subject_user_id"`
+	SubjectDomain string                `json:"subject_domain" yaml:"subject_domain"`
+	DeviceKeyId   string                `json:"device_key_id" yaml:"device_key_id"`
+	State         DeviceEnrollmentState `json:"state" yaml:"state"`
+	RevokedAt     *time.Time            `json:"revoked_at,omitempty" yaml:"revoked_at,omitempty"`
+	CheckedAt     time.Time             `json:"checked_at" yaml:"checked_at"`
+}
+
+// SignedDeviceEnrollmentStatus represents a structured data type
+type SignedDeviceEnrollmentStatus struct {
+	Status     []byte           `json:"status" yaml:"status"`
+	Signatures []ClaimSignature `json:"signatures" yaml:"signatures"`
+}
+
+// DeviceSummary represents a structured data type
+type DeviceSummary struct {
+	DeviceKeyId      string              `json:"device_key_id" yaml:"device_key_id"`
+	Label            *string             `json:"label,omitempty" yaml:"label,omitempty"`
+	Algorithm        KeyAlgorithm        `json:"algorithm" yaml:"algorithm"`
+	Protection       DeviceKeyProtection `json:"protection" yaml:"protection"`
+	EvidenceVerified bool                `json:"evidence_verified" yaml:"evidence_verified"`
+	EnrolledAt       time.Time           `json:"enrolled_at" yaml:"enrolled_at"`
+	LastUsedAt       *time.Time          `json:"last_used_at,omitempty" yaml:"last_used_at,omitempty"`
+	RevokedAt        *time.Time          `json:"revoked_at,omitempty" yaml:"revoked_at,omitempty"`
+}
+
+// ListDevicesResponse represents a structured data type
+type ListDevicesResponse struct {
+	Devices []DeviceSummary `json:"devices" yaml:"devices"`
+}
+
+// RevokeDeviceRequest represents a structured data type
+type RevokeDeviceRequest struct {
+	DeviceKeyId string `json:"device_key_id" yaml:"device_key_id"`
+}
+
+// RevokeDeviceResponse represents a structured data type
+type RevokeDeviceResponse struct {
+	RevokedAt time.Time `json:"revoked_at" yaml:"revoked_at"`
+}
+
+// ListUserDevicesRequest represents a structured data type
+type ListUserDevicesRequest struct {
+	UserId string `json:"user_id" yaml:"user_id"`
+}
+
+// RevokeUserDeviceRequest represents a structured data type
+type RevokeUserDeviceRequest struct {
+	UserId      string `json:"user_id" yaml:"user_id"`
+	DeviceKeyId string `json:"device_key_id" yaml:"device_key_id"`
 }
 
 // PreviewReleasePolicyRequest represents a structured data type

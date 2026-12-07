@@ -137,14 +137,14 @@ server, not something your app looks up itself.
 | `RP_API_KEY` | The API key printed in step 3 -- store it the same tier as a database credential, never log it |
 | `AUTH_STATE_HMAC_KEY` | An app-owned secret (32+ random bytes, generated once, e.g. `Linkkeys_local_rp.Crypto.random_bytes 32`) used only to sign the `auth_state` this walkthrough round-trips through the browser between `/login` and `/callback` -- **not** part of the LinkKeys protocol, purely this document's own CSRF/correlation mechanism (see "`auth_state.ml` — the signed auth-state pattern" below) |
 
-## The flow, over TCP CSIL-RPC ONLY
+## The flow, over TCP CSIL-RPC
 
 The old `POST /v1alpha/*.json` HTTP routes were removed when server-to-server
-traffic moved to TCP CSIL-RPC, and the generic HTTP RPC carrier
-(`POST /csil/v1/rpc`) rejects `verify-assertion`/`userinfo-fetch` outright —
-both need the outbound server-to-server context (an onward TLS-pinned call to
-the *issuing* IDP) that only the TCP carrier has. **TCP CSIL-RPC is the only
-transport that can complete this flow.** `docs/DEPLOYING-RP.md`'s "Web App
+traffic moved to TCP CSIL-RPC. **This walkthrough uses TCP CSIL-RPC.** The
+HTTPS carrier (`POST /csil/v1/rpc`) also completes this flow now. It gives
+`verify-assertion` and `userinfo-fetch` the same outbound context as TCP. The
+RP server still makes its onward call to the *issuing* IDP over TCP.
+`docs/DEPLOYING-RP.md`'s "Web App
 Integration" section documents the same four operations this walkthrough
 uses (the CSIL `Rp` service defines a fifth, `issue-attestation`, for signing
 a claim on the RP's behalf — a separate feature from the login flow, out of
@@ -192,9 +192,9 @@ wrong fails silently as an opaque auth error, not a type error:
   Prefixing it here is a silent auth mismatch against the stored key
   (`crates/linkkeys/src/tcp/mod.rs`'s `authenticate_tcp_request` reads
   `envelope.auth` verbatim).
-- **This is TCP-only.** There is no HTTP fallback for `Rp/verify-assertion`
-  or `Rp/userinfo-fetch` at all — don't reach for `Linkkeys_local_rp.Rpc`
-  expecting it to grow an HTTP mode; there isn't one to grow into.
+- **This walkthrough uses TCP.** `Linkkeys_local_rp.Rpc` has no HTTP mode.
+  The server also accepts `Rp/verify-assertion` and `Rp/userinfo-fetch` on
+  `POST /csil/v1/rpc`, but this walkthrough does not use that carrier.
 
 ## Why there's no packaged client — and what this walkthrough reuses
 
@@ -655,7 +655,7 @@ let error_to_string = function
    CSIL-RPC transport spec (csilgen's `csil-rpc-transport.md`, section 1.1),
    `auth` is an OPTIONAL per-request credential for caller-scoped ops,
    riding the envelope as a bare string field -- NOT a `Bearer `-prefixed
-   header; that convention belongs only to the deprecated HTTP surfaces.
+   header; that convention belonged only to the removed HTTP routes.
    Passing `"Bearer <key>"` here is a silent, hard-to-diagnose auth
    mismatch against the stored key. *)
 let encode_request_with_auth ~(api_key : string) (service : string) (op : string) (payload : string) : string =

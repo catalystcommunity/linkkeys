@@ -48,13 +48,15 @@ writes an invalid value.
 
 ## What the public TCP surface exposes
 
-Local RP mode adds one new TCP CSIL-RPC service, `LocalRp`, and reuses two
-existing ones. All of it is TCP-only — there are no HTTP routes for any of
-this (design doc: "There are no HTTP routes for any of this. HTTPS is
-browser-only in LinkKeys").
+Local RP mode adds one new CSIL-RPC service, `LocalRp`, and reuses two
+existing ones. The SDKs call all three over TCP. There is no separate HTTP
+route for them. A server that is not headless also answers all three on the
+generic CSIL-RPC route `POST /csil/v1/rpc`, with the same authentication: the
+signed redemption request for `LocalRp`, none for the public reads. A headless
+server does not serve `LocalRp` on that route.
 
-- **Domain public-key fetch** (`Handshake/get-domain-keys`) and **revocation
-  fetch** (`Handshake/get-revocations`) — pre-existing operations, unchanged
+- **Domain public-key fetch** (`DomainKeys/get-domain-keys`) and **revocation
+  fetch** (`DomainKeys/get-revocations`) — pre-existing operations, unchanged
   in shape by this feature. They accept unauthenticated TCP peers (no mutual
   TLS client auth required): the response is public verification material,
   not a secret. `GetDomainKeysResponse` carries an optional
@@ -87,9 +89,9 @@ part of the `Admin` service — see the admin guide.
   app's fingerprint and exhaust its bucket. An unverified request costs the
   server one indexed lookup plus one Ed25519 verify and never touches the
   limiter.
-- **Domain-key and revocation fetch** are not separately rate-limited beyond
-  the server's existing unmetered-read posture for those ops (they were
-  already unauthenticated, unmetered reads before this feature).
+- **Domain-key and revocation fetch** use the public-read rate limit for
+  each source address (`PUBLIC_READ_*` settings; see
+  [Application keys](application-keys.md), "Abuse controls").
 
 ## What gets stored
 

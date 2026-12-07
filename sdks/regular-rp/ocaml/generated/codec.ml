@@ -71,6 +71,12 @@ and encode_rp_error_code (v : rp_error_code) : Cbor.t = Cbor.int64 (rp_error_cod
 
 and encode_issued_claim_outcome (v : issued_claim_outcome) : Cbor.t = Cbor.int64 (issued_claim_outcome_to_number v)
 
+and encode_application_claim_setter (v : application_claim_setter) : Cbor.t = Cbor.int64 (application_claim_setter_to_number v)
+
+and encode_device_key_protection (v : device_key_protection) : Cbor.t = Cbor.int64 (device_key_protection_to_number v)
+
+and encode_device_enrollment_state (v : device_enrollment_state) : Cbor.t = Cbor.int64 (device_enrollment_state_to_number v)
+
 and encode_hello_request (v : hello_request) : Cbor.t =
   Cbor.Map
     (List.filter_map
@@ -3252,6 +3258,501 @@ and encode_revoke_act_as_grant_response (v : revoke_act_as_grant_response) : Cbo
          Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.revoked_at))));
        ])
 
+and encode_application_claim (v : application_claim) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_id", (Cbor.Text v.claim_id));
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "signatures", (Cbor.Array (List.map (fun csil_e -> (encode_claim_signature csil_e)) v.signatures)));
+         Some (Cbor.Text "application", (encode_application_ref v.application));
+         Some (Cbor.Text "attested_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.attested_at))));
+         Some (Cbor.Text "claim_value", (Cbor.Bytes v.claim_value));
+       ])
+
+and encode_application_claim_request (v : application_claim_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "optional", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.optional)));
+         Some (Cbor.Text "required", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.required)));
+       ])
+
+and encode_application_claim_type_policy (v : application_claim_type_policy) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "label", (Cbor.Text v.label));
+         Some (Cbor.Text "set_by", (encode_application_claim_setter v.set_by));
+         Some (Cbor.Text "max_bytes", (Cbor.int64 v.max_bytes));
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "value_type", (encode_claim_value_type v.value_type));
+         Some (Cbor.Text "description", (Cbor.Text v.description));
+       ])
+
+and encode_list_application_claim_types_response (v : list_application_claim_types_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_types", (Cbor.Array (List.map (fun csil_e -> (encode_application_claim_type_policy csil_e)) v.claim_types)));
+       ])
+
+and encode_set_application_claim_type_request (v : set_application_claim_type_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "label", (Cbor.Text v.label));
+         Some (Cbor.Text "set_by", (encode_application_claim_setter v.set_by));
+         Some (Cbor.Text "max_bytes", (Cbor.int64 v.max_bytes));
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "value_type", (encode_claim_value_type v.value_type));
+         (match v.description with Some csil_x -> Some (Cbor.Text "description", (Cbor.Text csil_x)) | None -> None);
+       ])
+
+and encode_set_application_claim_type_response (v : set_application_claim_type_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (encode_application_claim_type_policy v.claim_type));
+       ])
+
+and encode_remove_application_claim_type_request (v : remove_application_claim_type_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+       ])
+
+and encode_remove_application_claim_type_response (v : remove_application_claim_type_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "removed", (Cbor.Bool v.removed));
+       ])
+
+and encode_list_application_claims_request (v : list_application_claims_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.application_id with Some csil_x -> Some (Cbor.Text "application_id", (Cbor.Text csil_x)) | None -> None);
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_list_application_claims_response (v : list_application_claims_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claims", (Cbor.Array (List.map (fun csil_e -> (encode_application_claim csil_e)) v.claims)));
+       ])
+
+and encode_set_application_claim_request (v : set_application_claim_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "claim_value", (Cbor.Bytes v.claim_value));
+         Some (Cbor.Text "application_id", (Cbor.Text v.application_id));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_set_application_claim_response (v : set_application_claim_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim", (encode_application_claim v.claim));
+       ])
+
+and encode_remove_application_claim_request (v : remove_application_claim_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "application_id", (Cbor.Text v.application_id));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_remove_application_claim_response (v : remove_application_claim_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "removed", (Cbor.Bool v.removed));
+       ])
+
+and encode_list_my_application_claims_request (v : list_my_application_claims_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.application_id with Some csil_x -> Some (Cbor.Text "application_id", (Cbor.Text csil_x)) | None -> None);
+       ])
+
+and encode_set_my_application_claim_request (v : set_my_application_claim_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "claim_value", (Cbor.Bytes v.claim_value));
+         Some (Cbor.Text "application_id", (Cbor.Text v.application_id));
+       ])
+
+and encode_remove_my_application_claim_request (v : remove_my_application_claim_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claim_type", (Cbor.Text v.claim_type));
+         Some (Cbor.Text "application_id", (Cbor.Text v.application_id));
+       ])
+
+and encode_application_claims_request (v : application_claims_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "nonce", (Cbor.Bytes v.nonce));
+         Some (Cbor.Text "application", (encode_application_ref v.application));
+         Some (Cbor.Text "instance_id", (Cbor.Text v.instance_id));
+         Some (Cbor.Text "requested_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.requested_at))));
+       ])
+
+and encode_signed_application_claims_request (v : signed_application_claims_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "request", (Cbor.Bytes v.request));
+         Some (Cbor.Text "signature", (encode_application_key_signature v.signature));
+       ])
+
+and encode_application_claims_response (v : application_claims_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claims", (Cbor.Array (List.map (fun csil_e -> (encode_application_claim csil_e)) v.claims)));
+       ])
+
+and encode_rp_verify_application_claims_request (v : rp_verify_application_claims_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "claims", (Cbor.Array (List.map (fun csil_e -> (encode_application_claim csil_e)) v.claims)));
+         Some (Cbor.Text "application", (encode_application_ref v.application));
+       ])
+
+and encode_application_session_challenge (v : application_session_challenge) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "audience", (encode_application_ref v.audience));
+         Some (Cbor.Text "challenge", (Cbor.Bytes v.challenge));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         (match v.requested_claims with Some csil_x -> Some (Cbor.Text "requested_claims", (encode_application_claim_request csil_x)) | None -> None);
+       ])
+
+and encode_application_session_open (v : application_session_open) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "caller", (encode_application_ref v.caller));
+         Some (Cbor.Text "audience", (encode_application_ref v.audience));
+         Some (Cbor.Text "challenge", (Cbor.Bytes v.challenge));
+         Some (Cbor.Text "opened_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.opened_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "session_id", (Cbor.Bytes v.session_id));
+         Some (Cbor.Text "instance_id", (Cbor.Text v.instance_id));
+       ])
+
+and encode_signed_application_session_open (v : signed_application_session_open) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "open", (Cbor.Bytes v.open_));
+         Some (Cbor.Text "claims", (Cbor.Array (List.map (fun csil_e -> (encode_application_claim csil_e)) v.claims)));
+         Some (Cbor.Text "signature", (encode_application_key_signature v.signature));
+       ])
+
+and encode_application_session_accepted (v : application_session_accepted) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+       ])
+
+and encode_application_call (v : application_call) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "counter", (Cbor.int64 v.counter));
+         Some (Cbor.Text "called_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.called_at))));
+         Some (Cbor.Text "session_id", (Cbor.Bytes v.session_id));
+         Some (Cbor.Text "request_digest", (Cbor.Bytes v.request_digest));
+       ])
+
+and encode_signed_application_call (v : signed_application_call) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "call", (Cbor.Bytes v.call));
+         Some (Cbor.Text "signature", (encode_application_key_signature v.signature));
+       ])
+
+and encode_create_device_enrollment_token_request (v : create_device_enrollment_token_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.label with Some csil_x -> Some (Cbor.Text "label", (Cbor.Text csil_x)) | None -> None);
+       ])
+
+and encode_create_device_enrollment_token_response (v : create_device_enrollment_token_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "token", (Cbor.Text v.token));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+       ])
+
+and encode_device_enrollment_request (v : device_enrollment_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "algorithm", (encode_key_algorithm v.algorithm));
+         Some (Cbor.Text "protection", (encode_device_key_protection v.protection));
+         Some (Cbor.Text "public_key", (Cbor.Bytes v.public_key));
+         Some (Cbor.Text "requested_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.requested_at))));
+         Some (Cbor.Text "token_digest", (Cbor.Bytes v.token_digest));
+         Some (Cbor.Text "subject_domain", (Cbor.Text v.subject_domain));
+       ])
+
+and encode_signed_device_enrollment_request (v : signed_device_enrollment_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "request", (Cbor.Bytes v.request));
+         Some (Cbor.Text "signature", (Cbor.Bytes v.signature));
+       ])
+
+and encode_enroll_device_request (v : enroll_device_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "token", (Cbor.Text v.token));
+         Some (Cbor.Text "signed_request", (encode_signed_device_enrollment_request v.signed_request));
+       ])
+
+and encode_device_enrollment (v : device_enrollment) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "algorithm", (encode_key_algorithm v.algorithm));
+         Some (Cbor.Text "protection", (encode_device_key_protection v.protection));
+         Some (Cbor.Text "public_key", (Cbor.Bytes v.public_key));
+         Some (Cbor.Text "enrolled_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.enrolled_at))));
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         Some (Cbor.Text "subject_domain", (Cbor.Text v.subject_domain));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+         Some (Cbor.Text "evidence_verified", (Cbor.Bool v.evidence_verified));
+       ])
+
+and encode_signed_device_enrollment (v : signed_device_enrollment) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "enrollment", (Cbor.Bytes v.enrollment));
+         Some (Cbor.Text "signatures", (Cbor.Array (List.map (fun csil_e -> (encode_claim_signature csil_e)) v.signatures)));
+       ])
+
+and encode_enroll_device_response (v : enroll_device_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "enrollment", (encode_signed_device_enrollment v.enrollment));
+       ])
+
+and encode_device_proof (v : device_proof) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "audience", (Cbor.Text v.audience));
+         Some (Cbor.Text "challenge", (Cbor.Bytes v.challenge));
+         Some (Cbor.Text "issued_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.issued_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         Some (Cbor.Text "subject_domain", (Cbor.Text v.subject_domain));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_signed_device_proof (v : signed_device_proof) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "proof", (Cbor.Bytes v.proof));
+         Some (Cbor.Text "signature", (Cbor.Bytes v.signature));
+         Some (Cbor.Text "enrollment", (encode_signed_device_enrollment v.enrollment));
+       ])
+
+and encode_device_create_enrollment_token_request (v : device_create_enrollment_token_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.label with Some csil_x -> Some (Cbor.Text "label", (Cbor.Text csil_x)) | None -> None);
+         Some (Cbor.Text "proof", (encode_signed_device_proof v.proof));
+       ])
+
+and encode_device_authorize_request (v : device_authorize_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "proof", (encode_signed_device_proof v.proof));
+         Some (Cbor.Text "signed_request", (Cbor.Text v.signed_request));
+       ])
+
+and encode_device_authorize_response (v : device_authorize_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "redirect_url", (Cbor.Text v.redirect_url));
+       ])
+
+and encode_device_unenroll_request (v : device_unenroll_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "proof", (encode_signed_device_proof v.proof));
+       ])
+
+and encode_device_unenroll_response (v : device_unenroll_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.revoked_at))));
+       ])
+
+and encode_get_device_enrollment_status_request (v : get_device_enrollment_status_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_device_enrollment_status (v : device_enrollment_status) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "state", (encode_device_enrollment_state v.state));
+         Some (Cbor.Text "checked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.checked_at))));
+         (match v.revoked_at with Some csil_x -> Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         Some (Cbor.Text "subject_domain", (Cbor.Text v.subject_domain));
+         Some (Cbor.Text "subject_user_id", (Cbor.Text v.subject_user_id));
+       ])
+
+and encode_signed_device_enrollment_status (v : signed_device_enrollment_status) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "status", (Cbor.Bytes v.status));
+         Some (Cbor.Text "signatures", (Cbor.Array (List.map (fun csil_e -> (encode_claim_signature csil_e)) v.signatures)));
+       ])
+
+and encode_device_summary (v : device_summary) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.label with Some csil_x -> Some (Cbor.Text "label", (Cbor.Text csil_x)) | None -> None);
+         Some (Cbor.Text "algorithm", (encode_key_algorithm v.algorithm));
+         Some (Cbor.Text "protection", (encode_device_key_protection v.protection));
+         (match v.revoked_at with Some csil_x -> Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
+         Some (Cbor.Text "enrolled_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.enrolled_at))));
+         (match v.last_used_at with Some csil_x -> Some (Cbor.Text "last_used_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         Some (Cbor.Text "evidence_verified", (Cbor.Bool v.evidence_verified));
+       ])
+
+and encode_list_devices_response (v : list_devices_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "devices", (Cbor.Array (List.map (fun csil_e -> (encode_device_summary csil_e)) v.devices)));
+       ])
+
+and encode_revoke_device_request (v : revoke_device_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+       ])
+
+and encode_revoke_device_response (v : revoke_device_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.revoked_at))));
+       ])
+
+and encode_list_user_devices_request (v : list_user_devices_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
+       ])
+
+and encode_revoke_user_device_request (v : revoke_user_device_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
+         Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+       ])
+
 and encode_preview_release_policy_request (v : preview_release_policy_request) : Cbor.t =
   Cbor.Map
     (List.filter_map
@@ -3461,6 +3962,15 @@ and decode_rp_error_code (csil_c : Cbor.t) : rp_error_code =
 
 and decode_issued_claim_outcome (csil_c : Cbor.t) : issued_claim_outcome =
   match issued_claim_outcome_of_number (Cbor.to_i64 csil_c) with Some v -> v | None -> failwith "csilgen: unknown enum number"
+
+and decode_application_claim_setter (csil_c : Cbor.t) : application_claim_setter =
+  match application_claim_setter_of_number (Cbor.to_i64 csil_c) with Some v -> v | None -> failwith "csilgen: unknown enum number"
+
+and decode_device_key_protection (csil_c : Cbor.t) : device_key_protection =
+  match device_key_protection_of_number (Cbor.to_i64 csil_c) with Some v -> v | None -> failwith "csilgen: unknown enum number"
+
+and decode_device_enrollment_state (csil_c : Cbor.t) : device_enrollment_state =
+  match device_enrollment_state_of_number (Cbor.to_i64 csil_c) with Some v -> v | None -> failwith "csilgen: unknown enum number"
 
 and decode_hello_request (csil_c : Cbor.t) : hello_request =
   match csil_c with
@@ -8242,6 +8752,756 @@ and decode_revoke_act_as_grant_response (csil_c : Cbor.t) : revoke_act_as_grant_
       }
   | _ -> failwith "csilgen: expected map for revoke_act_as_grant_response"
 
+and decode_application_claim (csil_c : Cbor.t) : application_claim =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_id = (Cbor.to_text (csil_req "claim_id"));
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        signatures = (match (csil_req "signatures") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_claim_signature csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        application = (decode_application_ref (csil_req "application"));
+        attested_at = (match (csil_req "attested_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        claim_value = (Cbor.to_bytes (csil_req "claim_value"));
+      }
+  | _ -> failwith "csilgen: expected map for application_claim"
+
+and decode_application_claim_request (csil_c : Cbor.t) : application_claim_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        optional = (match (csil_req "optional") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        required = (match (csil_req "required") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for application_claim_request"
+
+and decode_application_claim_type_policy (csil_c : Cbor.t) : application_claim_type_policy =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        label = (Cbor.to_text (csil_req "label"));
+        set_by = (decode_application_claim_setter (csil_req "set_by"));
+        max_bytes = (Cbor.to_i64 (csil_req "max_bytes"));
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        value_type = (decode_claim_value_type (csil_req "value_type"));
+        description = (Cbor.to_text (csil_req "description"));
+      }
+  | _ -> failwith "csilgen: expected map for application_claim_type_policy"
+
+and decode_list_application_claim_types_response (csil_c : Cbor.t) : list_application_claim_types_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_types = (match (csil_req "claim_types") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_application_claim_type_policy csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for list_application_claim_types_response"
+
+and decode_set_application_claim_type_request (csil_c : Cbor.t) : set_application_claim_type_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        label = (Cbor.to_text (csil_req "label"));
+        set_by = (decode_application_claim_setter (csil_req "set_by"));
+        max_bytes = (Cbor.to_i64 (csil_req "max_bytes"));
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        value_type = (decode_claim_value_type (csil_req "value_type"));
+        description = (match csil_field "description" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for set_application_claim_type_request"
+
+and decode_set_application_claim_type_response (csil_c : Cbor.t) : set_application_claim_type_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (decode_application_claim_type_policy (csil_req "claim_type"));
+      }
+  | _ -> failwith "csilgen: expected map for set_application_claim_type_response"
+
+and decode_remove_application_claim_type_request (csil_c : Cbor.t) : remove_application_claim_type_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+      }
+  | _ -> failwith "csilgen: expected map for remove_application_claim_type_request"
+
+and decode_remove_application_claim_type_response (csil_c : Cbor.t) : remove_application_claim_type_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        removed = (Cbor.to_bool (csil_req "removed"));
+      }
+  | _ -> failwith "csilgen: expected map for remove_application_claim_type_response"
+
+and decode_list_application_claims_request (csil_c : Cbor.t) : list_application_claims_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        application_id = (match csil_field "application_id" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for list_application_claims_request"
+
+and decode_list_application_claims_response (csil_c : Cbor.t) : list_application_claims_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claims = (match (csil_req "claims") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_application_claim csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for list_application_claims_response"
+
+and decode_set_application_claim_request (csil_c : Cbor.t) : set_application_claim_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        claim_value = (Cbor.to_bytes (csil_req "claim_value"));
+        application_id = (Cbor.to_text (csil_req "application_id"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for set_application_claim_request"
+
+and decode_set_application_claim_response (csil_c : Cbor.t) : set_application_claim_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim = (decode_application_claim (csil_req "claim"));
+      }
+  | _ -> failwith "csilgen: expected map for set_application_claim_response"
+
+and decode_remove_application_claim_request (csil_c : Cbor.t) : remove_application_claim_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        application_id = (Cbor.to_text (csil_req "application_id"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for remove_application_claim_request"
+
+and decode_remove_application_claim_response (csil_c : Cbor.t) : remove_application_claim_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        removed = (Cbor.to_bool (csil_req "removed"));
+      }
+  | _ -> failwith "csilgen: expected map for remove_application_claim_response"
+
+and decode_list_my_application_claims_request (csil_c : Cbor.t) : list_my_application_claims_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        application_id = (match csil_field "application_id" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for list_my_application_claims_request"
+
+and decode_set_my_application_claim_request (csil_c : Cbor.t) : set_my_application_claim_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        claim_value = (Cbor.to_bytes (csil_req "claim_value"));
+        application_id = (Cbor.to_text (csil_req "application_id"));
+      }
+  | _ -> failwith "csilgen: expected map for set_my_application_claim_request"
+
+and decode_remove_my_application_claim_request (csil_c : Cbor.t) : remove_my_application_claim_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claim_type = (Cbor.to_text (csil_req "claim_type"));
+        application_id = (Cbor.to_text (csil_req "application_id"));
+      }
+  | _ -> failwith "csilgen: expected map for remove_my_application_claim_request"
+
+and decode_application_claims_request (csil_c : Cbor.t) : application_claims_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        nonce = (Cbor.to_bytes (csil_req "nonce"));
+        application = (decode_application_ref (csil_req "application"));
+        instance_id = (Cbor.to_text (csil_req "instance_id"));
+        requested_at = (match (csil_req "requested_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for application_claims_request"
+
+and decode_signed_application_claims_request (csil_c : Cbor.t) : signed_application_claims_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        request = (Cbor.to_bytes (csil_req "request"));
+        signature = (decode_application_key_signature (csil_req "signature"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_application_claims_request"
+
+and decode_application_claims_response (csil_c : Cbor.t) : application_claims_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claims = (match (csil_req "claims") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_application_claim csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for application_claims_response"
+
+and decode_rp_verify_application_claims_request (csil_c : Cbor.t) : rp_verify_application_claims_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        claims = (match (csil_req "claims") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_application_claim csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        application = (decode_application_ref (csil_req "application"));
+      }
+  | _ -> failwith "csilgen: expected map for rp_verify_application_claims_request"
+
+and decode_application_session_challenge (csil_c : Cbor.t) : application_session_challenge =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        audience = (decode_application_ref (csil_req "audience"));
+        challenge = (Cbor.to_bytes (csil_req "challenge"));
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        requested_claims = (match csil_field "requested_claims" with Some csil_v -> Some (decode_application_claim_request csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for application_session_challenge"
+
+and decode_application_session_open (csil_c : Cbor.t) : application_session_open =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        caller = (decode_application_ref (csil_req "caller"));
+        audience = (decode_application_ref (csil_req "audience"));
+        challenge = (Cbor.to_bytes (csil_req "challenge"));
+        opened_at = (match (csil_req "opened_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        session_id = (Cbor.to_bytes (csil_req "session_id"));
+        instance_id = (Cbor.to_text (csil_req "instance_id"));
+      }
+  | _ -> failwith "csilgen: expected map for application_session_open"
+
+and decode_signed_application_session_open (csil_c : Cbor.t) : signed_application_session_open =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        open_ = (Cbor.to_bytes (csil_req "open"));
+        claims = (match (csil_req "claims") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_application_claim csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        signature = (decode_application_key_signature (csil_req "signature"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_application_session_open"
+
+and decode_application_session_accepted (csil_c : Cbor.t) : application_session_accepted =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for application_session_accepted"
+
+and decode_application_call (csil_c : Cbor.t) : application_call =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        counter = (Cbor.to_i64 (csil_req "counter"));
+        called_at = (match (csil_req "called_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        session_id = (Cbor.to_bytes (csil_req "session_id"));
+        request_digest = (Cbor.to_bytes (csil_req "request_digest"));
+      }
+  | _ -> failwith "csilgen: expected map for application_call"
+
+and decode_signed_application_call (csil_c : Cbor.t) : signed_application_call =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        call = (Cbor.to_bytes (csil_req "call"));
+        signature = (decode_application_key_signature (csil_req "signature"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_application_call"
+
+and decode_create_device_enrollment_token_request (csil_c : Cbor.t) : create_device_enrollment_token_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        label = (match csil_field "label" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for create_device_enrollment_token_request"
+
+and decode_create_device_enrollment_token_response (csil_c : Cbor.t) : create_device_enrollment_token_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        token = (Cbor.to_text (csil_req "token"));
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for create_device_enrollment_token_response"
+
+and decode_device_enrollment_request (csil_c : Cbor.t) : device_enrollment_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        algorithm = (decode_key_algorithm (csil_req "algorithm"));
+        protection = (decode_device_key_protection (csil_req "protection"));
+        public_key = (Cbor.to_bytes (csil_req "public_key"));
+        requested_at = (match (csil_req "requested_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        token_digest = (Cbor.to_bytes (csil_req "token_digest"));
+        subject_domain = (Cbor.to_text (csil_req "subject_domain"));
+      }
+  | _ -> failwith "csilgen: expected map for device_enrollment_request"
+
+and decode_signed_device_enrollment_request (csil_c : Cbor.t) : signed_device_enrollment_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        request = (Cbor.to_bytes (csil_req "request"));
+        signature = (Cbor.to_bytes (csil_req "signature"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_device_enrollment_request"
+
+and decode_enroll_device_request (csil_c : Cbor.t) : enroll_device_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        token = (Cbor.to_text (csil_req "token"));
+        signed_request = (decode_signed_device_enrollment_request (csil_req "signed_request"));
+      }
+  | _ -> failwith "csilgen: expected map for enroll_device_request"
+
+and decode_device_enrollment (csil_c : Cbor.t) : device_enrollment =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        algorithm = (decode_key_algorithm (csil_req "algorithm"));
+        protection = (decode_device_key_protection (csil_req "protection"));
+        public_key = (Cbor.to_bytes (csil_req "public_key"));
+        enrolled_at = (match (csil_req "enrolled_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        subject_domain = (Cbor.to_text (csil_req "subject_domain"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+        evidence_verified = (Cbor.to_bool (csil_req "evidence_verified"));
+      }
+  | _ -> failwith "csilgen: expected map for device_enrollment"
+
+and decode_signed_device_enrollment (csil_c : Cbor.t) : signed_device_enrollment =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        enrollment = (Cbor.to_bytes (csil_req "enrollment"));
+        signatures = (match (csil_req "signatures") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_claim_signature csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for signed_device_enrollment"
+
+and decode_enroll_device_response (csil_c : Cbor.t) : enroll_device_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        enrollment = (decode_signed_device_enrollment (csil_req "enrollment"));
+      }
+  | _ -> failwith "csilgen: expected map for enroll_device_response"
+
+and decode_device_proof (csil_c : Cbor.t) : device_proof =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        audience = (Cbor.to_text (csil_req "audience"));
+        challenge = (Cbor.to_bytes (csil_req "challenge"));
+        issued_at = (match (csil_req "issued_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        subject_domain = (Cbor.to_text (csil_req "subject_domain"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for device_proof"
+
+and decode_signed_device_proof (csil_c : Cbor.t) : signed_device_proof =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        proof = (Cbor.to_bytes (csil_req "proof"));
+        signature = (Cbor.to_bytes (csil_req "signature"));
+        enrollment = (decode_signed_device_enrollment (csil_req "enrollment"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_device_proof"
+
+and decode_device_create_enrollment_token_request (csil_c : Cbor.t) : device_create_enrollment_token_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        label = (match csil_field "label" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+        proof = (decode_signed_device_proof (csil_req "proof"));
+      }
+  | _ -> failwith "csilgen: expected map for device_create_enrollment_token_request"
+
+and decode_device_authorize_request (csil_c : Cbor.t) : device_authorize_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        proof = (decode_signed_device_proof (csil_req "proof"));
+        signed_request = (Cbor.to_text (csil_req "signed_request"));
+      }
+  | _ -> failwith "csilgen: expected map for device_authorize_request"
+
+and decode_device_authorize_response (csil_c : Cbor.t) : device_authorize_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        redirect_url = (Cbor.to_text (csil_req "redirect_url"));
+      }
+  | _ -> failwith "csilgen: expected map for device_authorize_response"
+
+and decode_device_unenroll_request (csil_c : Cbor.t) : device_unenroll_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        proof = (decode_signed_device_proof (csil_req "proof"));
+      }
+  | _ -> failwith "csilgen: expected map for device_unenroll_request"
+
+and decode_device_unenroll_response (csil_c : Cbor.t) : device_unenroll_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        revoked_at = (match (csil_req "revoked_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for device_unenroll_response"
+
+and decode_get_device_enrollment_status_request (csil_c : Cbor.t) : get_device_enrollment_status_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for get_device_enrollment_status_request"
+
+and decode_device_enrollment_status (csil_c : Cbor.t) : device_enrollment_status =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        state = (decode_device_enrollment_state (csil_req "state"));
+        checked_at = (match (csil_req "checked_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        revoked_at = (match csil_field "revoked_at" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        subject_domain = (Cbor.to_text (csil_req "subject_domain"));
+        subject_user_id = (Cbor.to_text (csil_req "subject_user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for device_enrollment_status"
+
+and decode_signed_device_enrollment_status (csil_c : Cbor.t) : signed_device_enrollment_status =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        status = (Cbor.to_bytes (csil_req "status"));
+        signatures = (match (csil_req "signatures") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_claim_signature csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for signed_device_enrollment_status"
+
+and decode_device_summary (csil_c : Cbor.t) : device_summary =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        label = (match csil_field "label" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+        algorithm = (decode_key_algorithm (csil_req "algorithm"));
+        protection = (decode_device_key_protection (csil_req "protection"));
+        revoked_at = (match csil_field "revoked_at" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
+        enrolled_at = (match (csil_req "enrolled_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        last_used_at = (match csil_field "last_used_at" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        evidence_verified = (Cbor.to_bool (csil_req "evidence_verified"));
+      }
+  | _ -> failwith "csilgen: expected map for device_summary"
+
+and decode_list_devices_response (csil_c : Cbor.t) : list_devices_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        devices = (match (csil_req "devices") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_device_summary csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for list_devices_response"
+
+and decode_revoke_device_request (csil_c : Cbor.t) : revoke_device_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+      }
+  | _ -> failwith "csilgen: expected map for revoke_device_request"
+
+and decode_revoke_device_response (csil_c : Cbor.t) : revoke_device_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        revoked_at = (match (csil_req "revoked_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for revoke_device_response"
+
+and decode_list_user_devices_request (csil_c : Cbor.t) : list_user_devices_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        user_id = (Cbor.to_text (csil_req "user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for list_user_devices_request"
+
+and decode_revoke_user_device_request (csil_c : Cbor.t) : revoke_user_device_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        user_id = (Cbor.to_text (csil_req "user_id"));
+        device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+      }
+  | _ -> failwith "csilgen: expected map for revoke_user_device_request"
+
 and decode_preview_release_policy_request (csil_c : Cbor.t) : preview_release_policy_request =
   match csil_c with
   | Cbor.Map csil_kvs ->
@@ -8516,6 +9776,18 @@ let decode_rp_error_code_bytes (b : bytes) : rp_error_code =
 let encode_issued_claim_outcome_bytes (v : issued_claim_outcome) : bytes = Cbor.encode (encode_issued_claim_outcome v)
 let decode_issued_claim_outcome_bytes (b : bytes) : issued_claim_outcome =
   match Cbor.decode b with Ok c -> decode_issued_claim_outcome c | Error e -> failwith e
+
+let encode_application_claim_setter_bytes (v : application_claim_setter) : bytes = Cbor.encode (encode_application_claim_setter v)
+let decode_application_claim_setter_bytes (b : bytes) : application_claim_setter =
+  match Cbor.decode b with Ok c -> decode_application_claim_setter c | Error e -> failwith e
+
+let encode_device_key_protection_bytes (v : device_key_protection) : bytes = Cbor.encode (encode_device_key_protection v)
+let decode_device_key_protection_bytes (b : bytes) : device_key_protection =
+  match Cbor.decode b with Ok c -> decode_device_key_protection c | Error e -> failwith e
+
+let encode_device_enrollment_state_bytes (v : device_enrollment_state) : bytes = Cbor.encode (encode_device_enrollment_state v)
+let decode_device_enrollment_state_bytes (b : bytes) : device_enrollment_state =
+  match Cbor.decode b with Ok c -> decode_device_enrollment_state c | Error e -> failwith e
 
 let encode_hello_request_bytes (v : hello_request) : bytes = Cbor.encode (encode_hello_request v)
 let decode_hello_request_bytes (b : bytes) : hello_request =
@@ -9824,6 +11096,210 @@ let decode_revoke_act_as_grant_request_bytes (b : bytes) : revoke_act_as_grant_r
 let encode_revoke_act_as_grant_response_bytes (v : revoke_act_as_grant_response) : bytes = Cbor.encode (encode_revoke_act_as_grant_response v)
 let decode_revoke_act_as_grant_response_bytes (b : bytes) : revoke_act_as_grant_response =
   match Cbor.decode b with Ok c -> decode_revoke_act_as_grant_response c | Error e -> failwith e
+
+let encode_application_claim_bytes (v : application_claim) : bytes = Cbor.encode (encode_application_claim v)
+let decode_application_claim_bytes (b : bytes) : application_claim =
+  match Cbor.decode b with Ok c -> decode_application_claim c | Error e -> failwith e
+
+let encode_application_claim_request_bytes (v : application_claim_request) : bytes = Cbor.encode (encode_application_claim_request v)
+let decode_application_claim_request_bytes (b : bytes) : application_claim_request =
+  match Cbor.decode b with Ok c -> decode_application_claim_request c | Error e -> failwith e
+
+let encode_application_claim_type_policy_bytes (v : application_claim_type_policy) : bytes = Cbor.encode (encode_application_claim_type_policy v)
+let decode_application_claim_type_policy_bytes (b : bytes) : application_claim_type_policy =
+  match Cbor.decode b with Ok c -> decode_application_claim_type_policy c | Error e -> failwith e
+
+let encode_list_application_claim_types_response_bytes (v : list_application_claim_types_response) : bytes = Cbor.encode (encode_list_application_claim_types_response v)
+let decode_list_application_claim_types_response_bytes (b : bytes) : list_application_claim_types_response =
+  match Cbor.decode b with Ok c -> decode_list_application_claim_types_response c | Error e -> failwith e
+
+let encode_set_application_claim_type_request_bytes (v : set_application_claim_type_request) : bytes = Cbor.encode (encode_set_application_claim_type_request v)
+let decode_set_application_claim_type_request_bytes (b : bytes) : set_application_claim_type_request =
+  match Cbor.decode b with Ok c -> decode_set_application_claim_type_request c | Error e -> failwith e
+
+let encode_set_application_claim_type_response_bytes (v : set_application_claim_type_response) : bytes = Cbor.encode (encode_set_application_claim_type_response v)
+let decode_set_application_claim_type_response_bytes (b : bytes) : set_application_claim_type_response =
+  match Cbor.decode b with Ok c -> decode_set_application_claim_type_response c | Error e -> failwith e
+
+let encode_remove_application_claim_type_request_bytes (v : remove_application_claim_type_request) : bytes = Cbor.encode (encode_remove_application_claim_type_request v)
+let decode_remove_application_claim_type_request_bytes (b : bytes) : remove_application_claim_type_request =
+  match Cbor.decode b with Ok c -> decode_remove_application_claim_type_request c | Error e -> failwith e
+
+let encode_remove_application_claim_type_response_bytes (v : remove_application_claim_type_response) : bytes = Cbor.encode (encode_remove_application_claim_type_response v)
+let decode_remove_application_claim_type_response_bytes (b : bytes) : remove_application_claim_type_response =
+  match Cbor.decode b with Ok c -> decode_remove_application_claim_type_response c | Error e -> failwith e
+
+let encode_list_application_claims_request_bytes (v : list_application_claims_request) : bytes = Cbor.encode (encode_list_application_claims_request v)
+let decode_list_application_claims_request_bytes (b : bytes) : list_application_claims_request =
+  match Cbor.decode b with Ok c -> decode_list_application_claims_request c | Error e -> failwith e
+
+let encode_list_application_claims_response_bytes (v : list_application_claims_response) : bytes = Cbor.encode (encode_list_application_claims_response v)
+let decode_list_application_claims_response_bytes (b : bytes) : list_application_claims_response =
+  match Cbor.decode b with Ok c -> decode_list_application_claims_response c | Error e -> failwith e
+
+let encode_set_application_claim_request_bytes (v : set_application_claim_request) : bytes = Cbor.encode (encode_set_application_claim_request v)
+let decode_set_application_claim_request_bytes (b : bytes) : set_application_claim_request =
+  match Cbor.decode b with Ok c -> decode_set_application_claim_request c | Error e -> failwith e
+
+let encode_set_application_claim_response_bytes (v : set_application_claim_response) : bytes = Cbor.encode (encode_set_application_claim_response v)
+let decode_set_application_claim_response_bytes (b : bytes) : set_application_claim_response =
+  match Cbor.decode b with Ok c -> decode_set_application_claim_response c | Error e -> failwith e
+
+let encode_remove_application_claim_request_bytes (v : remove_application_claim_request) : bytes = Cbor.encode (encode_remove_application_claim_request v)
+let decode_remove_application_claim_request_bytes (b : bytes) : remove_application_claim_request =
+  match Cbor.decode b with Ok c -> decode_remove_application_claim_request c | Error e -> failwith e
+
+let encode_remove_application_claim_response_bytes (v : remove_application_claim_response) : bytes = Cbor.encode (encode_remove_application_claim_response v)
+let decode_remove_application_claim_response_bytes (b : bytes) : remove_application_claim_response =
+  match Cbor.decode b with Ok c -> decode_remove_application_claim_response c | Error e -> failwith e
+
+let encode_list_my_application_claims_request_bytes (v : list_my_application_claims_request) : bytes = Cbor.encode (encode_list_my_application_claims_request v)
+let decode_list_my_application_claims_request_bytes (b : bytes) : list_my_application_claims_request =
+  match Cbor.decode b with Ok c -> decode_list_my_application_claims_request c | Error e -> failwith e
+
+let encode_set_my_application_claim_request_bytes (v : set_my_application_claim_request) : bytes = Cbor.encode (encode_set_my_application_claim_request v)
+let decode_set_my_application_claim_request_bytes (b : bytes) : set_my_application_claim_request =
+  match Cbor.decode b with Ok c -> decode_set_my_application_claim_request c | Error e -> failwith e
+
+let encode_remove_my_application_claim_request_bytes (v : remove_my_application_claim_request) : bytes = Cbor.encode (encode_remove_my_application_claim_request v)
+let decode_remove_my_application_claim_request_bytes (b : bytes) : remove_my_application_claim_request =
+  match Cbor.decode b with Ok c -> decode_remove_my_application_claim_request c | Error e -> failwith e
+
+let encode_application_claims_request_bytes (v : application_claims_request) : bytes = Cbor.encode (encode_application_claims_request v)
+let decode_application_claims_request_bytes (b : bytes) : application_claims_request =
+  match Cbor.decode b with Ok c -> decode_application_claims_request c | Error e -> failwith e
+
+let encode_signed_application_claims_request_bytes (v : signed_application_claims_request) : bytes = Cbor.encode (encode_signed_application_claims_request v)
+let decode_signed_application_claims_request_bytes (b : bytes) : signed_application_claims_request =
+  match Cbor.decode b with Ok c -> decode_signed_application_claims_request c | Error e -> failwith e
+
+let encode_application_claims_response_bytes (v : application_claims_response) : bytes = Cbor.encode (encode_application_claims_response v)
+let decode_application_claims_response_bytes (b : bytes) : application_claims_response =
+  match Cbor.decode b with Ok c -> decode_application_claims_response c | Error e -> failwith e
+
+let encode_rp_verify_application_claims_request_bytes (v : rp_verify_application_claims_request) : bytes = Cbor.encode (encode_rp_verify_application_claims_request v)
+let decode_rp_verify_application_claims_request_bytes (b : bytes) : rp_verify_application_claims_request =
+  match Cbor.decode b with Ok c -> decode_rp_verify_application_claims_request c | Error e -> failwith e
+
+let encode_application_session_challenge_bytes (v : application_session_challenge) : bytes = Cbor.encode (encode_application_session_challenge v)
+let decode_application_session_challenge_bytes (b : bytes) : application_session_challenge =
+  match Cbor.decode b with Ok c -> decode_application_session_challenge c | Error e -> failwith e
+
+let encode_application_session_open_bytes (v : application_session_open) : bytes = Cbor.encode (encode_application_session_open v)
+let decode_application_session_open_bytes (b : bytes) : application_session_open =
+  match Cbor.decode b with Ok c -> decode_application_session_open c | Error e -> failwith e
+
+let encode_signed_application_session_open_bytes (v : signed_application_session_open) : bytes = Cbor.encode (encode_signed_application_session_open v)
+let decode_signed_application_session_open_bytes (b : bytes) : signed_application_session_open =
+  match Cbor.decode b with Ok c -> decode_signed_application_session_open c | Error e -> failwith e
+
+let encode_application_session_accepted_bytes (v : application_session_accepted) : bytes = Cbor.encode (encode_application_session_accepted v)
+let decode_application_session_accepted_bytes (b : bytes) : application_session_accepted =
+  match Cbor.decode b with Ok c -> decode_application_session_accepted c | Error e -> failwith e
+
+let encode_application_call_bytes (v : application_call) : bytes = Cbor.encode (encode_application_call v)
+let decode_application_call_bytes (b : bytes) : application_call =
+  match Cbor.decode b with Ok c -> decode_application_call c | Error e -> failwith e
+
+let encode_signed_application_call_bytes (v : signed_application_call) : bytes = Cbor.encode (encode_signed_application_call v)
+let decode_signed_application_call_bytes (b : bytes) : signed_application_call =
+  match Cbor.decode b with Ok c -> decode_signed_application_call c | Error e -> failwith e
+
+let encode_create_device_enrollment_token_request_bytes (v : create_device_enrollment_token_request) : bytes = Cbor.encode (encode_create_device_enrollment_token_request v)
+let decode_create_device_enrollment_token_request_bytes (b : bytes) : create_device_enrollment_token_request =
+  match Cbor.decode b with Ok c -> decode_create_device_enrollment_token_request c | Error e -> failwith e
+
+let encode_create_device_enrollment_token_response_bytes (v : create_device_enrollment_token_response) : bytes = Cbor.encode (encode_create_device_enrollment_token_response v)
+let decode_create_device_enrollment_token_response_bytes (b : bytes) : create_device_enrollment_token_response =
+  match Cbor.decode b with Ok c -> decode_create_device_enrollment_token_response c | Error e -> failwith e
+
+let encode_device_enrollment_request_bytes (v : device_enrollment_request) : bytes = Cbor.encode (encode_device_enrollment_request v)
+let decode_device_enrollment_request_bytes (b : bytes) : device_enrollment_request =
+  match Cbor.decode b with Ok c -> decode_device_enrollment_request c | Error e -> failwith e
+
+let encode_signed_device_enrollment_request_bytes (v : signed_device_enrollment_request) : bytes = Cbor.encode (encode_signed_device_enrollment_request v)
+let decode_signed_device_enrollment_request_bytes (b : bytes) : signed_device_enrollment_request =
+  match Cbor.decode b with Ok c -> decode_signed_device_enrollment_request c | Error e -> failwith e
+
+let encode_enroll_device_request_bytes (v : enroll_device_request) : bytes = Cbor.encode (encode_enroll_device_request v)
+let decode_enroll_device_request_bytes (b : bytes) : enroll_device_request =
+  match Cbor.decode b with Ok c -> decode_enroll_device_request c | Error e -> failwith e
+
+let encode_device_enrollment_bytes (v : device_enrollment) : bytes = Cbor.encode (encode_device_enrollment v)
+let decode_device_enrollment_bytes (b : bytes) : device_enrollment =
+  match Cbor.decode b with Ok c -> decode_device_enrollment c | Error e -> failwith e
+
+let encode_signed_device_enrollment_bytes (v : signed_device_enrollment) : bytes = Cbor.encode (encode_signed_device_enrollment v)
+let decode_signed_device_enrollment_bytes (b : bytes) : signed_device_enrollment =
+  match Cbor.decode b with Ok c -> decode_signed_device_enrollment c | Error e -> failwith e
+
+let encode_enroll_device_response_bytes (v : enroll_device_response) : bytes = Cbor.encode (encode_enroll_device_response v)
+let decode_enroll_device_response_bytes (b : bytes) : enroll_device_response =
+  match Cbor.decode b with Ok c -> decode_enroll_device_response c | Error e -> failwith e
+
+let encode_device_proof_bytes (v : device_proof) : bytes = Cbor.encode (encode_device_proof v)
+let decode_device_proof_bytes (b : bytes) : device_proof =
+  match Cbor.decode b with Ok c -> decode_device_proof c | Error e -> failwith e
+
+let encode_signed_device_proof_bytes (v : signed_device_proof) : bytes = Cbor.encode (encode_signed_device_proof v)
+let decode_signed_device_proof_bytes (b : bytes) : signed_device_proof =
+  match Cbor.decode b with Ok c -> decode_signed_device_proof c | Error e -> failwith e
+
+let encode_device_create_enrollment_token_request_bytes (v : device_create_enrollment_token_request) : bytes = Cbor.encode (encode_device_create_enrollment_token_request v)
+let decode_device_create_enrollment_token_request_bytes (b : bytes) : device_create_enrollment_token_request =
+  match Cbor.decode b with Ok c -> decode_device_create_enrollment_token_request c | Error e -> failwith e
+
+let encode_device_authorize_request_bytes (v : device_authorize_request) : bytes = Cbor.encode (encode_device_authorize_request v)
+let decode_device_authorize_request_bytes (b : bytes) : device_authorize_request =
+  match Cbor.decode b with Ok c -> decode_device_authorize_request c | Error e -> failwith e
+
+let encode_device_authorize_response_bytes (v : device_authorize_response) : bytes = Cbor.encode (encode_device_authorize_response v)
+let decode_device_authorize_response_bytes (b : bytes) : device_authorize_response =
+  match Cbor.decode b with Ok c -> decode_device_authorize_response c | Error e -> failwith e
+
+let encode_device_unenroll_request_bytes (v : device_unenroll_request) : bytes = Cbor.encode (encode_device_unenroll_request v)
+let decode_device_unenroll_request_bytes (b : bytes) : device_unenroll_request =
+  match Cbor.decode b with Ok c -> decode_device_unenroll_request c | Error e -> failwith e
+
+let encode_device_unenroll_response_bytes (v : device_unenroll_response) : bytes = Cbor.encode (encode_device_unenroll_response v)
+let decode_device_unenroll_response_bytes (b : bytes) : device_unenroll_response =
+  match Cbor.decode b with Ok c -> decode_device_unenroll_response c | Error e -> failwith e
+
+let encode_get_device_enrollment_status_request_bytes (v : get_device_enrollment_status_request) : bytes = Cbor.encode (encode_get_device_enrollment_status_request v)
+let decode_get_device_enrollment_status_request_bytes (b : bytes) : get_device_enrollment_status_request =
+  match Cbor.decode b with Ok c -> decode_get_device_enrollment_status_request c | Error e -> failwith e
+
+let encode_device_enrollment_status_bytes (v : device_enrollment_status) : bytes = Cbor.encode (encode_device_enrollment_status v)
+let decode_device_enrollment_status_bytes (b : bytes) : device_enrollment_status =
+  match Cbor.decode b with Ok c -> decode_device_enrollment_status c | Error e -> failwith e
+
+let encode_signed_device_enrollment_status_bytes (v : signed_device_enrollment_status) : bytes = Cbor.encode (encode_signed_device_enrollment_status v)
+let decode_signed_device_enrollment_status_bytes (b : bytes) : signed_device_enrollment_status =
+  match Cbor.decode b with Ok c -> decode_signed_device_enrollment_status c | Error e -> failwith e
+
+let encode_device_summary_bytes (v : device_summary) : bytes = Cbor.encode (encode_device_summary v)
+let decode_device_summary_bytes (b : bytes) : device_summary =
+  match Cbor.decode b with Ok c -> decode_device_summary c | Error e -> failwith e
+
+let encode_list_devices_response_bytes (v : list_devices_response) : bytes = Cbor.encode (encode_list_devices_response v)
+let decode_list_devices_response_bytes (b : bytes) : list_devices_response =
+  match Cbor.decode b with Ok c -> decode_list_devices_response c | Error e -> failwith e
+
+let encode_revoke_device_request_bytes (v : revoke_device_request) : bytes = Cbor.encode (encode_revoke_device_request v)
+let decode_revoke_device_request_bytes (b : bytes) : revoke_device_request =
+  match Cbor.decode b with Ok c -> decode_revoke_device_request c | Error e -> failwith e
+
+let encode_revoke_device_response_bytes (v : revoke_device_response) : bytes = Cbor.encode (encode_revoke_device_response v)
+let decode_revoke_device_response_bytes (b : bytes) : revoke_device_response =
+  match Cbor.decode b with Ok c -> decode_revoke_device_response c | Error e -> failwith e
+
+let encode_list_user_devices_request_bytes (v : list_user_devices_request) : bytes = Cbor.encode (encode_list_user_devices_request v)
+let decode_list_user_devices_request_bytes (b : bytes) : list_user_devices_request =
+  match Cbor.decode b with Ok c -> decode_list_user_devices_request c | Error e -> failwith e
+
+let encode_revoke_user_device_request_bytes (v : revoke_user_device_request) : bytes = Cbor.encode (encode_revoke_user_device_request v)
+let decode_revoke_user_device_request_bytes (b : bytes) : revoke_user_device_request =
+  match Cbor.decode b with Ok c -> decode_revoke_user_device_request c | Error e -> failwith e
 
 let encode_preview_release_policy_request_bytes (v : preview_release_policy_request) : bytes = Cbor.encode (encode_preview_release_policy_request v)
 let decode_preview_release_policy_request_bytes (b : bytes) : preview_release_policy_request =

@@ -100,13 +100,13 @@ a certificate authority.
 
 ## The login flow, wire-level
 
-Everything below is **TCP CSIL-RPC only** (`csil/linkkeys.csil`'s `Rp`
-service) — never HTTP. `docs/DEPLOYING-RP.md`'s "Web App Integration"
-section is accurate on this point: the old `POST /v1alpha/*.json` HTTP
-routes were removed when server-to-server traffic moved to TCP, and the
-generic HTTP CBOR-RPC carrier (`POST /csil/v1/rpc`) explicitly rejects
-`verify-assertion`/`userinfo-fetch` because it runs inside an async runtime
-with no outbound server-to-server context — only the TCP carrier has that.
+Everything below uses **TCP CSIL-RPC** (`csil/linkkeys.csil`'s `Rp`
+service). The old `POST /v1alpha/*.json` HTTP routes were removed when
+server-to-server traffic moved to TCP. The HTTPS CBOR-RPC carrier
+(`POST /csil/v1/rpc`) also accepts these operations now. It gives
+`verify-assertion` and `userinfo-fetch` the same outbound server-to-server
+context as TCP. `docs/DEPLOYING-RP.md`'s "Web App Integration" section
+describes both carriers.
 `demoappsite/src/main.rs`, the checked-in Rust reference RP web app, bears
 this out: its `rp_call` helper drives everything through
 `linkkeys_rpc_client::send_request(..., "Rp", op, payload, Some(&api_key))`

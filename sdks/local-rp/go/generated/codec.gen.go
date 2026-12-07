@@ -22223,6 +22223,3285 @@ func DecodeRevokeActAsGrantResponse(csilData []byte) (RevokeActAsGrantResponse, 
 	return csilDecRevokeActAsGrantResponse(csilRoot)
 }
 
+// csilEncApplicationClaim builds the canonical CBOR value tree for a ApplicationClaim.
+func csilEncApplicationClaim(csilV ApplicationClaim, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_id"), cborText(csilV.ClaimId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signatures"), csilE.val(cborEncArray(csilV.Signatures, func(csilElem ClaimSignature) (cborValue, error) { return csilEncClaimSignature(csilElem, csilDepth+1) }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("application"), csilE.val(csilEncApplicationRef(csilV.Application, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("attested_at"), csilE.val(csilRtEncTimestamp(csilV.AttestedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_value"), cborBytes(csilV.ClaimValue)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationClaim reconstructs a ApplicationClaim from a decoded CBOR value tree.
+func csilDecApplicationClaim(csilRoot cborValue) (ApplicationClaim, error) {
+	var csilOut ApplicationClaim
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Application = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_value")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimValue = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signatures")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ClaimSignature, error) { return cborDecArray(csilV, csilDecClaimSignature) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signatures = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "attested_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.AttestedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationClaim encodes a ApplicationClaim to canonical CSIL CBOR bytes.
+func EncodeApplicationClaim(csilV ApplicationClaim) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationClaim(csilV, 0))
+}
+
+// DecodeApplicationClaim decodes canonical CSIL CBOR bytes into a ApplicationClaim.
+func DecodeApplicationClaim(csilData []byte) (ApplicationClaim, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationClaim
+		return csilZero, csilErr
+	}
+	return csilDecApplicationClaim(csilRoot)
+}
+
+// csilEncApplicationClaimRequest builds the canonical CBOR value tree for a ApplicationClaimRequest.
+func csilEncApplicationClaimRequest(csilV ApplicationClaimRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("optional"), csilE.val(cborEncArray(csilV.Optional, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("required"), csilE.val(cborEncArray(csilV.Required, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationClaimRequest reconstructs a ApplicationClaimRequest from a decoded CBOR value tree.
+func csilDecApplicationClaimRequest(csilRoot cborValue) (ApplicationClaimRequest, error) {
+	var csilOut ApplicationClaimRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "required")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Required = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "optional")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Optional = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationClaimRequest encodes a ApplicationClaimRequest to canonical CSIL CBOR bytes.
+func EncodeApplicationClaimRequest(csilV ApplicationClaimRequest) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationClaimRequest(csilV, 0))
+}
+
+// DecodeApplicationClaimRequest decodes canonical CSIL CBOR bytes into a ApplicationClaimRequest.
+func DecodeApplicationClaimRequest(csilData []byte) (ApplicationClaimRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationClaimRequest
+		return csilZero, csilErr
+	}
+	return csilDecApplicationClaimRequest(csilRoot)
+}
+
+// csilEncApplicationClaimTypePolicy builds the canonical CBOR value tree for a ApplicationClaimTypePolicy.
+func csilEncApplicationClaimTypePolicy(csilV ApplicationClaimTypePolicy, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
+	csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText(csilV.Label)})
+	csilEntries = append(csilEntries, cborEntry{cborText("set_by"), csilE.val(csilRtEncMember(csilV.SetBy, cborInt(csilV.SetBy), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("max_bytes"), cborInt(csilV.MaxBytes)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("value_type"), csilE.val(csilRtEncMember(csilV.ValueType, cborInt(csilV.ValueType), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10))})
+	csilEntries = append(csilEntries, cborEntry{cborText("description"), cborText(csilV.Description)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationClaimTypePolicy reconstructs a ApplicationClaimTypePolicy from a decoded CBOR value tree.
+func csilDecApplicationClaimTypePolicy(csilRoot cborValue) (ApplicationClaimTypePolicy, error) {
+	var csilOut ApplicationClaimTypePolicy
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "label")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Label = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "description")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Description = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "value_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ClaimValueType, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return ClaimValueTypeFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ValueType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "max_bytes")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.MaxBytes = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "set_by")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ApplicationClaimSetter, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return ApplicationClaimSetterFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SetBy = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationClaimTypePolicy encodes a ApplicationClaimTypePolicy to canonical CSIL CBOR bytes.
+func EncodeApplicationClaimTypePolicy(csilV ApplicationClaimTypePolicy) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationClaimTypePolicy(csilV, 0))
+}
+
+// DecodeApplicationClaimTypePolicy decodes canonical CSIL CBOR bytes into a ApplicationClaimTypePolicy.
+func DecodeApplicationClaimTypePolicy(csilData []byte) (ApplicationClaimTypePolicy, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationClaimTypePolicy
+		return csilZero, csilErr
+	}
+	return csilDecApplicationClaimTypePolicy(csilRoot)
+}
+
+// csilEncListApplicationClaimTypesResponse builds the canonical CBOR value tree for a ListApplicationClaimTypesResponse.
+func csilEncListApplicationClaimTypesResponse(csilV ListApplicationClaimTypesResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_types"), csilE.val(cborEncArray(csilV.ClaimTypes, func(csilElem ApplicationClaimTypePolicy) (cborValue, error) {
+		return csilEncApplicationClaimTypePolicy(csilElem, csilDepth+1)
+	}))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecListApplicationClaimTypesResponse reconstructs a ListApplicationClaimTypesResponse from a decoded CBOR value tree.
+func csilDecListApplicationClaimTypesResponse(csilRoot cborValue) (ListApplicationClaimTypesResponse, error) {
+	var csilOut ListApplicationClaimTypesResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_types")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ApplicationClaimTypePolicy, error) {
+			return cborDecArray(csilV, csilDecApplicationClaimTypePolicy)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimTypes = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListApplicationClaimTypesResponse encodes a ListApplicationClaimTypesResponse to canonical CSIL CBOR bytes.
+func EncodeListApplicationClaimTypesResponse(csilV ListApplicationClaimTypesResponse) ([]byte, error) {
+	return cborEncodeE(csilEncListApplicationClaimTypesResponse(csilV, 0))
+}
+
+// DecodeListApplicationClaimTypesResponse decodes canonical CSIL CBOR bytes into a ListApplicationClaimTypesResponse.
+func DecodeListApplicationClaimTypesResponse(csilData []byte) (ListApplicationClaimTypesResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListApplicationClaimTypesResponse
+		return csilZero, csilErr
+	}
+	return csilDecListApplicationClaimTypesResponse(csilRoot)
+}
+
+// csilEncSetApplicationClaimTypeRequest builds the canonical CBOR value tree for a SetApplicationClaimTypeRequest.
+func csilEncSetApplicationClaimTypeRequest(csilV SetApplicationClaimTypeRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
+	csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText(csilV.Label)})
+	csilEntries = append(csilEntries, cborEntry{cborText("set_by"), csilE.val(csilRtEncMember(csilV.SetBy, cborInt(csilV.SetBy), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("max_bytes"), cborInt(csilV.MaxBytes)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("value_type"), csilE.val(csilRtEncMember(csilV.ValueType, cborInt(csilV.ValueType), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10))})
+	if csilV.Description != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("description"), cborText((*csilV.Description))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecSetApplicationClaimTypeRequest reconstructs a SetApplicationClaimTypeRequest from a decoded CBOR value tree.
+func csilDecSetApplicationClaimTypeRequest(csilRoot cborValue) (SetApplicationClaimTypeRequest, error) {
+	var csilOut SetApplicationClaimTypeRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "label")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Label = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "description"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Description = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "value_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ClaimValueType, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return ClaimValueTypeFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ValueType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "max_bytes")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.MaxBytes = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "set_by")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ApplicationClaimSetter, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return ApplicationClaimSetterFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SetBy = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetApplicationClaimTypeRequest encodes a SetApplicationClaimTypeRequest to canonical CSIL CBOR bytes.
+func EncodeSetApplicationClaimTypeRequest(csilV SetApplicationClaimTypeRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSetApplicationClaimTypeRequest(csilV, 0))
+}
+
+// DecodeSetApplicationClaimTypeRequest decodes canonical CSIL CBOR bytes into a SetApplicationClaimTypeRequest.
+func DecodeSetApplicationClaimTypeRequest(csilData []byte) (SetApplicationClaimTypeRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetApplicationClaimTypeRequest
+		return csilZero, csilErr
+	}
+	return csilDecSetApplicationClaimTypeRequest(csilRoot)
+}
+
+// csilEncSetApplicationClaimTypeResponse builds the canonical CBOR value tree for a SetApplicationClaimTypeResponse.
+func csilEncSetApplicationClaimTypeResponse(csilV SetApplicationClaimTypeResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), csilE.val(csilEncApplicationClaimTypePolicy(csilV.ClaimType, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSetApplicationClaimTypeResponse reconstructs a SetApplicationClaimTypeResponse from a decoded CBOR value tree.
+func csilDecSetApplicationClaimTypeResponse(csilRoot cborValue) (SetApplicationClaimTypeResponse, error) {
+	var csilOut SetApplicationClaimTypeResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationClaimTypePolicy)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetApplicationClaimTypeResponse encodes a SetApplicationClaimTypeResponse to canonical CSIL CBOR bytes.
+func EncodeSetApplicationClaimTypeResponse(csilV SetApplicationClaimTypeResponse) ([]byte, error) {
+	return cborEncodeE(csilEncSetApplicationClaimTypeResponse(csilV, 0))
+}
+
+// DecodeSetApplicationClaimTypeResponse decodes canonical CSIL CBOR bytes into a SetApplicationClaimTypeResponse.
+func DecodeSetApplicationClaimTypeResponse(csilData []byte) (SetApplicationClaimTypeResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetApplicationClaimTypeResponse
+		return csilZero, csilErr
+	}
+	return csilDecSetApplicationClaimTypeResponse(csilRoot)
+}
+
+// csilEncRemoveApplicationClaimTypeRequest builds the canonical CBOR value tree for a RemoveApplicationClaimTypeRequest.
+func csilEncRemoveApplicationClaimTypeRequest(csilV RemoveApplicationClaimTypeRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	return csilEntries, nil
+}
+
+// csilDecRemoveApplicationClaimTypeRequest reconstructs a RemoveApplicationClaimTypeRequest from a decoded CBOR value tree.
+func csilDecRemoveApplicationClaimTypeRequest(csilRoot cborValue) (RemoveApplicationClaimTypeRequest, error) {
+	var csilOut RemoveApplicationClaimTypeRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRemoveApplicationClaimTypeRequest encodes a RemoveApplicationClaimTypeRequest to canonical CSIL CBOR bytes.
+func EncodeRemoveApplicationClaimTypeRequest(csilV RemoveApplicationClaimTypeRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRemoveApplicationClaimTypeRequest(csilV, 0))
+}
+
+// DecodeRemoveApplicationClaimTypeRequest decodes canonical CSIL CBOR bytes into a RemoveApplicationClaimTypeRequest.
+func DecodeRemoveApplicationClaimTypeRequest(csilData []byte) (RemoveApplicationClaimTypeRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RemoveApplicationClaimTypeRequest
+		return csilZero, csilErr
+	}
+	return csilDecRemoveApplicationClaimTypeRequest(csilRoot)
+}
+
+// csilEncRemoveApplicationClaimTypeResponse builds the canonical CBOR value tree for a RemoveApplicationClaimTypeResponse.
+func csilEncRemoveApplicationClaimTypeResponse(csilV RemoveApplicationClaimTypeResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("removed"), cborBool(csilV.Removed)})
+	return csilEntries, nil
+}
+
+// csilDecRemoveApplicationClaimTypeResponse reconstructs a RemoveApplicationClaimTypeResponse from a decoded CBOR value tree.
+func csilDecRemoveApplicationClaimTypeResponse(csilRoot cborValue) (RemoveApplicationClaimTypeResponse, error) {
+	var csilOut RemoveApplicationClaimTypeResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "removed")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Removed = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRemoveApplicationClaimTypeResponse encodes a RemoveApplicationClaimTypeResponse to canonical CSIL CBOR bytes.
+func EncodeRemoveApplicationClaimTypeResponse(csilV RemoveApplicationClaimTypeResponse) ([]byte, error) {
+	return cborEncodeE(csilEncRemoveApplicationClaimTypeResponse(csilV, 0))
+}
+
+// DecodeRemoveApplicationClaimTypeResponse decodes canonical CSIL CBOR bytes into a RemoveApplicationClaimTypeResponse.
+func DecodeRemoveApplicationClaimTypeResponse(csilData []byte) (RemoveApplicationClaimTypeResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RemoveApplicationClaimTypeResponse
+		return csilZero, csilErr
+	}
+	return csilDecRemoveApplicationClaimTypeResponse(csilRoot)
+}
+
+// csilEncListApplicationClaimsRequest builds the canonical CBOR value tree for a ListApplicationClaimsRequest.
+func csilEncListApplicationClaimsRequest(csilV ListApplicationClaimsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	if csilV.ApplicationId != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText((*csilV.ApplicationId))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilEntries, nil
+}
+
+// csilDecListApplicationClaimsRequest reconstructs a ListApplicationClaimsRequest from a decoded CBOR value tree.
+func csilDecListApplicationClaimsRequest(csilRoot cborValue) (ListApplicationClaimsRequest, error) {
+	var csilOut ListApplicationClaimsRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "application_id"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListApplicationClaimsRequest encodes a ListApplicationClaimsRequest to canonical CSIL CBOR bytes.
+func EncodeListApplicationClaimsRequest(csilV ListApplicationClaimsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncListApplicationClaimsRequest(csilV, 0))
+}
+
+// DecodeListApplicationClaimsRequest decodes canonical CSIL CBOR bytes into a ListApplicationClaimsRequest.
+func DecodeListApplicationClaimsRequest(csilData []byte) (ListApplicationClaimsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListApplicationClaimsRequest
+		return csilZero, csilErr
+	}
+	return csilDecListApplicationClaimsRequest(csilRoot)
+}
+
+// csilEncListApplicationClaimsResponse builds the canonical CBOR value tree for a ListApplicationClaimsResponse.
+func csilEncListApplicationClaimsResponse(csilV ListApplicationClaimsResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claims"), csilE.val(cborEncArray(csilV.Claims, func(csilElem ApplicationClaim) (cborValue, error) {
+		return csilEncApplicationClaim(csilElem, csilDepth+1)
+	}))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecListApplicationClaimsResponse reconstructs a ListApplicationClaimsResponse from a decoded CBOR value tree.
+func csilDecListApplicationClaimsResponse(csilRoot cborValue) (ListApplicationClaimsResponse, error) {
+	var csilOut ListApplicationClaimsResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claims")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ApplicationClaim, error) { return cborDecArray(csilV, csilDecApplicationClaim) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Claims = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListApplicationClaimsResponse encodes a ListApplicationClaimsResponse to canonical CSIL CBOR bytes.
+func EncodeListApplicationClaimsResponse(csilV ListApplicationClaimsResponse) ([]byte, error) {
+	return cborEncodeE(csilEncListApplicationClaimsResponse(csilV, 0))
+}
+
+// DecodeListApplicationClaimsResponse decodes canonical CSIL CBOR bytes into a ListApplicationClaimsResponse.
+func DecodeListApplicationClaimsResponse(csilData []byte) (ListApplicationClaimsResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListApplicationClaimsResponse
+		return csilZero, csilErr
+	}
+	return csilDecListApplicationClaimsResponse(csilRoot)
+}
+
+// csilEncSetApplicationClaimRequest builds the canonical CBOR value tree for a SetApplicationClaimRequest.
+func csilEncSetApplicationClaimRequest(csilV SetApplicationClaimRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_value"), cborBytes(csilV.ClaimValue)})
+	csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText(csilV.ApplicationId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilEntries, nil
+}
+
+// csilDecSetApplicationClaimRequest reconstructs a SetApplicationClaimRequest from a decoded CBOR value tree.
+func csilDecSetApplicationClaimRequest(csilRoot cborValue) (SetApplicationClaimRequest, error) {
+	var csilOut SetApplicationClaimRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_value")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimValue = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetApplicationClaimRequest encodes a SetApplicationClaimRequest to canonical CSIL CBOR bytes.
+func EncodeSetApplicationClaimRequest(csilV SetApplicationClaimRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSetApplicationClaimRequest(csilV, 0))
+}
+
+// DecodeSetApplicationClaimRequest decodes canonical CSIL CBOR bytes into a SetApplicationClaimRequest.
+func DecodeSetApplicationClaimRequest(csilData []byte) (SetApplicationClaimRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetApplicationClaimRequest
+		return csilZero, csilErr
+	}
+	return csilDecSetApplicationClaimRequest(csilRoot)
+}
+
+// csilEncSetApplicationClaimResponse builds the canonical CBOR value tree for a SetApplicationClaimResponse.
+func csilEncSetApplicationClaimResponse(csilV SetApplicationClaimResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim"), csilE.val(csilEncApplicationClaim(csilV.Claim, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSetApplicationClaimResponse reconstructs a SetApplicationClaimResponse from a decoded CBOR value tree.
+func csilDecSetApplicationClaimResponse(csilRoot cborValue) (SetApplicationClaimResponse, error) {
+	var csilOut SetApplicationClaimResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationClaim)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Claim = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetApplicationClaimResponse encodes a SetApplicationClaimResponse to canonical CSIL CBOR bytes.
+func EncodeSetApplicationClaimResponse(csilV SetApplicationClaimResponse) ([]byte, error) {
+	return cborEncodeE(csilEncSetApplicationClaimResponse(csilV, 0))
+}
+
+// DecodeSetApplicationClaimResponse decodes canonical CSIL CBOR bytes into a SetApplicationClaimResponse.
+func DecodeSetApplicationClaimResponse(csilData []byte) (SetApplicationClaimResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetApplicationClaimResponse
+		return csilZero, csilErr
+	}
+	return csilDecSetApplicationClaimResponse(csilRoot)
+}
+
+// csilEncRemoveApplicationClaimRequest builds the canonical CBOR value tree for a RemoveApplicationClaimRequest.
+func csilEncRemoveApplicationClaimRequest(csilV RemoveApplicationClaimRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText(csilV.ApplicationId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilEntries, nil
+}
+
+// csilDecRemoveApplicationClaimRequest reconstructs a RemoveApplicationClaimRequest from a decoded CBOR value tree.
+func csilDecRemoveApplicationClaimRequest(csilRoot cborValue) (RemoveApplicationClaimRequest, error) {
+	var csilOut RemoveApplicationClaimRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRemoveApplicationClaimRequest encodes a RemoveApplicationClaimRequest to canonical CSIL CBOR bytes.
+func EncodeRemoveApplicationClaimRequest(csilV RemoveApplicationClaimRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRemoveApplicationClaimRequest(csilV, 0))
+}
+
+// DecodeRemoveApplicationClaimRequest decodes canonical CSIL CBOR bytes into a RemoveApplicationClaimRequest.
+func DecodeRemoveApplicationClaimRequest(csilData []byte) (RemoveApplicationClaimRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RemoveApplicationClaimRequest
+		return csilZero, csilErr
+	}
+	return csilDecRemoveApplicationClaimRequest(csilRoot)
+}
+
+// csilEncRemoveApplicationClaimResponse builds the canonical CBOR value tree for a RemoveApplicationClaimResponse.
+func csilEncRemoveApplicationClaimResponse(csilV RemoveApplicationClaimResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("removed"), cborBool(csilV.Removed)})
+	return csilEntries, nil
+}
+
+// csilDecRemoveApplicationClaimResponse reconstructs a RemoveApplicationClaimResponse from a decoded CBOR value tree.
+func csilDecRemoveApplicationClaimResponse(csilRoot cborValue) (RemoveApplicationClaimResponse, error) {
+	var csilOut RemoveApplicationClaimResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "removed")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Removed = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRemoveApplicationClaimResponse encodes a RemoveApplicationClaimResponse to canonical CSIL CBOR bytes.
+func EncodeRemoveApplicationClaimResponse(csilV RemoveApplicationClaimResponse) ([]byte, error) {
+	return cborEncodeE(csilEncRemoveApplicationClaimResponse(csilV, 0))
+}
+
+// DecodeRemoveApplicationClaimResponse decodes canonical CSIL CBOR bytes into a RemoveApplicationClaimResponse.
+func DecodeRemoveApplicationClaimResponse(csilData []byte) (RemoveApplicationClaimResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RemoveApplicationClaimResponse
+		return csilZero, csilErr
+	}
+	return csilDecRemoveApplicationClaimResponse(csilRoot)
+}
+
+// csilEncListMyApplicationClaimsRequest builds the canonical CBOR value tree for a ListMyApplicationClaimsRequest.
+func csilEncListMyApplicationClaimsRequest(csilV ListMyApplicationClaimsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	if csilV.ApplicationId != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText((*csilV.ApplicationId))})
+	}
+	return csilEntries, nil
+}
+
+// csilDecListMyApplicationClaimsRequest reconstructs a ListMyApplicationClaimsRequest from a decoded CBOR value tree.
+func csilDecListMyApplicationClaimsRequest(csilRoot cborValue) (ListMyApplicationClaimsRequest, error) {
+	var csilOut ListMyApplicationClaimsRequest
+	if csilField, csilOk := cborMapGet(csilRoot, "application_id"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListMyApplicationClaimsRequest encodes a ListMyApplicationClaimsRequest to canonical CSIL CBOR bytes.
+func EncodeListMyApplicationClaimsRequest(csilV ListMyApplicationClaimsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncListMyApplicationClaimsRequest(csilV, 0))
+}
+
+// DecodeListMyApplicationClaimsRequest decodes canonical CSIL CBOR bytes into a ListMyApplicationClaimsRequest.
+func DecodeListMyApplicationClaimsRequest(csilData []byte) (ListMyApplicationClaimsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListMyApplicationClaimsRequest
+		return csilZero, csilErr
+	}
+	return csilDecListMyApplicationClaimsRequest(csilRoot)
+}
+
+// csilEncSetMyApplicationClaimRequest builds the canonical CBOR value tree for a SetMyApplicationClaimRequest.
+func csilEncSetMyApplicationClaimRequest(csilV SetMyApplicationClaimRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_value"), cborBytes(csilV.ClaimValue)})
+	csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText(csilV.ApplicationId)})
+	return csilEntries, nil
+}
+
+// csilDecSetMyApplicationClaimRequest reconstructs a SetMyApplicationClaimRequest from a decoded CBOR value tree.
+func csilDecSetMyApplicationClaimRequest(csilRoot cborValue) (SetMyApplicationClaimRequest, error) {
+	var csilOut SetMyApplicationClaimRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_value")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimValue = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetMyApplicationClaimRequest encodes a SetMyApplicationClaimRequest to canonical CSIL CBOR bytes.
+func EncodeSetMyApplicationClaimRequest(csilV SetMyApplicationClaimRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSetMyApplicationClaimRequest(csilV, 0))
+}
+
+// DecodeSetMyApplicationClaimRequest decodes canonical CSIL CBOR bytes into a SetMyApplicationClaimRequest.
+func DecodeSetMyApplicationClaimRequest(csilData []byte) (SetMyApplicationClaimRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetMyApplicationClaimRequest
+		return csilZero, csilErr
+	}
+	return csilDecSetMyApplicationClaimRequest(csilRoot)
+}
+
+// csilEncRemoveMyApplicationClaimRequest builds the canonical CBOR value tree for a RemoveMyApplicationClaimRequest.
+func csilEncRemoveMyApplicationClaimRequest(csilV RemoveMyApplicationClaimRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("application_id"), cborText(csilV.ApplicationId)})
+	return csilEntries, nil
+}
+
+// csilDecRemoveMyApplicationClaimRequest reconstructs a RemoveMyApplicationClaimRequest from a decoded CBOR value tree.
+func csilDecRemoveMyApplicationClaimRequest(csilRoot cborValue) (RemoveMyApplicationClaimRequest, error) {
+	var csilOut RemoveMyApplicationClaimRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApplicationId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRemoveMyApplicationClaimRequest encodes a RemoveMyApplicationClaimRequest to canonical CSIL CBOR bytes.
+func EncodeRemoveMyApplicationClaimRequest(csilV RemoveMyApplicationClaimRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRemoveMyApplicationClaimRequest(csilV, 0))
+}
+
+// DecodeRemoveMyApplicationClaimRequest decodes canonical CSIL CBOR bytes into a RemoveMyApplicationClaimRequest.
+func DecodeRemoveMyApplicationClaimRequest(csilData []byte) (RemoveMyApplicationClaimRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RemoveMyApplicationClaimRequest
+		return csilZero, csilErr
+	}
+	return csilDecRemoveMyApplicationClaimRequest(csilRoot)
+}
+
+// csilEncApplicationClaimsRequest builds the canonical CBOR value tree for a ApplicationClaimsRequest.
+func csilEncApplicationClaimsRequest(csilV ApplicationClaimsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("nonce"), cborBytes(csilV.Nonce)})
+	csilEntries = append(csilEntries, cborEntry{cborText("application"), csilE.val(csilEncApplicationRef(csilV.Application, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("instance_id"), cborText(csilV.InstanceId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("requested_at"), csilE.val(csilRtEncTimestamp(csilV.RequestedAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationClaimsRequest reconstructs a ApplicationClaimsRequest from a decoded CBOR value tree.
+func csilDecApplicationClaimsRequest(csilRoot cborValue) (ApplicationClaimsRequest, error) {
+	var csilOut ApplicationClaimsRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Application = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "instance_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.InstanceId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "requested_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "nonce")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Nonce = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationClaimsRequest encodes a ApplicationClaimsRequest to canonical CSIL CBOR bytes.
+func EncodeApplicationClaimsRequest(csilV ApplicationClaimsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationClaimsRequest(csilV, 0))
+}
+
+// DecodeApplicationClaimsRequest decodes canonical CSIL CBOR bytes into a ApplicationClaimsRequest.
+func DecodeApplicationClaimsRequest(csilData []byte) (ApplicationClaimsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationClaimsRequest
+		return csilZero, csilErr
+	}
+	return csilDecApplicationClaimsRequest(csilRoot)
+}
+
+// csilEncSignedApplicationClaimsRequest builds the canonical CBOR value tree for a SignedApplicationClaimsRequest.
+func csilEncSignedApplicationClaimsRequest(csilV SignedApplicationClaimsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("request"), cborBytes(csilV.Request)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), csilE.val(csilEncApplicationKeySignature(csilV.Signature, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedApplicationClaimsRequest reconstructs a SignedApplicationClaimsRequest from a decoded CBOR value tree.
+func csilDecSignedApplicationClaimsRequest(csilRoot cborValue) (SignedApplicationClaimsRequest, error) {
+	var csilOut SignedApplicationClaimsRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Request = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationKeySignature)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedApplicationClaimsRequest encodes a SignedApplicationClaimsRequest to canonical CSIL CBOR bytes.
+func EncodeSignedApplicationClaimsRequest(csilV SignedApplicationClaimsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSignedApplicationClaimsRequest(csilV, 0))
+}
+
+// DecodeSignedApplicationClaimsRequest decodes canonical CSIL CBOR bytes into a SignedApplicationClaimsRequest.
+func DecodeSignedApplicationClaimsRequest(csilData []byte) (SignedApplicationClaimsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedApplicationClaimsRequest
+		return csilZero, csilErr
+	}
+	return csilDecSignedApplicationClaimsRequest(csilRoot)
+}
+
+// csilEncApplicationClaimsResponse builds the canonical CBOR value tree for a ApplicationClaimsResponse.
+func csilEncApplicationClaimsResponse(csilV ApplicationClaimsResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("claims"), csilE.val(cborEncArray(csilV.Claims, func(csilElem ApplicationClaim) (cborValue, error) {
+		return csilEncApplicationClaim(csilElem, csilDepth+1)
+	}))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationClaimsResponse reconstructs a ApplicationClaimsResponse from a decoded CBOR value tree.
+func csilDecApplicationClaimsResponse(csilRoot cborValue) (ApplicationClaimsResponse, error) {
+	var csilOut ApplicationClaimsResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claims")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ApplicationClaim, error) { return cborDecArray(csilV, csilDecApplicationClaim) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Claims = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationClaimsResponse encodes a ApplicationClaimsResponse to canonical CSIL CBOR bytes.
+func EncodeApplicationClaimsResponse(csilV ApplicationClaimsResponse) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationClaimsResponse(csilV, 0))
+}
+
+// DecodeApplicationClaimsResponse decodes canonical CSIL CBOR bytes into a ApplicationClaimsResponse.
+func DecodeApplicationClaimsResponse(csilData []byte) (ApplicationClaimsResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationClaimsResponse
+		return csilZero, csilErr
+	}
+	return csilDecApplicationClaimsResponse(csilRoot)
+}
+
+// csilEncRpVerifyApplicationClaimsRequest builds the canonical CBOR value tree for a RpVerifyApplicationClaimsRequest.
+func csilEncRpVerifyApplicationClaimsRequest(csilV RpVerifyApplicationClaimsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("claims"), csilE.val(cborEncArray(csilV.Claims, func(csilElem ApplicationClaim) (cborValue, error) {
+		return csilEncApplicationClaim(csilElem, csilDepth+1)
+	}))})
+	csilEntries = append(csilEntries, cborEntry{cborText("application"), csilE.val(csilEncApplicationRef(csilV.Application, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecRpVerifyApplicationClaimsRequest reconstructs a RpVerifyApplicationClaimsRequest from a decoded CBOR value tree.
+func csilDecRpVerifyApplicationClaimsRequest(csilRoot cborValue) (RpVerifyApplicationClaimsRequest, error) {
+	var csilOut RpVerifyApplicationClaimsRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "application")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Application = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claims")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ApplicationClaim, error) { return cborDecArray(csilV, csilDecApplicationClaim) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Claims = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRpVerifyApplicationClaimsRequest encodes a RpVerifyApplicationClaimsRequest to canonical CSIL CBOR bytes.
+func EncodeRpVerifyApplicationClaimsRequest(csilV RpVerifyApplicationClaimsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRpVerifyApplicationClaimsRequest(csilV, 0))
+}
+
+// DecodeRpVerifyApplicationClaimsRequest decodes canonical CSIL CBOR bytes into a RpVerifyApplicationClaimsRequest.
+func DecodeRpVerifyApplicationClaimsRequest(csilData []byte) (RpVerifyApplicationClaimsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RpVerifyApplicationClaimsRequest
+		return csilZero, csilErr
+	}
+	return csilDecRpVerifyApplicationClaimsRequest(csilRoot)
+}
+
+// csilEncApplicationSessionChallenge builds the canonical CBOR value tree for a ApplicationSessionChallenge.
+func csilEncApplicationSessionChallenge(csilV ApplicationSessionChallenge, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("audience"), csilE.val(csilEncApplicationRef(csilV.Audience, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("challenge"), cborBytes(csilV.Challenge)})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	if csilV.RequestedClaims != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("requested_claims"), csilE.val(csilEncApplicationClaimRequest((*csilV.RequestedClaims), csilDepth+1))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationSessionChallenge reconstructs a ApplicationSessionChallenge from a decoded CBOR value tree.
+func csilDecApplicationSessionChallenge(csilRoot cborValue) (ApplicationSessionChallenge, error) {
+	var csilOut ApplicationSessionChallenge
+	{
+		csilField, csilErr := cborRequire(csilRoot, "audience")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Audience = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "challenge")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Challenge = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "requested_claims"); csilOk {
+		csilVal, csilErr := (csilDecApplicationClaimRequest)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestedClaims = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationSessionChallenge encodes a ApplicationSessionChallenge to canonical CSIL CBOR bytes.
+func EncodeApplicationSessionChallenge(csilV ApplicationSessionChallenge) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationSessionChallenge(csilV, 0))
+}
+
+// DecodeApplicationSessionChallenge decodes canonical CSIL CBOR bytes into a ApplicationSessionChallenge.
+func DecodeApplicationSessionChallenge(csilData []byte) (ApplicationSessionChallenge, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationSessionChallenge
+		return csilZero, csilErr
+	}
+	return csilDecApplicationSessionChallenge(csilRoot)
+}
+
+// csilEncApplicationSessionOpen builds the canonical CBOR value tree for a ApplicationSessionOpen.
+func csilEncApplicationSessionOpen(csilV ApplicationSessionOpen, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("caller"), csilE.val(csilEncApplicationRef(csilV.Caller, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("audience"), csilE.val(csilEncApplicationRef(csilV.Audience, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("challenge"), cborBytes(csilV.Challenge)})
+	csilEntries = append(csilEntries, cborEntry{cborText("opened_at"), csilE.val(csilRtEncTimestamp(csilV.OpenedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("session_id"), cborBytes(csilV.SessionId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("instance_id"), cborText(csilV.InstanceId)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationSessionOpen reconstructs a ApplicationSessionOpen from a decoded CBOR value tree.
+func csilDecApplicationSessionOpen(csilRoot cborValue) (ApplicationSessionOpen, error) {
+	var csilOut ApplicationSessionOpen
+	{
+		csilField, csilErr := cborRequire(csilRoot, "caller")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Caller = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "instance_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.InstanceId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "audience")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Audience = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "challenge")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Challenge = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "session_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SessionId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "opened_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.OpenedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationSessionOpen encodes a ApplicationSessionOpen to canonical CSIL CBOR bytes.
+func EncodeApplicationSessionOpen(csilV ApplicationSessionOpen) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationSessionOpen(csilV, 0))
+}
+
+// DecodeApplicationSessionOpen decodes canonical CSIL CBOR bytes into a ApplicationSessionOpen.
+func DecodeApplicationSessionOpen(csilData []byte) (ApplicationSessionOpen, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationSessionOpen
+		return csilZero, csilErr
+	}
+	return csilDecApplicationSessionOpen(csilRoot)
+}
+
+// csilEncSignedApplicationSessionOpen builds the canonical CBOR value tree for a SignedApplicationSessionOpen.
+func csilEncSignedApplicationSessionOpen(csilV SignedApplicationSessionOpen, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("open"), cborBytes(csilV.Open)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claims"), csilE.val(cborEncArray(csilV.Claims, func(csilElem ApplicationClaim) (cborValue, error) {
+		return csilEncApplicationClaim(csilElem, csilDepth+1)
+	}))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), csilE.val(csilEncApplicationKeySignature(csilV.Signature, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedApplicationSessionOpen reconstructs a SignedApplicationSessionOpen from a decoded CBOR value tree.
+func csilDecSignedApplicationSessionOpen(csilRoot cborValue) (SignedApplicationSessionOpen, error) {
+	var csilOut SignedApplicationSessionOpen
+	{
+		csilField, csilErr := cborRequire(csilRoot, "open")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Open = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationKeySignature)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claims")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ApplicationClaim, error) { return cborDecArray(csilV, csilDecApplicationClaim) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Claims = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedApplicationSessionOpen encodes a SignedApplicationSessionOpen to canonical CSIL CBOR bytes.
+func EncodeSignedApplicationSessionOpen(csilV SignedApplicationSessionOpen) ([]byte, error) {
+	return cborEncodeE(csilEncSignedApplicationSessionOpen(csilV, 0))
+}
+
+// DecodeSignedApplicationSessionOpen decodes canonical CSIL CBOR bytes into a SignedApplicationSessionOpen.
+func DecodeSignedApplicationSessionOpen(csilData []byte) (SignedApplicationSessionOpen, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedApplicationSessionOpen
+		return csilZero, csilErr
+	}
+	return csilDecSignedApplicationSessionOpen(csilRoot)
+}
+
+// csilEncApplicationSessionAccepted builds the canonical CBOR value tree for a ApplicationSessionAccepted.
+func csilEncApplicationSessionAccepted(csilV ApplicationSessionAccepted, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationSessionAccepted reconstructs a ApplicationSessionAccepted from a decoded CBOR value tree.
+func csilDecApplicationSessionAccepted(csilRoot cborValue) (ApplicationSessionAccepted, error) {
+	var csilOut ApplicationSessionAccepted
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationSessionAccepted encodes a ApplicationSessionAccepted to canonical CSIL CBOR bytes.
+func EncodeApplicationSessionAccepted(csilV ApplicationSessionAccepted) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationSessionAccepted(csilV, 0))
+}
+
+// DecodeApplicationSessionAccepted decodes canonical CSIL CBOR bytes into a ApplicationSessionAccepted.
+func DecodeApplicationSessionAccepted(csilData []byte) (ApplicationSessionAccepted, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationSessionAccepted
+		return csilZero, csilErr
+	}
+	return csilDecApplicationSessionAccepted(csilRoot)
+}
+
+// csilEncApplicationCall builds the canonical CBOR value tree for a ApplicationCall.
+func csilEncApplicationCall(csilV ApplicationCall, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("counter"), cborInt(csilV.Counter)})
+	csilEntries = append(csilEntries, cborEntry{cborText("called_at"), csilE.val(csilRtEncTimestamp(csilV.CalledAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("session_id"), cborBytes(csilV.SessionId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("request_digest"), cborBytes(csilV.RequestDigest)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecApplicationCall reconstructs a ApplicationCall from a decoded CBOR value tree.
+func csilDecApplicationCall(csilRoot cborValue) (ApplicationCall, error) {
+	var csilOut ApplicationCall
+	{
+		csilField, csilErr := cborRequire(csilRoot, "session_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SessionId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "counter")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Counter = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request_digest")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestDigest = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "called_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CalledAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeApplicationCall encodes a ApplicationCall to canonical CSIL CBOR bytes.
+func EncodeApplicationCall(csilV ApplicationCall) ([]byte, error) {
+	return cborEncodeE(csilEncApplicationCall(csilV, 0))
+}
+
+// DecodeApplicationCall decodes canonical CSIL CBOR bytes into a ApplicationCall.
+func DecodeApplicationCall(csilData []byte) (ApplicationCall, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ApplicationCall
+		return csilZero, csilErr
+	}
+	return csilDecApplicationCall(csilRoot)
+}
+
+// csilEncSignedApplicationCall builds the canonical CBOR value tree for a SignedApplicationCall.
+func csilEncSignedApplicationCall(csilV SignedApplicationCall, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("call"), cborBytes(csilV.Call)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), csilE.val(csilEncApplicationKeySignature(csilV.Signature, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedApplicationCall reconstructs a SignedApplicationCall from a decoded CBOR value tree.
+func csilDecSignedApplicationCall(csilRoot cborValue) (SignedApplicationCall, error) {
+	var csilOut SignedApplicationCall
+	{
+		csilField, csilErr := cborRequire(csilRoot, "call")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Call = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecApplicationKeySignature)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedApplicationCall encodes a SignedApplicationCall to canonical CSIL CBOR bytes.
+func EncodeSignedApplicationCall(csilV SignedApplicationCall) ([]byte, error) {
+	return cborEncodeE(csilEncSignedApplicationCall(csilV, 0))
+}
+
+// DecodeSignedApplicationCall decodes canonical CSIL CBOR bytes into a SignedApplicationCall.
+func DecodeSignedApplicationCall(csilData []byte) (SignedApplicationCall, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedApplicationCall
+		return csilZero, csilErr
+	}
+	return csilDecSignedApplicationCall(csilRoot)
+}
+
+// csilEncCreateDeviceEnrollmentTokenRequest builds the canonical CBOR value tree for a CreateDeviceEnrollmentTokenRequest.
+func csilEncCreateDeviceEnrollmentTokenRequest(csilV CreateDeviceEnrollmentTokenRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	if csilV.Label != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText((*csilV.Label))})
+	}
+	return csilEntries, nil
+}
+
+// csilDecCreateDeviceEnrollmentTokenRequest reconstructs a CreateDeviceEnrollmentTokenRequest from a decoded CBOR value tree.
+func csilDecCreateDeviceEnrollmentTokenRequest(csilRoot cborValue) (CreateDeviceEnrollmentTokenRequest, error) {
+	var csilOut CreateDeviceEnrollmentTokenRequest
+	if csilField, csilOk := cborMapGet(csilRoot, "label"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Label = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeCreateDeviceEnrollmentTokenRequest encodes a CreateDeviceEnrollmentTokenRequest to canonical CSIL CBOR bytes.
+func EncodeCreateDeviceEnrollmentTokenRequest(csilV CreateDeviceEnrollmentTokenRequest) ([]byte, error) {
+	return cborEncodeE(csilEncCreateDeviceEnrollmentTokenRequest(csilV, 0))
+}
+
+// DecodeCreateDeviceEnrollmentTokenRequest decodes canonical CSIL CBOR bytes into a CreateDeviceEnrollmentTokenRequest.
+func DecodeCreateDeviceEnrollmentTokenRequest(csilData []byte) (CreateDeviceEnrollmentTokenRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero CreateDeviceEnrollmentTokenRequest
+		return csilZero, csilErr
+	}
+	return csilDecCreateDeviceEnrollmentTokenRequest(csilRoot)
+}
+
+// csilEncCreateDeviceEnrollmentTokenResponse builds the canonical CBOR value tree for a CreateDeviceEnrollmentTokenResponse.
+func csilEncCreateDeviceEnrollmentTokenResponse(csilV CreateDeviceEnrollmentTokenResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("token"), cborText(csilV.Token)})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecCreateDeviceEnrollmentTokenResponse reconstructs a CreateDeviceEnrollmentTokenResponse from a decoded CBOR value tree.
+func csilDecCreateDeviceEnrollmentTokenResponse(csilRoot cborValue) (CreateDeviceEnrollmentTokenResponse, error) {
+	var csilOut CreateDeviceEnrollmentTokenResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "token")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Token = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeCreateDeviceEnrollmentTokenResponse encodes a CreateDeviceEnrollmentTokenResponse to canonical CSIL CBOR bytes.
+func EncodeCreateDeviceEnrollmentTokenResponse(csilV CreateDeviceEnrollmentTokenResponse) ([]byte, error) {
+	return cborEncodeE(csilEncCreateDeviceEnrollmentTokenResponse(csilV, 0))
+}
+
+// DecodeCreateDeviceEnrollmentTokenResponse decodes canonical CSIL CBOR bytes into a CreateDeviceEnrollmentTokenResponse.
+func DecodeCreateDeviceEnrollmentTokenResponse(csilData []byte) (CreateDeviceEnrollmentTokenResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero CreateDeviceEnrollmentTokenResponse
+		return csilZero, csilErr
+	}
+	return csilDecCreateDeviceEnrollmentTokenResponse(csilRoot)
+}
+
+// csilEncDeviceEnrollmentRequest builds the canonical CBOR value tree for a DeviceEnrollmentRequest.
+func csilEncDeviceEnrollmentRequest(csilV DeviceEnrollmentRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
+	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("requested_at"), csilE.val(csilRtEncTimestamp(csilV.RequestedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("token_digest"), cborBytes(csilV.TokenDigest)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_domain"), cborText(csilV.SubjectDomain)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceEnrollmentRequest reconstructs a DeviceEnrollmentRequest from a decoded CBOR value tree.
+func csilDecDeviceEnrollmentRequest(csilRoot cborValue) (DeviceEnrollmentRequest, error) {
+	var csilOut DeviceEnrollmentRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Algorithm = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "public_key")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.PublicKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "protection")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (DeviceKeyProtection, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return DeviceKeyProtectionFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Protection = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "token_digest")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.TokenDigest = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "requested_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceEnrollmentRequest encodes a DeviceEnrollmentRequest to canonical CSIL CBOR bytes.
+func EncodeDeviceEnrollmentRequest(csilV DeviceEnrollmentRequest) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceEnrollmentRequest(csilV, 0))
+}
+
+// DecodeDeviceEnrollmentRequest decodes canonical CSIL CBOR bytes into a DeviceEnrollmentRequest.
+func DecodeDeviceEnrollmentRequest(csilData []byte) (DeviceEnrollmentRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceEnrollmentRequest
+		return csilZero, csilErr
+	}
+	return csilDecDeviceEnrollmentRequest(csilRoot)
+}
+
+// csilEncSignedDeviceEnrollmentRequest builds the canonical CBOR value tree for a SignedDeviceEnrollmentRequest.
+func csilEncSignedDeviceEnrollmentRequest(csilV SignedDeviceEnrollmentRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("request"), cborBytes(csilV.Request)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), cborBytes(csilV.Signature)})
+	return csilEntries, nil
+}
+
+// csilDecSignedDeviceEnrollmentRequest reconstructs a SignedDeviceEnrollmentRequest from a decoded CBOR value tree.
+func csilDecSignedDeviceEnrollmentRequest(csilRoot cborValue) (SignedDeviceEnrollmentRequest, error) {
+	var csilOut SignedDeviceEnrollmentRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Request = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedDeviceEnrollmentRequest encodes a SignedDeviceEnrollmentRequest to canonical CSIL CBOR bytes.
+func EncodeSignedDeviceEnrollmentRequest(csilV SignedDeviceEnrollmentRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSignedDeviceEnrollmentRequest(csilV, 0))
+}
+
+// DecodeSignedDeviceEnrollmentRequest decodes canonical CSIL CBOR bytes into a SignedDeviceEnrollmentRequest.
+func DecodeSignedDeviceEnrollmentRequest(csilData []byte) (SignedDeviceEnrollmentRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedDeviceEnrollmentRequest
+		return csilZero, csilErr
+	}
+	return csilDecSignedDeviceEnrollmentRequest(csilRoot)
+}
+
+// csilEncEnrollDeviceRequest builds the canonical CBOR value tree for a EnrollDeviceRequest.
+func csilEncEnrollDeviceRequest(csilV EnrollDeviceRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("token"), cborText(csilV.Token)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_request"), csilE.val(csilEncSignedDeviceEnrollmentRequest(csilV.SignedRequest, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecEnrollDeviceRequest reconstructs a EnrollDeviceRequest from a decoded CBOR value tree.
+func csilDecEnrollDeviceRequest(csilRoot cborValue) (EnrollDeviceRequest, error) {
+	var csilOut EnrollDeviceRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceEnrollmentRequest)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedRequest = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "token")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Token = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeEnrollDeviceRequest encodes a EnrollDeviceRequest to canonical CSIL CBOR bytes.
+func EncodeEnrollDeviceRequest(csilV EnrollDeviceRequest) ([]byte, error) {
+	return cborEncodeE(csilEncEnrollDeviceRequest(csilV, 0))
+}
+
+// DecodeEnrollDeviceRequest decodes canonical CSIL CBOR bytes into a EnrollDeviceRequest.
+func DecodeEnrollDeviceRequest(csilData []byte) (EnrollDeviceRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero EnrollDeviceRequest
+		return csilZero, csilErr
+	}
+	return csilDecEnrollDeviceRequest(csilRoot)
+}
+
+// csilEncDeviceEnrollment builds the canonical CBOR value tree for a DeviceEnrollment.
+func csilEncDeviceEnrollment(csilV DeviceEnrollment, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 8)
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
+	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("enrolled_at"), csilE.val(csilRtEncTimestamp(csilV.EnrolledAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_domain"), cborText(csilV.SubjectDomain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("evidence_verified"), cborBool(csilV.EvidenceVerified)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceEnrollment reconstructs a DeviceEnrollment from a decoded CBOR value tree.
+func csilDecDeviceEnrollment(csilRoot cborValue) (DeviceEnrollment, error) {
+	var csilOut DeviceEnrollment
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Algorithm = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "public_key")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.PublicKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "protection")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (DeviceKeyProtection, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return DeviceKeyProtectionFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Protection = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "evidence_verified")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EvidenceVerified = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "enrolled_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EnrolledAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceEnrollment encodes a DeviceEnrollment to canonical CSIL CBOR bytes.
+func EncodeDeviceEnrollment(csilV DeviceEnrollment) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceEnrollment(csilV, 0))
+}
+
+// DecodeDeviceEnrollment decodes canonical CSIL CBOR bytes into a DeviceEnrollment.
+func DecodeDeviceEnrollment(csilData []byte) (DeviceEnrollment, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceEnrollment
+		return csilZero, csilErr
+	}
+	return csilDecDeviceEnrollment(csilRoot)
+}
+
+// csilEncSignedDeviceEnrollment builds the canonical CBOR value tree for a SignedDeviceEnrollment.
+func csilEncSignedDeviceEnrollment(csilV SignedDeviceEnrollment, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("enrollment"), cborBytes(csilV.Enrollment)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signatures"), csilE.val(cborEncArray(csilV.Signatures, func(csilElem ClaimSignature) (cborValue, error) { return csilEncClaimSignature(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedDeviceEnrollment reconstructs a SignedDeviceEnrollment from a decoded CBOR value tree.
+func csilDecSignedDeviceEnrollment(csilRoot cborValue) (SignedDeviceEnrollment, error) {
+	var csilOut SignedDeviceEnrollment
+	{
+		csilField, csilErr := cborRequire(csilRoot, "enrollment")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Enrollment = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signatures")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ClaimSignature, error) { return cborDecArray(csilV, csilDecClaimSignature) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signatures = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedDeviceEnrollment encodes a SignedDeviceEnrollment to canonical CSIL CBOR bytes.
+func EncodeSignedDeviceEnrollment(csilV SignedDeviceEnrollment) ([]byte, error) {
+	return cborEncodeE(csilEncSignedDeviceEnrollment(csilV, 0))
+}
+
+// DecodeSignedDeviceEnrollment decodes canonical CSIL CBOR bytes into a SignedDeviceEnrollment.
+func DecodeSignedDeviceEnrollment(csilData []byte) (SignedDeviceEnrollment, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedDeviceEnrollment
+		return csilZero, csilErr
+	}
+	return csilDecSignedDeviceEnrollment(csilRoot)
+}
+
+// csilEncEnrollDeviceResponse builds the canonical CBOR value tree for a EnrollDeviceResponse.
+func csilEncEnrollDeviceResponse(csilV EnrollDeviceResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("enrollment"), csilE.val(csilEncSignedDeviceEnrollment(csilV.Enrollment, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecEnrollDeviceResponse reconstructs a EnrollDeviceResponse from a decoded CBOR value tree.
+func csilDecEnrollDeviceResponse(csilRoot cborValue) (EnrollDeviceResponse, error) {
+	var csilOut EnrollDeviceResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "enrollment")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceEnrollment)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Enrollment = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeEnrollDeviceResponse encodes a EnrollDeviceResponse to canonical CSIL CBOR bytes.
+func EncodeEnrollDeviceResponse(csilV EnrollDeviceResponse) ([]byte, error) {
+	return cborEncodeE(csilEncEnrollDeviceResponse(csilV, 0))
+}
+
+// DecodeEnrollDeviceResponse decodes canonical CSIL CBOR bytes into a EnrollDeviceResponse.
+func DecodeEnrollDeviceResponse(csilData []byte) (EnrollDeviceResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero EnrollDeviceResponse
+		return csilZero, csilErr
+	}
+	return csilDecEnrollDeviceResponse(csilRoot)
+}
+
+// csilEncDeviceProof builds the canonical CBOR value tree for a DeviceProof.
+func csilEncDeviceProof(csilV DeviceProof, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("audience"), cborText(csilV.Audience)})
+	csilEntries = append(csilEntries, cborEntry{cborText("challenge"), cborBytes(csilV.Challenge)})
+	csilEntries = append(csilEntries, cborEntry{cborText("issued_at"), csilE.val(csilRtEncTimestamp(csilV.IssuedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_domain"), cborText(csilV.SubjectDomain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceProof reconstructs a DeviceProof from a decoded CBOR value tree.
+func csilDecDeviceProof(csilRoot cborValue) (DeviceProof, error) {
+	var csilOut DeviceProof
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "audience")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Audience = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "challenge")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Challenge = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "issued_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.IssuedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceProof encodes a DeviceProof to canonical CSIL CBOR bytes.
+func EncodeDeviceProof(csilV DeviceProof) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceProof(csilV, 0))
+}
+
+// DecodeDeviceProof decodes canonical CSIL CBOR bytes into a DeviceProof.
+func DecodeDeviceProof(csilData []byte) (DeviceProof, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceProof
+		return csilZero, csilErr
+	}
+	return csilDecDeviceProof(csilRoot)
+}
+
+// csilEncSignedDeviceProof builds the canonical CBOR value tree for a SignedDeviceProof.
+func csilEncSignedDeviceProof(csilV SignedDeviceProof, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("proof"), cborBytes(csilV.Proof)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), cborBytes(csilV.Signature)})
+	csilEntries = append(csilEntries, cborEntry{cborText("enrollment"), csilE.val(csilEncSignedDeviceEnrollment(csilV.Enrollment, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedDeviceProof reconstructs a SignedDeviceProof from a decoded CBOR value tree.
+func csilDecSignedDeviceProof(csilRoot cborValue) (SignedDeviceProof, error) {
+	var csilOut SignedDeviceProof
+	{
+		csilField, csilErr := cborRequire(csilRoot, "proof")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Proof = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "enrollment")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceEnrollment)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Enrollment = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedDeviceProof encodes a SignedDeviceProof to canonical CSIL CBOR bytes.
+func EncodeSignedDeviceProof(csilV SignedDeviceProof) ([]byte, error) {
+	return cborEncodeE(csilEncSignedDeviceProof(csilV, 0))
+}
+
+// DecodeSignedDeviceProof decodes canonical CSIL CBOR bytes into a SignedDeviceProof.
+func DecodeSignedDeviceProof(csilData []byte) (SignedDeviceProof, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedDeviceProof
+		return csilZero, csilErr
+	}
+	return csilDecSignedDeviceProof(csilRoot)
+}
+
+// csilEncDeviceCreateEnrollmentTokenRequest builds the canonical CBOR value tree for a DeviceCreateEnrollmentTokenRequest.
+func csilEncDeviceCreateEnrollmentTokenRequest(csilV DeviceCreateEnrollmentTokenRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	if csilV.Label != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText((*csilV.Label))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("proof"), csilE.val(csilEncSignedDeviceProof(csilV.Proof, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceCreateEnrollmentTokenRequest reconstructs a DeviceCreateEnrollmentTokenRequest from a decoded CBOR value tree.
+func csilDecDeviceCreateEnrollmentTokenRequest(csilRoot cborValue) (DeviceCreateEnrollmentTokenRequest, error) {
+	var csilOut DeviceCreateEnrollmentTokenRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "proof")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceProof)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Proof = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "label"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Label = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceCreateEnrollmentTokenRequest encodes a DeviceCreateEnrollmentTokenRequest to canonical CSIL CBOR bytes.
+func EncodeDeviceCreateEnrollmentTokenRequest(csilV DeviceCreateEnrollmentTokenRequest) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceCreateEnrollmentTokenRequest(csilV, 0))
+}
+
+// DecodeDeviceCreateEnrollmentTokenRequest decodes canonical CSIL CBOR bytes into a DeviceCreateEnrollmentTokenRequest.
+func DecodeDeviceCreateEnrollmentTokenRequest(csilData []byte) (DeviceCreateEnrollmentTokenRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceCreateEnrollmentTokenRequest
+		return csilZero, csilErr
+	}
+	return csilDecDeviceCreateEnrollmentTokenRequest(csilRoot)
+}
+
+// csilEncDeviceAuthorizeRequest builds the canonical CBOR value tree for a DeviceAuthorizeRequest.
+func csilEncDeviceAuthorizeRequest(csilV DeviceAuthorizeRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("proof"), csilE.val(csilEncSignedDeviceProof(csilV.Proof, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_request"), cborText(csilV.SignedRequest)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceAuthorizeRequest reconstructs a DeviceAuthorizeRequest from a decoded CBOR value tree.
+func csilDecDeviceAuthorizeRequest(csilRoot cborValue) (DeviceAuthorizeRequest, error) {
+	var csilOut DeviceAuthorizeRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedRequest = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "proof")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceProof)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Proof = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceAuthorizeRequest encodes a DeviceAuthorizeRequest to canonical CSIL CBOR bytes.
+func EncodeDeviceAuthorizeRequest(csilV DeviceAuthorizeRequest) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceAuthorizeRequest(csilV, 0))
+}
+
+// DecodeDeviceAuthorizeRequest decodes canonical CSIL CBOR bytes into a DeviceAuthorizeRequest.
+func DecodeDeviceAuthorizeRequest(csilData []byte) (DeviceAuthorizeRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceAuthorizeRequest
+		return csilZero, csilErr
+	}
+	return csilDecDeviceAuthorizeRequest(csilRoot)
+}
+
+// csilEncDeviceAuthorizeResponse builds the canonical CBOR value tree for a DeviceAuthorizeResponse.
+func csilEncDeviceAuthorizeResponse(csilV DeviceAuthorizeResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("redirect_url"), cborText(csilV.RedirectUrl)})
+	return csilEntries, nil
+}
+
+// csilDecDeviceAuthorizeResponse reconstructs a DeviceAuthorizeResponse from a decoded CBOR value tree.
+func csilDecDeviceAuthorizeResponse(csilRoot cborValue) (DeviceAuthorizeResponse, error) {
+	var csilOut DeviceAuthorizeResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "redirect_url")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RedirectUrl = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceAuthorizeResponse encodes a DeviceAuthorizeResponse to canonical CSIL CBOR bytes.
+func EncodeDeviceAuthorizeResponse(csilV DeviceAuthorizeResponse) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceAuthorizeResponse(csilV, 0))
+}
+
+// DecodeDeviceAuthorizeResponse decodes canonical CSIL CBOR bytes into a DeviceAuthorizeResponse.
+func DecodeDeviceAuthorizeResponse(csilData []byte) (DeviceAuthorizeResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceAuthorizeResponse
+		return csilZero, csilErr
+	}
+	return csilDecDeviceAuthorizeResponse(csilRoot)
+}
+
+// csilEncDeviceUnenrollRequest builds the canonical CBOR value tree for a DeviceUnenrollRequest.
+func csilEncDeviceUnenrollRequest(csilV DeviceUnenrollRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("proof"), csilE.val(csilEncSignedDeviceProof(csilV.Proof, csilDepth+1))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceUnenrollRequest reconstructs a DeviceUnenrollRequest from a decoded CBOR value tree.
+func csilDecDeviceUnenrollRequest(csilRoot cborValue) (DeviceUnenrollRequest, error) {
+	var csilOut DeviceUnenrollRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "proof")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedDeviceProof)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Proof = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceUnenrollRequest encodes a DeviceUnenrollRequest to canonical CSIL CBOR bytes.
+func EncodeDeviceUnenrollRequest(csilV DeviceUnenrollRequest) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceUnenrollRequest(csilV, 0))
+}
+
+// DecodeDeviceUnenrollRequest decodes canonical CSIL CBOR bytes into a DeviceUnenrollRequest.
+func DecodeDeviceUnenrollRequest(csilData []byte) (DeviceUnenrollRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceUnenrollRequest
+		return csilZero, csilErr
+	}
+	return csilDecDeviceUnenrollRequest(csilRoot)
+}
+
+// csilEncDeviceUnenrollResponse builds the canonical CBOR value tree for a DeviceUnenrollResponse.
+func csilEncDeviceUnenrollResponse(csilV DeviceUnenrollResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp(csilV.RevokedAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceUnenrollResponse reconstructs a DeviceUnenrollResponse from a decoded CBOR value tree.
+func csilDecDeviceUnenrollResponse(csilRoot cborValue) (DeviceUnenrollResponse, error) {
+	var csilOut DeviceUnenrollResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revoked_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RevokedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceUnenrollResponse encodes a DeviceUnenrollResponse to canonical CSIL CBOR bytes.
+func EncodeDeviceUnenrollResponse(csilV DeviceUnenrollResponse) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceUnenrollResponse(csilV, 0))
+}
+
+// DecodeDeviceUnenrollResponse decodes canonical CSIL CBOR bytes into a DeviceUnenrollResponse.
+func DecodeDeviceUnenrollResponse(csilData []byte) (DeviceUnenrollResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceUnenrollResponse
+		return csilZero, csilErr
+	}
+	return csilDecDeviceUnenrollResponse(csilRoot)
+}
+
+// csilEncGetDeviceEnrollmentStatusRequest builds the canonical CBOR value tree for a GetDeviceEnrollmentStatusRequest.
+func csilEncGetDeviceEnrollmentStatusRequest(csilV GetDeviceEnrollmentStatusRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilEntries, nil
+}
+
+// csilDecGetDeviceEnrollmentStatusRequest reconstructs a GetDeviceEnrollmentStatusRequest from a decoded CBOR value tree.
+func csilDecGetDeviceEnrollmentStatusRequest(csilRoot cborValue) (GetDeviceEnrollmentStatusRequest, error) {
+	var csilOut GetDeviceEnrollmentStatusRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeGetDeviceEnrollmentStatusRequest encodes a GetDeviceEnrollmentStatusRequest to canonical CSIL CBOR bytes.
+func EncodeGetDeviceEnrollmentStatusRequest(csilV GetDeviceEnrollmentStatusRequest) ([]byte, error) {
+	return cborEncodeE(csilEncGetDeviceEnrollmentStatusRequest(csilV, 0))
+}
+
+// DecodeGetDeviceEnrollmentStatusRequest decodes canonical CSIL CBOR bytes into a GetDeviceEnrollmentStatusRequest.
+func DecodeGetDeviceEnrollmentStatusRequest(csilData []byte) (GetDeviceEnrollmentStatusRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero GetDeviceEnrollmentStatusRequest
+		return csilZero, csilErr
+	}
+	return csilDecGetDeviceEnrollmentStatusRequest(csilRoot)
+}
+
+// csilEncDeviceEnrollmentStatus builds the canonical CBOR value tree for a DeviceEnrollmentStatus.
+func csilEncDeviceEnrollmentStatus(csilV DeviceEnrollmentStatus, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
+	csilEntries = append(csilEntries, cborEntry{cborText("state"), csilE.val(csilRtEncMember(csilV.State, cborInt(csilV.State), 1, 2, 3))})
+	csilEntries = append(csilEntries, cborEntry{cborText("checked_at"), csilE.val(csilRtEncTimestamp(csilV.CheckedAt))})
+	if csilV.RevokedAt != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp((*csilV.RevokedAt)))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_domain"), cborText(csilV.SubjectDomain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_user_id"), cborText(csilV.SubjectUserId)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceEnrollmentStatus reconstructs a DeviceEnrollmentStatus from a decoded CBOR value tree.
+func csilDecDeviceEnrollmentStatus(csilRoot cborValue) (DeviceEnrollmentStatus, error) {
+	var csilOut DeviceEnrollmentStatus
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "state")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (DeviceEnrollmentState, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return DeviceEnrollmentStateFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.State = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "revoked_at"); csilOk {
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RevokedAt = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "checked_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CheckedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceEnrollmentStatus encodes a DeviceEnrollmentStatus to canonical CSIL CBOR bytes.
+func EncodeDeviceEnrollmentStatus(csilV DeviceEnrollmentStatus) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceEnrollmentStatus(csilV, 0))
+}
+
+// DecodeDeviceEnrollmentStatus decodes canonical CSIL CBOR bytes into a DeviceEnrollmentStatus.
+func DecodeDeviceEnrollmentStatus(csilData []byte) (DeviceEnrollmentStatus, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceEnrollmentStatus
+		return csilZero, csilErr
+	}
+	return csilDecDeviceEnrollmentStatus(csilRoot)
+}
+
+// csilEncSignedDeviceEnrollmentStatus builds the canonical CBOR value tree for a SignedDeviceEnrollmentStatus.
+func csilEncSignedDeviceEnrollmentStatus(csilV SignedDeviceEnrollmentStatus, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("status"), cborBytes(csilV.Status)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signatures"), csilE.val(cborEncArray(csilV.Signatures, func(csilElem ClaimSignature) (cborValue, error) { return csilEncClaimSignature(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedDeviceEnrollmentStatus reconstructs a SignedDeviceEnrollmentStatus from a decoded CBOR value tree.
+func csilDecSignedDeviceEnrollmentStatus(csilRoot cborValue) (SignedDeviceEnrollmentStatus, error) {
+	var csilOut SignedDeviceEnrollmentStatus
+	{
+		csilField, csilErr := cborRequire(csilRoot, "status")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Status = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signatures")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ClaimSignature, error) { return cborDecArray(csilV, csilDecClaimSignature) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signatures = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedDeviceEnrollmentStatus encodes a SignedDeviceEnrollmentStatus to canonical CSIL CBOR bytes.
+func EncodeSignedDeviceEnrollmentStatus(csilV SignedDeviceEnrollmentStatus) ([]byte, error) {
+	return cborEncodeE(csilEncSignedDeviceEnrollmentStatus(csilV, 0))
+}
+
+// DecodeSignedDeviceEnrollmentStatus decodes canonical CSIL CBOR bytes into a SignedDeviceEnrollmentStatus.
+func DecodeSignedDeviceEnrollmentStatus(csilData []byte) (SignedDeviceEnrollmentStatus, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedDeviceEnrollmentStatus
+		return csilZero, csilErr
+	}
+	return csilDecSignedDeviceEnrollmentStatus(csilRoot)
+}
+
+// csilEncDeviceSummary builds the canonical CBOR value tree for a DeviceSummary.
+func csilEncDeviceSummary(csilV DeviceSummary, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 8)
+	if csilV.Label != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText((*csilV.Label))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
+	if csilV.RevokedAt != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp((*csilV.RevokedAt)))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("enrolled_at"), csilE.val(csilRtEncTimestamp(csilV.EnrolledAt))})
+	if csilV.LastUsedAt != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("last_used_at"), csilE.val(csilRtEncTimestamp((*csilV.LastUsedAt)))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("evidence_verified"), cborBool(csilV.EvidenceVerified)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDeviceSummary reconstructs a DeviceSummary from a decoded CBOR value tree.
+func csilDecDeviceSummary(csilRoot cborValue) (DeviceSummary, error) {
+	var csilOut DeviceSummary
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "label"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Label = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Algorithm = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "protection")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (DeviceKeyProtection, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return DeviceKeyProtectionFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Protection = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "evidence_verified")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EvidenceVerified = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "enrolled_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EnrolledAt = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "last_used_at"); csilOk {
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.LastUsedAt = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "revoked_at"); csilOk {
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RevokedAt = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDeviceSummary encodes a DeviceSummary to canonical CSIL CBOR bytes.
+func EncodeDeviceSummary(csilV DeviceSummary) ([]byte, error) {
+	return cborEncodeE(csilEncDeviceSummary(csilV, 0))
+}
+
+// DecodeDeviceSummary decodes canonical CSIL CBOR bytes into a DeviceSummary.
+func DecodeDeviceSummary(csilData []byte) (DeviceSummary, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DeviceSummary
+		return csilZero, csilErr
+	}
+	return csilDecDeviceSummary(csilRoot)
+}
+
+// csilEncListDevicesResponse builds the canonical CBOR value tree for a ListDevicesResponse.
+func csilEncListDevicesResponse(csilV ListDevicesResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("devices"), csilE.val(cborEncArray(csilV.Devices, func(csilElem DeviceSummary) (cborValue, error) { return csilEncDeviceSummary(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecListDevicesResponse reconstructs a ListDevicesResponse from a decoded CBOR value tree.
+func csilDecListDevicesResponse(csilRoot cborValue) (ListDevicesResponse, error) {
+	var csilOut ListDevicesResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "devices")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]DeviceSummary, error) { return cborDecArray(csilV, csilDecDeviceSummary) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Devices = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListDevicesResponse encodes a ListDevicesResponse to canonical CSIL CBOR bytes.
+func EncodeListDevicesResponse(csilV ListDevicesResponse) ([]byte, error) {
+	return cborEncodeE(csilEncListDevicesResponse(csilV, 0))
+}
+
+// DecodeListDevicesResponse decodes canonical CSIL CBOR bytes into a ListDevicesResponse.
+func DecodeListDevicesResponse(csilData []byte) (ListDevicesResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListDevicesResponse
+		return csilZero, csilErr
+	}
+	return csilDecListDevicesResponse(csilRoot)
+}
+
+// csilEncRevokeDeviceRequest builds the canonical CBOR value tree for a RevokeDeviceRequest.
+func csilEncRevokeDeviceRequest(csilV RevokeDeviceRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	return csilEntries, nil
+}
+
+// csilDecRevokeDeviceRequest reconstructs a RevokeDeviceRequest from a decoded CBOR value tree.
+func csilDecRevokeDeviceRequest(csilRoot cborValue) (RevokeDeviceRequest, error) {
+	var csilOut RevokeDeviceRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeDeviceRequest encodes a RevokeDeviceRequest to canonical CSIL CBOR bytes.
+func EncodeRevokeDeviceRequest(csilV RevokeDeviceRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeDeviceRequest(csilV, 0))
+}
+
+// DecodeRevokeDeviceRequest decodes canonical CSIL CBOR bytes into a RevokeDeviceRequest.
+func DecodeRevokeDeviceRequest(csilData []byte) (RevokeDeviceRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeDeviceRequest
+		return csilZero, csilErr
+	}
+	return csilDecRevokeDeviceRequest(csilRoot)
+}
+
+// csilEncRevokeDeviceResponse builds the canonical CBOR value tree for a RevokeDeviceResponse.
+func csilEncRevokeDeviceResponse(csilV RevokeDeviceResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp(csilV.RevokedAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecRevokeDeviceResponse reconstructs a RevokeDeviceResponse from a decoded CBOR value tree.
+func csilDecRevokeDeviceResponse(csilRoot cborValue) (RevokeDeviceResponse, error) {
+	var csilOut RevokeDeviceResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revoked_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RevokedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeDeviceResponse encodes a RevokeDeviceResponse to canonical CSIL CBOR bytes.
+func EncodeRevokeDeviceResponse(csilV RevokeDeviceResponse) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeDeviceResponse(csilV, 0))
+}
+
+// DecodeRevokeDeviceResponse decodes canonical CSIL CBOR bytes into a RevokeDeviceResponse.
+func DecodeRevokeDeviceResponse(csilData []byte) (RevokeDeviceResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeDeviceResponse
+		return csilZero, csilErr
+	}
+	return csilDecRevokeDeviceResponse(csilRoot)
+}
+
+// csilEncListUserDevicesRequest builds the canonical CBOR value tree for a ListUserDevicesRequest.
+func csilEncListUserDevicesRequest(csilV ListUserDevicesRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
+	return csilEntries, nil
+}
+
+// csilDecListUserDevicesRequest reconstructs a ListUserDevicesRequest from a decoded CBOR value tree.
+func csilDecListUserDevicesRequest(csilRoot cborValue) (ListUserDevicesRequest, error) {
+	var csilOut ListUserDevicesRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListUserDevicesRequest encodes a ListUserDevicesRequest to canonical CSIL CBOR bytes.
+func EncodeListUserDevicesRequest(csilV ListUserDevicesRequest) ([]byte, error) {
+	return cborEncodeE(csilEncListUserDevicesRequest(csilV, 0))
+}
+
+// DecodeListUserDevicesRequest decodes canonical CSIL CBOR bytes into a ListUserDevicesRequest.
+func DecodeListUserDevicesRequest(csilData []byte) (ListUserDevicesRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListUserDevicesRequest
+		return csilZero, csilErr
+	}
+	return csilDecListUserDevicesRequest(csilRoot)
+}
+
+// csilEncRevokeUserDeviceRequest builds the canonical CBOR value tree for a RevokeUserDeviceRequest.
+func csilEncRevokeUserDeviceRequest(csilV RevokeUserDeviceRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
+	return csilEntries, nil
+}
+
+// csilDecRevokeUserDeviceRequest reconstructs a RevokeUserDeviceRequest from a decoded CBOR value tree.
+func csilDecRevokeUserDeviceRequest(csilRoot cborValue) (RevokeUserDeviceRequest, error) {
+	var csilOut RevokeUserDeviceRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "device_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DeviceKeyId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeUserDeviceRequest encodes a RevokeUserDeviceRequest to canonical CSIL CBOR bytes.
+func EncodeRevokeUserDeviceRequest(csilV RevokeUserDeviceRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeUserDeviceRequest(csilV, 0))
+}
+
+// DecodeRevokeUserDeviceRequest decodes canonical CSIL CBOR bytes into a RevokeUserDeviceRequest.
+func DecodeRevokeUserDeviceRequest(csilData []byte) (RevokeUserDeviceRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeUserDeviceRequest
+		return csilZero, csilErr
+	}
+	return csilDecRevokeUserDeviceRequest(csilRoot)
+}
+
 // csilEncPreviewReleasePolicyRequest builds the canonical CBOR value tree for a PreviewReleasePolicyRequest.
 func csilEncPreviewReleasePolicyRequest(csilV PreviewReleasePolicyRequest, csilDepth int) (cborValue, error) {
 	if csilDepth > csilRtEncDepthLimit {

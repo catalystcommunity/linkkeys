@@ -1721,6 +1721,132 @@ impl<T: Transport> AdminClient<T> {
         decode_get_application_usage_response(&csil_resp)
             .map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// list-application-claim-types (request/response).
+    pub fn list_application_claim_types(
+        &self,
+        req: EmptyRequest,
+    ) -> Result<ListApplicationClaimTypesResponse, ClientError> {
+        let csil_req = match encode_empty_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "list-application-claim-types", &csil_req)?;
+        decode_list_application_claim_types_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// set-application-claim-type (request/response).
+    pub fn set_application_claim_type(
+        &self,
+        req: SetApplicationClaimTypeRequest,
+    ) -> Result<SetApplicationClaimTypeResponse, ClientError> {
+        let csil_req = match encode_set_application_claim_type_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "set-application-claim-type", &csil_req)?;
+        decode_set_application_claim_type_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// remove-application-claim-type (request/response).
+    pub fn remove_application_claim_type(
+        &self,
+        req: RemoveApplicationClaimTypeRequest,
+    ) -> Result<RemoveApplicationClaimTypeResponse, ClientError> {
+        let csil_req = match encode_remove_application_claim_type_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "remove-application-claim-type", &csil_req)?;
+        decode_remove_application_claim_type_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// list-application-claims (request/response).
+    pub fn list_application_claims(
+        &self,
+        req: ListApplicationClaimsRequest,
+    ) -> Result<ListApplicationClaimsResponse, ClientError> {
+        let csil_req = match encode_list_application_claims_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "list-application-claims", &csil_req)?;
+        decode_list_application_claims_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// set-application-claim (request/response).
+    pub fn set_application_claim(
+        &self,
+        req: SetApplicationClaimRequest,
+    ) -> Result<SetApplicationClaimResponse, ClientError> {
+        let csil_req = match encode_set_application_claim_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "set-application-claim", &csil_req)?;
+        decode_set_application_claim_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// remove-application-claim (request/response).
+    pub fn remove_application_claim(
+        &self,
+        req: RemoveApplicationClaimRequest,
+    ) -> Result<RemoveApplicationClaimResponse, ClientError> {
+        let csil_req = match encode_remove_application_claim_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "remove-application-claim", &csil_req)?;
+        decode_remove_application_claim_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// list-user-devices (request/response).
+    pub fn list_user_devices(
+        &self,
+        req: ListUserDevicesRequest,
+    ) -> Result<ListDevicesResponse, ClientError> {
+        let csil_req = match encode_list_user_devices_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "list-user-devices", &csil_req)?;
+        decode_list_devices_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// revoke-user-device (request/response).
+    pub fn revoke_user_device(
+        &self,
+        req: RevokeUserDeviceRequest,
+    ) -> Result<RevokeDeviceResponse, ClientError> {
+        let csil_req = match encode_revoke_user_device_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "revoke-user-device", &csil_req)?;
+        decode_revoke_device_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the Account service.
@@ -1990,6 +2116,109 @@ impl<T: Transport> AccountClient<T> {
         decode_revoke_act_as_grant_response(&csil_resp)
             .map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// list-application-claim-types (request/response).
+    pub fn list_application_claim_types(
+        &self,
+        req: EmptyRequest,
+    ) -> Result<ListApplicationClaimTypesResponse, ClientError> {
+        let csil_req = match encode_empty_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp =
+            self.transport
+                .call("Account", "list-application-claim-types", &csil_req)?;
+        decode_list_application_claim_types_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// list-my-application-claims (request/response).
+    pub fn list_my_application_claims(
+        &self,
+        req: ListMyApplicationClaimsRequest,
+    ) -> Result<ListApplicationClaimsResponse, ClientError> {
+        let csil_req = match encode_list_my_application_claims_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Account", "list-my-application-claims", &csil_req)?;
+        decode_list_application_claims_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// set-my-application-claim (request/response).
+    pub fn set_my_application_claim(
+        &self,
+        req: SetMyApplicationClaimRequest,
+    ) -> Result<SetApplicationClaimResponse, ClientError> {
+        let csil_req = match encode_set_my_application_claim_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Account", "set-my-application-claim", &csil_req)?;
+        decode_set_application_claim_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// remove-my-application-claim (request/response).
+    pub fn remove_my_application_claim(
+        &self,
+        req: RemoveMyApplicationClaimRequest,
+    ) -> Result<RemoveApplicationClaimResponse, ClientError> {
+        let csil_req = match encode_remove_my_application_claim_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Account", "remove-my-application-claim", &csil_req)?;
+        decode_remove_application_claim_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// create-device-enrollment-token (request/response).
+    pub fn create_device_enrollment_token(
+        &self,
+        req: CreateDeviceEnrollmentTokenRequest,
+    ) -> Result<CreateDeviceEnrollmentTokenResponse, ClientError> {
+        let csil_req = match encode_create_device_enrollment_token_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp =
+            self.transport
+                .call("Account", "create-device-enrollment-token", &csil_req)?;
+        decode_create_device_enrollment_token_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// list-devices (request/response).
+    pub fn list_devices(&self, req: EmptyRequest) -> Result<ListDevicesResponse, ClientError> {
+        let csil_req = match encode_empty_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Account", "list-devices", &csil_req)?;
+        decode_list_devices_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// revoke-device (request/response).
+    pub fn revoke_device(
+        &self,
+        req: RevokeDeviceRequest,
+    ) -> Result<RevokeDeviceResponse, ClientError> {
+        let csil_req = match encode_revoke_device_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Account", "revoke-device", &csil_req)?;
+        decode_revoke_device_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the Attestation service.
@@ -2190,6 +2419,21 @@ impl<T: Transport> RpClient<T> {
         let csil_resp = self.transport.call("Rp", "verify-claims", &csil_req)?;
         decode_rp_verify_claims_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// verify-application-claims (request/response).
+    pub fn verify_application_claims(
+        &self,
+        req: RpVerifyApplicationClaimsRequest,
+    ) -> Result<RpVerifyClaimsResponse, ClientError> {
+        let csil_req = match encode_rp_verify_application_claims_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Rp", "verify-application-claims", &csil_req)?;
+        decode_rp_verify_claims_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the ActAs service.
@@ -2258,6 +2502,114 @@ impl<T: Transport> LocalRpClient<T> {
             .transport
             .call("LocalRp", "redeem-claim-ticket", &csil_req)?;
         decode_local_rp_ticket_redemption_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+}
+
+/// Typed client for the ApplicationClaims service.
+pub struct ApplicationClaimsClient<T: Transport> {
+    #[allow(dead_code)]
+    transport: T,
+}
+
+impl<T: Transport> ApplicationClaimsClient<T> {
+    pub fn new(transport: T) -> Self {
+        Self { transport }
+    }
+
+    /// get-claims (request/response).
+    pub fn get_claims(
+        &self,
+        req: SignedApplicationClaimsRequest,
+    ) -> Result<ApplicationClaimsResponse, ClientError> {
+        let csil_req = match encode_signed_application_claims_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("ApplicationClaims", "get-claims", &csil_req)?;
+        decode_application_claims_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+}
+
+/// Typed client for the Device service.
+pub struct DeviceClient<T: Transport> {
+    #[allow(dead_code)]
+    transport: T,
+}
+
+impl<T: Transport> DeviceClient<T> {
+    pub fn new(transport: T) -> Self {
+        Self { transport }
+    }
+
+    /// enroll (request/response).
+    pub fn enroll(&self, req: EnrollDeviceRequest) -> Result<EnrollDeviceResponse, ClientError> {
+        let csil_req = match encode_enroll_device_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Device", "enroll", &csil_req)?;
+        decode_enroll_device_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// create-enrollment-token (request/response).
+    pub fn create_enrollment_token(
+        &self,
+        req: DeviceCreateEnrollmentTokenRequest,
+    ) -> Result<CreateDeviceEnrollmentTokenResponse, ClientError> {
+        let csil_req = match encode_device_create_enrollment_token_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Device", "create-enrollment-token", &csil_req)?;
+        decode_create_device_enrollment_token_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// authorize (request/response).
+    pub fn authorize(
+        &self,
+        req: DeviceAuthorizeRequest,
+    ) -> Result<DeviceAuthorizeResponse, ClientError> {
+        let csil_req = match encode_device_authorize_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Device", "authorize", &csil_req)?;
+        decode_device_authorize_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// unenroll (request/response).
+    pub fn unenroll(
+        &self,
+        req: DeviceUnenrollRequest,
+    ) -> Result<DeviceUnenrollResponse, ClientError> {
+        let csil_req = match encode_device_unenroll_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Device", "unenroll", &csil_req)?;
+        decode_device_unenroll_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// get-enrollment-status (request/response).
+    pub fn get_enrollment_status(
+        &self,
+        req: GetDeviceEnrollmentStatusRequest,
+    ) -> Result<SignedDeviceEnrollmentStatus, ClientError> {
+        let csil_req = match encode_get_device_enrollment_status_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Device", "get-enrollment-status", &csil_req)?;
+        decode_signed_device_enrollment_status(&csil_resp)
             .map_err(|e| ClientError::Decode(e.to_string()))
     }
 }

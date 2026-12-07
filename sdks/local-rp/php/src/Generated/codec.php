@@ -1041,6 +1041,72 @@ class Codec
         catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
     }
 
+    public static function encodeApplicationClaimSetter($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaimSetter($value));
+    }
+
+    public static function decodeApplicationClaimSetter($bytes)
+    {
+        return self::fromCborApplicationClaimSetter(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaimSetter($value)
+    {
+        try { return ApplicationClaimSetter::toNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function fromCborApplicationClaimSetter($value)
+    {
+        try { return ApplicationClaimSetter::fromNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function encodeDeviceKeyProtection($value)
+    {
+        return CBOR::encode(self::toCborDeviceKeyProtection($value));
+    }
+
+    public static function decodeDeviceKeyProtection($bytes)
+    {
+        return self::fromCborDeviceKeyProtection(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceKeyProtection($value)
+    {
+        try { return DeviceKeyProtection::toNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function fromCborDeviceKeyProtection($value)
+    {
+        try { return DeviceKeyProtection::fromNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function encodeDeviceEnrollmentState($value)
+    {
+        return CBOR::encode(self::toCborDeviceEnrollmentState($value));
+    }
+
+    public static function decodeDeviceEnrollmentState($bytes)
+    {
+        return self::fromCborDeviceEnrollmentState(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceEnrollmentState($value)
+    {
+        try { return DeviceEnrollmentState::toNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function fromCborDeviceEnrollmentState($value)
+    {
+        try { return DeviceEnrollmentState::fromNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
     public static function encodeHelloRequest($value)
     {
         return CBOR::encode(self::toCborHelloRequest($value));
@@ -11691,6 +11757,1613 @@ class Codec
         $value = self::csilRecord($value, 'RevokeActAsGrantResponse', array('revoked_at'));
         return new RevokeActAsGrantResponse(array(
             'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+        ));
+    }
+
+    public static function encodeApplicationClaim($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaim($value));
+    }
+
+    public static function decodeApplicationClaim($bytes)
+    {
+        return self::fromCborApplicationClaim(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaim($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationClaim ? $value->claimId : (is_array($value) && array_key_exists('claim_id', $value) ? $value['claim_id'] : null);
+        $out['claim_id'] = $field;
+        $field = $value instanceof ApplicationClaim ? $value->application : (is_array($value) && array_key_exists('application', $value) ? $value['application'] : null);
+        $out['application'] = self::toCborApplicationRef($field);
+        $field = $value instanceof ApplicationClaim ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        $field = $value instanceof ApplicationClaim ? $value->claimValue : (is_array($value) && array_key_exists('claim_value', $value) ? $value['claim_value'] : null);
+        $out['claim_value'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationClaim ? $value->signatures : (is_array($value) && array_key_exists('signatures', $value) ? $value['signatures'] : null);
+        $out['signatures'] = array_map(function ($item) { return self::toCborClaimSignature($item); }, $field === null ? array() : $field);
+        $field = $value instanceof ApplicationClaim ? $value->attestedAt : (is_array($value) && array_key_exists('attested_at', $value) ? $value['attested_at'] : null);
+        $out['attested_at'] = self::timestampToCbor($field);
+        $field = $value instanceof ApplicationClaim ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationClaim($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationClaim', array('claim_id', 'application', 'claim_type', 'claim_value', 'signatures', 'attested_at', 'expires_at'));
+        return new ApplicationClaim(array(
+            'claim_id' => array_key_exists('claim_id', $value) ? $value['claim_id'] : null,
+            'application' => array_key_exists('application', $value) ? self::fromCborApplicationRef($value['application']) : null,
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+            'claim_value' => array_key_exists('claim_value', $value) ? $value['claim_value'] : null,
+            'signatures' => array_key_exists('signatures', $value) ? array_map(function ($item) { return self::fromCborClaimSignature($item); }, self::csilList($value['signatures'])) : null,
+            'attested_at' => array_key_exists('attested_at', $value) ? self::timestampFromCbor($value['attested_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeApplicationClaimRequest($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaimRequest($value));
+    }
+
+    public static function decodeApplicationClaimRequest($bytes)
+    {
+        return self::fromCborApplicationClaimRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaimRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationClaimRequest ? $value->required : (is_array($value) && array_key_exists('required', $value) ? $value['required'] : null);
+        $out['required'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof ApplicationClaimRequest ? $value->optional : (is_array($value) && array_key_exists('optional', $value) ? $value['optional'] : null);
+        $out['optional'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationClaimRequest($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationClaimRequest', array('required', 'optional'));
+        return new ApplicationClaimRequest(array(
+            'required' => array_key_exists('required', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['required'])) : null,
+            'optional' => array_key_exists('optional', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['optional'])) : null,
+        ));
+    }
+
+    public static function encodeApplicationClaimTypePolicy($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaimTypePolicy($value));
+    }
+
+    public static function decodeApplicationClaimTypePolicy($bytes)
+    {
+        return self::fromCborApplicationClaimTypePolicy(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaimTypePolicy($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->label : (is_array($value) && array_key_exists('label', $value) ? $value['label'] : null);
+        $out['label'] = $field;
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->description : (is_array($value) && array_key_exists('description', $value) ? $value['description'] : null);
+        $out['description'] = $field;
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->valueType : (is_array($value) && array_key_exists('value_type', $value) ? $value['value_type'] : null);
+        $out['value_type'] = self::toCborClaimValueType($field);
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->maxBytes : (is_array($value) && array_key_exists('max_bytes', $value) ? $value['max_bytes'] : null);
+        $out['max_bytes'] = $field;
+        $field = $value instanceof ApplicationClaimTypePolicy ? $value->setBy : (is_array($value) && array_key_exists('set_by', $value) ? $value['set_by'] : null);
+        $out['set_by'] = self::toCborApplicationClaimSetter($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationClaimTypePolicy($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationClaimTypePolicy', array('claim_type', 'label', 'description', 'value_type', 'max_bytes', 'set_by'));
+        return new ApplicationClaimTypePolicy(array(
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+            'label' => array_key_exists('label', $value) ? $value['label'] : null,
+            'description' => array_key_exists('description', $value) ? $value['description'] : null,
+            'value_type' => array_key_exists('value_type', $value) ? self::fromCborClaimValueType($value['value_type']) : null,
+            'max_bytes' => array_key_exists('max_bytes', $value) ? $value['max_bytes'] : null,
+            'set_by' => array_key_exists('set_by', $value) ? self::fromCborApplicationClaimSetter($value['set_by']) : null,
+        ));
+    }
+
+    public static function encodeListApplicationClaimTypesResponse($value)
+    {
+        return CBOR::encode(self::toCborListApplicationClaimTypesResponse($value));
+    }
+
+    public static function decodeListApplicationClaimTypesResponse($bytes)
+    {
+        return self::fromCborListApplicationClaimTypesResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborListApplicationClaimTypesResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ListApplicationClaimTypesResponse ? $value->claimTypes : (is_array($value) && array_key_exists('claim_types', $value) ? $value['claim_types'] : null);
+        $out['claim_types'] = array_map(function ($item) { return self::toCborApplicationClaimTypePolicy($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListApplicationClaimTypesResponse($value)
+    {
+        $value = self::csilRecord($value, 'ListApplicationClaimTypesResponse', array('claim_types'));
+        return new ListApplicationClaimTypesResponse(array(
+            'claim_types' => array_key_exists('claim_types', $value) ? array_map(function ($item) { return self::fromCborApplicationClaimTypePolicy($item); }, self::csilList($value['claim_types'])) : null,
+        ));
+    }
+
+    public static function encodeSetApplicationClaimTypeRequest($value)
+    {
+        return CBOR::encode(self::toCborSetApplicationClaimTypeRequest($value));
+    }
+
+    public static function decodeSetApplicationClaimTypeRequest($bytes)
+    {
+        return self::fromCborSetApplicationClaimTypeRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSetApplicationClaimTypeRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->label : (is_array($value) && array_key_exists('label', $value) ? $value['label'] : null);
+        $out['label'] = $field;
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->description : (is_array($value) && array_key_exists('description', $value) ? $value['description'] : null);
+        if ($field !== null) {
+            $out['description'] = $field;
+        }
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->valueType : (is_array($value) && array_key_exists('value_type', $value) ? $value['value_type'] : null);
+        $out['value_type'] = self::toCborClaimValueType($field);
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->maxBytes : (is_array($value) && array_key_exists('max_bytes', $value) ? $value['max_bytes'] : null);
+        $out['max_bytes'] = $field;
+        $field = $value instanceof SetApplicationClaimTypeRequest ? $value->setBy : (is_array($value) && array_key_exists('set_by', $value) ? $value['set_by'] : null);
+        $out['set_by'] = self::toCborApplicationClaimSetter($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSetApplicationClaimTypeRequest($value)
+    {
+        $value = self::csilRecord($value, 'SetApplicationClaimTypeRequest', array('claim_type', 'label', 'value_type', 'max_bytes', 'set_by'));
+        return new SetApplicationClaimTypeRequest(array(
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+            'label' => array_key_exists('label', $value) ? $value['label'] : null,
+            'description' => array_key_exists('description', $value) ? $value['description'] : null,
+            'value_type' => array_key_exists('value_type', $value) ? self::fromCborClaimValueType($value['value_type']) : null,
+            'max_bytes' => array_key_exists('max_bytes', $value) ? $value['max_bytes'] : null,
+            'set_by' => array_key_exists('set_by', $value) ? self::fromCborApplicationClaimSetter($value['set_by']) : null,
+        ));
+    }
+
+    public static function encodeSetApplicationClaimTypeResponse($value)
+    {
+        return CBOR::encode(self::toCborSetApplicationClaimTypeResponse($value));
+    }
+
+    public static function decodeSetApplicationClaimTypeResponse($bytes)
+    {
+        return self::fromCborSetApplicationClaimTypeResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborSetApplicationClaimTypeResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof SetApplicationClaimTypeResponse ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = self::toCborApplicationClaimTypePolicy($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSetApplicationClaimTypeResponse($value)
+    {
+        $value = self::csilRecord($value, 'SetApplicationClaimTypeResponse', array('claim_type'));
+        return new SetApplicationClaimTypeResponse(array(
+            'claim_type' => array_key_exists('claim_type', $value) ? self::fromCborApplicationClaimTypePolicy($value['claim_type']) : null,
+        ));
+    }
+
+    public static function encodeRemoveApplicationClaimTypeRequest($value)
+    {
+        return CBOR::encode(self::toCborRemoveApplicationClaimTypeRequest($value));
+    }
+
+    public static function decodeRemoveApplicationClaimTypeRequest($bytes)
+    {
+        return self::fromCborRemoveApplicationClaimTypeRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRemoveApplicationClaimTypeRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RemoveApplicationClaimTypeRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRemoveApplicationClaimTypeRequest($value)
+    {
+        $value = self::csilRecord($value, 'RemoveApplicationClaimTypeRequest', array('claim_type'));
+        return new RemoveApplicationClaimTypeRequest(array(
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+        ));
+    }
+
+    public static function encodeRemoveApplicationClaimTypeResponse($value)
+    {
+        return CBOR::encode(self::toCborRemoveApplicationClaimTypeResponse($value));
+    }
+
+    public static function decodeRemoveApplicationClaimTypeResponse($bytes)
+    {
+        return self::fromCborRemoveApplicationClaimTypeResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborRemoveApplicationClaimTypeResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof RemoveApplicationClaimTypeResponse ? $value->removed : (is_array($value) && array_key_exists('removed', $value) ? $value['removed'] : null);
+        $out['removed'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRemoveApplicationClaimTypeResponse($value)
+    {
+        $value = self::csilRecord($value, 'RemoveApplicationClaimTypeResponse', array('removed'));
+        return new RemoveApplicationClaimTypeResponse(array(
+            'removed' => array_key_exists('removed', $value) ? $value['removed'] : null,
+        ));
+    }
+
+    public static function encodeListApplicationClaimsRequest($value)
+    {
+        return CBOR::encode(self::toCborListApplicationClaimsRequest($value));
+    }
+
+    public static function decodeListApplicationClaimsRequest($bytes)
+    {
+        return self::fromCborListApplicationClaimsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborListApplicationClaimsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ListApplicationClaimsRequest ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof ListApplicationClaimsRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        if ($field !== null) {
+            $out['application_id'] = $field;
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListApplicationClaimsRequest($value)
+    {
+        $value = self::csilRecord($value, 'ListApplicationClaimsRequest', array('subject_user_id'));
+        return new ListApplicationClaimsRequest(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+        ));
+    }
+
+    public static function encodeListApplicationClaimsResponse($value)
+    {
+        return CBOR::encode(self::toCborListApplicationClaimsResponse($value));
+    }
+
+    public static function decodeListApplicationClaimsResponse($bytes)
+    {
+        return self::fromCborListApplicationClaimsResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborListApplicationClaimsResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ListApplicationClaimsResponse ? $value->claims : (is_array($value) && array_key_exists('claims', $value) ? $value['claims'] : null);
+        $out['claims'] = array_map(function ($item) { return self::toCborApplicationClaim($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListApplicationClaimsResponse($value)
+    {
+        $value = self::csilRecord($value, 'ListApplicationClaimsResponse', array('claims'));
+        return new ListApplicationClaimsResponse(array(
+            'claims' => array_key_exists('claims', $value) ? array_map(function ($item) { return self::fromCborApplicationClaim($item); }, self::csilList($value['claims'])) : null,
+        ));
+    }
+
+    public static function encodeSetApplicationClaimRequest($value)
+    {
+        return CBOR::encode(self::toCborSetApplicationClaimRequest($value));
+    }
+
+    public static function decodeSetApplicationClaimRequest($bytes)
+    {
+        return self::fromCborSetApplicationClaimRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSetApplicationClaimRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SetApplicationClaimRequest ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof SetApplicationClaimRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        $out['application_id'] = $field;
+        $field = $value instanceof SetApplicationClaimRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        $field = $value instanceof SetApplicationClaimRequest ? $value->claimValue : (is_array($value) && array_key_exists('claim_value', $value) ? $value['claim_value'] : null);
+        $out['claim_value'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSetApplicationClaimRequest($value)
+    {
+        $value = self::csilRecord($value, 'SetApplicationClaimRequest', array('subject_user_id', 'application_id', 'claim_type', 'claim_value'));
+        return new SetApplicationClaimRequest(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+            'claim_value' => array_key_exists('claim_value', $value) ? $value['claim_value'] : null,
+        ));
+    }
+
+    public static function encodeSetApplicationClaimResponse($value)
+    {
+        return CBOR::encode(self::toCborSetApplicationClaimResponse($value));
+    }
+
+    public static function decodeSetApplicationClaimResponse($bytes)
+    {
+        return self::fromCborSetApplicationClaimResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborSetApplicationClaimResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof SetApplicationClaimResponse ? $value->claim : (is_array($value) && array_key_exists('claim', $value) ? $value['claim'] : null);
+        $out['claim'] = self::toCborApplicationClaim($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSetApplicationClaimResponse($value)
+    {
+        $value = self::csilRecord($value, 'SetApplicationClaimResponse', array('claim'));
+        return new SetApplicationClaimResponse(array(
+            'claim' => array_key_exists('claim', $value) ? self::fromCborApplicationClaim($value['claim']) : null,
+        ));
+    }
+
+    public static function encodeRemoveApplicationClaimRequest($value)
+    {
+        return CBOR::encode(self::toCborRemoveApplicationClaimRequest($value));
+    }
+
+    public static function decodeRemoveApplicationClaimRequest($bytes)
+    {
+        return self::fromCborRemoveApplicationClaimRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRemoveApplicationClaimRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RemoveApplicationClaimRequest ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof RemoveApplicationClaimRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        $out['application_id'] = $field;
+        $field = $value instanceof RemoveApplicationClaimRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRemoveApplicationClaimRequest($value)
+    {
+        $value = self::csilRecord($value, 'RemoveApplicationClaimRequest', array('subject_user_id', 'application_id', 'claim_type'));
+        return new RemoveApplicationClaimRequest(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+        ));
+    }
+
+    public static function encodeRemoveApplicationClaimResponse($value)
+    {
+        return CBOR::encode(self::toCborRemoveApplicationClaimResponse($value));
+    }
+
+    public static function decodeRemoveApplicationClaimResponse($bytes)
+    {
+        return self::fromCborRemoveApplicationClaimResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborRemoveApplicationClaimResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof RemoveApplicationClaimResponse ? $value->removed : (is_array($value) && array_key_exists('removed', $value) ? $value['removed'] : null);
+        $out['removed'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRemoveApplicationClaimResponse($value)
+    {
+        $value = self::csilRecord($value, 'RemoveApplicationClaimResponse', array('removed'));
+        return new RemoveApplicationClaimResponse(array(
+            'removed' => array_key_exists('removed', $value) ? $value['removed'] : null,
+        ));
+    }
+
+    public static function encodeListMyApplicationClaimsRequest($value)
+    {
+        return CBOR::encode(self::toCborListMyApplicationClaimsRequest($value));
+    }
+
+    public static function decodeListMyApplicationClaimsRequest($bytes)
+    {
+        return self::fromCborListMyApplicationClaimsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborListMyApplicationClaimsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ListMyApplicationClaimsRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        if ($field !== null) {
+            $out['application_id'] = $field;
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListMyApplicationClaimsRequest($value)
+    {
+        $value = self::csilRecord($value, 'ListMyApplicationClaimsRequest', array());
+        return new ListMyApplicationClaimsRequest(array(
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+        ));
+    }
+
+    public static function encodeSetMyApplicationClaimRequest($value)
+    {
+        return CBOR::encode(self::toCborSetMyApplicationClaimRequest($value));
+    }
+
+    public static function decodeSetMyApplicationClaimRequest($bytes)
+    {
+        return self::fromCborSetMyApplicationClaimRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSetMyApplicationClaimRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SetMyApplicationClaimRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        $out['application_id'] = $field;
+        $field = $value instanceof SetMyApplicationClaimRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        $field = $value instanceof SetMyApplicationClaimRequest ? $value->claimValue : (is_array($value) && array_key_exists('claim_value', $value) ? $value['claim_value'] : null);
+        $out['claim_value'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSetMyApplicationClaimRequest($value)
+    {
+        $value = self::csilRecord($value, 'SetMyApplicationClaimRequest', array('application_id', 'claim_type', 'claim_value'));
+        return new SetMyApplicationClaimRequest(array(
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+            'claim_value' => array_key_exists('claim_value', $value) ? $value['claim_value'] : null,
+        ));
+    }
+
+    public static function encodeRemoveMyApplicationClaimRequest($value)
+    {
+        return CBOR::encode(self::toCborRemoveMyApplicationClaimRequest($value));
+    }
+
+    public static function decodeRemoveMyApplicationClaimRequest($bytes)
+    {
+        return self::fromCborRemoveMyApplicationClaimRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRemoveMyApplicationClaimRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RemoveMyApplicationClaimRequest ? $value->applicationId : (is_array($value) && array_key_exists('application_id', $value) ? $value['application_id'] : null);
+        $out['application_id'] = $field;
+        $field = $value instanceof RemoveMyApplicationClaimRequest ? $value->claimType : (is_array($value) && array_key_exists('claim_type', $value) ? $value['claim_type'] : null);
+        $out['claim_type'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRemoveMyApplicationClaimRequest($value)
+    {
+        $value = self::csilRecord($value, 'RemoveMyApplicationClaimRequest', array('application_id', 'claim_type'));
+        return new RemoveMyApplicationClaimRequest(array(
+            'application_id' => array_key_exists('application_id', $value) ? $value['application_id'] : null,
+            'claim_type' => array_key_exists('claim_type', $value) ? $value['claim_type'] : null,
+        ));
+    }
+
+    public static function encodeApplicationClaimsRequest($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaimsRequest($value));
+    }
+
+    public static function decodeApplicationClaimsRequest($bytes)
+    {
+        return self::fromCborApplicationClaimsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaimsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationClaimsRequest ? $value->application : (is_array($value) && array_key_exists('application', $value) ? $value['application'] : null);
+        $out['application'] = self::toCborApplicationRef($field);
+        $field = $value instanceof ApplicationClaimsRequest ? $value->instanceId : (is_array($value) && array_key_exists('instance_id', $value) ? $value['instance_id'] : null);
+        $out['instance_id'] = $field;
+        $field = $value instanceof ApplicationClaimsRequest ? $value->requestedAt : (is_array($value) && array_key_exists('requested_at', $value) ? $value['requested_at'] : null);
+        $out['requested_at'] = self::timestampToCbor($field);
+        $field = $value instanceof ApplicationClaimsRequest ? $value->nonce : (is_array($value) && array_key_exists('nonce', $value) ? $value['nonce'] : null);
+        $out['nonce'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationClaimsRequest($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationClaimsRequest', array('application', 'instance_id', 'requested_at', 'nonce'));
+        return new ApplicationClaimsRequest(array(
+            'application' => array_key_exists('application', $value) ? self::fromCborApplicationRef($value['application']) : null,
+            'instance_id' => array_key_exists('instance_id', $value) ? $value['instance_id'] : null,
+            'requested_at' => array_key_exists('requested_at', $value) ? self::timestampFromCbor($value['requested_at']) : null,
+            'nonce' => array_key_exists('nonce', $value) ? $value['nonce'] : null,
+        ));
+    }
+
+    public static function encodeSignedApplicationClaimsRequest($value)
+    {
+        return CBOR::encode(self::toCborSignedApplicationClaimsRequest($value));
+    }
+
+    public static function decodeSignedApplicationClaimsRequest($bytes)
+    {
+        return self::fromCborSignedApplicationClaimsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedApplicationClaimsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedApplicationClaimsRequest ? $value->request : (is_array($value) && array_key_exists('request', $value) ? $value['request'] : null);
+        $out['request'] = CBOR::bytes($field);
+        $field = $value instanceof SignedApplicationClaimsRequest ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = self::toCborApplicationKeySignature($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedApplicationClaimsRequest($value)
+    {
+        $value = self::csilRecord($value, 'SignedApplicationClaimsRequest', array('request', 'signature'));
+        return new SignedApplicationClaimsRequest(array(
+            'request' => array_key_exists('request', $value) ? $value['request'] : null,
+            'signature' => array_key_exists('signature', $value) ? self::fromCborApplicationKeySignature($value['signature']) : null,
+        ));
+    }
+
+    public static function encodeApplicationClaimsResponse($value)
+    {
+        return CBOR::encode(self::toCborApplicationClaimsResponse($value));
+    }
+
+    public static function decodeApplicationClaimsResponse($bytes)
+    {
+        return self::fromCborApplicationClaimsResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationClaimsResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationClaimsResponse ? $value->claims : (is_array($value) && array_key_exists('claims', $value) ? $value['claims'] : null);
+        $out['claims'] = array_map(function ($item) { return self::toCborApplicationClaim($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationClaimsResponse($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationClaimsResponse', array('claims'));
+        return new ApplicationClaimsResponse(array(
+            'claims' => array_key_exists('claims', $value) ? array_map(function ($item) { return self::fromCborApplicationClaim($item); }, self::csilList($value['claims'])) : null,
+        ));
+    }
+
+    public static function encodeRpVerifyApplicationClaimsRequest($value)
+    {
+        return CBOR::encode(self::toCborRpVerifyApplicationClaimsRequest($value));
+    }
+
+    public static function decodeRpVerifyApplicationClaimsRequest($bytes)
+    {
+        return self::fromCborRpVerifyApplicationClaimsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRpVerifyApplicationClaimsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RpVerifyApplicationClaimsRequest ? $value->application : (is_array($value) && array_key_exists('application', $value) ? $value['application'] : null);
+        $out['application'] = self::toCborApplicationRef($field);
+        $field = $value instanceof RpVerifyApplicationClaimsRequest ? $value->claims : (is_array($value) && array_key_exists('claims', $value) ? $value['claims'] : null);
+        $out['claims'] = array_map(function ($item) { return self::toCborApplicationClaim($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRpVerifyApplicationClaimsRequest($value)
+    {
+        $value = self::csilRecord($value, 'RpVerifyApplicationClaimsRequest', array('application', 'claims'));
+        return new RpVerifyApplicationClaimsRequest(array(
+            'application' => array_key_exists('application', $value) ? self::fromCborApplicationRef($value['application']) : null,
+            'claims' => array_key_exists('claims', $value) ? array_map(function ($item) { return self::fromCborApplicationClaim($item); }, self::csilList($value['claims'])) : null,
+        ));
+    }
+
+    public static function encodeApplicationSessionChallenge($value)
+    {
+        return CBOR::encode(self::toCborApplicationSessionChallenge($value));
+    }
+
+    public static function decodeApplicationSessionChallenge($bytes)
+    {
+        return self::fromCborApplicationSessionChallenge(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationSessionChallenge($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationSessionChallenge ? $value->audience : (is_array($value) && array_key_exists('audience', $value) ? $value['audience'] : null);
+        $out['audience'] = self::toCborApplicationRef($field);
+        $field = $value instanceof ApplicationSessionChallenge ? $value->challenge : (is_array($value) && array_key_exists('challenge', $value) ? $value['challenge'] : null);
+        $out['challenge'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationSessionChallenge ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        $field = $value instanceof ApplicationSessionChallenge ? $value->requestedClaims : (is_array($value) && array_key_exists('requested_claims', $value) ? $value['requested_claims'] : null);
+        if ($field !== null) {
+            $out['requested_claims'] = self::toCborApplicationClaimRequest($field);
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationSessionChallenge($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationSessionChallenge', array('audience', 'challenge', 'expires_at'));
+        return new ApplicationSessionChallenge(array(
+            'audience' => array_key_exists('audience', $value) ? self::fromCborApplicationRef($value['audience']) : null,
+            'challenge' => array_key_exists('challenge', $value) ? $value['challenge'] : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+            'requested_claims' => array_key_exists('requested_claims', $value) ? self::fromCborApplicationClaimRequest($value['requested_claims']) : null,
+        ));
+    }
+
+    public static function encodeApplicationSessionOpen($value)
+    {
+        return CBOR::encode(self::toCborApplicationSessionOpen($value));
+    }
+
+    public static function decodeApplicationSessionOpen($bytes)
+    {
+        return self::fromCborApplicationSessionOpen(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationSessionOpen($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationSessionOpen ? $value->caller : (is_array($value) && array_key_exists('caller', $value) ? $value['caller'] : null);
+        $out['caller'] = self::toCborApplicationRef($field);
+        $field = $value instanceof ApplicationSessionOpen ? $value->instanceId : (is_array($value) && array_key_exists('instance_id', $value) ? $value['instance_id'] : null);
+        $out['instance_id'] = $field;
+        $field = $value instanceof ApplicationSessionOpen ? $value->audience : (is_array($value) && array_key_exists('audience', $value) ? $value['audience'] : null);
+        $out['audience'] = self::toCborApplicationRef($field);
+        $field = $value instanceof ApplicationSessionOpen ? $value->challenge : (is_array($value) && array_key_exists('challenge', $value) ? $value['challenge'] : null);
+        $out['challenge'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationSessionOpen ? $value->sessionId : (is_array($value) && array_key_exists('session_id', $value) ? $value['session_id'] : null);
+        $out['session_id'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationSessionOpen ? $value->openedAt : (is_array($value) && array_key_exists('opened_at', $value) ? $value['opened_at'] : null);
+        $out['opened_at'] = self::timestampToCbor($field);
+        $field = $value instanceof ApplicationSessionOpen ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationSessionOpen($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationSessionOpen', array('caller', 'instance_id', 'audience', 'challenge', 'session_id', 'opened_at', 'expires_at'));
+        return new ApplicationSessionOpen(array(
+            'caller' => array_key_exists('caller', $value) ? self::fromCborApplicationRef($value['caller']) : null,
+            'instance_id' => array_key_exists('instance_id', $value) ? $value['instance_id'] : null,
+            'audience' => array_key_exists('audience', $value) ? self::fromCborApplicationRef($value['audience']) : null,
+            'challenge' => array_key_exists('challenge', $value) ? $value['challenge'] : null,
+            'session_id' => array_key_exists('session_id', $value) ? $value['session_id'] : null,
+            'opened_at' => array_key_exists('opened_at', $value) ? self::timestampFromCbor($value['opened_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedApplicationSessionOpen($value)
+    {
+        return CBOR::encode(self::toCborSignedApplicationSessionOpen($value));
+    }
+
+    public static function decodeSignedApplicationSessionOpen($bytes)
+    {
+        return self::fromCborSignedApplicationSessionOpen(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedApplicationSessionOpen($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedApplicationSessionOpen ? $value->open : (is_array($value) && array_key_exists('open', $value) ? $value['open'] : null);
+        $out['open'] = CBOR::bytes($field);
+        $field = $value instanceof SignedApplicationSessionOpen ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = self::toCborApplicationKeySignature($field);
+        $field = $value instanceof SignedApplicationSessionOpen ? $value->claims : (is_array($value) && array_key_exists('claims', $value) ? $value['claims'] : null);
+        $out['claims'] = array_map(function ($item) { return self::toCborApplicationClaim($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedApplicationSessionOpen($value)
+    {
+        $value = self::csilRecord($value, 'SignedApplicationSessionOpen', array('open', 'signature', 'claims'));
+        return new SignedApplicationSessionOpen(array(
+            'open' => array_key_exists('open', $value) ? $value['open'] : null,
+            'signature' => array_key_exists('signature', $value) ? self::fromCborApplicationKeySignature($value['signature']) : null,
+            'claims' => array_key_exists('claims', $value) ? array_map(function ($item) { return self::fromCborApplicationClaim($item); }, self::csilList($value['claims'])) : null,
+        ));
+    }
+
+    public static function encodeApplicationSessionAccepted($value)
+    {
+        return CBOR::encode(self::toCborApplicationSessionAccepted($value));
+    }
+
+    public static function decodeApplicationSessionAccepted($bytes)
+    {
+        return self::fromCborApplicationSessionAccepted(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationSessionAccepted($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationSessionAccepted ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationSessionAccepted($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationSessionAccepted', array('expires_at'));
+        return new ApplicationSessionAccepted(array(
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeApplicationCall($value)
+    {
+        return CBOR::encode(self::toCborApplicationCall($value));
+    }
+
+    public static function decodeApplicationCall($bytes)
+    {
+        return self::fromCborApplicationCall(self::csilDecode($bytes));
+    }
+
+    public static function toCborApplicationCall($value)
+    {
+        $out = array();
+        $field = $value instanceof ApplicationCall ? $value->sessionId : (is_array($value) && array_key_exists('session_id', $value) ? $value['session_id'] : null);
+        $out['session_id'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationCall ? $value->counter : (is_array($value) && array_key_exists('counter', $value) ? $value['counter'] : null);
+        $out['counter'] = $field;
+        $field = $value instanceof ApplicationCall ? $value->requestDigest : (is_array($value) && array_key_exists('request_digest', $value) ? $value['request_digest'] : null);
+        $out['request_digest'] = CBOR::bytes($field);
+        $field = $value instanceof ApplicationCall ? $value->calledAt : (is_array($value) && array_key_exists('called_at', $value) ? $value['called_at'] : null);
+        $out['called_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborApplicationCall($value)
+    {
+        $value = self::csilRecord($value, 'ApplicationCall', array('session_id', 'counter', 'request_digest', 'called_at'));
+        return new ApplicationCall(array(
+            'session_id' => array_key_exists('session_id', $value) ? $value['session_id'] : null,
+            'counter' => array_key_exists('counter', $value) ? $value['counter'] : null,
+            'request_digest' => array_key_exists('request_digest', $value) ? $value['request_digest'] : null,
+            'called_at' => array_key_exists('called_at', $value) ? self::timestampFromCbor($value['called_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedApplicationCall($value)
+    {
+        return CBOR::encode(self::toCborSignedApplicationCall($value));
+    }
+
+    public static function decodeSignedApplicationCall($bytes)
+    {
+        return self::fromCborSignedApplicationCall(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedApplicationCall($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedApplicationCall ? $value->call : (is_array($value) && array_key_exists('call', $value) ? $value['call'] : null);
+        $out['call'] = CBOR::bytes($field);
+        $field = $value instanceof SignedApplicationCall ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = self::toCborApplicationKeySignature($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedApplicationCall($value)
+    {
+        $value = self::csilRecord($value, 'SignedApplicationCall', array('call', 'signature'));
+        return new SignedApplicationCall(array(
+            'call' => array_key_exists('call', $value) ? $value['call'] : null,
+            'signature' => array_key_exists('signature', $value) ? self::fromCborApplicationKeySignature($value['signature']) : null,
+        ));
+    }
+
+    public static function encodeCreateDeviceEnrollmentTokenRequest($value)
+    {
+        return CBOR::encode(self::toCborCreateDeviceEnrollmentTokenRequest($value));
+    }
+
+    public static function decodeCreateDeviceEnrollmentTokenRequest($bytes)
+    {
+        return self::fromCborCreateDeviceEnrollmentTokenRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborCreateDeviceEnrollmentTokenRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof CreateDeviceEnrollmentTokenRequest ? $value->label : (is_array($value) && array_key_exists('label', $value) ? $value['label'] : null);
+        if ($field !== null) {
+            $out['label'] = $field;
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborCreateDeviceEnrollmentTokenRequest($value)
+    {
+        $value = self::csilRecord($value, 'CreateDeviceEnrollmentTokenRequest', array());
+        return new CreateDeviceEnrollmentTokenRequest(array(
+            'label' => array_key_exists('label', $value) ? $value['label'] : null,
+        ));
+    }
+
+    public static function encodeCreateDeviceEnrollmentTokenResponse($value)
+    {
+        return CBOR::encode(self::toCborCreateDeviceEnrollmentTokenResponse($value));
+    }
+
+    public static function decodeCreateDeviceEnrollmentTokenResponse($bytes)
+    {
+        return self::fromCborCreateDeviceEnrollmentTokenResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborCreateDeviceEnrollmentTokenResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof CreateDeviceEnrollmentTokenResponse ? $value->token : (is_array($value) && array_key_exists('token', $value) ? $value['token'] : null);
+        $out['token'] = $field;
+        $field = $value instanceof CreateDeviceEnrollmentTokenResponse ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborCreateDeviceEnrollmentTokenResponse($value)
+    {
+        $value = self::csilRecord($value, 'CreateDeviceEnrollmentTokenResponse', array('token', 'expires_at'));
+        return new CreateDeviceEnrollmentTokenResponse(array(
+            'token' => array_key_exists('token', $value) ? $value['token'] : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeDeviceEnrollmentRequest($value)
+    {
+        return CBOR::encode(self::toCborDeviceEnrollmentRequest($value));
+    }
+
+    public static function decodeDeviceEnrollmentRequest($bytes)
+    {
+        return self::fromCborDeviceEnrollmentRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceEnrollmentRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->subjectDomain : (is_array($value) && array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null);
+        $out['subject_domain'] = $field;
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->algorithm : (is_array($value) && array_key_exists('algorithm', $value) ? $value['algorithm'] : null);
+        $out['algorithm'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->publicKey : (is_array($value) && array_key_exists('public_key', $value) ? $value['public_key'] : null);
+        $out['public_key'] = CBOR::bytes($field);
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->protection : (is_array($value) && array_key_exists('protection', $value) ? $value['protection'] : null);
+        $out['protection'] = self::toCborDeviceKeyProtection($field);
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->tokenDigest : (is_array($value) && array_key_exists('token_digest', $value) ? $value['token_digest'] : null);
+        $out['token_digest'] = CBOR::bytes($field);
+        $field = $value instanceof DeviceEnrollmentRequest ? $value->requestedAt : (is_array($value) && array_key_exists('requested_at', $value) ? $value['requested_at'] : null);
+        $out['requested_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceEnrollmentRequest($value)
+    {
+        $value = self::csilRecord($value, 'DeviceEnrollmentRequest', array('subject_domain', 'algorithm', 'public_key', 'protection', 'token_digest', 'requested_at'));
+        return new DeviceEnrollmentRequest(array(
+            'subject_domain' => array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null,
+            'algorithm' => array_key_exists('algorithm', $value) ? self::fromCborKeyAlgorithm($value['algorithm']) : null,
+            'public_key' => array_key_exists('public_key', $value) ? $value['public_key'] : null,
+            'protection' => array_key_exists('protection', $value) ? self::fromCborDeviceKeyProtection($value['protection']) : null,
+            'token_digest' => array_key_exists('token_digest', $value) ? $value['token_digest'] : null,
+            'requested_at' => array_key_exists('requested_at', $value) ? self::timestampFromCbor($value['requested_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedDeviceEnrollmentRequest($value)
+    {
+        return CBOR::encode(self::toCborSignedDeviceEnrollmentRequest($value));
+    }
+
+    public static function decodeSignedDeviceEnrollmentRequest($bytes)
+    {
+        return self::fromCborSignedDeviceEnrollmentRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedDeviceEnrollmentRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedDeviceEnrollmentRequest ? $value->request : (is_array($value) && array_key_exists('request', $value) ? $value['request'] : null);
+        $out['request'] = CBOR::bytes($field);
+        $field = $value instanceof SignedDeviceEnrollmentRequest ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedDeviceEnrollmentRequest($value)
+    {
+        $value = self::csilRecord($value, 'SignedDeviceEnrollmentRequest', array('request', 'signature'));
+        return new SignedDeviceEnrollmentRequest(array(
+            'request' => array_key_exists('request', $value) ? $value['request'] : null,
+            'signature' => array_key_exists('signature', $value) ? $value['signature'] : null,
+        ));
+    }
+
+    public static function encodeEnrollDeviceRequest($value)
+    {
+        return CBOR::encode(self::toCborEnrollDeviceRequest($value));
+    }
+
+    public static function decodeEnrollDeviceRequest($bytes)
+    {
+        return self::fromCborEnrollDeviceRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborEnrollDeviceRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof EnrollDeviceRequest ? $value->signedRequest : (is_array($value) && array_key_exists('signed_request', $value) ? $value['signed_request'] : null);
+        $out['signed_request'] = self::toCborSignedDeviceEnrollmentRequest($field);
+        $field = $value instanceof EnrollDeviceRequest ? $value->token : (is_array($value) && array_key_exists('token', $value) ? $value['token'] : null);
+        $out['token'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborEnrollDeviceRequest($value)
+    {
+        $value = self::csilRecord($value, 'EnrollDeviceRequest', array('signed_request', 'token'));
+        return new EnrollDeviceRequest(array(
+            'signed_request' => array_key_exists('signed_request', $value) ? self::fromCborSignedDeviceEnrollmentRequest($value['signed_request']) : null,
+            'token' => array_key_exists('token', $value) ? $value['token'] : null,
+        ));
+    }
+
+    public static function encodeDeviceEnrollment($value)
+    {
+        return CBOR::encode(self::toCborDeviceEnrollment($value));
+    }
+
+    public static function decodeDeviceEnrollment($bytes)
+    {
+        return self::fromCborDeviceEnrollment(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceEnrollment($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceEnrollment ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof DeviceEnrollment ? $value->subjectDomain : (is_array($value) && array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null);
+        $out['subject_domain'] = $field;
+        $field = $value instanceof DeviceEnrollment ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        $field = $value instanceof DeviceEnrollment ? $value->algorithm : (is_array($value) && array_key_exists('algorithm', $value) ? $value['algorithm'] : null);
+        $out['algorithm'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof DeviceEnrollment ? $value->publicKey : (is_array($value) && array_key_exists('public_key', $value) ? $value['public_key'] : null);
+        $out['public_key'] = CBOR::bytes($field);
+        $field = $value instanceof DeviceEnrollment ? $value->protection : (is_array($value) && array_key_exists('protection', $value) ? $value['protection'] : null);
+        $out['protection'] = self::toCborDeviceKeyProtection($field);
+        $field = $value instanceof DeviceEnrollment ? $value->evidenceVerified : (is_array($value) && array_key_exists('evidence_verified', $value) ? $value['evidence_verified'] : null);
+        $out['evidence_verified'] = $field;
+        $field = $value instanceof DeviceEnrollment ? $value->enrolledAt : (is_array($value) && array_key_exists('enrolled_at', $value) ? $value['enrolled_at'] : null);
+        $out['enrolled_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceEnrollment($value)
+    {
+        $value = self::csilRecord($value, 'DeviceEnrollment', array('subject_user_id', 'subject_domain', 'device_key_id', 'algorithm', 'public_key', 'protection', 'evidence_verified', 'enrolled_at'));
+        return new DeviceEnrollment(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'subject_domain' => array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null,
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'algorithm' => array_key_exists('algorithm', $value) ? self::fromCborKeyAlgorithm($value['algorithm']) : null,
+            'public_key' => array_key_exists('public_key', $value) ? $value['public_key'] : null,
+            'protection' => array_key_exists('protection', $value) ? self::fromCborDeviceKeyProtection($value['protection']) : null,
+            'evidence_verified' => array_key_exists('evidence_verified', $value) ? $value['evidence_verified'] : null,
+            'enrolled_at' => array_key_exists('enrolled_at', $value) ? self::timestampFromCbor($value['enrolled_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedDeviceEnrollment($value)
+    {
+        return CBOR::encode(self::toCborSignedDeviceEnrollment($value));
+    }
+
+    public static function decodeSignedDeviceEnrollment($bytes)
+    {
+        return self::fromCborSignedDeviceEnrollment(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedDeviceEnrollment($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedDeviceEnrollment ? $value->enrollment : (is_array($value) && array_key_exists('enrollment', $value) ? $value['enrollment'] : null);
+        $out['enrollment'] = CBOR::bytes($field);
+        $field = $value instanceof SignedDeviceEnrollment ? $value->signatures : (is_array($value) && array_key_exists('signatures', $value) ? $value['signatures'] : null);
+        $out['signatures'] = array_map(function ($item) { return self::toCborClaimSignature($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedDeviceEnrollment($value)
+    {
+        $value = self::csilRecord($value, 'SignedDeviceEnrollment', array('enrollment', 'signatures'));
+        return new SignedDeviceEnrollment(array(
+            'enrollment' => array_key_exists('enrollment', $value) ? $value['enrollment'] : null,
+            'signatures' => array_key_exists('signatures', $value) ? array_map(function ($item) { return self::fromCborClaimSignature($item); }, self::csilList($value['signatures'])) : null,
+        ));
+    }
+
+    public static function encodeEnrollDeviceResponse($value)
+    {
+        return CBOR::encode(self::toCborEnrollDeviceResponse($value));
+    }
+
+    public static function decodeEnrollDeviceResponse($bytes)
+    {
+        return self::fromCborEnrollDeviceResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborEnrollDeviceResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof EnrollDeviceResponse ? $value->enrollment : (is_array($value) && array_key_exists('enrollment', $value) ? $value['enrollment'] : null);
+        $out['enrollment'] = self::toCborSignedDeviceEnrollment($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborEnrollDeviceResponse($value)
+    {
+        $value = self::csilRecord($value, 'EnrollDeviceResponse', array('enrollment'));
+        return new EnrollDeviceResponse(array(
+            'enrollment' => array_key_exists('enrollment', $value) ? self::fromCborSignedDeviceEnrollment($value['enrollment']) : null,
+        ));
+    }
+
+    public static function encodeDeviceProof($value)
+    {
+        return CBOR::encode(self::toCborDeviceProof($value));
+    }
+
+    public static function decodeDeviceProof($bytes)
+    {
+        return self::fromCborDeviceProof(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceProof($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceProof ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof DeviceProof ? $value->subjectDomain : (is_array($value) && array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null);
+        $out['subject_domain'] = $field;
+        $field = $value instanceof DeviceProof ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        $field = $value instanceof DeviceProof ? $value->audience : (is_array($value) && array_key_exists('audience', $value) ? $value['audience'] : null);
+        $out['audience'] = $field;
+        $field = $value instanceof DeviceProof ? $value->challenge : (is_array($value) && array_key_exists('challenge', $value) ? $value['challenge'] : null);
+        $out['challenge'] = CBOR::bytes($field);
+        $field = $value instanceof DeviceProof ? $value->issuedAt : (is_array($value) && array_key_exists('issued_at', $value) ? $value['issued_at'] : null);
+        $out['issued_at'] = self::timestampToCbor($field);
+        $field = $value instanceof DeviceProof ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceProof($value)
+    {
+        $value = self::csilRecord($value, 'DeviceProof', array('subject_user_id', 'subject_domain', 'device_key_id', 'audience', 'challenge', 'issued_at', 'expires_at'));
+        return new DeviceProof(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'subject_domain' => array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null,
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'audience' => array_key_exists('audience', $value) ? $value['audience'] : null,
+            'challenge' => array_key_exists('challenge', $value) ? $value['challenge'] : null,
+            'issued_at' => array_key_exists('issued_at', $value) ? self::timestampFromCbor($value['issued_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedDeviceProof($value)
+    {
+        return CBOR::encode(self::toCborSignedDeviceProof($value));
+    }
+
+    public static function decodeSignedDeviceProof($bytes)
+    {
+        return self::fromCborSignedDeviceProof(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedDeviceProof($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedDeviceProof ? $value->proof : (is_array($value) && array_key_exists('proof', $value) ? $value['proof'] : null);
+        $out['proof'] = CBOR::bytes($field);
+        $field = $value instanceof SignedDeviceProof ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = CBOR::bytes($field);
+        $field = $value instanceof SignedDeviceProof ? $value->enrollment : (is_array($value) && array_key_exists('enrollment', $value) ? $value['enrollment'] : null);
+        $out['enrollment'] = self::toCborSignedDeviceEnrollment($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedDeviceProof($value)
+    {
+        $value = self::csilRecord($value, 'SignedDeviceProof', array('proof', 'signature', 'enrollment'));
+        return new SignedDeviceProof(array(
+            'proof' => array_key_exists('proof', $value) ? $value['proof'] : null,
+            'signature' => array_key_exists('signature', $value) ? $value['signature'] : null,
+            'enrollment' => array_key_exists('enrollment', $value) ? self::fromCborSignedDeviceEnrollment($value['enrollment']) : null,
+        ));
+    }
+
+    public static function encodeDeviceCreateEnrollmentTokenRequest($value)
+    {
+        return CBOR::encode(self::toCborDeviceCreateEnrollmentTokenRequest($value));
+    }
+
+    public static function decodeDeviceCreateEnrollmentTokenRequest($bytes)
+    {
+        return self::fromCborDeviceCreateEnrollmentTokenRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceCreateEnrollmentTokenRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceCreateEnrollmentTokenRequest ? $value->proof : (is_array($value) && array_key_exists('proof', $value) ? $value['proof'] : null);
+        $out['proof'] = self::toCborSignedDeviceProof($field);
+        $field = $value instanceof DeviceCreateEnrollmentTokenRequest ? $value->label : (is_array($value) && array_key_exists('label', $value) ? $value['label'] : null);
+        if ($field !== null) {
+            $out['label'] = $field;
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceCreateEnrollmentTokenRequest($value)
+    {
+        $value = self::csilRecord($value, 'DeviceCreateEnrollmentTokenRequest', array('proof'));
+        return new DeviceCreateEnrollmentTokenRequest(array(
+            'proof' => array_key_exists('proof', $value) ? self::fromCborSignedDeviceProof($value['proof']) : null,
+            'label' => array_key_exists('label', $value) ? $value['label'] : null,
+        ));
+    }
+
+    public static function encodeDeviceAuthorizeRequest($value)
+    {
+        return CBOR::encode(self::toCborDeviceAuthorizeRequest($value));
+    }
+
+    public static function decodeDeviceAuthorizeRequest($bytes)
+    {
+        return self::fromCborDeviceAuthorizeRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceAuthorizeRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceAuthorizeRequest ? $value->signedRequest : (is_array($value) && array_key_exists('signed_request', $value) ? $value['signed_request'] : null);
+        $out['signed_request'] = $field;
+        $field = $value instanceof DeviceAuthorizeRequest ? $value->proof : (is_array($value) && array_key_exists('proof', $value) ? $value['proof'] : null);
+        $out['proof'] = self::toCborSignedDeviceProof($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceAuthorizeRequest($value)
+    {
+        $value = self::csilRecord($value, 'DeviceAuthorizeRequest', array('signed_request', 'proof'));
+        return new DeviceAuthorizeRequest(array(
+            'signed_request' => array_key_exists('signed_request', $value) ? $value['signed_request'] : null,
+            'proof' => array_key_exists('proof', $value) ? self::fromCborSignedDeviceProof($value['proof']) : null,
+        ));
+    }
+
+    public static function encodeDeviceAuthorizeResponse($value)
+    {
+        return CBOR::encode(self::toCborDeviceAuthorizeResponse($value));
+    }
+
+    public static function decodeDeviceAuthorizeResponse($bytes)
+    {
+        return self::fromCborDeviceAuthorizeResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceAuthorizeResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceAuthorizeResponse ? $value->redirectUrl : (is_array($value) && array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null);
+        $out['redirect_url'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceAuthorizeResponse($value)
+    {
+        $value = self::csilRecord($value, 'DeviceAuthorizeResponse', array('redirect_url'));
+        return new DeviceAuthorizeResponse(array(
+            'redirect_url' => array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null,
+        ));
+    }
+
+    public static function encodeDeviceUnenrollRequest($value)
+    {
+        return CBOR::encode(self::toCborDeviceUnenrollRequest($value));
+    }
+
+    public static function decodeDeviceUnenrollRequest($bytes)
+    {
+        return self::fromCborDeviceUnenrollRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceUnenrollRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceUnenrollRequest ? $value->proof : (is_array($value) && array_key_exists('proof', $value) ? $value['proof'] : null);
+        $out['proof'] = self::toCborSignedDeviceProof($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceUnenrollRequest($value)
+    {
+        $value = self::csilRecord($value, 'DeviceUnenrollRequest', array('proof'));
+        return new DeviceUnenrollRequest(array(
+            'proof' => array_key_exists('proof', $value) ? self::fromCborSignedDeviceProof($value['proof']) : null,
+        ));
+    }
+
+    public static function encodeDeviceUnenrollResponse($value)
+    {
+        return CBOR::encode(self::toCborDeviceUnenrollResponse($value));
+    }
+
+    public static function decodeDeviceUnenrollResponse($bytes)
+    {
+        return self::fromCborDeviceUnenrollResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceUnenrollResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceUnenrollResponse ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
+        $out['revoked_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceUnenrollResponse($value)
+    {
+        $value = self::csilRecord($value, 'DeviceUnenrollResponse', array('revoked_at'));
+        return new DeviceUnenrollResponse(array(
+            'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+        ));
+    }
+
+    public static function encodeGetDeviceEnrollmentStatusRequest($value)
+    {
+        return CBOR::encode(self::toCborGetDeviceEnrollmentStatusRequest($value));
+    }
+
+    public static function decodeGetDeviceEnrollmentStatusRequest($bytes)
+    {
+        return self::fromCborGetDeviceEnrollmentStatusRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborGetDeviceEnrollmentStatusRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof GetDeviceEnrollmentStatusRequest ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof GetDeviceEnrollmentStatusRequest ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborGetDeviceEnrollmentStatusRequest($value)
+    {
+        $value = self::csilRecord($value, 'GetDeviceEnrollmentStatusRequest', array('subject_user_id', 'device_key_id'));
+        return new GetDeviceEnrollmentStatusRequest(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+        ));
+    }
+
+    public static function encodeDeviceEnrollmentStatus($value)
+    {
+        return CBOR::encode(self::toCborDeviceEnrollmentStatus($value));
+    }
+
+    public static function decodeDeviceEnrollmentStatus($bytes)
+    {
+        return self::fromCborDeviceEnrollmentStatus(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceEnrollmentStatus($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->subjectUserId : (is_array($value) && array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null);
+        $out['subject_user_id'] = $field;
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->subjectDomain : (is_array($value) && array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null);
+        $out['subject_domain'] = $field;
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->state : (is_array($value) && array_key_exists('state', $value) ? $value['state'] : null);
+        $out['state'] = self::toCborDeviceEnrollmentState($field);
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
+        if ($field !== null) {
+            $out['revoked_at'] = self::timestampToCbor($field);
+        }
+        $field = $value instanceof DeviceEnrollmentStatus ? $value->checkedAt : (is_array($value) && array_key_exists('checked_at', $value) ? $value['checked_at'] : null);
+        $out['checked_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceEnrollmentStatus($value)
+    {
+        $value = self::csilRecord($value, 'DeviceEnrollmentStatus', array('subject_user_id', 'subject_domain', 'device_key_id', 'state', 'checked_at'));
+        return new DeviceEnrollmentStatus(array(
+            'subject_user_id' => array_key_exists('subject_user_id', $value) ? $value['subject_user_id'] : null,
+            'subject_domain' => array_key_exists('subject_domain', $value) ? $value['subject_domain'] : null,
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'state' => array_key_exists('state', $value) ? self::fromCborDeviceEnrollmentState($value['state']) : null,
+            'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+            'checked_at' => array_key_exists('checked_at', $value) ? self::timestampFromCbor($value['checked_at']) : null,
+        ));
+    }
+
+    public static function encodeSignedDeviceEnrollmentStatus($value)
+    {
+        return CBOR::encode(self::toCborSignedDeviceEnrollmentStatus($value));
+    }
+
+    public static function decodeSignedDeviceEnrollmentStatus($bytes)
+    {
+        return self::fromCborSignedDeviceEnrollmentStatus(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedDeviceEnrollmentStatus($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedDeviceEnrollmentStatus ? $value->status : (is_array($value) && array_key_exists('status', $value) ? $value['status'] : null);
+        $out['status'] = CBOR::bytes($field);
+        $field = $value instanceof SignedDeviceEnrollmentStatus ? $value->signatures : (is_array($value) && array_key_exists('signatures', $value) ? $value['signatures'] : null);
+        $out['signatures'] = array_map(function ($item) { return self::toCborClaimSignature($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedDeviceEnrollmentStatus($value)
+    {
+        $value = self::csilRecord($value, 'SignedDeviceEnrollmentStatus', array('status', 'signatures'));
+        return new SignedDeviceEnrollmentStatus(array(
+            'status' => array_key_exists('status', $value) ? $value['status'] : null,
+            'signatures' => array_key_exists('signatures', $value) ? array_map(function ($item) { return self::fromCborClaimSignature($item); }, self::csilList($value['signatures'])) : null,
+        ));
+    }
+
+    public static function encodeDeviceSummary($value)
+    {
+        return CBOR::encode(self::toCborDeviceSummary($value));
+    }
+
+    public static function decodeDeviceSummary($bytes)
+    {
+        return self::fromCborDeviceSummary(self::csilDecode($bytes));
+    }
+
+    public static function toCborDeviceSummary($value)
+    {
+        $out = array();
+        $field = $value instanceof DeviceSummary ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        $field = $value instanceof DeviceSummary ? $value->label : (is_array($value) && array_key_exists('label', $value) ? $value['label'] : null);
+        if ($field !== null) {
+            $out['label'] = $field;
+        }
+        $field = $value instanceof DeviceSummary ? $value->algorithm : (is_array($value) && array_key_exists('algorithm', $value) ? $value['algorithm'] : null);
+        $out['algorithm'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof DeviceSummary ? $value->protection : (is_array($value) && array_key_exists('protection', $value) ? $value['protection'] : null);
+        $out['protection'] = self::toCborDeviceKeyProtection($field);
+        $field = $value instanceof DeviceSummary ? $value->evidenceVerified : (is_array($value) && array_key_exists('evidence_verified', $value) ? $value['evidence_verified'] : null);
+        $out['evidence_verified'] = $field;
+        $field = $value instanceof DeviceSummary ? $value->enrolledAt : (is_array($value) && array_key_exists('enrolled_at', $value) ? $value['enrolled_at'] : null);
+        $out['enrolled_at'] = self::timestampToCbor($field);
+        $field = $value instanceof DeviceSummary ? $value->lastUsedAt : (is_array($value) && array_key_exists('last_used_at', $value) ? $value['last_used_at'] : null);
+        if ($field !== null) {
+            $out['last_used_at'] = self::timestampToCbor($field);
+        }
+        $field = $value instanceof DeviceSummary ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
+        if ($field !== null) {
+            $out['revoked_at'] = self::timestampToCbor($field);
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborDeviceSummary($value)
+    {
+        $value = self::csilRecord($value, 'DeviceSummary', array('device_key_id', 'algorithm', 'protection', 'evidence_verified', 'enrolled_at'));
+        return new DeviceSummary(array(
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'label' => array_key_exists('label', $value) ? $value['label'] : null,
+            'algorithm' => array_key_exists('algorithm', $value) ? self::fromCborKeyAlgorithm($value['algorithm']) : null,
+            'protection' => array_key_exists('protection', $value) ? self::fromCborDeviceKeyProtection($value['protection']) : null,
+            'evidence_verified' => array_key_exists('evidence_verified', $value) ? $value['evidence_verified'] : null,
+            'enrolled_at' => array_key_exists('enrolled_at', $value) ? self::timestampFromCbor($value['enrolled_at']) : null,
+            'last_used_at' => array_key_exists('last_used_at', $value) ? self::timestampFromCbor($value['last_used_at']) : null,
+            'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+        ));
+    }
+
+    public static function encodeListDevicesResponse($value)
+    {
+        return CBOR::encode(self::toCborListDevicesResponse($value));
+    }
+
+    public static function decodeListDevicesResponse($bytes)
+    {
+        return self::fromCborListDevicesResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborListDevicesResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ListDevicesResponse ? $value->devices : (is_array($value) && array_key_exists('devices', $value) ? $value['devices'] : null);
+        $out['devices'] = array_map(function ($item) { return self::toCborDeviceSummary($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListDevicesResponse($value)
+    {
+        $value = self::csilRecord($value, 'ListDevicesResponse', array('devices'));
+        return new ListDevicesResponse(array(
+            'devices' => array_key_exists('devices', $value) ? array_map(function ($item) { return self::fromCborDeviceSummary($item); }, self::csilList($value['devices'])) : null,
+        ));
+    }
+
+    public static function encodeRevokeDeviceRequest($value)
+    {
+        return CBOR::encode(self::toCborRevokeDeviceRequest($value));
+    }
+
+    public static function decodeRevokeDeviceRequest($bytes)
+    {
+        return self::fromCborRevokeDeviceRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeDeviceRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeDeviceRequest ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeDeviceRequest($value)
+    {
+        $value = self::csilRecord($value, 'RevokeDeviceRequest', array('device_key_id'));
+        return new RevokeDeviceRequest(array(
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+        ));
+    }
+
+    public static function encodeRevokeDeviceResponse($value)
+    {
+        return CBOR::encode(self::toCborRevokeDeviceResponse($value));
+    }
+
+    public static function decodeRevokeDeviceResponse($bytes)
+    {
+        return self::fromCborRevokeDeviceResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeDeviceResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeDeviceResponse ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
+        $out['revoked_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeDeviceResponse($value)
+    {
+        $value = self::csilRecord($value, 'RevokeDeviceResponse', array('revoked_at'));
+        return new RevokeDeviceResponse(array(
+            'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+        ));
+    }
+
+    public static function encodeListUserDevicesRequest($value)
+    {
+        return CBOR::encode(self::toCborListUserDevicesRequest($value));
+    }
+
+    public static function decodeListUserDevicesRequest($bytes)
+    {
+        return self::fromCborListUserDevicesRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborListUserDevicesRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ListUserDevicesRequest ? $value->userId : (is_array($value) && array_key_exists('user_id', $value) ? $value['user_id'] : null);
+        $out['user_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListUserDevicesRequest($value)
+    {
+        $value = self::csilRecord($value, 'ListUserDevicesRequest', array('user_id'));
+        return new ListUserDevicesRequest(array(
+            'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
+        ));
+    }
+
+    public static function encodeRevokeUserDeviceRequest($value)
+    {
+        return CBOR::encode(self::toCborRevokeUserDeviceRequest($value));
+    }
+
+    public static function decodeRevokeUserDeviceRequest($bytes)
+    {
+        return self::fromCborRevokeUserDeviceRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeUserDeviceRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeUserDeviceRequest ? $value->userId : (is_array($value) && array_key_exists('user_id', $value) ? $value['user_id'] : null);
+        $out['user_id'] = $field;
+        $field = $value instanceof RevokeUserDeviceRequest ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
+        $out['device_key_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeUserDeviceRequest($value)
+    {
+        $value = self::csilRecord($value, 'RevokeUserDeviceRequest', array('user_id', 'device_key_id'));
+        return new RevokeUserDeviceRequest(array(
+            'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
+            'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
         ));
     }
 

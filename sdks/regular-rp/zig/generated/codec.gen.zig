@@ -916,6 +916,33 @@ fn dec_IssuedClaimOutcome(alloc: std.mem.Allocator, src: Value, out: *types.Issu
     out.* = std.meta.intToEnum(types.IssuedClaimOutcome, try as_i64(src)) catch return error.WrongType;
 }
 
+fn enc_ApplicationClaimSetter(out: *std.ArrayList(u8), v: *const types.ApplicationClaimSetter) CodecError!void {
+    try w_int(out, @intFromEnum(v.*));
+}
+
+fn dec_ApplicationClaimSetter(alloc: std.mem.Allocator, src: Value, out: *types.ApplicationClaimSetter) CodecError!void {
+    _ = alloc;
+    out.* = std.meta.intToEnum(types.ApplicationClaimSetter, try as_i64(src)) catch return error.WrongType;
+}
+
+fn enc_DeviceKeyProtection(out: *std.ArrayList(u8), v: *const types.DeviceKeyProtection) CodecError!void {
+    try w_int(out, @intFromEnum(v.*));
+}
+
+fn dec_DeviceKeyProtection(alloc: std.mem.Allocator, src: Value, out: *types.DeviceKeyProtection) CodecError!void {
+    _ = alloc;
+    out.* = std.meta.intToEnum(types.DeviceKeyProtection, try as_i64(src)) catch return error.WrongType;
+}
+
+fn enc_DeviceEnrollmentState(out: *std.ArrayList(u8), v: *const types.DeviceEnrollmentState) CodecError!void {
+    try w_int(out, @intFromEnum(v.*));
+}
+
+fn dec_DeviceEnrollmentState(alloc: std.mem.Allocator, src: Value, out: *types.DeviceEnrollmentState) CodecError!void {
+    _ = alloc;
+    out.* = std.meta.intToEnum(types.DeviceEnrollmentState, try as_i64(src)) catch return error.WrongType;
+}
+
 fn enc_HelloRequest(out: *std.ArrayList(u8), v: *const types.HelloRequest) CodecError!void {
     var csil_n: usize = 0;
     if (v.name != null) csil_n += 1;
@@ -11393,6 +11420,1465 @@ fn dec_RevokeActAsGrantResponse(alloc: std.mem.Allocator, m: Value, out: *types.
     }
 }
 
+fn enc_ApplicationClaim(out: *std.ArrayList(u8), v: *const types.ApplicationClaim) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "claim_id");
+    try w_text(out, v.claim_id);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "signatures");
+    try w_array_head(out, v.signatures.len);
+    for (v.signatures) |csil_it| {
+        try enc_ClaimSignature(out, &(csil_it));
+    }
+    try w_text(out, "application");
+    try enc_ApplicationRef(out, &(v.application));
+    try w_text(out, "attested_at");
+    try csil_w_timestamp(out, (v.attested_at).rfc3339);
+    try w_text(out, "claim_value");
+    try w_bytes(out, v.claim_value);
+}
+
+fn dec_ApplicationClaim(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationClaim) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_id");
+        out.claim_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signatures");
+        if (csil_fv != .array) return error.WrongType;
+        out.signatures = try alloc.alloc(types.ClaimSignature, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ClaimSignature(alloc, csil_it, &(out.signatures[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.application));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "attested_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.attested_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_value");
+        out.claim_value = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_ApplicationClaimRequest(out: *std.ArrayList(u8), v: *const types.ApplicationClaimRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "optional");
+    try w_array_head(out, v.optional.len);
+    for (v.optional) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "required");
+    try w_array_head(out, v.required.len);
+    for (v.required) |csil_it| {
+        try w_text(out, csil_it);
+    }
+}
+
+fn dec_ApplicationClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationClaimRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "optional");
+        if (csil_fv != .array) return error.WrongType;
+        out.optional = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.optional[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "required");
+        if (csil_fv != .array) return error.WrongType;
+        out.required = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.required[csil_i] = try as_text(csil_it);
+        }
+    }
+}
+
+fn enc_ApplicationClaimTypePolicy(out: *std.ArrayList(u8), v: *const types.ApplicationClaimTypePolicy) CodecError!void {
+    try w_map_head(out, 6);
+    try w_text(out, "label");
+    try w_text(out, v.label);
+    try w_text(out, "set_by");
+    try enc_ApplicationClaimSetter(out, &(v.set_by));
+    try w_text(out, "max_bytes");
+    try w_int(out, v.max_bytes);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "value_type");
+    try enc_ClaimValueType(out, &(v.value_type));
+    try w_text(out, "description");
+    try w_text(out, v.description);
+}
+
+fn dec_ApplicationClaimTypePolicy(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationClaimTypePolicy) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "label");
+        out.label = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "set_by");
+        try dec_ApplicationClaimSetter(alloc, csil_fv, &(out.set_by));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "max_bytes");
+        out.max_bytes = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "value_type");
+        try dec_ClaimValueType(alloc, csil_fv, &(out.value_type));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "description");
+        out.description = try as_text(csil_fv);
+    }
+}
+
+fn enc_ListApplicationClaimTypesResponse(out: *std.ArrayList(u8), v: *const types.ListApplicationClaimTypesResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claim_types");
+    try w_array_head(out, v.claim_types.len);
+    for (v.claim_types) |csil_it| {
+        try enc_ApplicationClaimTypePolicy(out, &(csil_it));
+    }
+}
+
+fn dec_ListApplicationClaimTypesResponse(alloc: std.mem.Allocator, m: Value, out: *types.ListApplicationClaimTypesResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_types");
+        if (csil_fv != .array) return error.WrongType;
+        out.claim_types = try alloc.alloc(types.ApplicationClaimTypePolicy, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ApplicationClaimTypePolicy(alloc, csil_it, &(out.claim_types[csil_i]));
+        }
+    }
+}
+
+fn enc_SetApplicationClaimTypeRequest(out: *std.ArrayList(u8), v: *const types.SetApplicationClaimTypeRequest) CodecError!void {
+    var csil_n: usize = 5;
+    if (v.description != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "label");
+    try w_text(out, v.label);
+    try w_text(out, "set_by");
+    try enc_ApplicationClaimSetter(out, &(v.set_by));
+    try w_text(out, "max_bytes");
+    try w_int(out, v.max_bytes);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "value_type");
+    try enc_ClaimValueType(out, &(v.value_type));
+    if (v.description) |csil_x| {
+        try w_text(out, "description");
+        try w_text(out, csil_x);
+    }
+}
+
+fn dec_SetApplicationClaimTypeRequest(alloc: std.mem.Allocator, m: Value, out: *types.SetApplicationClaimTypeRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "label");
+        out.label = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "set_by");
+        try dec_ApplicationClaimSetter(alloc, csil_fv, &(out.set_by));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "max_bytes");
+        out.max_bytes = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "value_type");
+        try dec_ClaimValueType(alloc, csil_fv, &(out.value_type));
+    }
+    {
+        if (mget(m, "description")) |csil_fv| {
+            out.description = try as_text(csil_fv);
+        } else {
+            out.description = null;
+        }
+    }
+}
+
+fn enc_SetApplicationClaimTypeResponse(out: *std.ArrayList(u8), v: *const types.SetApplicationClaimTypeResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claim_type");
+    try enc_ApplicationClaimTypePolicy(out, &(v.claim_type));
+}
+
+fn dec_SetApplicationClaimTypeResponse(alloc: std.mem.Allocator, m: Value, out: *types.SetApplicationClaimTypeResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        try dec_ApplicationClaimTypePolicy(alloc, csil_fv, &(out.claim_type));
+    }
+}
+
+fn enc_RemoveApplicationClaimTypeRequest(out: *std.ArrayList(u8), v: *const types.RemoveApplicationClaimTypeRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+}
+
+fn dec_RemoveApplicationClaimTypeRequest(alloc: std.mem.Allocator, m: Value, out: *types.RemoveApplicationClaimTypeRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+}
+
+fn enc_RemoveApplicationClaimTypeResponse(out: *std.ArrayList(u8), v: *const types.RemoveApplicationClaimTypeResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "removed");
+    try w_bool(out, v.removed);
+}
+
+fn dec_RemoveApplicationClaimTypeResponse(alloc: std.mem.Allocator, m: Value, out: *types.RemoveApplicationClaimTypeResponse) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "removed");
+        out.removed = try as_bool(csil_fv);
+    }
+}
+
+fn enc_ListApplicationClaimsRequest(out: *std.ArrayList(u8), v: *const types.ListApplicationClaimsRequest) CodecError!void {
+    var csil_n: usize = 1;
+    if (v.application_id != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.application_id) |csil_x| {
+        try w_text(out, "application_id");
+        try w_text(out, csil_x);
+    }
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_ListApplicationClaimsRequest(alloc: std.mem.Allocator, m: Value, out: *types.ListApplicationClaimsRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "application_id")) |csil_fv| {
+            out.application_id = try as_text(csil_fv);
+        } else {
+            out.application_id = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_ListApplicationClaimsResponse(out: *std.ArrayList(u8), v: *const types.ListApplicationClaimsResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claims");
+    try w_array_head(out, v.claims.len);
+    for (v.claims) |csil_it| {
+        try enc_ApplicationClaim(out, &(csil_it));
+    }
+}
+
+fn dec_ListApplicationClaimsResponse(alloc: std.mem.Allocator, m: Value, out: *types.ListApplicationClaimsResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claims");
+        if (csil_fv != .array) return error.WrongType;
+        out.claims = try alloc.alloc(types.ApplicationClaim, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ApplicationClaim(alloc, csil_it, &(out.claims[csil_i]));
+        }
+    }
+}
+
+fn enc_SetApplicationClaimRequest(out: *std.ArrayList(u8), v: *const types.SetApplicationClaimRequest) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "claim_value");
+    try w_bytes(out, v.claim_value);
+    try w_text(out, "application_id");
+    try w_text(out, v.application_id);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_SetApplicationClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.SetApplicationClaimRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_value");
+        out.claim_value = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application_id");
+        out.application_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_SetApplicationClaimResponse(out: *std.ArrayList(u8), v: *const types.SetApplicationClaimResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claim");
+    try enc_ApplicationClaim(out, &(v.claim));
+}
+
+fn dec_SetApplicationClaimResponse(alloc: std.mem.Allocator, m: Value, out: *types.SetApplicationClaimResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim");
+        try dec_ApplicationClaim(alloc, csil_fv, &(out.claim));
+    }
+}
+
+fn enc_RemoveApplicationClaimRequest(out: *std.ArrayList(u8), v: *const types.RemoveApplicationClaimRequest) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "application_id");
+    try w_text(out, v.application_id);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_RemoveApplicationClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.RemoveApplicationClaimRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application_id");
+        out.application_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RemoveApplicationClaimResponse(out: *std.ArrayList(u8), v: *const types.RemoveApplicationClaimResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "removed");
+    try w_bool(out, v.removed);
+}
+
+fn dec_RemoveApplicationClaimResponse(alloc: std.mem.Allocator, m: Value, out: *types.RemoveApplicationClaimResponse) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "removed");
+        out.removed = try as_bool(csil_fv);
+    }
+}
+
+fn enc_ListMyApplicationClaimsRequest(out: *std.ArrayList(u8), v: *const types.ListMyApplicationClaimsRequest) CodecError!void {
+    var csil_n: usize = 0;
+    if (v.application_id != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.application_id) |csil_x| {
+        try w_text(out, "application_id");
+        try w_text(out, csil_x);
+    }
+}
+
+fn dec_ListMyApplicationClaimsRequest(alloc: std.mem.Allocator, m: Value, out: *types.ListMyApplicationClaimsRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "application_id")) |csil_fv| {
+            out.application_id = try as_text(csil_fv);
+        } else {
+            out.application_id = null;
+        }
+    }
+}
+
+fn enc_SetMyApplicationClaimRequest(out: *std.ArrayList(u8), v: *const types.SetMyApplicationClaimRequest) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "claim_value");
+    try w_bytes(out, v.claim_value);
+    try w_text(out, "application_id");
+    try w_text(out, v.application_id);
+}
+
+fn dec_SetMyApplicationClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.SetMyApplicationClaimRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_value");
+        out.claim_value = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application_id");
+        out.application_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RemoveMyApplicationClaimRequest(out: *std.ArrayList(u8), v: *const types.RemoveMyApplicationClaimRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "claim_type");
+    try w_text(out, v.claim_type);
+    try w_text(out, "application_id");
+    try w_text(out, v.application_id);
+}
+
+fn dec_RemoveMyApplicationClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.RemoveMyApplicationClaimRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claim_type");
+        out.claim_type = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application_id");
+        out.application_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_ApplicationClaimsRequest(out: *std.ArrayList(u8), v: *const types.ApplicationClaimsRequest) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "nonce");
+    try w_bytes(out, v.nonce);
+    try w_text(out, "application");
+    try enc_ApplicationRef(out, &(v.application));
+    try w_text(out, "instance_id");
+    try w_text(out, v.instance_id);
+    try w_text(out, "requested_at");
+    try csil_w_timestamp(out, (v.requested_at).rfc3339);
+}
+
+fn dec_ApplicationClaimsRequest(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationClaimsRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "nonce");
+        out.nonce = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.application));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "instance_id");
+        out.instance_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "requested_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.requested_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_SignedApplicationClaimsRequest(out: *std.ArrayList(u8), v: *const types.SignedApplicationClaimsRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "request");
+    try w_bytes(out, v.request);
+    try w_text(out, "signature");
+    try enc_ApplicationKeySignature(out, &(v.signature));
+}
+
+fn dec_SignedApplicationClaimsRequest(alloc: std.mem.Allocator, m: Value, out: *types.SignedApplicationClaimsRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "request");
+        out.request = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        try dec_ApplicationKeySignature(alloc, csil_fv, &(out.signature));
+    }
+}
+
+fn enc_ApplicationClaimsResponse(out: *std.ArrayList(u8), v: *const types.ApplicationClaimsResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "claims");
+    try w_array_head(out, v.claims.len);
+    for (v.claims) |csil_it| {
+        try enc_ApplicationClaim(out, &(csil_it));
+    }
+}
+
+fn dec_ApplicationClaimsResponse(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationClaimsResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claims");
+        if (csil_fv != .array) return error.WrongType;
+        out.claims = try alloc.alloc(types.ApplicationClaim, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ApplicationClaim(alloc, csil_it, &(out.claims[csil_i]));
+        }
+    }
+}
+
+fn enc_RpVerifyApplicationClaimsRequest(out: *std.ArrayList(u8), v: *const types.RpVerifyApplicationClaimsRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "claims");
+    try w_array_head(out, v.claims.len);
+    for (v.claims) |csil_it| {
+        try enc_ApplicationClaim(out, &(csil_it));
+    }
+    try w_text(out, "application");
+    try enc_ApplicationRef(out, &(v.application));
+}
+
+fn dec_RpVerifyApplicationClaimsRequest(alloc: std.mem.Allocator, m: Value, out: *types.RpVerifyApplicationClaimsRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "claims");
+        if (csil_fv != .array) return error.WrongType;
+        out.claims = try alloc.alloc(types.ApplicationClaim, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ApplicationClaim(alloc, csil_it, &(out.claims[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.application));
+    }
+}
+
+fn enc_ApplicationSessionChallenge(out: *std.ArrayList(u8), v: *const types.ApplicationSessionChallenge) CodecError!void {
+    var csil_n: usize = 3;
+    if (v.requested_claims != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "audience");
+    try enc_ApplicationRef(out, &(v.audience));
+    try w_text(out, "challenge");
+    try w_bytes(out, v.challenge);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    if (v.requested_claims) |csil_x| {
+        try w_text(out, "requested_claims");
+        try enc_ApplicationClaimRequest(out, &(csil_x));
+    }
+}
+
+fn dec_ApplicationSessionChallenge(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationSessionChallenge) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "audience");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.audience));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "challenge");
+        out.challenge = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        if (mget(m, "requested_claims")) |csil_fv| {
+            var csil_tmp: types.ApplicationClaimRequest = undefined;
+            try dec_ApplicationClaimRequest(alloc, csil_fv, &(csil_tmp));
+            out.requested_claims = csil_tmp;
+        } else {
+            out.requested_claims = null;
+        }
+    }
+}
+
+fn enc_ApplicationSessionOpen(out: *std.ArrayList(u8), v: *const types.ApplicationSessionOpen) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "caller");
+    try enc_ApplicationRef(out, &(v.caller));
+    try w_text(out, "audience");
+    try enc_ApplicationRef(out, &(v.audience));
+    try w_text(out, "challenge");
+    try w_bytes(out, v.challenge);
+    try w_text(out, "opened_at");
+    try csil_w_timestamp(out, (v.opened_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "session_id");
+    try w_bytes(out, v.session_id);
+    try w_text(out, "instance_id");
+    try w_text(out, v.instance_id);
+}
+
+fn dec_ApplicationSessionOpen(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationSessionOpen) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "caller");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.caller));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "audience");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.audience));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "challenge");
+        out.challenge = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "opened_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.opened_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "session_id");
+        out.session_id = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "instance_id");
+        out.instance_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_SignedApplicationSessionOpen(out: *std.ArrayList(u8), v: *const types.SignedApplicationSessionOpen) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "open");
+    try w_bytes(out, v.open);
+    try w_text(out, "claims");
+    try w_array_head(out, v.claims.len);
+    for (v.claims) |csil_it| {
+        try enc_ApplicationClaim(out, &(csil_it));
+    }
+    try w_text(out, "signature");
+    try enc_ApplicationKeySignature(out, &(v.signature));
+}
+
+fn dec_SignedApplicationSessionOpen(alloc: std.mem.Allocator, m: Value, out: *types.SignedApplicationSessionOpen) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "open");
+        out.open = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claims");
+        if (csil_fv != .array) return error.WrongType;
+        out.claims = try alloc.alloc(types.ApplicationClaim, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ApplicationClaim(alloc, csil_it, &(out.claims[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        try dec_ApplicationKeySignature(alloc, csil_fv, &(out.signature));
+    }
+}
+
+fn enc_ApplicationSessionAccepted(out: *std.ArrayList(u8), v: *const types.ApplicationSessionAccepted) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+}
+
+fn dec_ApplicationSessionAccepted(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationSessionAccepted) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_ApplicationCall(out: *std.ArrayList(u8), v: *const types.ApplicationCall) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "counter");
+    try w_int(out, v.counter);
+    try w_text(out, "called_at");
+    try csil_w_timestamp(out, (v.called_at).rfc3339);
+    try w_text(out, "session_id");
+    try w_bytes(out, v.session_id);
+    try w_text(out, "request_digest");
+    try w_bytes(out, v.request_digest);
+}
+
+fn dec_ApplicationCall(alloc: std.mem.Allocator, m: Value, out: *types.ApplicationCall) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "counter");
+        out.counter = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "called_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.called_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "session_id");
+        out.session_id = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "request_digest");
+        out.request_digest = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_SignedApplicationCall(out: *std.ArrayList(u8), v: *const types.SignedApplicationCall) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "call");
+    try w_bytes(out, v.call);
+    try w_text(out, "signature");
+    try enc_ApplicationKeySignature(out, &(v.signature));
+}
+
+fn dec_SignedApplicationCall(alloc: std.mem.Allocator, m: Value, out: *types.SignedApplicationCall) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "call");
+        out.call = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        try dec_ApplicationKeySignature(alloc, csil_fv, &(out.signature));
+    }
+}
+
+fn enc_CreateDeviceEnrollmentTokenRequest(out: *std.ArrayList(u8), v: *const types.CreateDeviceEnrollmentTokenRequest) CodecError!void {
+    var csil_n: usize = 0;
+    if (v.label != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.label) |csil_x| {
+        try w_text(out, "label");
+        try w_text(out, csil_x);
+    }
+}
+
+fn dec_CreateDeviceEnrollmentTokenRequest(alloc: std.mem.Allocator, m: Value, out: *types.CreateDeviceEnrollmentTokenRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "label")) |csil_fv| {
+            out.label = try as_text(csil_fv);
+        } else {
+            out.label = null;
+        }
+    }
+}
+
+fn enc_CreateDeviceEnrollmentTokenResponse(out: *std.ArrayList(u8), v: *const types.CreateDeviceEnrollmentTokenResponse) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "token");
+    try w_text(out, v.token);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+}
+
+fn dec_CreateDeviceEnrollmentTokenResponse(alloc: std.mem.Allocator, m: Value, out: *types.CreateDeviceEnrollmentTokenResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "token");
+        out.token = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_DeviceEnrollmentRequest(out: *std.ArrayList(u8), v: *const types.DeviceEnrollmentRequest) CodecError!void {
+    try w_map_head(out, 6);
+    try w_text(out, "algorithm");
+    try enc_KeyAlgorithm(out, &(v.algorithm));
+    try w_text(out, "protection");
+    try enc_DeviceKeyProtection(out, &(v.protection));
+    try w_text(out, "public_key");
+    try w_bytes(out, v.public_key);
+    try w_text(out, "requested_at");
+    try csil_w_timestamp(out, (v.requested_at).rfc3339);
+    try w_text(out, "token_digest");
+    try w_bytes(out, v.token_digest);
+    try w_text(out, "subject_domain");
+    try w_text(out, v.subject_domain);
+}
+
+fn dec_DeviceEnrollmentRequest(alloc: std.mem.Allocator, m: Value, out: *types.DeviceEnrollmentRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.algorithm));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "protection");
+        try dec_DeviceKeyProtection(alloc, csil_fv, &(out.protection));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "public_key");
+        out.public_key = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "requested_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.requested_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "token_digest");
+        out.token_digest = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_domain");
+        out.subject_domain = try as_text(csil_fv);
+    }
+}
+
+fn enc_SignedDeviceEnrollmentRequest(out: *std.ArrayList(u8), v: *const types.SignedDeviceEnrollmentRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "request");
+    try w_bytes(out, v.request);
+    try w_text(out, "signature");
+    try w_bytes(out, v.signature);
+}
+
+fn dec_SignedDeviceEnrollmentRequest(alloc: std.mem.Allocator, m: Value, out: *types.SignedDeviceEnrollmentRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "request");
+        out.request = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        out.signature = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_EnrollDeviceRequest(out: *std.ArrayList(u8), v: *const types.EnrollDeviceRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "token");
+    try w_text(out, v.token);
+    try w_text(out, "signed_request");
+    try enc_SignedDeviceEnrollmentRequest(out, &(v.signed_request));
+}
+
+fn dec_EnrollDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.EnrollDeviceRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "token");
+        out.token = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signed_request");
+        try dec_SignedDeviceEnrollmentRequest(alloc, csil_fv, &(out.signed_request));
+    }
+}
+
+fn enc_DeviceEnrollment(out: *std.ArrayList(u8), v: *const types.DeviceEnrollment) CodecError!void {
+    try w_map_head(out, 8);
+    try w_text(out, "algorithm");
+    try enc_KeyAlgorithm(out, &(v.algorithm));
+    try w_text(out, "protection");
+    try enc_DeviceKeyProtection(out, &(v.protection));
+    try w_text(out, "public_key");
+    try w_bytes(out, v.public_key);
+    try w_text(out, "enrolled_at");
+    try csil_w_timestamp(out, (v.enrolled_at).rfc3339);
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+    try w_text(out, "subject_domain");
+    try w_text(out, v.subject_domain);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+    try w_text(out, "evidence_verified");
+    try w_bool(out, v.evidence_verified);
+}
+
+fn dec_DeviceEnrollment(alloc: std.mem.Allocator, m: Value, out: *types.DeviceEnrollment) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.algorithm));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "protection");
+        try dec_DeviceKeyProtection(alloc, csil_fv, &(out.protection));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "public_key");
+        out.public_key = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "enrolled_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.enrolled_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_domain");
+        out.subject_domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "evidence_verified");
+        out.evidence_verified = try as_bool(csil_fv);
+    }
+}
+
+fn enc_SignedDeviceEnrollment(out: *std.ArrayList(u8), v: *const types.SignedDeviceEnrollment) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "enrollment");
+    try w_bytes(out, v.enrollment);
+    try w_text(out, "signatures");
+    try w_array_head(out, v.signatures.len);
+    for (v.signatures) |csil_it| {
+        try enc_ClaimSignature(out, &(csil_it));
+    }
+}
+
+fn dec_SignedDeviceEnrollment(alloc: std.mem.Allocator, m: Value, out: *types.SignedDeviceEnrollment) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "enrollment");
+        out.enrollment = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signatures");
+        if (csil_fv != .array) return error.WrongType;
+        out.signatures = try alloc.alloc(types.ClaimSignature, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ClaimSignature(alloc, csil_it, &(out.signatures[csil_i]));
+        }
+    }
+}
+
+fn enc_EnrollDeviceResponse(out: *std.ArrayList(u8), v: *const types.EnrollDeviceResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "enrollment");
+    try enc_SignedDeviceEnrollment(out, &(v.enrollment));
+}
+
+fn dec_EnrollDeviceResponse(alloc: std.mem.Allocator, m: Value, out: *types.EnrollDeviceResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "enrollment");
+        try dec_SignedDeviceEnrollment(alloc, csil_fv, &(out.enrollment));
+    }
+}
+
+fn enc_DeviceProof(out: *std.ArrayList(u8), v: *const types.DeviceProof) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "audience");
+    try w_text(out, v.audience);
+    try w_text(out, "challenge");
+    try w_bytes(out, v.challenge);
+    try w_text(out, "issued_at");
+    try csil_w_timestamp(out, (v.issued_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+    try w_text(out, "subject_domain");
+    try w_text(out, v.subject_domain);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_DeviceProof(alloc: std.mem.Allocator, m: Value, out: *types.DeviceProof) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "audience");
+        out.audience = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "challenge");
+        out.challenge = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "issued_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.issued_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_domain");
+        out.subject_domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_SignedDeviceProof(out: *std.ArrayList(u8), v: *const types.SignedDeviceProof) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "proof");
+    try w_bytes(out, v.proof);
+    try w_text(out, "signature");
+    try w_bytes(out, v.signature);
+    try w_text(out, "enrollment");
+    try enc_SignedDeviceEnrollment(out, &(v.enrollment));
+}
+
+fn dec_SignedDeviceProof(alloc: std.mem.Allocator, m: Value, out: *types.SignedDeviceProof) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "proof");
+        out.proof = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        out.signature = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "enrollment");
+        try dec_SignedDeviceEnrollment(alloc, csil_fv, &(out.enrollment));
+    }
+}
+
+fn enc_DeviceCreateEnrollmentTokenRequest(out: *std.ArrayList(u8), v: *const types.DeviceCreateEnrollmentTokenRequest) CodecError!void {
+    var csil_n: usize = 1;
+    if (v.label != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.label) |csil_x| {
+        try w_text(out, "label");
+        try w_text(out, csil_x);
+    }
+    try w_text(out, "proof");
+    try enc_SignedDeviceProof(out, &(v.proof));
+}
+
+fn dec_DeviceCreateEnrollmentTokenRequest(alloc: std.mem.Allocator, m: Value, out: *types.DeviceCreateEnrollmentTokenRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "label")) |csil_fv| {
+            out.label = try as_text(csil_fv);
+        } else {
+            out.label = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "proof");
+        try dec_SignedDeviceProof(alloc, csil_fv, &(out.proof));
+    }
+}
+
+fn enc_DeviceAuthorizeRequest(out: *std.ArrayList(u8), v: *const types.DeviceAuthorizeRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "proof");
+    try enc_SignedDeviceProof(out, &(v.proof));
+    try w_text(out, "signed_request");
+    try w_text(out, v.signed_request);
+}
+
+fn dec_DeviceAuthorizeRequest(alloc: std.mem.Allocator, m: Value, out: *types.DeviceAuthorizeRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "proof");
+        try dec_SignedDeviceProof(alloc, csil_fv, &(out.proof));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signed_request");
+        out.signed_request = try as_text(csil_fv);
+    }
+}
+
+fn enc_DeviceAuthorizeResponse(out: *std.ArrayList(u8), v: *const types.DeviceAuthorizeResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "redirect_url");
+    try w_text(out, v.redirect_url);
+}
+
+fn dec_DeviceAuthorizeResponse(alloc: std.mem.Allocator, m: Value, out: *types.DeviceAuthorizeResponse) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "redirect_url");
+        out.redirect_url = try as_text(csil_fv);
+    }
+}
+
+fn enc_DeviceUnenrollRequest(out: *std.ArrayList(u8), v: *const types.DeviceUnenrollRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "proof");
+    try enc_SignedDeviceProof(out, &(v.proof));
+}
+
+fn dec_DeviceUnenrollRequest(alloc: std.mem.Allocator, m: Value, out: *types.DeviceUnenrollRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "proof");
+        try dec_SignedDeviceProof(alloc, csil_fv, &(out.proof));
+    }
+}
+
+fn enc_DeviceUnenrollResponse(out: *std.ArrayList(u8), v: *const types.DeviceUnenrollResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "revoked_at");
+    try csil_w_timestamp(out, (v.revoked_at).rfc3339);
+}
+
+fn dec_DeviceUnenrollResponse(alloc: std.mem.Allocator, m: Value, out: *types.DeviceUnenrollResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "revoked_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_GetDeviceEnrollmentStatusRequest(out: *std.ArrayList(u8), v: *const types.GetDeviceEnrollmentStatusRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_GetDeviceEnrollmentStatusRequest(alloc: std.mem.Allocator, m: Value, out: *types.GetDeviceEnrollmentStatusRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_DeviceEnrollmentStatus(out: *std.ArrayList(u8), v: *const types.DeviceEnrollmentStatus) CodecError!void {
+    var csil_n: usize = 5;
+    if (v.revoked_at != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "state");
+    try enc_DeviceEnrollmentState(out, &(v.state));
+    try w_text(out, "checked_at");
+    try csil_w_timestamp(out, (v.checked_at).rfc3339);
+    if (v.revoked_at) |csil_x| {
+        try w_text(out, "revoked_at");
+        try csil_w_timestamp(out, (csil_x).rfc3339);
+    }
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+    try w_text(out, "subject_domain");
+    try w_text(out, v.subject_domain);
+    try w_text(out, "subject_user_id");
+    try w_text(out, v.subject_user_id);
+}
+
+fn dec_DeviceEnrollmentStatus(alloc: std.mem.Allocator, m: Value, out: *types.DeviceEnrollmentStatus) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "state");
+        try dec_DeviceEnrollmentState(alloc, csil_fv, &(out.state));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "checked_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.checked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        if (mget(m, "revoked_at")) |csil_fv| {
+            {
+                const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+                out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+            }
+        } else {
+            out.revoked_at = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_domain");
+        out.subject_domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_user_id");
+        out.subject_user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_SignedDeviceEnrollmentStatus(out: *std.ArrayList(u8), v: *const types.SignedDeviceEnrollmentStatus) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "status");
+    try w_bytes(out, v.status);
+    try w_text(out, "signatures");
+    try w_array_head(out, v.signatures.len);
+    for (v.signatures) |csil_it| {
+        try enc_ClaimSignature(out, &(csil_it));
+    }
+}
+
+fn dec_SignedDeviceEnrollmentStatus(alloc: std.mem.Allocator, m: Value, out: *types.SignedDeviceEnrollmentStatus) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "status");
+        out.status = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signatures");
+        if (csil_fv != .array) return error.WrongType;
+        out.signatures = try alloc.alloc(types.ClaimSignature, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_ClaimSignature(alloc, csil_it, &(out.signatures[csil_i]));
+        }
+    }
+}
+
+fn enc_DeviceSummary(out: *std.ArrayList(u8), v: *const types.DeviceSummary) CodecError!void {
+    var csil_n: usize = 5;
+    if (v.label != null) csil_n += 1;
+    if (v.revoked_at != null) csil_n += 1;
+    if (v.last_used_at != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.label) |csil_x| {
+        try w_text(out, "label");
+        try w_text(out, csil_x);
+    }
+    try w_text(out, "algorithm");
+    try enc_KeyAlgorithm(out, &(v.algorithm));
+    try w_text(out, "protection");
+    try enc_DeviceKeyProtection(out, &(v.protection));
+    if (v.revoked_at) |csil_x| {
+        try w_text(out, "revoked_at");
+        try csil_w_timestamp(out, (csil_x).rfc3339);
+    }
+    try w_text(out, "enrolled_at");
+    try csil_w_timestamp(out, (v.enrolled_at).rfc3339);
+    if (v.last_used_at) |csil_x| {
+        try w_text(out, "last_used_at");
+        try csil_w_timestamp(out, (csil_x).rfc3339);
+    }
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+    try w_text(out, "evidence_verified");
+    try w_bool(out, v.evidence_verified);
+}
+
+fn dec_DeviceSummary(alloc: std.mem.Allocator, m: Value, out: *types.DeviceSummary) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "label")) |csil_fv| {
+            out.label = try as_text(csil_fv);
+        } else {
+            out.label = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.algorithm));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "protection");
+        try dec_DeviceKeyProtection(alloc, csil_fv, &(out.protection));
+    }
+    {
+        if (mget(m, "revoked_at")) |csil_fv| {
+            {
+                const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+                out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+            }
+        } else {
+            out.revoked_at = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "enrolled_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.enrolled_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        if (mget(m, "last_used_at")) |csil_fv| {
+            {
+                const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+                out.last_used_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+            }
+        } else {
+            out.last_used_at = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "evidence_verified");
+        out.evidence_verified = try as_bool(csil_fv);
+    }
+}
+
+fn enc_ListDevicesResponse(out: *std.ArrayList(u8), v: *const types.ListDevicesResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "devices");
+    try w_array_head(out, v.devices.len);
+    for (v.devices) |csil_it| {
+        try enc_DeviceSummary(out, &(csil_it));
+    }
+}
+
+fn dec_ListDevicesResponse(alloc: std.mem.Allocator, m: Value, out: *types.ListDevicesResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "devices");
+        if (csil_fv != .array) return error.WrongType;
+        out.devices = try alloc.alloc(types.DeviceSummary, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_DeviceSummary(alloc, csil_it, &(out.devices[csil_i]));
+        }
+    }
+}
+
+fn enc_RevokeDeviceRequest(out: *std.ArrayList(u8), v: *const types.RevokeDeviceRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+}
+
+fn dec_RevokeDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeDeviceRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RevokeDeviceResponse(out: *std.ArrayList(u8), v: *const types.RevokeDeviceResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "revoked_at");
+    try csil_w_timestamp(out, (v.revoked_at).rfc3339);
+}
+
+fn dec_RevokeDeviceResponse(alloc: std.mem.Allocator, m: Value, out: *types.RevokeDeviceResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "revoked_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_ListUserDevicesRequest(out: *std.ArrayList(u8), v: *const types.ListUserDevicesRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "user_id");
+    try w_text(out, v.user_id);
+}
+
+fn dec_ListUserDevicesRequest(alloc: std.mem.Allocator, m: Value, out: *types.ListUserDevicesRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "user_id");
+        out.user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RevokeUserDeviceRequest(out: *std.ArrayList(u8), v: *const types.RevokeUserDeviceRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "user_id");
+    try w_text(out, v.user_id);
+    try w_text(out, "device_key_id");
+    try w_text(out, v.device_key_id);
+}
+
+fn dec_RevokeUserDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeUserDeviceRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "user_id");
+        out.user_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "device_key_id");
+        out.device_key_id = try as_text(csil_fv);
+    }
+}
+
 fn enc_PreviewReleasePolicyRequest(out: *std.ArrayList(u8), v: *const types.PreviewReleasePolicyRequest) CodecError!void {
     var csil_n: usize = 5;
     if (v.temp_audience != null) csil_n += 1;
@@ -12430,6 +13916,54 @@ pub fn encode_IssuedClaimOutcome(alloc: std.mem.Allocator, v: *const types.Issue
 pub fn decode_IssuedClaimOutcome(alloc: std.mem.Allocator, bytes: []const u8, out: *types.IssuedClaimOutcome) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_IssuedClaimOutcome(alloc, root, out);
+}
+
+/// Encode a ApplicationClaimSetter to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaimSetter(alloc: std.mem.Allocator, v: *const types.ApplicationClaimSetter) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaimSetter(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaimSetter. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaimSetter(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaimSetter) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaimSetter(alloc, root, out);
+}
+
+/// Encode a DeviceKeyProtection to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceKeyProtection(alloc: std.mem.Allocator, v: *const types.DeviceKeyProtection) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceKeyProtection(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceKeyProtection. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceKeyProtection(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceKeyProtection) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceKeyProtection(alloc, root, out);
+}
+
+/// Encode a DeviceEnrollmentState to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceEnrollmentState(alloc: std.mem.Allocator, v: *const types.DeviceEnrollmentState) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceEnrollmentState(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceEnrollmentState. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceEnrollmentState(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceEnrollmentState) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceEnrollmentState(alloc, root, out);
 }
 
 /// Encode a HelloRequest to CBOR. The returned slice is owned by the caller
@@ -17662,6 +19196,822 @@ pub fn encode_RevokeActAsGrantResponse(alloc: std.mem.Allocator, v: *const types
 pub fn decode_RevokeActAsGrantResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeActAsGrantResponse) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_RevokeActAsGrantResponse(alloc, root, out);
+}
+
+/// Encode a ApplicationClaim to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaim(alloc: std.mem.Allocator, v: *const types.ApplicationClaim) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaim(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaim. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaim(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaim) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaim(alloc, root, out);
+}
+
+/// Encode a ApplicationClaimRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaimRequest(alloc: std.mem.Allocator, v: *const types.ApplicationClaimRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaimRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaimRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaimRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaimRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaimRequest(alloc, root, out);
+}
+
+/// Encode a ApplicationClaimTypePolicy to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaimTypePolicy(alloc: std.mem.Allocator, v: *const types.ApplicationClaimTypePolicy) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaimTypePolicy(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaimTypePolicy. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaimTypePolicy(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaimTypePolicy) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaimTypePolicy(alloc, root, out);
+}
+
+/// Encode a ListApplicationClaimTypesResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListApplicationClaimTypesResponse(alloc: std.mem.Allocator, v: *const types.ListApplicationClaimTypesResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListApplicationClaimTypesResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListApplicationClaimTypesResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListApplicationClaimTypesResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListApplicationClaimTypesResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListApplicationClaimTypesResponse(alloc, root, out);
+}
+
+/// Encode a SetApplicationClaimTypeRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SetApplicationClaimTypeRequest(alloc: std.mem.Allocator, v: *const types.SetApplicationClaimTypeRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SetApplicationClaimTypeRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SetApplicationClaimTypeRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SetApplicationClaimTypeRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SetApplicationClaimTypeRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SetApplicationClaimTypeRequest(alloc, root, out);
+}
+
+/// Encode a SetApplicationClaimTypeResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SetApplicationClaimTypeResponse(alloc: std.mem.Allocator, v: *const types.SetApplicationClaimTypeResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SetApplicationClaimTypeResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SetApplicationClaimTypeResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SetApplicationClaimTypeResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SetApplicationClaimTypeResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SetApplicationClaimTypeResponse(alloc, root, out);
+}
+
+/// Encode a RemoveApplicationClaimTypeRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RemoveApplicationClaimTypeRequest(alloc: std.mem.Allocator, v: *const types.RemoveApplicationClaimTypeRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RemoveApplicationClaimTypeRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RemoveApplicationClaimTypeRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RemoveApplicationClaimTypeRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RemoveApplicationClaimTypeRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RemoveApplicationClaimTypeRequest(alloc, root, out);
+}
+
+/// Encode a RemoveApplicationClaimTypeResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RemoveApplicationClaimTypeResponse(alloc: std.mem.Allocator, v: *const types.RemoveApplicationClaimTypeResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RemoveApplicationClaimTypeResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RemoveApplicationClaimTypeResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RemoveApplicationClaimTypeResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RemoveApplicationClaimTypeResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RemoveApplicationClaimTypeResponse(alloc, root, out);
+}
+
+/// Encode a ListApplicationClaimsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListApplicationClaimsRequest(alloc: std.mem.Allocator, v: *const types.ListApplicationClaimsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListApplicationClaimsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListApplicationClaimsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListApplicationClaimsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListApplicationClaimsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListApplicationClaimsRequest(alloc, root, out);
+}
+
+/// Encode a ListApplicationClaimsResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListApplicationClaimsResponse(alloc: std.mem.Allocator, v: *const types.ListApplicationClaimsResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListApplicationClaimsResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListApplicationClaimsResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListApplicationClaimsResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListApplicationClaimsResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListApplicationClaimsResponse(alloc, root, out);
+}
+
+/// Encode a SetApplicationClaimRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SetApplicationClaimRequest(alloc: std.mem.Allocator, v: *const types.SetApplicationClaimRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SetApplicationClaimRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SetApplicationClaimRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SetApplicationClaimRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SetApplicationClaimRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SetApplicationClaimRequest(alloc, root, out);
+}
+
+/// Encode a SetApplicationClaimResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SetApplicationClaimResponse(alloc: std.mem.Allocator, v: *const types.SetApplicationClaimResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SetApplicationClaimResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SetApplicationClaimResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SetApplicationClaimResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SetApplicationClaimResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SetApplicationClaimResponse(alloc, root, out);
+}
+
+/// Encode a RemoveApplicationClaimRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RemoveApplicationClaimRequest(alloc: std.mem.Allocator, v: *const types.RemoveApplicationClaimRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RemoveApplicationClaimRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RemoveApplicationClaimRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RemoveApplicationClaimRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RemoveApplicationClaimRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RemoveApplicationClaimRequest(alloc, root, out);
+}
+
+/// Encode a RemoveApplicationClaimResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RemoveApplicationClaimResponse(alloc: std.mem.Allocator, v: *const types.RemoveApplicationClaimResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RemoveApplicationClaimResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RemoveApplicationClaimResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RemoveApplicationClaimResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RemoveApplicationClaimResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RemoveApplicationClaimResponse(alloc, root, out);
+}
+
+/// Encode a ListMyApplicationClaimsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListMyApplicationClaimsRequest(alloc: std.mem.Allocator, v: *const types.ListMyApplicationClaimsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListMyApplicationClaimsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListMyApplicationClaimsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListMyApplicationClaimsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListMyApplicationClaimsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListMyApplicationClaimsRequest(alloc, root, out);
+}
+
+/// Encode a SetMyApplicationClaimRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SetMyApplicationClaimRequest(alloc: std.mem.Allocator, v: *const types.SetMyApplicationClaimRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SetMyApplicationClaimRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SetMyApplicationClaimRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SetMyApplicationClaimRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SetMyApplicationClaimRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SetMyApplicationClaimRequest(alloc, root, out);
+}
+
+/// Encode a RemoveMyApplicationClaimRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RemoveMyApplicationClaimRequest(alloc: std.mem.Allocator, v: *const types.RemoveMyApplicationClaimRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RemoveMyApplicationClaimRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RemoveMyApplicationClaimRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RemoveMyApplicationClaimRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RemoveMyApplicationClaimRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RemoveMyApplicationClaimRequest(alloc, root, out);
+}
+
+/// Encode a ApplicationClaimsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaimsRequest(alloc: std.mem.Allocator, v: *const types.ApplicationClaimsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaimsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaimsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaimsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaimsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaimsRequest(alloc, root, out);
+}
+
+/// Encode a SignedApplicationClaimsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedApplicationClaimsRequest(alloc: std.mem.Allocator, v: *const types.SignedApplicationClaimsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedApplicationClaimsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedApplicationClaimsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedApplicationClaimsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedApplicationClaimsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedApplicationClaimsRequest(alloc, root, out);
+}
+
+/// Encode a ApplicationClaimsResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationClaimsResponse(alloc: std.mem.Allocator, v: *const types.ApplicationClaimsResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationClaimsResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationClaimsResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationClaimsResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationClaimsResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationClaimsResponse(alloc, root, out);
+}
+
+/// Encode a RpVerifyApplicationClaimsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RpVerifyApplicationClaimsRequest(alloc: std.mem.Allocator, v: *const types.RpVerifyApplicationClaimsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RpVerifyApplicationClaimsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RpVerifyApplicationClaimsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RpVerifyApplicationClaimsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RpVerifyApplicationClaimsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RpVerifyApplicationClaimsRequest(alloc, root, out);
+}
+
+/// Encode a ApplicationSessionChallenge to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationSessionChallenge(alloc: std.mem.Allocator, v: *const types.ApplicationSessionChallenge) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationSessionChallenge(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationSessionChallenge. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationSessionChallenge(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationSessionChallenge) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationSessionChallenge(alloc, root, out);
+}
+
+/// Encode a ApplicationSessionOpen to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationSessionOpen(alloc: std.mem.Allocator, v: *const types.ApplicationSessionOpen) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationSessionOpen(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationSessionOpen. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationSessionOpen(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationSessionOpen) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationSessionOpen(alloc, root, out);
+}
+
+/// Encode a SignedApplicationSessionOpen to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedApplicationSessionOpen(alloc: std.mem.Allocator, v: *const types.SignedApplicationSessionOpen) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedApplicationSessionOpen(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedApplicationSessionOpen. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedApplicationSessionOpen(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedApplicationSessionOpen) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedApplicationSessionOpen(alloc, root, out);
+}
+
+/// Encode a ApplicationSessionAccepted to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationSessionAccepted(alloc: std.mem.Allocator, v: *const types.ApplicationSessionAccepted) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationSessionAccepted(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationSessionAccepted. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationSessionAccepted(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationSessionAccepted) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationSessionAccepted(alloc, root, out);
+}
+
+/// Encode a ApplicationCall to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ApplicationCall(alloc: std.mem.Allocator, v: *const types.ApplicationCall) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ApplicationCall(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ApplicationCall. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ApplicationCall(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ApplicationCall) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ApplicationCall(alloc, root, out);
+}
+
+/// Encode a SignedApplicationCall to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedApplicationCall(alloc: std.mem.Allocator, v: *const types.SignedApplicationCall) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedApplicationCall(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedApplicationCall. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedApplicationCall(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedApplicationCall) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedApplicationCall(alloc, root, out);
+}
+
+/// Encode a CreateDeviceEnrollmentTokenRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_CreateDeviceEnrollmentTokenRequest(alloc: std.mem.Allocator, v: *const types.CreateDeviceEnrollmentTokenRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_CreateDeviceEnrollmentTokenRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a CreateDeviceEnrollmentTokenRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_CreateDeviceEnrollmentTokenRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.CreateDeviceEnrollmentTokenRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_CreateDeviceEnrollmentTokenRequest(alloc, root, out);
+}
+
+/// Encode a CreateDeviceEnrollmentTokenResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_CreateDeviceEnrollmentTokenResponse(alloc: std.mem.Allocator, v: *const types.CreateDeviceEnrollmentTokenResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_CreateDeviceEnrollmentTokenResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a CreateDeviceEnrollmentTokenResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_CreateDeviceEnrollmentTokenResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.CreateDeviceEnrollmentTokenResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_CreateDeviceEnrollmentTokenResponse(alloc, root, out);
+}
+
+/// Encode a DeviceEnrollmentRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceEnrollmentRequest(alloc: std.mem.Allocator, v: *const types.DeviceEnrollmentRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceEnrollmentRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceEnrollmentRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceEnrollmentRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceEnrollmentRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceEnrollmentRequest(alloc, root, out);
+}
+
+/// Encode a SignedDeviceEnrollmentRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedDeviceEnrollmentRequest(alloc: std.mem.Allocator, v: *const types.SignedDeviceEnrollmentRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedDeviceEnrollmentRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedDeviceEnrollmentRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedDeviceEnrollmentRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedDeviceEnrollmentRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedDeviceEnrollmentRequest(alloc, root, out);
+}
+
+/// Encode a EnrollDeviceRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_EnrollDeviceRequest(alloc: std.mem.Allocator, v: *const types.EnrollDeviceRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_EnrollDeviceRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a EnrollDeviceRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_EnrollDeviceRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.EnrollDeviceRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_EnrollDeviceRequest(alloc, root, out);
+}
+
+/// Encode a DeviceEnrollment to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceEnrollment(alloc: std.mem.Allocator, v: *const types.DeviceEnrollment) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceEnrollment(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceEnrollment. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceEnrollment(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceEnrollment) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceEnrollment(alloc, root, out);
+}
+
+/// Encode a SignedDeviceEnrollment to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedDeviceEnrollment(alloc: std.mem.Allocator, v: *const types.SignedDeviceEnrollment) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedDeviceEnrollment(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedDeviceEnrollment. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedDeviceEnrollment(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedDeviceEnrollment) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedDeviceEnrollment(alloc, root, out);
+}
+
+/// Encode a EnrollDeviceResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_EnrollDeviceResponse(alloc: std.mem.Allocator, v: *const types.EnrollDeviceResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_EnrollDeviceResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a EnrollDeviceResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_EnrollDeviceResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.EnrollDeviceResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_EnrollDeviceResponse(alloc, root, out);
+}
+
+/// Encode a DeviceProof to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceProof(alloc: std.mem.Allocator, v: *const types.DeviceProof) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceProof(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceProof. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceProof(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceProof) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceProof(alloc, root, out);
+}
+
+/// Encode a SignedDeviceProof to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedDeviceProof(alloc: std.mem.Allocator, v: *const types.SignedDeviceProof) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedDeviceProof(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedDeviceProof. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedDeviceProof(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedDeviceProof) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedDeviceProof(alloc, root, out);
+}
+
+/// Encode a DeviceCreateEnrollmentTokenRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceCreateEnrollmentTokenRequest(alloc: std.mem.Allocator, v: *const types.DeviceCreateEnrollmentTokenRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceCreateEnrollmentTokenRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceCreateEnrollmentTokenRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceCreateEnrollmentTokenRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceCreateEnrollmentTokenRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceCreateEnrollmentTokenRequest(alloc, root, out);
+}
+
+/// Encode a DeviceAuthorizeRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceAuthorizeRequest(alloc: std.mem.Allocator, v: *const types.DeviceAuthorizeRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceAuthorizeRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceAuthorizeRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceAuthorizeRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceAuthorizeRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceAuthorizeRequest(alloc, root, out);
+}
+
+/// Encode a DeviceAuthorizeResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceAuthorizeResponse(alloc: std.mem.Allocator, v: *const types.DeviceAuthorizeResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceAuthorizeResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceAuthorizeResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceAuthorizeResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceAuthorizeResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceAuthorizeResponse(alloc, root, out);
+}
+
+/// Encode a DeviceUnenrollRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceUnenrollRequest(alloc: std.mem.Allocator, v: *const types.DeviceUnenrollRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceUnenrollRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceUnenrollRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceUnenrollRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceUnenrollRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceUnenrollRequest(alloc, root, out);
+}
+
+/// Encode a DeviceUnenrollResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceUnenrollResponse(alloc: std.mem.Allocator, v: *const types.DeviceUnenrollResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceUnenrollResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceUnenrollResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceUnenrollResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceUnenrollResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceUnenrollResponse(alloc, root, out);
+}
+
+/// Encode a GetDeviceEnrollmentStatusRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_GetDeviceEnrollmentStatusRequest(alloc: std.mem.Allocator, v: *const types.GetDeviceEnrollmentStatusRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_GetDeviceEnrollmentStatusRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a GetDeviceEnrollmentStatusRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_GetDeviceEnrollmentStatusRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.GetDeviceEnrollmentStatusRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_GetDeviceEnrollmentStatusRequest(alloc, root, out);
+}
+
+/// Encode a DeviceEnrollmentStatus to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceEnrollmentStatus(alloc: std.mem.Allocator, v: *const types.DeviceEnrollmentStatus) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceEnrollmentStatus(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceEnrollmentStatus. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceEnrollmentStatus(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceEnrollmentStatus) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceEnrollmentStatus(alloc, root, out);
+}
+
+/// Encode a SignedDeviceEnrollmentStatus to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedDeviceEnrollmentStatus(alloc: std.mem.Allocator, v: *const types.SignedDeviceEnrollmentStatus) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedDeviceEnrollmentStatus(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedDeviceEnrollmentStatus. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedDeviceEnrollmentStatus(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedDeviceEnrollmentStatus) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedDeviceEnrollmentStatus(alloc, root, out);
+}
+
+/// Encode a DeviceSummary to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_DeviceSummary(alloc: std.mem.Allocator, v: *const types.DeviceSummary) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_DeviceSummary(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a DeviceSummary. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_DeviceSummary(alloc: std.mem.Allocator, bytes: []const u8, out: *types.DeviceSummary) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_DeviceSummary(alloc, root, out);
+}
+
+/// Encode a ListDevicesResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListDevicesResponse(alloc: std.mem.Allocator, v: *const types.ListDevicesResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListDevicesResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListDevicesResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListDevicesResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListDevicesResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListDevicesResponse(alloc, root, out);
+}
+
+/// Encode a RevokeDeviceRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeDeviceRequest(alloc: std.mem.Allocator, v: *const types.RevokeDeviceRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeDeviceRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeDeviceRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeDeviceRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeDeviceRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeDeviceRequest(alloc, root, out);
+}
+
+/// Encode a RevokeDeviceResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeDeviceResponse(alloc: std.mem.Allocator, v: *const types.RevokeDeviceResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeDeviceResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeDeviceResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeDeviceResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeDeviceResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeDeviceResponse(alloc, root, out);
+}
+
+/// Encode a ListUserDevicesRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListUserDevicesRequest(alloc: std.mem.Allocator, v: *const types.ListUserDevicesRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListUserDevicesRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListUserDevicesRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListUserDevicesRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListUserDevicesRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListUserDevicesRequest(alloc, root, out);
+}
+
+/// Encode a RevokeUserDeviceRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeUserDeviceRequest(alloc: std.mem.Allocator, v: *const types.RevokeUserDeviceRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeUserDeviceRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeUserDeviceRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeUserDeviceRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeUserDeviceRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeUserDeviceRequest(alloc, root, out);
 }
 
 /// Encode a PreviewReleasePolicyRequest to CBOR. The returned slice is owned by the caller

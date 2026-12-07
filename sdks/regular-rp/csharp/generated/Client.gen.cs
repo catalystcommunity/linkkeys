@@ -328,6 +328,22 @@ public sealed class AdminClient(ICsilTransport transport)
         Codec.Decode<SetAccountLimitsResponse>(transport.Call("Admin", "set-account-limits", Codec.Encode(setAccountLimitsRequest)));
     public GetApplicationUsageResponse GetApplicationUsage(GetApplicationUsageRequest getApplicationUsageRequest) =>
         Codec.Decode<GetApplicationUsageResponse>(transport.Call("Admin", "get-application-usage", Codec.Encode(getApplicationUsageRequest)));
+    public ListApplicationClaimTypesResponse ListApplicationClaimTypes(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListApplicationClaimTypesResponse>(transport.Call("Admin", "list-application-claim-types", Codec.Encode(emptyRequest)));
+    public SetApplicationClaimTypeResponse SetApplicationClaimType(SetApplicationClaimTypeRequest setApplicationClaimTypeRequest) =>
+        Codec.Decode<SetApplicationClaimTypeResponse>(transport.Call("Admin", "set-application-claim-type", Codec.Encode(setApplicationClaimTypeRequest)));
+    public RemoveApplicationClaimTypeResponse RemoveApplicationClaimType(RemoveApplicationClaimTypeRequest removeApplicationClaimTypeRequest) =>
+        Codec.Decode<RemoveApplicationClaimTypeResponse>(transport.Call("Admin", "remove-application-claim-type", Codec.Encode(removeApplicationClaimTypeRequest)));
+    public ListApplicationClaimsResponse ListApplicationClaims(ListApplicationClaimsRequest listApplicationClaimsRequest) =>
+        Codec.Decode<ListApplicationClaimsResponse>(transport.Call("Admin", "list-application-claims", Codec.Encode(listApplicationClaimsRequest)));
+    public SetApplicationClaimResponse SetApplicationClaim(SetApplicationClaimRequest setApplicationClaimRequest) =>
+        Codec.Decode<SetApplicationClaimResponse>(transport.Call("Admin", "set-application-claim", Codec.Encode(setApplicationClaimRequest)));
+    public RemoveApplicationClaimResponse RemoveApplicationClaim(RemoveApplicationClaimRequest removeApplicationClaimRequest) =>
+        Codec.Decode<RemoveApplicationClaimResponse>(transport.Call("Admin", "remove-application-claim", Codec.Encode(removeApplicationClaimRequest)));
+    public ListDevicesResponse ListUserDevices(ListUserDevicesRequest listUserDevicesRequest) =>
+        Codec.Decode<ListDevicesResponse>(transport.Call("Admin", "list-user-devices", Codec.Encode(listUserDevicesRequest)));
+    public RevokeDeviceResponse RevokeUserDevice(RevokeUserDeviceRequest revokeUserDeviceRequest) =>
+        Codec.Decode<RevokeDeviceResponse>(transport.Call("Admin", "revoke-user-device", Codec.Encode(revokeUserDeviceRequest)));
 }
 
 /// <summary>Typed RPC client for the Account service. The client owns
@@ -368,6 +384,20 @@ public sealed class AccountClient(ICsilTransport transport)
         Codec.Decode<ListActAsGrantsResponse>(transport.Call("Account", "list-act-as-grants", Codec.Encode(emptyRequest)));
     public RevokeActAsGrantResponse RevokeActAsGrant(RevokeActAsGrantRequest revokeActAsGrantRequest) =>
         Codec.Decode<RevokeActAsGrantResponse>(transport.Call("Account", "revoke-act-as-grant", Codec.Encode(revokeActAsGrantRequest)));
+    public ListApplicationClaimTypesResponse ListApplicationClaimTypes(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListApplicationClaimTypesResponse>(transport.Call("Account", "list-application-claim-types", Codec.Encode(emptyRequest)));
+    public ListApplicationClaimsResponse ListMyApplicationClaims(ListMyApplicationClaimsRequest listMyApplicationClaimsRequest) =>
+        Codec.Decode<ListApplicationClaimsResponse>(transport.Call("Account", "list-my-application-claims", Codec.Encode(listMyApplicationClaimsRequest)));
+    public SetApplicationClaimResponse SetMyApplicationClaim(SetMyApplicationClaimRequest setMyApplicationClaimRequest) =>
+        Codec.Decode<SetApplicationClaimResponse>(transport.Call("Account", "set-my-application-claim", Codec.Encode(setMyApplicationClaimRequest)));
+    public RemoveApplicationClaimResponse RemoveMyApplicationClaim(RemoveMyApplicationClaimRequest removeMyApplicationClaimRequest) =>
+        Codec.Decode<RemoveApplicationClaimResponse>(transport.Call("Account", "remove-my-application-claim", Codec.Encode(removeMyApplicationClaimRequest)));
+    public CreateDeviceEnrollmentTokenResponse CreateDeviceEnrollmentToken(CreateDeviceEnrollmentTokenRequest createDeviceEnrollmentTokenRequest) =>
+        Codec.Decode<CreateDeviceEnrollmentTokenResponse>(transport.Call("Account", "create-device-enrollment-token", Codec.Encode(createDeviceEnrollmentTokenRequest)));
+    public ListDevicesResponse ListDevices(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListDevicesResponse>(transport.Call("Account", "list-devices", Codec.Encode(emptyRequest)));
+    public RevokeDeviceResponse RevokeDevice(RevokeDeviceRequest revokeDeviceRequest) =>
+        Codec.Decode<RevokeDeviceResponse>(transport.Call("Account", "revoke-device", Codec.Encode(revokeDeviceRequest)));
 }
 
 /// <summary>Typed RPC client for the Attestation service. The client owns
@@ -414,6 +444,8 @@ public sealed class RpClient(ICsilTransport transport)
         Codec.Decode<GetActAsGrantRevocationsResponse>(transport.Call("Rp", "resolve-act-as-revocations", Codec.Encode(rpResolveActAsRevocationsRequest)));
     public RpVerifyClaimsResponse VerifyClaims(RpVerifyClaimsRequest rpVerifyClaimsRequest) =>
         Codec.Decode<RpVerifyClaimsResponse>(transport.Call("Rp", "verify-claims", Codec.Encode(rpVerifyClaimsRequest)));
+    public RpVerifyClaimsResponse VerifyApplicationClaims(RpVerifyApplicationClaimsRequest rpVerifyApplicationClaimsRequest) =>
+        Codec.Decode<RpVerifyClaimsResponse>(transport.Call("Rp", "verify-application-claims", Codec.Encode(rpVerifyApplicationClaimsRequest)));
 }
 
 /// <summary>Typed RPC client for the ActAs service. The client owns
@@ -432,5 +464,29 @@ public sealed class LocalRpClient(ICsilTransport transport)
 {
     public LocalRpTicketRedemptionResponse RedeemClaimTicket(SignedLocalRpTicketRedemptionRequest signedLocalRpTicketRedemptionRequest) =>
         Codec.Decode<LocalRpTicketRedemptionResponse>(transport.Call("LocalRp", "redeem-claim-ticket", Codec.Encode(signedLocalRpTicketRedemptionRequest)));
+}
+
+/// <summary>Typed RPC client for the ApplicationClaims service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class ApplicationClaimsClient(ICsilTransport transport)
+{
+    public ApplicationClaimsResponse GetClaims(SignedApplicationClaimsRequest signedApplicationClaimsRequest) =>
+        Codec.Decode<ApplicationClaimsResponse>(transport.Call("ApplicationClaims", "get-claims", Codec.Encode(signedApplicationClaimsRequest)));
+}
+
+/// <summary>Typed RPC client for the Device service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class DeviceClient(ICsilTransport transport)
+{
+    public EnrollDeviceResponse Enroll(EnrollDeviceRequest enrollDeviceRequest) =>
+        Codec.Decode<EnrollDeviceResponse>(transport.Call("Device", "enroll", Codec.Encode(enrollDeviceRequest)));
+    public CreateDeviceEnrollmentTokenResponse CreateEnrollmentToken(DeviceCreateEnrollmentTokenRequest deviceCreateEnrollmentTokenRequest) =>
+        Codec.Decode<CreateDeviceEnrollmentTokenResponse>(transport.Call("Device", "create-enrollment-token", Codec.Encode(deviceCreateEnrollmentTokenRequest)));
+    public DeviceAuthorizeResponse Authorize(DeviceAuthorizeRequest deviceAuthorizeRequest) =>
+        Codec.Decode<DeviceAuthorizeResponse>(transport.Call("Device", "authorize", Codec.Encode(deviceAuthorizeRequest)));
+    public DeviceUnenrollResponse Unenroll(DeviceUnenrollRequest deviceUnenrollRequest) =>
+        Codec.Decode<DeviceUnenrollResponse>(transport.Call("Device", "unenroll", Codec.Encode(deviceUnenrollRequest)));
+    public SignedDeviceEnrollmentStatus GetEnrollmentStatus(GetDeviceEnrollmentStatusRequest getDeviceEnrollmentStatusRequest) =>
+        Codec.Decode<SignedDeviceEnrollmentStatus>(transport.Call("Device", "get-enrollment-status", Codec.Encode(getDeviceEnrollmentStatusRequest)));
 }
 

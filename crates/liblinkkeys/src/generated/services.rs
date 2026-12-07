@@ -694,6 +694,54 @@ pub trait Admin {
         ctx: &Self::Context,
         input: GetApplicationUsageRequest,
     ) -> Result<GetApplicationUsageResponse, ServiceError>;
+    /// list-application-claim-types (request/response).
+    fn list_application_claim_types(
+        &self,
+        ctx: &Self::Context,
+        input: EmptyRequest,
+    ) -> Result<ListApplicationClaimTypesResponse, ServiceError>;
+    /// set-application-claim-type (request/response).
+    fn set_application_claim_type(
+        &self,
+        ctx: &Self::Context,
+        input: SetApplicationClaimTypeRequest,
+    ) -> Result<SetApplicationClaimTypeResponse, ServiceError>;
+    /// remove-application-claim-type (request/response).
+    fn remove_application_claim_type(
+        &self,
+        ctx: &Self::Context,
+        input: RemoveApplicationClaimTypeRequest,
+    ) -> Result<RemoveApplicationClaimTypeResponse, ServiceError>;
+    /// list-application-claims (request/response).
+    fn list_application_claims(
+        &self,
+        ctx: &Self::Context,
+        input: ListApplicationClaimsRequest,
+    ) -> Result<ListApplicationClaimsResponse, ServiceError>;
+    /// set-application-claim (request/response).
+    fn set_application_claim(
+        &self,
+        ctx: &Self::Context,
+        input: SetApplicationClaimRequest,
+    ) -> Result<SetApplicationClaimResponse, ServiceError>;
+    /// remove-application-claim (request/response).
+    fn remove_application_claim(
+        &self,
+        ctx: &Self::Context,
+        input: RemoveApplicationClaimRequest,
+    ) -> Result<RemoveApplicationClaimResponse, ServiceError>;
+    /// list-user-devices (request/response).
+    fn list_user_devices(
+        &self,
+        ctx: &Self::Context,
+        input: ListUserDevicesRequest,
+    ) -> Result<ListDevicesResponse, ServiceError>;
+    /// revoke-user-device (request/response).
+    fn revoke_user_device(
+        &self,
+        ctx: &Self::Context,
+        input: RevokeUserDeviceRequest,
+    ) -> Result<RevokeDeviceResponse, ServiceError>;
 }
 
 /// Account service trait
@@ -801,6 +849,48 @@ pub trait Account {
         ctx: &Self::Context,
         input: RevokeActAsGrantRequest,
     ) -> Result<RevokeActAsGrantResponse, ServiceError>;
+    /// list-application-claim-types (request/response).
+    fn list_application_claim_types(
+        &self,
+        ctx: &Self::Context,
+        input: EmptyRequest,
+    ) -> Result<ListApplicationClaimTypesResponse, ServiceError>;
+    /// list-my-application-claims (request/response).
+    fn list_my_application_claims(
+        &self,
+        ctx: &Self::Context,
+        input: ListMyApplicationClaimsRequest,
+    ) -> Result<ListApplicationClaimsResponse, ServiceError>;
+    /// set-my-application-claim (request/response).
+    fn set_my_application_claim(
+        &self,
+        ctx: &Self::Context,
+        input: SetMyApplicationClaimRequest,
+    ) -> Result<SetApplicationClaimResponse, ServiceError>;
+    /// remove-my-application-claim (request/response).
+    fn remove_my_application_claim(
+        &self,
+        ctx: &Self::Context,
+        input: RemoveMyApplicationClaimRequest,
+    ) -> Result<RemoveApplicationClaimResponse, ServiceError>;
+    /// create-device-enrollment-token (request/response).
+    fn create_device_enrollment_token(
+        &self,
+        ctx: &Self::Context,
+        input: CreateDeviceEnrollmentTokenRequest,
+    ) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError>;
+    /// list-devices (request/response).
+    fn list_devices(
+        &self,
+        ctx: &Self::Context,
+        input: EmptyRequest,
+    ) -> Result<ListDevicesResponse, ServiceError>;
+    /// revoke-device (request/response).
+    fn revoke_device(
+        &self,
+        ctx: &Self::Context,
+        input: RevokeDeviceRequest,
+    ) -> Result<RevokeDeviceResponse, ServiceError>;
 }
 
 /// Attestation service trait
@@ -881,6 +971,12 @@ pub trait Rp {
         ctx: &Self::Context,
         input: RpVerifyClaimsRequest,
     ) -> Result<RpVerifyClaimsResponse, ServiceError>;
+    /// verify-application-claims (request/response).
+    fn verify_application_claims(
+        &self,
+        ctx: &Self::Context,
+        input: RpVerifyApplicationClaimsRequest,
+    ) -> Result<RpVerifyClaimsResponse, ServiceError>;
 }
 
 /// ActAs service trait
@@ -909,4 +1005,50 @@ pub trait LocalRp {
         ctx: &Self::Context,
         input: SignedLocalRpTicketRedemptionRequest,
     ) -> Result<LocalRpTicketRedemptionResponse, ServiceError>;
+}
+
+/// ApplicationClaims service trait
+pub trait ApplicationClaims {
+    type Context;
+    /// get-claims (request/response).
+    fn get_claims(
+        &self,
+        ctx: &Self::Context,
+        input: SignedApplicationClaimsRequest,
+    ) -> Result<ApplicationClaimsResponse, ServiceError>;
+}
+
+/// Device service trait
+pub trait Device {
+    type Context;
+    /// enroll (request/response).
+    fn enroll(
+        &self,
+        ctx: &Self::Context,
+        input: EnrollDeviceRequest,
+    ) -> Result<EnrollDeviceResponse, ServiceError>;
+    /// create-enrollment-token (request/response).
+    fn create_enrollment_token(
+        &self,
+        ctx: &Self::Context,
+        input: DeviceCreateEnrollmentTokenRequest,
+    ) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError>;
+    /// authorize (request/response).
+    fn authorize(
+        &self,
+        ctx: &Self::Context,
+        input: DeviceAuthorizeRequest,
+    ) -> Result<DeviceAuthorizeResponse, ServiceError>;
+    /// unenroll (request/response).
+    fn unenroll(
+        &self,
+        ctx: &Self::Context,
+        input: DeviceUnenrollRequest,
+    ) -> Result<DeviceUnenrollResponse, ServiceError>;
+    /// get-enrollment-status (request/response).
+    fn get_enrollment_status(
+        &self,
+        ctx: &Self::Context,
+        input: GetDeviceEnrollmentStatusRequest,
+    ) -> Result<SignedDeviceEnrollmentStatus, ServiceError>;
 }

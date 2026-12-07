@@ -18888,6 +18888,2827 @@ pub fn decode_revoke_act_as_grant_response(
     csil_dec_revoke_act_as_grant_response(&csil_root)
 }
 
+/// Build the canonical CBOR value tree for a ApplicationClaim.
+fn csil_enc_application_claim(csil_v: &ApplicationClaim) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(7);
+    csil_entries.push((cbor_text("claim_id"), cbor_text(&csil_v.claim_id)));
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("signatures"),
+        cbor_enc_array(&csil_v.signatures, csil_enc_claim_signature)?,
+    ));
+    csil_entries.push((
+        cbor_text("application"),
+        csil_enc_application_ref(&csil_v.application)?,
+    ));
+    csil_entries.push((
+        cbor_text("attested_at"),
+        csil_rt_enc_timestamp(&csil_v.attested_at)?,
+    ));
+    csil_entries.push((cbor_text("claim_value"), cbor_bytes(&csil_v.claim_value)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationClaim from a decoded CBOR value tree.
+fn csil_dec_application_claim(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationClaim, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_id = {
+        let csil_field = cbor_require(csil_root, "claim_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application = {
+        let csil_field = cbor_require(csil_root, "application")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_value = {
+        let csil_field = cbor_require(csil_root, "claim_value")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signatures = {
+        let csil_field = cbor_require(csil_root, "signatures")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_claim_signature);
+        csil_decode(csil_field)?
+    };
+    let attested_at = {
+        let csil_field = cbor_require(csil_root, "attested_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationClaim {
+        claim_id,
+        application,
+        claim_type,
+        claim_value,
+        signatures,
+        attested_at,
+        expires_at,
+    })
+}
+
+/// Encode a ApplicationClaim to canonical CSIL CBOR bytes.
+pub fn encode_application_claim(csil_v: &ApplicationClaim) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claim(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaim.
+pub fn decode_application_claim(csil_data: &[u8]) -> Result<ApplicationClaim, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claim(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationClaimRequest.
+fn csil_enc_application_claim_request(
+    csil_v: &ApplicationClaimRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((
+        cbor_text("optional"),
+        cbor_enc_array(&csil_v.optional, |csil_elem| Ok(cbor_text(csil_elem)))?,
+    ));
+    csil_entries.push((
+        cbor_text("required"),
+        cbor_enc_array(&csil_v.required, |csil_elem| Ok(cbor_text(csil_elem)))?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationClaimRequest from a decoded CBOR value tree.
+fn csil_dec_application_claim_request(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationClaimRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let required = {
+        let csil_field = cbor_require(csil_root, "required")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, cbor_as_text);
+        csil_decode(csil_field)?
+    };
+    let optional = {
+        let csil_field = cbor_require(csil_root, "optional")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, cbor_as_text);
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationClaimRequest { required, optional })
+}
+
+/// Encode a ApplicationClaimRequest to canonical CSIL CBOR bytes.
+pub fn encode_application_claim_request(
+    csil_v: &ApplicationClaimRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claim_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaimRequest.
+pub fn decode_application_claim_request(
+    csil_data: &[u8],
+) -> Result<ApplicationClaimRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claim_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationClaimTypePolicy.
+fn csil_enc_application_claim_type_policy(
+    csil_v: &ApplicationClaimTypePolicy,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
+    csil_entries.push((cbor_text("label"), cbor_text(&csil_v.label)));
+    csil_entries.push((
+        cbor_text("set_by"),
+        csil_enc_application_claim_setter(&csil_v.set_by)?,
+    ));
+    csil_entries.push((cbor_text("max_bytes"), cbor_int(csil_v.max_bytes)));
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((
+        cbor_text("value_type"),
+        csil_enc_claim_value_type(&csil_v.value_type)?,
+    ));
+    csil_entries.push((cbor_text("description"), cbor_text(&csil_v.description)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationClaimTypePolicy from a decoded CBOR value tree.
+fn csil_dec_application_claim_type_policy(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationClaimTypePolicy, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let label = {
+        let csil_field = cbor_require(csil_root, "label")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let description = {
+        let csil_field = cbor_require(csil_root, "description")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let value_type = {
+        let csil_field = cbor_require(csil_root, "value_type")?;
+        let csil_decode = csil_dec_claim_value_type;
+        csil_decode(csil_field)?
+    };
+    let max_bytes = {
+        let csil_field = cbor_require(csil_root, "max_bytes")?;
+        let csil_decode = cbor_as_i64;
+        csil_decode(csil_field)?
+    };
+    let set_by = {
+        let csil_field = cbor_require(csil_root, "set_by")?;
+        let csil_decode = csil_dec_application_claim_setter;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationClaimTypePolicy {
+        claim_type,
+        label,
+        description,
+        value_type,
+        max_bytes,
+        set_by,
+    })
+}
+
+/// Encode a ApplicationClaimTypePolicy to canonical CSIL CBOR bytes.
+pub fn encode_application_claim_type_policy(
+    csil_v: &ApplicationClaimTypePolicy,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claim_type_policy(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaimTypePolicy.
+pub fn decode_application_claim_type_policy(
+    csil_data: &[u8],
+) -> Result<ApplicationClaimTypePolicy, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claim_type_policy(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListApplicationClaimTypesResponse.
+fn csil_enc_list_application_claim_types_response(
+    csil_v: &ListApplicationClaimTypesResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("claim_types"),
+        cbor_enc_array(&csil_v.claim_types, csil_enc_application_claim_type_policy)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListApplicationClaimTypesResponse from a decoded CBOR value tree.
+fn csil_dec_list_application_claim_types_response(
+    csil_root: &CsilCborValue,
+) -> Result<ListApplicationClaimTypesResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_types = {
+        let csil_field = cbor_require(csil_root, "claim_types")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_application_claim_type_policy);
+        csil_decode(csil_field)?
+    };
+    Ok(ListApplicationClaimTypesResponse { claim_types })
+}
+
+/// Encode a ListApplicationClaimTypesResponse to canonical CSIL CBOR bytes.
+pub fn encode_list_application_claim_types_response(
+    csil_v: &ListApplicationClaimTypesResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_application_claim_types_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListApplicationClaimTypesResponse.
+pub fn decode_list_application_claim_types_response(
+    csil_data: &[u8],
+) -> Result<ListApplicationClaimTypesResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_application_claim_types_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SetApplicationClaimTypeRequest.
+fn csil_enc_set_application_claim_type_request(
+    csil_v: &SetApplicationClaimTypeRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
+    csil_entries.push((cbor_text("label"), cbor_text(&csil_v.label)));
+    csil_entries.push((
+        cbor_text("set_by"),
+        csil_enc_application_claim_setter(&csil_v.set_by)?,
+    ));
+    csil_entries.push((cbor_text("max_bytes"), cbor_int(csil_v.max_bytes)));
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((
+        cbor_text("value_type"),
+        csil_enc_claim_value_type(&csil_v.value_type)?,
+    ));
+    if let Some(csil_inner) = &csil_v.description {
+        csil_entries.push((cbor_text("description"), cbor_text(csil_inner)));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SetApplicationClaimTypeRequest from a decoded CBOR value tree.
+fn csil_dec_set_application_claim_type_request(
+    csil_root: &CsilCborValue,
+) -> Result<SetApplicationClaimTypeRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let label = {
+        let csil_field = cbor_require(csil_root, "label")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let description = match cbor_map_get(csil_root, "description") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let value_type = {
+        let csil_field = cbor_require(csil_root, "value_type")?;
+        let csil_decode = csil_dec_claim_value_type;
+        csil_decode(csil_field)?
+    };
+    let max_bytes = {
+        let csil_field = cbor_require(csil_root, "max_bytes")?;
+        let csil_decode = cbor_as_i64;
+        csil_decode(csil_field)?
+    };
+    let set_by = {
+        let csil_field = cbor_require(csil_root, "set_by")?;
+        let csil_decode = csil_dec_application_claim_setter;
+        csil_decode(csil_field)?
+    };
+    Ok(SetApplicationClaimTypeRequest {
+        claim_type,
+        label,
+        description,
+        value_type,
+        max_bytes,
+        set_by,
+    })
+}
+
+/// Encode a SetApplicationClaimTypeRequest to canonical CSIL CBOR bytes.
+pub fn encode_set_application_claim_type_request(
+    csil_v: &SetApplicationClaimTypeRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_set_application_claim_type_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SetApplicationClaimTypeRequest.
+pub fn decode_set_application_claim_type_request(
+    csil_data: &[u8],
+) -> Result<SetApplicationClaimTypeRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_set_application_claim_type_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SetApplicationClaimTypeResponse.
+fn csil_enc_set_application_claim_type_response(
+    csil_v: &SetApplicationClaimTypeResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("claim_type"),
+        csil_enc_application_claim_type_policy(&csil_v.claim_type)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SetApplicationClaimTypeResponse from a decoded CBOR value tree.
+fn csil_dec_set_application_claim_type_response(
+    csil_root: &CsilCborValue,
+) -> Result<SetApplicationClaimTypeResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = csil_dec_application_claim_type_policy;
+        csil_decode(csil_field)?
+    };
+    Ok(SetApplicationClaimTypeResponse { claim_type })
+}
+
+/// Encode a SetApplicationClaimTypeResponse to canonical CSIL CBOR bytes.
+pub fn encode_set_application_claim_type_response(
+    csil_v: &SetApplicationClaimTypeResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_set_application_claim_type_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SetApplicationClaimTypeResponse.
+pub fn decode_set_application_claim_type_response(
+    csil_data: &[u8],
+) -> Result<SetApplicationClaimTypeResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_set_application_claim_type_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RemoveApplicationClaimTypeRequest.
+fn csil_enc_remove_application_claim_type_request(
+    csil_v: &RemoveApplicationClaimTypeRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RemoveApplicationClaimTypeRequest from a decoded CBOR value tree.
+fn csil_dec_remove_application_claim_type_request(
+    csil_root: &CsilCborValue,
+) -> Result<RemoveApplicationClaimTypeRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RemoveApplicationClaimTypeRequest { claim_type })
+}
+
+/// Encode a RemoveApplicationClaimTypeRequest to canonical CSIL CBOR bytes.
+pub fn encode_remove_application_claim_type_request(
+    csil_v: &RemoveApplicationClaimTypeRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_remove_application_claim_type_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RemoveApplicationClaimTypeRequest.
+pub fn decode_remove_application_claim_type_request(
+    csil_data: &[u8],
+) -> Result<RemoveApplicationClaimTypeRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_remove_application_claim_type_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RemoveApplicationClaimTypeResponse.
+fn csil_enc_remove_application_claim_type_response(
+    csil_v: &RemoveApplicationClaimTypeResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("removed"), cbor_bool(csil_v.removed)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RemoveApplicationClaimTypeResponse from a decoded CBOR value tree.
+fn csil_dec_remove_application_claim_type_response(
+    csil_root: &CsilCborValue,
+) -> Result<RemoveApplicationClaimTypeResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let removed = {
+        let csil_field = cbor_require(csil_root, "removed")?;
+        let csil_decode = cbor_as_bool;
+        csil_decode(csil_field)?
+    };
+    Ok(RemoveApplicationClaimTypeResponse { removed })
+}
+
+/// Encode a RemoveApplicationClaimTypeResponse to canonical CSIL CBOR bytes.
+pub fn encode_remove_application_claim_type_response(
+    csil_v: &RemoveApplicationClaimTypeResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_remove_application_claim_type_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RemoveApplicationClaimTypeResponse.
+pub fn decode_remove_application_claim_type_response(
+    csil_data: &[u8],
+) -> Result<RemoveApplicationClaimTypeResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_remove_application_claim_type_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListApplicationClaimsRequest.
+fn csil_enc_list_application_claims_request(
+    csil_v: &ListApplicationClaimsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    if let Some(csil_inner) = &csil_v.application_id {
+        csil_entries.push((cbor_text("application_id"), cbor_text(csil_inner)));
+    }
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListApplicationClaimsRequest from a decoded CBOR value tree.
+fn csil_dec_list_application_claims_request(
+    csil_root: &CsilCborValue,
+) -> Result<ListApplicationClaimsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application_id = match cbor_map_get(csil_root, "application_id") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(ListApplicationClaimsRequest {
+        subject_user_id,
+        application_id,
+    })
+}
+
+/// Encode a ListApplicationClaimsRequest to canonical CSIL CBOR bytes.
+pub fn encode_list_application_claims_request(
+    csil_v: &ListApplicationClaimsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_application_claims_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListApplicationClaimsRequest.
+pub fn decode_list_application_claims_request(
+    csil_data: &[u8],
+) -> Result<ListApplicationClaimsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_application_claims_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListApplicationClaimsResponse.
+fn csil_enc_list_application_claims_response(
+    csil_v: &ListApplicationClaimsResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("claims"),
+        cbor_enc_array(&csil_v.claims, csil_enc_application_claim)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListApplicationClaimsResponse from a decoded CBOR value tree.
+fn csil_dec_list_application_claims_response(
+    csil_root: &CsilCborValue,
+) -> Result<ListApplicationClaimsResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claims = {
+        let csil_field = cbor_require(csil_root, "claims")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_application_claim);
+        csil_decode(csil_field)?
+    };
+    Ok(ListApplicationClaimsResponse { claims })
+}
+
+/// Encode a ListApplicationClaimsResponse to canonical CSIL CBOR bytes.
+pub fn encode_list_application_claims_response(
+    csil_v: &ListApplicationClaimsResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_application_claims_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListApplicationClaimsResponse.
+pub fn decode_list_application_claims_response(
+    csil_data: &[u8],
+) -> Result<ListApplicationClaimsResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_application_claims_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SetApplicationClaimRequest.
+fn csil_enc_set_application_claim_request(
+    csil_v: &SetApplicationClaimRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((cbor_text("claim_value"), cbor_bytes(&csil_v.claim_value)));
+    csil_entries.push((
+        cbor_text("application_id"),
+        cbor_text(&csil_v.application_id),
+    ));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SetApplicationClaimRequest from a decoded CBOR value tree.
+fn csil_dec_set_application_claim_request(
+    csil_root: &CsilCborValue,
+) -> Result<SetApplicationClaimRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application_id = {
+        let csil_field = cbor_require(csil_root, "application_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_value = {
+        let csil_field = cbor_require(csil_root, "claim_value")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(SetApplicationClaimRequest {
+        subject_user_id,
+        application_id,
+        claim_type,
+        claim_value,
+    })
+}
+
+/// Encode a SetApplicationClaimRequest to canonical CSIL CBOR bytes.
+pub fn encode_set_application_claim_request(
+    csil_v: &SetApplicationClaimRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_set_application_claim_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SetApplicationClaimRequest.
+pub fn decode_set_application_claim_request(
+    csil_data: &[u8],
+) -> Result<SetApplicationClaimRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_set_application_claim_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SetApplicationClaimResponse.
+fn csil_enc_set_application_claim_response(
+    csil_v: &SetApplicationClaimResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("claim"),
+        csil_enc_application_claim(&csil_v.claim)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SetApplicationClaimResponse from a decoded CBOR value tree.
+fn csil_dec_set_application_claim_response(
+    csil_root: &CsilCborValue,
+) -> Result<SetApplicationClaimResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claim = {
+        let csil_field = cbor_require(csil_root, "claim")?;
+        let csil_decode = csil_dec_application_claim;
+        csil_decode(csil_field)?
+    };
+    Ok(SetApplicationClaimResponse { claim })
+}
+
+/// Encode a SetApplicationClaimResponse to canonical CSIL CBOR bytes.
+pub fn encode_set_application_claim_response(
+    csil_v: &SetApplicationClaimResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_set_application_claim_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SetApplicationClaimResponse.
+pub fn decode_set_application_claim_response(
+    csil_data: &[u8],
+) -> Result<SetApplicationClaimResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_set_application_claim_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RemoveApplicationClaimRequest.
+fn csil_enc_remove_application_claim_request(
+    csil_v: &RemoveApplicationClaimRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((
+        cbor_text("application_id"),
+        cbor_text(&csil_v.application_id),
+    ));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RemoveApplicationClaimRequest from a decoded CBOR value tree.
+fn csil_dec_remove_application_claim_request(
+    csil_root: &CsilCborValue,
+) -> Result<RemoveApplicationClaimRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application_id = {
+        let csil_field = cbor_require(csil_root, "application_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RemoveApplicationClaimRequest {
+        subject_user_id,
+        application_id,
+        claim_type,
+    })
+}
+
+/// Encode a RemoveApplicationClaimRequest to canonical CSIL CBOR bytes.
+pub fn encode_remove_application_claim_request(
+    csil_v: &RemoveApplicationClaimRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_remove_application_claim_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RemoveApplicationClaimRequest.
+pub fn decode_remove_application_claim_request(
+    csil_data: &[u8],
+) -> Result<RemoveApplicationClaimRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_remove_application_claim_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RemoveApplicationClaimResponse.
+fn csil_enc_remove_application_claim_response(
+    csil_v: &RemoveApplicationClaimResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("removed"), cbor_bool(csil_v.removed)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RemoveApplicationClaimResponse from a decoded CBOR value tree.
+fn csil_dec_remove_application_claim_response(
+    csil_root: &CsilCborValue,
+) -> Result<RemoveApplicationClaimResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let removed = {
+        let csil_field = cbor_require(csil_root, "removed")?;
+        let csil_decode = cbor_as_bool;
+        csil_decode(csil_field)?
+    };
+    Ok(RemoveApplicationClaimResponse { removed })
+}
+
+/// Encode a RemoveApplicationClaimResponse to canonical CSIL CBOR bytes.
+pub fn encode_remove_application_claim_response(
+    csil_v: &RemoveApplicationClaimResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_remove_application_claim_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RemoveApplicationClaimResponse.
+pub fn decode_remove_application_claim_response(
+    csil_data: &[u8],
+) -> Result<RemoveApplicationClaimResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_remove_application_claim_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListMyApplicationClaimsRequest.
+fn csil_enc_list_my_application_claims_request(
+    csil_v: &ListMyApplicationClaimsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    if let Some(csil_inner) = &csil_v.application_id {
+        csil_entries.push((cbor_text("application_id"), cbor_text(csil_inner)));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListMyApplicationClaimsRequest from a decoded CBOR value tree.
+fn csil_dec_list_my_application_claims_request(
+    csil_root: &CsilCborValue,
+) -> Result<ListMyApplicationClaimsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let application_id = match cbor_map_get(csil_root, "application_id") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(ListMyApplicationClaimsRequest { application_id })
+}
+
+/// Encode a ListMyApplicationClaimsRequest to canonical CSIL CBOR bytes.
+pub fn encode_list_my_application_claims_request(
+    csil_v: &ListMyApplicationClaimsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_my_application_claims_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListMyApplicationClaimsRequest.
+pub fn decode_list_my_application_claims_request(
+    csil_data: &[u8],
+) -> Result<ListMyApplicationClaimsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_my_application_claims_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SetMyApplicationClaimRequest.
+fn csil_enc_set_my_application_claim_request(
+    csil_v: &SetMyApplicationClaimRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((cbor_text("claim_value"), cbor_bytes(&csil_v.claim_value)));
+    csil_entries.push((
+        cbor_text("application_id"),
+        cbor_text(&csil_v.application_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SetMyApplicationClaimRequest from a decoded CBOR value tree.
+fn csil_dec_set_my_application_claim_request(
+    csil_root: &CsilCborValue,
+) -> Result<SetMyApplicationClaimRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let application_id = {
+        let csil_field = cbor_require(csil_root, "application_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_value = {
+        let csil_field = cbor_require(csil_root, "claim_value")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(SetMyApplicationClaimRequest {
+        application_id,
+        claim_type,
+        claim_value,
+    })
+}
+
+/// Encode a SetMyApplicationClaimRequest to canonical CSIL CBOR bytes.
+pub fn encode_set_my_application_claim_request(
+    csil_v: &SetMyApplicationClaimRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_set_my_application_claim_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SetMyApplicationClaimRequest.
+pub fn decode_set_my_application_claim_request(
+    csil_data: &[u8],
+) -> Result<SetMyApplicationClaimRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_set_my_application_claim_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RemoveMyApplicationClaimRequest.
+fn csil_enc_remove_my_application_claim_request(
+    csil_v: &RemoveMyApplicationClaimRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("claim_type"), cbor_text(&csil_v.claim_type)));
+    csil_entries.push((
+        cbor_text("application_id"),
+        cbor_text(&csil_v.application_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RemoveMyApplicationClaimRequest from a decoded CBOR value tree.
+fn csil_dec_remove_my_application_claim_request(
+    csil_root: &CsilCborValue,
+) -> Result<RemoveMyApplicationClaimRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let application_id = {
+        let csil_field = cbor_require(csil_root, "application_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let claim_type = {
+        let csil_field = cbor_require(csil_root, "claim_type")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RemoveMyApplicationClaimRequest {
+        application_id,
+        claim_type,
+    })
+}
+
+/// Encode a RemoveMyApplicationClaimRequest to canonical CSIL CBOR bytes.
+pub fn encode_remove_my_application_claim_request(
+    csil_v: &RemoveMyApplicationClaimRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_remove_my_application_claim_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RemoveMyApplicationClaimRequest.
+pub fn decode_remove_my_application_claim_request(
+    csil_data: &[u8],
+) -> Result<RemoveMyApplicationClaimRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_remove_my_application_claim_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationClaimsRequest.
+fn csil_enc_application_claims_request(
+    csil_v: &ApplicationClaimsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    csil_entries.push((cbor_text("nonce"), cbor_bytes(&csil_v.nonce)));
+    csil_entries.push((
+        cbor_text("application"),
+        csil_enc_application_ref(&csil_v.application)?,
+    ));
+    csil_entries.push((cbor_text("instance_id"), cbor_text(&csil_v.instance_id)));
+    csil_entries.push((
+        cbor_text("requested_at"),
+        csil_rt_enc_timestamp(&csil_v.requested_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationClaimsRequest from a decoded CBOR value tree.
+fn csil_dec_application_claims_request(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationClaimsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let application = {
+        let csil_field = cbor_require(csil_root, "application")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let instance_id = {
+        let csil_field = cbor_require(csil_root, "instance_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let requested_at = {
+        let csil_field = cbor_require(csil_root, "requested_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let nonce = {
+        let csil_field = cbor_require(csil_root, "nonce")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationClaimsRequest {
+        application,
+        instance_id,
+        requested_at,
+        nonce,
+    })
+}
+
+/// Encode a ApplicationClaimsRequest to canonical CSIL CBOR bytes.
+pub fn encode_application_claims_request(
+    csil_v: &ApplicationClaimsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claims_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaimsRequest.
+pub fn decode_application_claims_request(
+    csil_data: &[u8],
+) -> Result<ApplicationClaimsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claims_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedApplicationClaimsRequest.
+fn csil_enc_signed_application_claims_request(
+    csil_v: &SignedApplicationClaimsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("request"), cbor_bytes(&csil_v.request)));
+    csil_entries.push((
+        cbor_text("signature"),
+        csil_enc_application_key_signature(&csil_v.signature)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedApplicationClaimsRequest from a decoded CBOR value tree.
+fn csil_dec_signed_application_claims_request(
+    csil_root: &CsilCborValue,
+) -> Result<SignedApplicationClaimsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let request = {
+        let csil_field = cbor_require(csil_root, "request")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = csil_dec_application_key_signature;
+        csil_decode(csil_field)?
+    };
+    Ok(SignedApplicationClaimsRequest { request, signature })
+}
+
+/// Encode a SignedApplicationClaimsRequest to canonical CSIL CBOR bytes.
+pub fn encode_signed_application_claims_request(
+    csil_v: &SignedApplicationClaimsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_application_claims_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedApplicationClaimsRequest.
+pub fn decode_signed_application_claims_request(
+    csil_data: &[u8],
+) -> Result<SignedApplicationClaimsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_application_claims_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationClaimsResponse.
+fn csil_enc_application_claims_response(
+    csil_v: &ApplicationClaimsResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("claims"),
+        cbor_enc_array(&csil_v.claims, csil_enc_application_claim)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationClaimsResponse from a decoded CBOR value tree.
+fn csil_dec_application_claims_response(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationClaimsResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let claims = {
+        let csil_field = cbor_require(csil_root, "claims")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_application_claim);
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationClaimsResponse { claims })
+}
+
+/// Encode a ApplicationClaimsResponse to canonical CSIL CBOR bytes.
+pub fn encode_application_claims_response(
+    csil_v: &ApplicationClaimsResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claims_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaimsResponse.
+pub fn decode_application_claims_response(
+    csil_data: &[u8],
+) -> Result<ApplicationClaimsResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claims_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RpVerifyApplicationClaimsRequest.
+fn csil_enc_rp_verify_application_claims_request(
+    csil_v: &RpVerifyApplicationClaimsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((
+        cbor_text("claims"),
+        cbor_enc_array(&csil_v.claims, csil_enc_application_claim)?,
+    ));
+    csil_entries.push((
+        cbor_text("application"),
+        csil_enc_application_ref(&csil_v.application)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RpVerifyApplicationClaimsRequest from a decoded CBOR value tree.
+fn csil_dec_rp_verify_application_claims_request(
+    csil_root: &CsilCborValue,
+) -> Result<RpVerifyApplicationClaimsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let application = {
+        let csil_field = cbor_require(csil_root, "application")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let claims = {
+        let csil_field = cbor_require(csil_root, "claims")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_application_claim);
+        csil_decode(csil_field)?
+    };
+    Ok(RpVerifyApplicationClaimsRequest {
+        application,
+        claims,
+    })
+}
+
+/// Encode a RpVerifyApplicationClaimsRequest to canonical CSIL CBOR bytes.
+pub fn encode_rp_verify_application_claims_request(
+    csil_v: &RpVerifyApplicationClaimsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_rp_verify_application_claims_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RpVerifyApplicationClaimsRequest.
+pub fn decode_rp_verify_application_claims_request(
+    csil_data: &[u8],
+) -> Result<RpVerifyApplicationClaimsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_rp_verify_application_claims_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationSessionChallenge.
+fn csil_enc_application_session_challenge(
+    csil_v: &ApplicationSessionChallenge,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    csil_entries.push((
+        cbor_text("audience"),
+        csil_enc_application_ref(&csil_v.audience)?,
+    ));
+    csil_entries.push((cbor_text("challenge"), cbor_bytes(&csil_v.challenge)));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    if let Some(csil_inner) = &csil_v.requested_claims {
+        csil_entries.push((
+            cbor_text("requested_claims"),
+            csil_enc_application_claim_request(csil_inner)?,
+        ));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationSessionChallenge from a decoded CBOR value tree.
+fn csil_dec_application_session_challenge(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationSessionChallenge, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let audience = {
+        let csil_field = cbor_require(csil_root, "audience")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let challenge = {
+        let csil_field = cbor_require(csil_root, "challenge")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let requested_claims = match cbor_map_get(csil_root, "requested_claims") {
+        Some(csil_field) => {
+            let csil_decode = csil_dec_application_claim_request;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(ApplicationSessionChallenge {
+        audience,
+        challenge,
+        expires_at,
+        requested_claims,
+    })
+}
+
+/// Encode a ApplicationSessionChallenge to canonical CSIL CBOR bytes.
+pub fn encode_application_session_challenge(
+    csil_v: &ApplicationSessionChallenge,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_session_challenge(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationSessionChallenge.
+pub fn decode_application_session_challenge(
+    csil_data: &[u8],
+) -> Result<ApplicationSessionChallenge, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_session_challenge(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationSessionOpen.
+fn csil_enc_application_session_open(
+    csil_v: &ApplicationSessionOpen,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(7);
+    csil_entries.push((
+        cbor_text("caller"),
+        csil_enc_application_ref(&csil_v.caller)?,
+    ));
+    csil_entries.push((
+        cbor_text("audience"),
+        csil_enc_application_ref(&csil_v.audience)?,
+    ));
+    csil_entries.push((cbor_text("challenge"), cbor_bytes(&csil_v.challenge)));
+    csil_entries.push((
+        cbor_text("opened_at"),
+        csil_rt_enc_timestamp(&csil_v.opened_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    csil_entries.push((cbor_text("session_id"), cbor_bytes(&csil_v.session_id)));
+    csil_entries.push((cbor_text("instance_id"), cbor_text(&csil_v.instance_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationSessionOpen from a decoded CBOR value tree.
+fn csil_dec_application_session_open(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationSessionOpen, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let caller = {
+        let csil_field = cbor_require(csil_root, "caller")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let instance_id = {
+        let csil_field = cbor_require(csil_root, "instance_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let audience = {
+        let csil_field = cbor_require(csil_root, "audience")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let challenge = {
+        let csil_field = cbor_require(csil_root, "challenge")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let session_id = {
+        let csil_field = cbor_require(csil_root, "session_id")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let opened_at = {
+        let csil_field = cbor_require(csil_root, "opened_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationSessionOpen {
+        caller,
+        instance_id,
+        audience,
+        challenge,
+        session_id,
+        opened_at,
+        expires_at,
+    })
+}
+
+/// Encode a ApplicationSessionOpen to canonical CSIL CBOR bytes.
+pub fn encode_application_session_open(
+    csil_v: &ApplicationSessionOpen,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_session_open(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationSessionOpen.
+pub fn decode_application_session_open(
+    csil_data: &[u8],
+) -> Result<ApplicationSessionOpen, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_session_open(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedApplicationSessionOpen.
+fn csil_enc_signed_application_session_open(
+    csil_v: &SignedApplicationSessionOpen,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    csil_entries.push((cbor_text("open"), cbor_bytes(&csil_v.open)));
+    csil_entries.push((
+        cbor_text("claims"),
+        cbor_enc_array(&csil_v.claims, csil_enc_application_claim)?,
+    ));
+    csil_entries.push((
+        cbor_text("signature"),
+        csil_enc_application_key_signature(&csil_v.signature)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedApplicationSessionOpen from a decoded CBOR value tree.
+fn csil_dec_signed_application_session_open(
+    csil_root: &CsilCborValue,
+) -> Result<SignedApplicationSessionOpen, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let open = {
+        let csil_field = cbor_require(csil_root, "open")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = csil_dec_application_key_signature;
+        csil_decode(csil_field)?
+    };
+    let claims = {
+        let csil_field = cbor_require(csil_root, "claims")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_application_claim);
+        csil_decode(csil_field)?
+    };
+    Ok(SignedApplicationSessionOpen {
+        open,
+        signature,
+        claims,
+    })
+}
+
+/// Encode a SignedApplicationSessionOpen to canonical CSIL CBOR bytes.
+pub fn encode_signed_application_session_open(
+    csil_v: &SignedApplicationSessionOpen,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_application_session_open(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedApplicationSessionOpen.
+pub fn decode_signed_application_session_open(
+    csil_data: &[u8],
+) -> Result<SignedApplicationSessionOpen, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_application_session_open(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationSessionAccepted.
+fn csil_enc_application_session_accepted(
+    csil_v: &ApplicationSessionAccepted,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationSessionAccepted from a decoded CBOR value tree.
+fn csil_dec_application_session_accepted(
+    csil_root: &CsilCborValue,
+) -> Result<ApplicationSessionAccepted, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationSessionAccepted { expires_at })
+}
+
+/// Encode a ApplicationSessionAccepted to canonical CSIL CBOR bytes.
+pub fn encode_application_session_accepted(
+    csil_v: &ApplicationSessionAccepted,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_session_accepted(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationSessionAccepted.
+pub fn decode_application_session_accepted(
+    csil_data: &[u8],
+) -> Result<ApplicationSessionAccepted, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_session_accepted(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ApplicationCall.
+fn csil_enc_application_call(csil_v: &ApplicationCall) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    csil_entries.push((cbor_text("counter"), cbor_int(csil_v.counter)));
+    csil_entries.push((
+        cbor_text("called_at"),
+        csil_rt_enc_timestamp(&csil_v.called_at)?,
+    ));
+    csil_entries.push((cbor_text("session_id"), cbor_bytes(&csil_v.session_id)));
+    csil_entries.push((
+        cbor_text("request_digest"),
+        cbor_bytes(&csil_v.request_digest),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ApplicationCall from a decoded CBOR value tree.
+fn csil_dec_application_call(csil_root: &CsilCborValue) -> Result<ApplicationCall, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let session_id = {
+        let csil_field = cbor_require(csil_root, "session_id")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let counter = {
+        let csil_field = cbor_require(csil_root, "counter")?;
+        let csil_decode = cbor_as_i64;
+        csil_decode(csil_field)?
+    };
+    let request_digest = {
+        let csil_field = cbor_require(csil_root, "request_digest")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let called_at = {
+        let csil_field = cbor_require(csil_root, "called_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(ApplicationCall {
+        session_id,
+        counter,
+        request_digest,
+        called_at,
+    })
+}
+
+/// Encode a ApplicationCall to canonical CSIL CBOR bytes.
+pub fn encode_application_call(csil_v: &ApplicationCall) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_call(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationCall.
+pub fn decode_application_call(csil_data: &[u8]) -> Result<ApplicationCall, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_call(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedApplicationCall.
+fn csil_enc_signed_application_call(
+    csil_v: &SignedApplicationCall,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("call"), cbor_bytes(&csil_v.call)));
+    csil_entries.push((
+        cbor_text("signature"),
+        csil_enc_application_key_signature(&csil_v.signature)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedApplicationCall from a decoded CBOR value tree.
+fn csil_dec_signed_application_call(
+    csil_root: &CsilCborValue,
+) -> Result<SignedApplicationCall, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let call = {
+        let csil_field = cbor_require(csil_root, "call")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = csil_dec_application_key_signature;
+        csil_decode(csil_field)?
+    };
+    Ok(SignedApplicationCall { call, signature })
+}
+
+/// Encode a SignedApplicationCall to canonical CSIL CBOR bytes.
+pub fn encode_signed_application_call(
+    csil_v: &SignedApplicationCall,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_application_call(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedApplicationCall.
+pub fn decode_signed_application_call(
+    csil_data: &[u8],
+) -> Result<SignedApplicationCall, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_application_call(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a CreateDeviceEnrollmentTokenRequest.
+fn csil_enc_create_device_enrollment_token_request(
+    csil_v: &CreateDeviceEnrollmentTokenRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    if let Some(csil_inner) = &csil_v.label {
+        csil_entries.push((cbor_text("label"), cbor_text(csil_inner)));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a CreateDeviceEnrollmentTokenRequest from a decoded CBOR value tree.
+fn csil_dec_create_device_enrollment_token_request(
+    csil_root: &CsilCborValue,
+) -> Result<CreateDeviceEnrollmentTokenRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let label = match cbor_map_get(csil_root, "label") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(CreateDeviceEnrollmentTokenRequest { label })
+}
+
+/// Encode a CreateDeviceEnrollmentTokenRequest to canonical CSIL CBOR bytes.
+pub fn encode_create_device_enrollment_token_request(
+    csil_v: &CreateDeviceEnrollmentTokenRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_create_device_enrollment_token_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a CreateDeviceEnrollmentTokenRequest.
+pub fn decode_create_device_enrollment_token_request(
+    csil_data: &[u8],
+) -> Result<CreateDeviceEnrollmentTokenRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_create_device_enrollment_token_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a CreateDeviceEnrollmentTokenResponse.
+fn csil_enc_create_device_enrollment_token_response(
+    csil_v: &CreateDeviceEnrollmentTokenResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("token"), cbor_text(&csil_v.token)));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a CreateDeviceEnrollmentTokenResponse from a decoded CBOR value tree.
+fn csil_dec_create_device_enrollment_token_response(
+    csil_root: &CsilCborValue,
+) -> Result<CreateDeviceEnrollmentTokenResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let token = {
+        let csil_field = cbor_require(csil_root, "token")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(CreateDeviceEnrollmentTokenResponse { token, expires_at })
+}
+
+/// Encode a CreateDeviceEnrollmentTokenResponse to canonical CSIL CBOR bytes.
+pub fn encode_create_device_enrollment_token_response(
+    csil_v: &CreateDeviceEnrollmentTokenResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_create_device_enrollment_token_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a CreateDeviceEnrollmentTokenResponse.
+pub fn decode_create_device_enrollment_token_response(
+    csil_data: &[u8],
+) -> Result<CreateDeviceEnrollmentTokenResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_create_device_enrollment_token_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceEnrollmentRequest.
+fn csil_enc_device_enrollment_request(
+    csil_v: &DeviceEnrollmentRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
+    csil_entries.push((
+        cbor_text("algorithm"),
+        csil_enc_key_algorithm(&csil_v.algorithm)?,
+    ));
+    csil_entries.push((
+        cbor_text("protection"),
+        csil_enc_device_key_protection(&csil_v.protection)?,
+    ));
+    csil_entries.push((cbor_text("public_key"), cbor_bytes(&csil_v.public_key)));
+    csil_entries.push((
+        cbor_text("requested_at"),
+        csil_rt_enc_timestamp(&csil_v.requested_at)?,
+    ));
+    csil_entries.push((cbor_text("token_digest"), cbor_bytes(&csil_v.token_digest)));
+    csil_entries.push((
+        cbor_text("subject_domain"),
+        cbor_text(&csil_v.subject_domain),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceEnrollmentRequest from a decoded CBOR value tree.
+fn csil_dec_device_enrollment_request(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceEnrollmentRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_domain = {
+        let csil_field = cbor_require(csil_root, "subject_domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let algorithm = {
+        let csil_field = cbor_require(csil_root, "algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let public_key = {
+        let csil_field = cbor_require(csil_root, "public_key")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let protection = {
+        let csil_field = cbor_require(csil_root, "protection")?;
+        let csil_decode = csil_dec_device_key_protection;
+        csil_decode(csil_field)?
+    };
+    let token_digest = {
+        let csil_field = cbor_require(csil_root, "token_digest")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let requested_at = {
+        let csil_field = cbor_require(csil_root, "requested_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceEnrollmentRequest {
+        subject_domain,
+        algorithm,
+        public_key,
+        protection,
+        token_digest,
+        requested_at,
+    })
+}
+
+/// Encode a DeviceEnrollmentRequest to canonical CSIL CBOR bytes.
+pub fn encode_device_enrollment_request(
+    csil_v: &DeviceEnrollmentRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_enrollment_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceEnrollmentRequest.
+pub fn decode_device_enrollment_request(
+    csil_data: &[u8],
+) -> Result<DeviceEnrollmentRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_enrollment_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedDeviceEnrollmentRequest.
+fn csil_enc_signed_device_enrollment_request(
+    csil_v: &SignedDeviceEnrollmentRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("request"), cbor_bytes(&csil_v.request)));
+    csil_entries.push((cbor_text("signature"), cbor_bytes(&csil_v.signature)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedDeviceEnrollmentRequest from a decoded CBOR value tree.
+fn csil_dec_signed_device_enrollment_request(
+    csil_root: &CsilCborValue,
+) -> Result<SignedDeviceEnrollmentRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let request = {
+        let csil_field = cbor_require(csil_root, "request")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(SignedDeviceEnrollmentRequest { request, signature })
+}
+
+/// Encode a SignedDeviceEnrollmentRequest to canonical CSIL CBOR bytes.
+pub fn encode_signed_device_enrollment_request(
+    csil_v: &SignedDeviceEnrollmentRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_device_enrollment_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedDeviceEnrollmentRequest.
+pub fn decode_signed_device_enrollment_request(
+    csil_data: &[u8],
+) -> Result<SignedDeviceEnrollmentRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_device_enrollment_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a EnrollDeviceRequest.
+fn csil_enc_enroll_device_request(
+    csil_v: &EnrollDeviceRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("token"), cbor_text(&csil_v.token)));
+    csil_entries.push((
+        cbor_text("signed_request"),
+        csil_enc_signed_device_enrollment_request(&csil_v.signed_request)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a EnrollDeviceRequest from a decoded CBOR value tree.
+fn csil_dec_enroll_device_request(
+    csil_root: &CsilCborValue,
+) -> Result<EnrollDeviceRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let signed_request = {
+        let csil_field = cbor_require(csil_root, "signed_request")?;
+        let csil_decode = csil_dec_signed_device_enrollment_request;
+        csil_decode(csil_field)?
+    };
+    let token = {
+        let csil_field = cbor_require(csil_root, "token")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(EnrollDeviceRequest {
+        signed_request,
+        token,
+    })
+}
+
+/// Encode a EnrollDeviceRequest to canonical CSIL CBOR bytes.
+pub fn encode_enroll_device_request(
+    csil_v: &EnrollDeviceRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_enroll_device_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a EnrollDeviceRequest.
+pub fn decode_enroll_device_request(
+    csil_data: &[u8],
+) -> Result<EnrollDeviceRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_enroll_device_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceEnrollment.
+fn csil_enc_device_enrollment(csil_v: &DeviceEnrollment) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
+    csil_entries.push((
+        cbor_text("algorithm"),
+        csil_enc_key_algorithm(&csil_v.algorithm)?,
+    ));
+    csil_entries.push((
+        cbor_text("protection"),
+        csil_enc_device_key_protection(&csil_v.protection)?,
+    ));
+    csil_entries.push((cbor_text("public_key"), cbor_bytes(&csil_v.public_key)));
+    csil_entries.push((
+        cbor_text("enrolled_at"),
+        csil_rt_enc_timestamp(&csil_v.enrolled_at)?,
+    ));
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    csil_entries.push((
+        cbor_text("subject_domain"),
+        cbor_text(&csil_v.subject_domain),
+    ));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    csil_entries.push((
+        cbor_text("evidence_verified"),
+        cbor_bool(csil_v.evidence_verified),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceEnrollment from a decoded CBOR value tree.
+fn csil_dec_device_enrollment(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceEnrollment, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let subject_domain = {
+        let csil_field = cbor_require(csil_root, "subject_domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let algorithm = {
+        let csil_field = cbor_require(csil_root, "algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let public_key = {
+        let csil_field = cbor_require(csil_root, "public_key")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let protection = {
+        let csil_field = cbor_require(csil_root, "protection")?;
+        let csil_decode = csil_dec_device_key_protection;
+        csil_decode(csil_field)?
+    };
+    let evidence_verified = {
+        let csil_field = cbor_require(csil_root, "evidence_verified")?;
+        let csil_decode = cbor_as_bool;
+        csil_decode(csil_field)?
+    };
+    let enrolled_at = {
+        let csil_field = cbor_require(csil_root, "enrolled_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceEnrollment {
+        subject_user_id,
+        subject_domain,
+        device_key_id,
+        algorithm,
+        public_key,
+        protection,
+        evidence_verified,
+        enrolled_at,
+    })
+}
+
+/// Encode a DeviceEnrollment to canonical CSIL CBOR bytes.
+pub fn encode_device_enrollment(csil_v: &DeviceEnrollment) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_enrollment(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceEnrollment.
+pub fn decode_device_enrollment(csil_data: &[u8]) -> Result<DeviceEnrollment, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_enrollment(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedDeviceEnrollment.
+fn csil_enc_signed_device_enrollment(
+    csil_v: &SignedDeviceEnrollment,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("enrollment"), cbor_bytes(&csil_v.enrollment)));
+    csil_entries.push((
+        cbor_text("signatures"),
+        cbor_enc_array(&csil_v.signatures, csil_enc_claim_signature)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedDeviceEnrollment from a decoded CBOR value tree.
+fn csil_dec_signed_device_enrollment(
+    csil_root: &CsilCborValue,
+) -> Result<SignedDeviceEnrollment, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let enrollment = {
+        let csil_field = cbor_require(csil_root, "enrollment")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signatures = {
+        let csil_field = cbor_require(csil_root, "signatures")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_claim_signature);
+        csil_decode(csil_field)?
+    };
+    Ok(SignedDeviceEnrollment {
+        enrollment,
+        signatures,
+    })
+}
+
+/// Encode a SignedDeviceEnrollment to canonical CSIL CBOR bytes.
+pub fn encode_signed_device_enrollment(
+    csil_v: &SignedDeviceEnrollment,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_device_enrollment(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedDeviceEnrollment.
+pub fn decode_signed_device_enrollment(
+    csil_data: &[u8],
+) -> Result<SignedDeviceEnrollment, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_device_enrollment(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a EnrollDeviceResponse.
+fn csil_enc_enroll_device_response(
+    csil_v: &EnrollDeviceResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("enrollment"),
+        csil_enc_signed_device_enrollment(&csil_v.enrollment)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a EnrollDeviceResponse from a decoded CBOR value tree.
+fn csil_dec_enroll_device_response(
+    csil_root: &CsilCborValue,
+) -> Result<EnrollDeviceResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let enrollment = {
+        let csil_field = cbor_require(csil_root, "enrollment")?;
+        let csil_decode = csil_dec_signed_device_enrollment;
+        csil_decode(csil_field)?
+    };
+    Ok(EnrollDeviceResponse { enrollment })
+}
+
+/// Encode a EnrollDeviceResponse to canonical CSIL CBOR bytes.
+pub fn encode_enroll_device_response(
+    csil_v: &EnrollDeviceResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_enroll_device_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a EnrollDeviceResponse.
+pub fn decode_enroll_device_response(
+    csil_data: &[u8],
+) -> Result<EnrollDeviceResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_enroll_device_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceProof.
+fn csil_enc_device_proof(csil_v: &DeviceProof) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(7);
+    csil_entries.push((cbor_text("audience"), cbor_text(&csil_v.audience)));
+    csil_entries.push((cbor_text("challenge"), cbor_bytes(&csil_v.challenge)));
+    csil_entries.push((
+        cbor_text("issued_at"),
+        csil_rt_enc_timestamp(&csil_v.issued_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    csil_entries.push((
+        cbor_text("subject_domain"),
+        cbor_text(&csil_v.subject_domain),
+    ));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceProof from a decoded CBOR value tree.
+fn csil_dec_device_proof(csil_root: &CsilCborValue) -> Result<DeviceProof, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let subject_domain = {
+        let csil_field = cbor_require(csil_root, "subject_domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let audience = {
+        let csil_field = cbor_require(csil_root, "audience")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let challenge = {
+        let csil_field = cbor_require(csil_root, "challenge")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let issued_at = {
+        let csil_field = cbor_require(csil_root, "issued_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceProof {
+        subject_user_id,
+        subject_domain,
+        device_key_id,
+        audience,
+        challenge,
+        issued_at,
+        expires_at,
+    })
+}
+
+/// Encode a DeviceProof to canonical CSIL CBOR bytes.
+pub fn encode_device_proof(csil_v: &DeviceProof) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_proof(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceProof.
+pub fn decode_device_proof(csil_data: &[u8]) -> Result<DeviceProof, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_proof(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedDeviceProof.
+fn csil_enc_signed_device_proof(
+    csil_v: &SignedDeviceProof,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    csil_entries.push((cbor_text("proof"), cbor_bytes(&csil_v.proof)));
+    csil_entries.push((cbor_text("signature"), cbor_bytes(&csil_v.signature)));
+    csil_entries.push((
+        cbor_text("enrollment"),
+        csil_enc_signed_device_enrollment(&csil_v.enrollment)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedDeviceProof from a decoded CBOR value tree.
+fn csil_dec_signed_device_proof(
+    csil_root: &CsilCborValue,
+) -> Result<SignedDeviceProof, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let proof = {
+        let csil_field = cbor_require(csil_root, "proof")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let enrollment = {
+        let csil_field = cbor_require(csil_root, "enrollment")?;
+        let csil_decode = csil_dec_signed_device_enrollment;
+        csil_decode(csil_field)?
+    };
+    Ok(SignedDeviceProof {
+        proof,
+        signature,
+        enrollment,
+    })
+}
+
+/// Encode a SignedDeviceProof to canonical CSIL CBOR bytes.
+pub fn encode_signed_device_proof(csil_v: &SignedDeviceProof) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_device_proof(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedDeviceProof.
+pub fn decode_signed_device_proof(csil_data: &[u8]) -> Result<SignedDeviceProof, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_device_proof(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceCreateEnrollmentTokenRequest.
+fn csil_enc_device_create_enrollment_token_request(
+    csil_v: &DeviceCreateEnrollmentTokenRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    if let Some(csil_inner) = &csil_v.label {
+        csil_entries.push((cbor_text("label"), cbor_text(csil_inner)));
+    }
+    csil_entries.push((
+        cbor_text("proof"),
+        csil_enc_signed_device_proof(&csil_v.proof)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceCreateEnrollmentTokenRequest from a decoded CBOR value tree.
+fn csil_dec_device_create_enrollment_token_request(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceCreateEnrollmentTokenRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let proof = {
+        let csil_field = cbor_require(csil_root, "proof")?;
+        let csil_decode = csil_dec_signed_device_proof;
+        csil_decode(csil_field)?
+    };
+    let label = match cbor_map_get(csil_root, "label") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(DeviceCreateEnrollmentTokenRequest { proof, label })
+}
+
+/// Encode a DeviceCreateEnrollmentTokenRequest to canonical CSIL CBOR bytes.
+pub fn encode_device_create_enrollment_token_request(
+    csil_v: &DeviceCreateEnrollmentTokenRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_create_enrollment_token_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceCreateEnrollmentTokenRequest.
+pub fn decode_device_create_enrollment_token_request(
+    csil_data: &[u8],
+) -> Result<DeviceCreateEnrollmentTokenRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_create_enrollment_token_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceAuthorizeRequest.
+fn csil_enc_device_authorize_request(
+    csil_v: &DeviceAuthorizeRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((
+        cbor_text("proof"),
+        csil_enc_signed_device_proof(&csil_v.proof)?,
+    ));
+    csil_entries.push((
+        cbor_text("signed_request"),
+        cbor_text(&csil_v.signed_request),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceAuthorizeRequest from a decoded CBOR value tree.
+fn csil_dec_device_authorize_request(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceAuthorizeRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let signed_request = {
+        let csil_field = cbor_require(csil_root, "signed_request")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let proof = {
+        let csil_field = cbor_require(csil_root, "proof")?;
+        let csil_decode = csil_dec_signed_device_proof;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceAuthorizeRequest {
+        signed_request,
+        proof,
+    })
+}
+
+/// Encode a DeviceAuthorizeRequest to canonical CSIL CBOR bytes.
+pub fn encode_device_authorize_request(
+    csil_v: &DeviceAuthorizeRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_authorize_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceAuthorizeRequest.
+pub fn decode_device_authorize_request(
+    csil_data: &[u8],
+) -> Result<DeviceAuthorizeRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_authorize_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceAuthorizeResponse.
+fn csil_enc_device_authorize_response(
+    csil_v: &DeviceAuthorizeResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("redirect_url"), cbor_text(&csil_v.redirect_url)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceAuthorizeResponse from a decoded CBOR value tree.
+fn csil_dec_device_authorize_response(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceAuthorizeResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let redirect_url = {
+        let csil_field = cbor_require(csil_root, "redirect_url")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceAuthorizeResponse { redirect_url })
+}
+
+/// Encode a DeviceAuthorizeResponse to canonical CSIL CBOR bytes.
+pub fn encode_device_authorize_response(
+    csil_v: &DeviceAuthorizeResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_authorize_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceAuthorizeResponse.
+pub fn decode_device_authorize_response(
+    csil_data: &[u8],
+) -> Result<DeviceAuthorizeResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_authorize_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceUnenrollRequest.
+fn csil_enc_device_unenroll_request(
+    csil_v: &DeviceUnenrollRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("proof"),
+        csil_enc_signed_device_proof(&csil_v.proof)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceUnenrollRequest from a decoded CBOR value tree.
+fn csil_dec_device_unenroll_request(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceUnenrollRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let proof = {
+        let csil_field = cbor_require(csil_root, "proof")?;
+        let csil_decode = csil_dec_signed_device_proof;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceUnenrollRequest { proof })
+}
+
+/// Encode a DeviceUnenrollRequest to canonical CSIL CBOR bytes.
+pub fn encode_device_unenroll_request(
+    csil_v: &DeviceUnenrollRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_unenroll_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceUnenrollRequest.
+pub fn decode_device_unenroll_request(
+    csil_data: &[u8],
+) -> Result<DeviceUnenrollRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_unenroll_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceUnenrollResponse.
+fn csil_enc_device_unenroll_response(
+    csil_v: &DeviceUnenrollResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("revoked_at"),
+        csil_rt_enc_timestamp(&csil_v.revoked_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceUnenrollResponse from a decoded CBOR value tree.
+fn csil_dec_device_unenroll_response(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceUnenrollResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let revoked_at = {
+        let csil_field = cbor_require(csil_root, "revoked_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceUnenrollResponse { revoked_at })
+}
+
+/// Encode a DeviceUnenrollResponse to canonical CSIL CBOR bytes.
+pub fn encode_device_unenroll_response(
+    csil_v: &DeviceUnenrollResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_unenroll_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceUnenrollResponse.
+pub fn decode_device_unenroll_response(
+    csil_data: &[u8],
+) -> Result<DeviceUnenrollResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_unenroll_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a GetDeviceEnrollmentStatusRequest.
+fn csil_enc_get_device_enrollment_status_request(
+    csil_v: &GetDeviceEnrollmentStatusRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a GetDeviceEnrollmentStatusRequest from a decoded CBOR value tree.
+fn csil_dec_get_device_enrollment_status_request(
+    csil_root: &CsilCborValue,
+) -> Result<GetDeviceEnrollmentStatusRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(GetDeviceEnrollmentStatusRequest {
+        subject_user_id,
+        device_key_id,
+    })
+}
+
+/// Encode a GetDeviceEnrollmentStatusRequest to canonical CSIL CBOR bytes.
+pub fn encode_get_device_enrollment_status_request(
+    csil_v: &GetDeviceEnrollmentStatusRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_get_device_enrollment_status_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a GetDeviceEnrollmentStatusRequest.
+pub fn decode_get_device_enrollment_status_request(
+    csil_data: &[u8],
+) -> Result<GetDeviceEnrollmentStatusRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_get_device_enrollment_status_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceEnrollmentStatus.
+fn csil_enc_device_enrollment_status(
+    csil_v: &DeviceEnrollmentStatus,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
+    csil_entries.push((
+        cbor_text("state"),
+        csil_enc_device_enrollment_state(&csil_v.state)?,
+    ));
+    csil_entries.push((
+        cbor_text("checked_at"),
+        csil_rt_enc_timestamp(&csil_v.checked_at)?,
+    ));
+    if let Some(csil_inner) = &csil_v.revoked_at {
+        csil_entries.push((cbor_text("revoked_at"), csil_rt_enc_timestamp(csil_inner)?));
+    }
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    csil_entries.push((
+        cbor_text("subject_domain"),
+        cbor_text(&csil_v.subject_domain),
+    ));
+    csil_entries.push((
+        cbor_text("subject_user_id"),
+        cbor_text(&csil_v.subject_user_id),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceEnrollmentStatus from a decoded CBOR value tree.
+fn csil_dec_device_enrollment_status(
+    csil_root: &CsilCborValue,
+) -> Result<DeviceEnrollmentStatus, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject_user_id = {
+        let csil_field = cbor_require(csil_root, "subject_user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let subject_domain = {
+        let csil_field = cbor_require(csil_root, "subject_domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let state = {
+        let csil_field = cbor_require(csil_root, "state")?;
+        let csil_decode = csil_dec_device_enrollment_state;
+        csil_decode(csil_field)?
+    };
+    let revoked_at = match cbor_map_get(csil_root, "revoked_at") {
+        Some(csil_field) => {
+            let csil_decode = csil_as_timestamp;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let checked_at = {
+        let csil_field = cbor_require(csil_root, "checked_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(DeviceEnrollmentStatus {
+        subject_user_id,
+        subject_domain,
+        device_key_id,
+        state,
+        revoked_at,
+        checked_at,
+    })
+}
+
+/// Encode a DeviceEnrollmentStatus to canonical CSIL CBOR bytes.
+pub fn encode_device_enrollment_status(
+    csil_v: &DeviceEnrollmentStatus,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_enrollment_status(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceEnrollmentStatus.
+pub fn decode_device_enrollment_status(
+    csil_data: &[u8],
+) -> Result<DeviceEnrollmentStatus, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_enrollment_status(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SignedDeviceEnrollmentStatus.
+fn csil_enc_signed_device_enrollment_status(
+    csil_v: &SignedDeviceEnrollmentStatus,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("status"), cbor_bytes(&csil_v.status)));
+    csil_entries.push((
+        cbor_text("signatures"),
+        cbor_enc_array(&csil_v.signatures, csil_enc_claim_signature)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SignedDeviceEnrollmentStatus from a decoded CBOR value tree.
+fn csil_dec_signed_device_enrollment_status(
+    csil_root: &CsilCborValue,
+) -> Result<SignedDeviceEnrollmentStatus, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let status = {
+        let csil_field = cbor_require(csil_root, "status")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signatures = {
+        let csil_field = cbor_require(csil_root, "signatures")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_claim_signature);
+        csil_decode(csil_field)?
+    };
+    Ok(SignedDeviceEnrollmentStatus { status, signatures })
+}
+
+/// Encode a SignedDeviceEnrollmentStatus to canonical CSIL CBOR bytes.
+pub fn encode_signed_device_enrollment_status(
+    csil_v: &SignedDeviceEnrollmentStatus,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_signed_device_enrollment_status(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SignedDeviceEnrollmentStatus.
+pub fn decode_signed_device_enrollment_status(
+    csil_data: &[u8],
+) -> Result<SignedDeviceEnrollmentStatus, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_signed_device_enrollment_status(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a DeviceSummary.
+fn csil_enc_device_summary(csil_v: &DeviceSummary) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
+    if let Some(csil_inner) = &csil_v.label {
+        csil_entries.push((cbor_text("label"), cbor_text(csil_inner)));
+    }
+    csil_entries.push((
+        cbor_text("algorithm"),
+        csil_enc_key_algorithm(&csil_v.algorithm)?,
+    ));
+    csil_entries.push((
+        cbor_text("protection"),
+        csil_enc_device_key_protection(&csil_v.protection)?,
+    ));
+    if let Some(csil_inner) = &csil_v.revoked_at {
+        csil_entries.push((cbor_text("revoked_at"), csil_rt_enc_timestamp(csil_inner)?));
+    }
+    csil_entries.push((
+        cbor_text("enrolled_at"),
+        csil_rt_enc_timestamp(&csil_v.enrolled_at)?,
+    ));
+    if let Some(csil_inner) = &csil_v.last_used_at {
+        csil_entries.push((
+            cbor_text("last_used_at"),
+            csil_rt_enc_timestamp(csil_inner)?,
+        ));
+    }
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    csil_entries.push((
+        cbor_text("evidence_verified"),
+        cbor_bool(csil_v.evidence_verified),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a DeviceSummary from a decoded CBOR value tree.
+fn csil_dec_device_summary(csil_root: &CsilCborValue) -> Result<DeviceSummary, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let label = match cbor_map_get(csil_root, "label") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let algorithm = {
+        let csil_field = cbor_require(csil_root, "algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let protection = {
+        let csil_field = cbor_require(csil_root, "protection")?;
+        let csil_decode = csil_dec_device_key_protection;
+        csil_decode(csil_field)?
+    };
+    let evidence_verified = {
+        let csil_field = cbor_require(csil_root, "evidence_verified")?;
+        let csil_decode = cbor_as_bool;
+        csil_decode(csil_field)?
+    };
+    let enrolled_at = {
+        let csil_field = cbor_require(csil_root, "enrolled_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let last_used_at = match cbor_map_get(csil_root, "last_used_at") {
+        Some(csil_field) => {
+            let csil_decode = csil_as_timestamp;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let revoked_at = match cbor_map_get(csil_root, "revoked_at") {
+        Some(csil_field) => {
+            let csil_decode = csil_as_timestamp;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(DeviceSummary {
+        device_key_id,
+        label,
+        algorithm,
+        protection,
+        evidence_verified,
+        enrolled_at,
+        last_used_at,
+        revoked_at,
+    })
+}
+
+/// Encode a DeviceSummary to canonical CSIL CBOR bytes.
+pub fn encode_device_summary(csil_v: &DeviceSummary) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_summary(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceSummary.
+pub fn decode_device_summary(csil_data: &[u8]) -> Result<DeviceSummary, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_summary(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListDevicesResponse.
+fn csil_enc_list_devices_response(
+    csil_v: &ListDevicesResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("devices"),
+        cbor_enc_array(&csil_v.devices, csil_enc_device_summary)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListDevicesResponse from a decoded CBOR value tree.
+fn csil_dec_list_devices_response(
+    csil_root: &CsilCborValue,
+) -> Result<ListDevicesResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let devices = {
+        let csil_field = cbor_require(csil_root, "devices")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_device_summary);
+        csil_decode(csil_field)?
+    };
+    Ok(ListDevicesResponse { devices })
+}
+
+/// Encode a ListDevicesResponse to canonical CSIL CBOR bytes.
+pub fn encode_list_devices_response(
+    csil_v: &ListDevicesResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_devices_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListDevicesResponse.
+pub fn decode_list_devices_response(
+    csil_data: &[u8],
+) -> Result<ListDevicesResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_devices_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeDeviceRequest.
+fn csil_enc_revoke_device_request(
+    csil_v: &RevokeDeviceRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeDeviceRequest from a decoded CBOR value tree.
+fn csil_dec_revoke_device_request(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeDeviceRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeDeviceRequest { device_key_id })
+}
+
+/// Encode a RevokeDeviceRequest to canonical CSIL CBOR bytes.
+pub fn encode_revoke_device_request(
+    csil_v: &RevokeDeviceRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_device_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeDeviceRequest.
+pub fn decode_revoke_device_request(
+    csil_data: &[u8],
+) -> Result<RevokeDeviceRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_device_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeDeviceResponse.
+fn csil_enc_revoke_device_response(
+    csil_v: &RevokeDeviceResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("revoked_at"),
+        csil_rt_enc_timestamp(&csil_v.revoked_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeDeviceResponse from a decoded CBOR value tree.
+fn csil_dec_revoke_device_response(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeDeviceResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let revoked_at = {
+        let csil_field = cbor_require(csil_root, "revoked_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeDeviceResponse { revoked_at })
+}
+
+/// Encode a RevokeDeviceResponse to canonical CSIL CBOR bytes.
+pub fn encode_revoke_device_response(
+    csil_v: &RevokeDeviceResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_device_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeDeviceResponse.
+pub fn decode_revoke_device_response(
+    csil_data: &[u8],
+) -> Result<RevokeDeviceResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_device_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListUserDevicesRequest.
+fn csil_enc_list_user_devices_request(
+    csil_v: &ListUserDevicesRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListUserDevicesRequest from a decoded CBOR value tree.
+fn csil_dec_list_user_devices_request(
+    csil_root: &CsilCborValue,
+) -> Result<ListUserDevicesRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let user_id = {
+        let csil_field = cbor_require(csil_root, "user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(ListUserDevicesRequest { user_id })
+}
+
+/// Encode a ListUserDevicesRequest to canonical CSIL CBOR bytes.
+pub fn encode_list_user_devices_request(
+    csil_v: &ListUserDevicesRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_user_devices_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListUserDevicesRequest.
+pub fn decode_list_user_devices_request(
+    csil_data: &[u8],
+) -> Result<ListUserDevicesRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_user_devices_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeUserDeviceRequest.
+fn csil_enc_revoke_user_device_request(
+    csil_v: &RevokeUserDeviceRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
+    csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeUserDeviceRequest from a decoded CBOR value tree.
+fn csil_dec_revoke_user_device_request(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeUserDeviceRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let user_id = {
+        let csil_field = cbor_require(csil_root, "user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let device_key_id = {
+        let csil_field = cbor_require(csil_root, "device_key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeUserDeviceRequest {
+        user_id,
+        device_key_id,
+    })
+}
+
+/// Encode a RevokeUserDeviceRequest to canonical CSIL CBOR bytes.
+pub fn encode_revoke_user_device_request(
+    csil_v: &RevokeUserDeviceRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_user_device_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeUserDeviceRequest.
+pub fn decode_revoke_user_device_request(
+    csil_data: &[u8],
+) -> Result<RevokeUserDeviceRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_user_device_request(&csil_root)
+}
+
 /// Build the canonical CBOR value tree for a PreviewReleasePolicyRequest.
 fn csil_enc_preview_release_policy_request(
     csil_v: &PreviewReleasePolicyRequest,
@@ -20373,6 +23194,108 @@ pub fn encode_issued_claim_outcome(csil_v: &IssuedClaimOutcome) -> Result<Vec<u8
 pub fn decode_issued_claim_outcome(csil_data: &[u8]) -> Result<IssuedClaimOutcome, CsilCborError> {
     let csil_root = cbor_decode(csil_data)?;
     csil_dec_issued_claim_outcome(&csil_root)
+}
+
+/// Encode a ApplicationClaimSetter enum as its CBOR value.
+fn csil_enc_application_claim_setter(
+    csil_v: &ApplicationClaimSetter,
+) -> Result<CsilCborValue, CsilCborError> {
+    Ok(cbor_int(csil_v.to_number()))
+}
+
+fn csil_dec_application_claim_setter(
+    csil_v: &CsilCborValue,
+) -> Result<ApplicationClaimSetter, CsilCborError> {
+    let number = cbor_as_i64(csil_v)?;
+    ApplicationClaimSetter::from_number(number).ok_or_else(|| {
+        CsilCborError(format!(
+            "csil cbor: unknown ApplicationClaimSetter value {number}"
+        ))
+    })
+}
+
+/// Encode a ApplicationClaimSetter to canonical CSIL CBOR bytes.
+pub fn encode_application_claim_setter(
+    csil_v: &ApplicationClaimSetter,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_application_claim_setter(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ApplicationClaimSetter.
+pub fn decode_application_claim_setter(
+    csil_data: &[u8],
+) -> Result<ApplicationClaimSetter, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_application_claim_setter(&csil_root)
+}
+
+/// Encode a DeviceKeyProtection enum as its CBOR value.
+fn csil_enc_device_key_protection(
+    csil_v: &DeviceKeyProtection,
+) -> Result<CsilCborValue, CsilCborError> {
+    Ok(cbor_int(csil_v.to_number()))
+}
+
+fn csil_dec_device_key_protection(
+    csil_v: &CsilCborValue,
+) -> Result<DeviceKeyProtection, CsilCborError> {
+    let number = cbor_as_i64(csil_v)?;
+    DeviceKeyProtection::from_number(number).ok_or_else(|| {
+        CsilCborError(format!(
+            "csil cbor: unknown DeviceKeyProtection value {number}"
+        ))
+    })
+}
+
+/// Encode a DeviceKeyProtection to canonical CSIL CBOR bytes.
+pub fn encode_device_key_protection(
+    csil_v: &DeviceKeyProtection,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_key_protection(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceKeyProtection.
+pub fn decode_device_key_protection(
+    csil_data: &[u8],
+) -> Result<DeviceKeyProtection, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_key_protection(&csil_root)
+}
+
+/// Encode a DeviceEnrollmentState enum as its CBOR value.
+fn csil_enc_device_enrollment_state(
+    csil_v: &DeviceEnrollmentState,
+) -> Result<CsilCborValue, CsilCborError> {
+    Ok(cbor_int(csil_v.to_number()))
+}
+
+fn csil_dec_device_enrollment_state(
+    csil_v: &CsilCborValue,
+) -> Result<DeviceEnrollmentState, CsilCborError> {
+    let number = cbor_as_i64(csil_v)?;
+    DeviceEnrollmentState::from_number(number).ok_or_else(|| {
+        CsilCborError(format!(
+            "csil cbor: unknown DeviceEnrollmentState value {number}"
+        ))
+    })
+}
+
+/// Encode a DeviceEnrollmentState to canonical CSIL CBOR bytes.
+pub fn encode_device_enrollment_state(
+    csil_v: &DeviceEnrollmentState,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_device_enrollment_state(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a DeviceEnrollmentState.
+pub fn decode_device_enrollment_state(
+    csil_data: &[u8],
+) -> Result<DeviceEnrollmentState, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_device_enrollment_state(&csil_root)
 }
 
 /// Encode a VerifyingParty enum as its CBOR value.

@@ -1232,6 +1232,133 @@ impl IssuedClaimOutcome {
     }
 }
 
+/// ApplicationClaimSetter variants
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ApplicationClaimSetter {
+    Administrator,
+    AccountOwner,
+}
+
+impl ApplicationClaimSetter {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Administrator => "administrator",
+            Self::AccountOwner => "account_owner",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "administrator" => Some(Self::Administrator),
+            "account_owner" => Some(Self::AccountOwner),
+            _ => None,
+        }
+    }
+
+    pub fn to_number(self) -> i64 {
+        match self {
+            Self::Administrator => 1,
+            Self::AccountOwner => 2,
+        }
+    }
+
+    pub fn from_number(number: i64) -> Option<Self> {
+        match number {
+            1 => Some(Self::Administrator),
+            2 => Some(Self::AccountOwner),
+            _ => None,
+        }
+    }
+}
+
+/// DeviceKeyProtection variants
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceKeyProtection {
+    Hardware,
+    OsKeystore,
+    Software,
+}
+
+impl DeviceKeyProtection {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Hardware => "hardware",
+            Self::OsKeystore => "os_keystore",
+            Self::Software => "software",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "hardware" => Some(Self::Hardware),
+            "os_keystore" => Some(Self::OsKeystore),
+            "software" => Some(Self::Software),
+            _ => None,
+        }
+    }
+
+    pub fn to_number(self) -> i64 {
+        match self {
+            Self::Hardware => 1,
+            Self::OsKeystore => 2,
+            Self::Software => 3,
+        }
+    }
+
+    pub fn from_number(number: i64) -> Option<Self> {
+        match number {
+            1 => Some(Self::Hardware),
+            2 => Some(Self::OsKeystore),
+            3 => Some(Self::Software),
+            _ => None,
+        }
+    }
+}
+
+/// DeviceEnrollmentState variants
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceEnrollmentState {
+    Enrolled,
+    Revoked,
+    Unknown,
+}
+
+impl DeviceEnrollmentState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Enrolled => "enrolled",
+            Self::Revoked => "revoked",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "enrolled" => Some(Self::Enrolled),
+            "revoked" => Some(Self::Revoked),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    pub fn to_number(self) -> i64 {
+        match self {
+            Self::Enrolled => 1,
+            Self::Revoked => 2,
+            Self::Unknown => 3,
+        }
+    }
+
+    pub fn from_number(number: i64) -> Option<Self> {
+        match number {
+            1 => Some(Self::Enrolled),
+            2 => Some(Self::Revoked),
+            3 => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct HelloRequest {
     pub name: Option<String>,
@@ -3727,6 +3854,348 @@ pub struct RevokeActAsGrantRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RevokeActAsGrantResponse {
     pub revoked_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationClaim {
+    pub claim_id: String,
+    pub application: ApplicationRef,
+    pub claim_type: String,
+    pub claim_value: Vec<u8>,
+    pub signatures: Vec<ClaimSignature>,
+    pub attested_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationClaimRequest {
+    pub required: Vec<String>,
+    pub optional: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationClaimTypePolicy {
+    pub claim_type: String,
+    pub label: String,
+    pub description: String,
+    pub value_type: ClaimValueType,
+    pub max_bytes: i64,
+    pub set_by: ApplicationClaimSetter,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListApplicationClaimTypesResponse {
+    pub claim_types: Vec<ApplicationClaimTypePolicy>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetApplicationClaimTypeRequest {
+    pub claim_type: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub value_type: ClaimValueType,
+    pub max_bytes: i64,
+    pub set_by: ApplicationClaimSetter,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetApplicationClaimTypeResponse {
+    pub claim_type: ApplicationClaimTypePolicy,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveApplicationClaimTypeRequest {
+    pub claim_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveApplicationClaimTypeResponse {
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListApplicationClaimsRequest {
+    pub subject_user_id: String,
+    pub application_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListApplicationClaimsResponse {
+    pub claims: Vec<ApplicationClaim>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetApplicationClaimRequest {
+    pub subject_user_id: String,
+    pub application_id: String,
+    pub claim_type: String,
+    pub claim_value: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetApplicationClaimResponse {
+    pub claim: ApplicationClaim,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveApplicationClaimRequest {
+    pub subject_user_id: String,
+    pub application_id: String,
+    pub claim_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveApplicationClaimResponse {
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListMyApplicationClaimsRequest {
+    pub application_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetMyApplicationClaimRequest {
+    pub application_id: String,
+    pub claim_type: String,
+    pub claim_value: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveMyApplicationClaimRequest {
+    pub application_id: String,
+    pub claim_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationClaimsRequest {
+    pub application: ApplicationRef,
+    pub instance_id: String,
+    pub requested_at: time::OffsetDateTime,
+    pub nonce: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedApplicationClaimsRequest {
+    pub request: Vec<u8>,
+    pub signature: ApplicationKeySignature,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationClaimsResponse {
+    pub claims: Vec<ApplicationClaim>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RpVerifyApplicationClaimsRequest {
+    pub application: ApplicationRef,
+    pub claims: Vec<ApplicationClaim>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationSessionChallenge {
+    pub audience: ApplicationRef,
+    pub challenge: Vec<u8>,
+    pub expires_at: time::OffsetDateTime,
+    pub requested_claims: Option<ApplicationClaimRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationSessionOpen {
+    pub caller: ApplicationRef,
+    pub instance_id: String,
+    pub audience: ApplicationRef,
+    pub challenge: Vec<u8>,
+    pub session_id: Vec<u8>,
+    pub opened_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedApplicationSessionOpen {
+    pub open: Vec<u8>,
+    pub signature: ApplicationKeySignature,
+    pub claims: Vec<ApplicationClaim>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationSessionAccepted {
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationCall {
+    pub session_id: Vec<u8>,
+    pub counter: i64,
+    pub request_digest: Vec<u8>,
+    pub called_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedApplicationCall {
+    pub call: Vec<u8>,
+    pub signature: ApplicationKeySignature,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreateDeviceEnrollmentTokenRequest {
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreateDeviceEnrollmentTokenResponse {
+    pub token: String,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceEnrollmentRequest {
+    pub subject_domain: String,
+    pub algorithm: KeyAlgorithm,
+    pub public_key: Vec<u8>,
+    pub protection: DeviceKeyProtection,
+    pub token_digest: Vec<u8>,
+    pub requested_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedDeviceEnrollmentRequest {
+    pub request: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnrollDeviceRequest {
+    pub signed_request: SignedDeviceEnrollmentRequest,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceEnrollment {
+    pub subject_user_id: String,
+    pub subject_domain: String,
+    pub device_key_id: String,
+    pub algorithm: KeyAlgorithm,
+    pub public_key: Vec<u8>,
+    pub protection: DeviceKeyProtection,
+    pub evidence_verified: bool,
+    pub enrolled_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedDeviceEnrollment {
+    pub enrollment: Vec<u8>,
+    pub signatures: Vec<ClaimSignature>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnrollDeviceResponse {
+    pub enrollment: SignedDeviceEnrollment,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceProof {
+    pub subject_user_id: String,
+    pub subject_domain: String,
+    pub device_key_id: String,
+    pub audience: String,
+    pub challenge: Vec<u8>,
+    pub issued_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedDeviceProof {
+    pub proof: Vec<u8>,
+    pub signature: Vec<u8>,
+    pub enrollment: SignedDeviceEnrollment,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceCreateEnrollmentTokenRequest {
+    pub proof: SignedDeviceProof,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceAuthorizeRequest {
+    pub signed_request: String,
+    pub proof: SignedDeviceProof,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceAuthorizeResponse {
+    pub redirect_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceUnenrollRequest {
+    pub proof: SignedDeviceProof,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceUnenrollResponse {
+    pub revoked_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GetDeviceEnrollmentStatusRequest {
+    pub subject_user_id: String,
+    pub device_key_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceEnrollmentStatus {
+    pub subject_user_id: String,
+    pub subject_domain: String,
+    pub device_key_id: String,
+    pub state: DeviceEnrollmentState,
+    pub revoked_at: Option<time::OffsetDateTime>,
+    pub checked_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedDeviceEnrollmentStatus {
+    pub status: Vec<u8>,
+    pub signatures: Vec<ClaimSignature>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceSummary {
+    pub device_key_id: String,
+    pub label: Option<String>,
+    pub algorithm: KeyAlgorithm,
+    pub protection: DeviceKeyProtection,
+    pub evidence_verified: bool,
+    pub enrolled_at: time::OffsetDateTime,
+    pub last_used_at: Option<time::OffsetDateTime>,
+    pub revoked_at: Option<time::OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListDevicesResponse {
+    pub devices: Vec<DeviceSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeDeviceRequest {
+    pub device_key_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeDeviceResponse {
+    pub revoked_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListUserDevicesRequest {
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeUserDeviceRequest {
+    pub user_id: String,
+    pub device_key_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]

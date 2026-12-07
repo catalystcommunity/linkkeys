@@ -4,6 +4,70 @@ This file collects the steps an operator must do when they upgrade across the
 named versions. Put the applicable entries in the release notes of each
 release.
 
+## Application claims, device sign-in, and the HTTPS carrier (the release after 0.16.14)
+
+This release adds three features:
+
+- Application claims: claims about an application, signed by its home
+  domain. See [Application claims](application-claims.md).
+- Application sessions: one application calls another as itself. The
+  applications do this; the server adds no operation for it. See
+  [Application sessions](application-sessions.md).
+- Device enrollment and sign-in without a browser. See
+  [Device enrollment](device-enrollment.md).
+
+Migrations add the tables `application_claim_types`, `application_claims`,
+`device_enrollment_tokens`, and `device_enrollments`. They run when the
+server starts. You do not have to do a manual step.
+
+At start, when `application_claim_types` is empty, the server adds four
+default types: `display_name`, `homepage_url`, `support_contact`, and
+`publisher`. It does not change a registry that has entries.
+
+New settings. The server refuses to start when one of the first four values
+is not valid. `HEADLESS_APPLICATION_RPC` is on only for the text `true`:
+
+| Variable | Default |
+| --- | --- |
+| `APPLICATION_CLAIM_LIFETIME_SECONDS` | `86400` |
+| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` |
+| `DEVICE_CLOCK_SKEW_SECONDS` | `300` |
+| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` |
+| `HEADLESS_APPLICATION_RPC` (Helm `server.headlessApplicationRpc`) | `false` |
+
+Changes on `POST /csil/v1/rpc`:
+
+- The route now gives the dispatcher the same outbound context as the TCP
+  carrier. The `Rp` operations (`decrypt-token`, `verify-assertion`,
+  `userinfo-fetch`, `resolve-*`, `verify-claims`, and the others),
+  `ActAs/refresh-grant`, and `Admin/recheck-pins` now work over HTTPS. Earlier
+  release notes in this file that say these operations need the TCP carrier
+  describe the earlier releases.
+- The authentication rules do not change. `Rp` operations still need an API
+  key with the `api_access` relation.
+- `Identity/get-user-info` still needs the TCP carrier with mutual TLS.
+- `Attestation/deposit-claim` is a server-to-server operation. Over HTTPS it
+  does not get the keys of the signing domains from the network, as before.
+  Use the TCP carrier.
+- Server-to-server calls still use TCP. An RP server must still have outbound
+  TCP to other domains.
+- With `HEADLESS=true` and `HEADLESS_APPLICATION_RPC=true`, a headless server
+  serves `/csil/v1/rpc` for the services that applications call: `Ops`,
+  `Handshake`, `DomainKeys`, `UserKeys`, `Rp`, `ApplicationKeys`,
+  `ApplicationClaims`, and `ActAs`. It refuses each other service.
+
+New permissions for the new `Admin` operations: the application claim-type
+registry needs `admin`; application claim values need `manage_claims`;
+`list-user-devices` needs `manage_users`; `revoke-user-device` needs `admin`.
+
+A purge now also deletes the application claims of the account, deletes its
+device enrollment tokens, and revokes its devices. The portable backup
+includes `application_claim_types`, `application_claims`, and
+`device_enrollments`. It does not include `device_enrollment_tokens`.
+
+A client built on older bindings cannot call the new operations. Update the
+bindings before you use them.
+
 ## Verified claims (the release after 0.16.12)
 
 This release adds two ways for an application to require a claim that a

@@ -871,6 +871,89 @@ enum IssuedClaimOutcome {
   }
 }
 
+enum ApplicationClaimSetter {
+  administrator('administrator', 1),
+  accountOwner('account_owner', 2);
+
+  const ApplicationClaimSetter(this.wireValue, this.wireNumber);
+  final String wireValue;
+  final int wireNumber;
+  static final _byNumber = <int, ApplicationClaimSetter>{
+    for (final member in values) member.wireNumber: member,
+  };
+
+  static ApplicationClaimSetter fromNumber(Object? value) {
+    final member = value is int ? _byNumber[value] : null;
+    if (member != null) return member;
+    throw FormatException('unknown ApplicationClaimSetter number', value);
+  }
+
+  String toJson() => wireValue;
+
+  static ApplicationClaimSetter fromWire(Object? value) {
+    for (final member in values) {
+      if (member.wireValue == value) return member;
+    }
+    throw FormatException('unknown ApplicationClaimSetter value', value);
+  }
+}
+
+enum DeviceKeyProtection {
+  hardware('hardware', 1),
+  osKeystore('os_keystore', 2),
+  software('software', 3);
+
+  const DeviceKeyProtection(this.wireValue, this.wireNumber);
+  final String wireValue;
+  final int wireNumber;
+  static final _byNumber = <int, DeviceKeyProtection>{
+    for (final member in values) member.wireNumber: member,
+  };
+
+  static DeviceKeyProtection fromNumber(Object? value) {
+    final member = value is int ? _byNumber[value] : null;
+    if (member != null) return member;
+    throw FormatException('unknown DeviceKeyProtection number', value);
+  }
+
+  String toJson() => wireValue;
+
+  static DeviceKeyProtection fromWire(Object? value) {
+    for (final member in values) {
+      if (member.wireValue == value) return member;
+    }
+    throw FormatException('unknown DeviceKeyProtection value', value);
+  }
+}
+
+enum DeviceEnrollmentState {
+  enrolled('enrolled', 1),
+  revoked('revoked', 2),
+  unknown('unknown', 3);
+
+  const DeviceEnrollmentState(this.wireValue, this.wireNumber);
+  final String wireValue;
+  final int wireNumber;
+  static final _byNumber = <int, DeviceEnrollmentState>{
+    for (final member in values) member.wireNumber: member,
+  };
+
+  static DeviceEnrollmentState fromNumber(Object? value) {
+    final member = value is int ? _byNumber[value] : null;
+    if (member != null) return member;
+    throw FormatException('unknown DeviceEnrollmentState number', value);
+  }
+
+  String toJson() => wireValue;
+
+  static DeviceEnrollmentState fromWire(Object? value) {
+    for (final member in values) {
+      if (member.wireValue == value) return member;
+    }
+    throw FormatException('unknown DeviceEnrollmentState value', value);
+  }
+}
+
 final class HelloRequest {
   final String? name;
 
@@ -22697,6 +22780,3415 @@ final class RevokeActAsGrantResponse {
   /// Decode a CSIL CBOR byte payload into this record.
   factory RevokeActAsGrantResponse.fromCbor(List<int> bytes) =>
       RevokeActAsGrantResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationClaim {
+  final String claimId;
+  final ApplicationRef application;
+  final String claimType;
+  final Uint8List claimValue;
+  final List<ClaimSignature> signatures;
+  final DateTime attestedAt;
+  final DateTime expiresAt;
+
+  const ApplicationClaim({
+    required this.claimId,
+    required this.application,
+    required this.claimType,
+    required this.claimValue,
+    required this.signatures,
+    required this.attestedAt,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_id'] = claimId;
+    map['application'] = application;
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    map['signatures'] = signatures;
+    map['attested_at'] = attestedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory ApplicationClaim.fromMap(Map<String, Object?> map) {
+    return ApplicationClaim(
+      claimId: map['claim_id'] as String,
+      application: map['application'] as ApplicationRef,
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+      signatures: map['signatures'] as List<ClaimSignature>,
+      attestedAt: map['attested_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationClaim) return false;
+    return claimId == other.claimId &&
+        application == other.application &&
+        claimType == other.claimType &&
+        _bytesEqual(claimValue, other.claimValue) &&
+        signatures == other.signatures &&
+        attestedAt == other.attestedAt &&
+        expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    claimId,
+    application,
+    claimType,
+    Object.hashAll(claimValue),
+    signatures,
+    attestedAt,
+    expiresAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_id'] = claimId;
+    map['application'] = application.toCborValue();
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    map['signatures'] = signatures.map((csilE) => csilE.toCborValue()).toList();
+    map['attested_at'] = attestedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationClaim.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationClaim(
+      claimId: map['claim_id'] as String,
+      application: ApplicationRef.fromCborValue(map['application']),
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+      signatures: CsilCbor.listOf(
+        map['signatures'],
+        (csilE) => ClaimSignature.fromCborValue(csilE),
+      ),
+      attestedAt: map['attested_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationClaim.fromCbor(List<int> bytes) =>
+      ApplicationClaim.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationClaimRequest {
+  final List<String> required_;
+  final List<String> optional;
+
+  const ApplicationClaimRequest({
+    required this.required_,
+    required this.optional,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['required'] = required_;
+    map['optional'] = optional;
+    return map;
+  }
+
+  factory ApplicationClaimRequest.fromMap(Map<String, Object?> map) {
+    return ApplicationClaimRequest(
+      required_: map['required'] as List<String>,
+      optional: map['optional'] as List<String>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationClaimRequest) return false;
+    return required_ == other.required_ && optional == other.optional;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([required_, optional]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['required'] = required_;
+    map['optional'] = optional;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationClaimRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationClaimRequest(
+      required_: CsilCbor.listOf(map['required'], (csilE) => csilE as String),
+      optional: CsilCbor.listOf(map['optional'], (csilE) => csilE as String),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationClaimRequest.fromCbor(List<int> bytes) =>
+      ApplicationClaimRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationClaimTypePolicy {
+  final String claimType;
+  final String label;
+  final String description;
+  final ClaimValueType valueType;
+  final int maxBytes;
+  final ApplicationClaimSetter setBy;
+
+  const ApplicationClaimTypePolicy({
+    required this.claimType,
+    required this.label,
+    required this.description,
+    required this.valueType,
+    required this.maxBytes,
+    required this.setBy,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    map['label'] = label;
+    map['description'] = description;
+    map['value_type'] = valueType.wireValue;
+    map['max_bytes'] = maxBytes;
+    map['set_by'] = setBy.wireValue;
+    return map;
+  }
+
+  factory ApplicationClaimTypePolicy.fromMap(Map<String, Object?> map) {
+    return ApplicationClaimTypePolicy(
+      claimType: map['claim_type'] as String,
+      label: map['label'] as String,
+      description: map['description'] as String,
+      valueType: ClaimValueType.fromWire(map['value_type']),
+      maxBytes: map['max_bytes'] as int,
+      setBy: ApplicationClaimSetter.fromWire(map['set_by']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationClaimTypePolicy) return false;
+    return claimType == other.claimType &&
+        label == other.label &&
+        description == other.description &&
+        valueType == other.valueType &&
+        maxBytes == other.maxBytes &&
+        setBy == other.setBy;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    claimType,
+    label,
+    description,
+    valueType,
+    maxBytes,
+    setBy,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    map['label'] = label;
+    map['description'] = description;
+    map['value_type'] = valueType.wireNumber;
+    map['max_bytes'] = maxBytes;
+    map['set_by'] = setBy.wireNumber;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationClaimTypePolicy.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationClaimTypePolicy(
+      claimType: map['claim_type'] as String,
+      label: map['label'] as String,
+      description: map['description'] as String,
+      valueType: ClaimValueType.fromNumber(map['value_type']),
+      maxBytes: map['max_bytes'] as int,
+      setBy: ApplicationClaimSetter.fromNumber(map['set_by']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationClaimTypePolicy.fromCbor(List<int> bytes) =>
+      ApplicationClaimTypePolicy.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListApplicationClaimTypesResponse {
+  final List<ApplicationClaimTypePolicy> claimTypes;
+
+  const ListApplicationClaimTypesResponse({required this.claimTypes});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_types'] = claimTypes;
+    return map;
+  }
+
+  factory ListApplicationClaimTypesResponse.fromMap(Map<String, Object?> map) {
+    return ListApplicationClaimTypesResponse(
+      claimTypes: map['claim_types'] as List<ApplicationClaimTypePolicy>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListApplicationClaimTypesResponse) return false;
+    return claimTypes == other.claimTypes;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claimTypes]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_types'] = claimTypes
+        .map((csilE) => csilE.toCborValue())
+        .toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListApplicationClaimTypesResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListApplicationClaimTypesResponse(
+      claimTypes: CsilCbor.listOf(
+        map['claim_types'],
+        (csilE) => ApplicationClaimTypePolicy.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListApplicationClaimTypesResponse.fromCbor(List<int> bytes) =>
+      ListApplicationClaimTypesResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SetApplicationClaimTypeRequest {
+  final String claimType;
+  final String label;
+  final String? description;
+  final ClaimValueType valueType;
+  final int maxBytes;
+  final ApplicationClaimSetter setBy;
+
+  const SetApplicationClaimTypeRequest({
+    required this.claimType,
+    required this.label,
+    this.description,
+    required this.valueType,
+    required this.maxBytes,
+    required this.setBy,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    map['label'] = label;
+    if (description != null) map['description'] = description;
+    map['value_type'] = valueType.wireValue;
+    map['max_bytes'] = maxBytes;
+    map['set_by'] = setBy.wireValue;
+    return map;
+  }
+
+  factory SetApplicationClaimTypeRequest.fromMap(Map<String, Object?> map) {
+    return SetApplicationClaimTypeRequest(
+      claimType: map['claim_type'] as String,
+      label: map['label'] as String,
+      description: map['description'] as String?,
+      valueType: ClaimValueType.fromWire(map['value_type']),
+      maxBytes: map['max_bytes'] as int,
+      setBy: ApplicationClaimSetter.fromWire(map['set_by']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SetApplicationClaimTypeRequest) return false;
+    return claimType == other.claimType &&
+        label == other.label &&
+        description == other.description &&
+        valueType == other.valueType &&
+        maxBytes == other.maxBytes &&
+        setBy == other.setBy;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    claimType,
+    label,
+    description,
+    valueType,
+    maxBytes,
+    setBy,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    map['label'] = label;
+    if (description != null) map['description'] = description!;
+    map['value_type'] = valueType.wireNumber;
+    map['max_bytes'] = maxBytes;
+    map['set_by'] = setBy.wireNumber;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SetApplicationClaimTypeRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SetApplicationClaimTypeRequest(
+      claimType: map['claim_type'] as String,
+      label: map['label'] as String,
+      description: map['description'] == null
+          ? null
+          : map['description'] as String,
+      valueType: ClaimValueType.fromNumber(map['value_type']),
+      maxBytes: map['max_bytes'] as int,
+      setBy: ApplicationClaimSetter.fromNumber(map['set_by']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SetApplicationClaimTypeRequest.fromCbor(List<int> bytes) =>
+      SetApplicationClaimTypeRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SetApplicationClaimTypeResponse {
+  final ApplicationClaimTypePolicy claimType;
+
+  const SetApplicationClaimTypeResponse({required this.claimType});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  factory SetApplicationClaimTypeResponse.fromMap(Map<String, Object?> map) {
+    return SetApplicationClaimTypeResponse(
+      claimType: map['claim_type'] as ApplicationClaimTypePolicy,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SetApplicationClaimTypeResponse) return false;
+    return claimType == other.claimType;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claimType]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SetApplicationClaimTypeResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SetApplicationClaimTypeResponse(
+      claimType: ApplicationClaimTypePolicy.fromCborValue(map['claim_type']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SetApplicationClaimTypeResponse.fromCbor(List<int> bytes) =>
+      SetApplicationClaimTypeResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RemoveApplicationClaimTypeRequest {
+  final String claimType;
+
+  const RemoveApplicationClaimTypeRequest({required this.claimType});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  factory RemoveApplicationClaimTypeRequest.fromMap(Map<String, Object?> map) {
+    return RemoveApplicationClaimTypeRequest(
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RemoveApplicationClaimTypeRequest) return false;
+    return claimType == other.claimType;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claimType]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RemoveApplicationClaimTypeRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RemoveApplicationClaimTypeRequest(
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RemoveApplicationClaimTypeRequest.fromCbor(List<int> bytes) =>
+      RemoveApplicationClaimTypeRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RemoveApplicationClaimTypeResponse {
+  final bool removed;
+
+  const RemoveApplicationClaimTypeResponse({required this.removed});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['removed'] = removed;
+    return map;
+  }
+
+  factory RemoveApplicationClaimTypeResponse.fromMap(Map<String, Object?> map) {
+    return RemoveApplicationClaimTypeResponse(removed: map['removed'] as bool);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RemoveApplicationClaimTypeResponse) return false;
+    return removed == other.removed;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([removed]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['removed'] = removed;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RemoveApplicationClaimTypeResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RemoveApplicationClaimTypeResponse(removed: map['removed'] as bool);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RemoveApplicationClaimTypeResponse.fromCbor(List<int> bytes) =>
+      RemoveApplicationClaimTypeResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListApplicationClaimsRequest {
+  final String subjectUserId;
+  final String? applicationId;
+
+  const ListApplicationClaimsRequest({
+    required this.subjectUserId,
+    this.applicationId,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    if (applicationId != null) map['application_id'] = applicationId;
+    return map;
+  }
+
+  factory ListApplicationClaimsRequest.fromMap(Map<String, Object?> map) {
+    return ListApplicationClaimsRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] as String?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListApplicationClaimsRequest) return false;
+    return subjectUserId == other.subjectUserId &&
+        applicationId == other.applicationId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([subjectUserId, applicationId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    if (applicationId != null) map['application_id'] = applicationId!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListApplicationClaimsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListApplicationClaimsRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] == null
+          ? null
+          : map['application_id'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListApplicationClaimsRequest.fromCbor(List<int> bytes) =>
+      ListApplicationClaimsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListApplicationClaimsResponse {
+  final List<ApplicationClaim> claims;
+
+  const ListApplicationClaimsResponse({required this.claims});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claims'] = claims;
+    return map;
+  }
+
+  factory ListApplicationClaimsResponse.fromMap(Map<String, Object?> map) {
+    return ListApplicationClaimsResponse(
+      claims: map['claims'] as List<ApplicationClaim>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListApplicationClaimsResponse) return false;
+    return claims == other.claims;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claims]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claims'] = claims.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListApplicationClaimsResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListApplicationClaimsResponse(
+      claims: CsilCbor.listOf(
+        map['claims'],
+        (csilE) => ApplicationClaim.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListApplicationClaimsResponse.fromCbor(List<int> bytes) =>
+      ListApplicationClaimsResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SetApplicationClaimRequest {
+  final String subjectUserId;
+  final String applicationId;
+  final String claimType;
+  final Uint8List claimValue;
+
+  const SetApplicationClaimRequest({
+    required this.subjectUserId,
+    required this.applicationId,
+    required this.claimType,
+    required this.claimValue,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    return map;
+  }
+
+  factory SetApplicationClaimRequest.fromMap(Map<String, Object?> map) {
+    return SetApplicationClaimRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SetApplicationClaimRequest) return false;
+    return subjectUserId == other.subjectUserId &&
+        applicationId == other.applicationId &&
+        claimType == other.claimType &&
+        _bytesEqual(claimValue, other.claimValue);
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subjectUserId,
+    applicationId,
+    claimType,
+    Object.hashAll(claimValue),
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SetApplicationClaimRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SetApplicationClaimRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SetApplicationClaimRequest.fromCbor(List<int> bytes) =>
+      SetApplicationClaimRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SetApplicationClaimResponse {
+  final ApplicationClaim claim;
+
+  const SetApplicationClaimResponse({required this.claim});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claim'] = claim;
+    return map;
+  }
+
+  factory SetApplicationClaimResponse.fromMap(Map<String, Object?> map) {
+    return SetApplicationClaimResponse(claim: map['claim'] as ApplicationClaim);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SetApplicationClaimResponse) return false;
+    return claim == other.claim;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claim]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claim'] = claim.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SetApplicationClaimResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SetApplicationClaimResponse(
+      claim: ApplicationClaim.fromCborValue(map['claim']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SetApplicationClaimResponse.fromCbor(List<int> bytes) =>
+      SetApplicationClaimResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RemoveApplicationClaimRequest {
+  final String subjectUserId;
+  final String applicationId;
+  final String claimType;
+
+  const RemoveApplicationClaimRequest({
+    required this.subjectUserId,
+    required this.applicationId,
+    required this.claimType,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  factory RemoveApplicationClaimRequest.fromMap(Map<String, Object?> map) {
+    return RemoveApplicationClaimRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RemoveApplicationClaimRequest) return false;
+    return subjectUserId == other.subjectUserId &&
+        applicationId == other.applicationId &&
+        claimType == other.claimType;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([subjectUserId, applicationId, claimType]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RemoveApplicationClaimRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RemoveApplicationClaimRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RemoveApplicationClaimRequest.fromCbor(List<int> bytes) =>
+      RemoveApplicationClaimRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RemoveApplicationClaimResponse {
+  final bool removed;
+
+  const RemoveApplicationClaimResponse({required this.removed});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['removed'] = removed;
+    return map;
+  }
+
+  factory RemoveApplicationClaimResponse.fromMap(Map<String, Object?> map) {
+    return RemoveApplicationClaimResponse(removed: map['removed'] as bool);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RemoveApplicationClaimResponse) return false;
+    return removed == other.removed;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([removed]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['removed'] = removed;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RemoveApplicationClaimResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RemoveApplicationClaimResponse(removed: map['removed'] as bool);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RemoveApplicationClaimResponse.fromCbor(List<int> bytes) =>
+      RemoveApplicationClaimResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListMyApplicationClaimsRequest {
+  final String? applicationId;
+
+  const ListMyApplicationClaimsRequest({this.applicationId});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    if (applicationId != null) map['application_id'] = applicationId;
+    return map;
+  }
+
+  factory ListMyApplicationClaimsRequest.fromMap(Map<String, Object?> map) {
+    return ListMyApplicationClaimsRequest(
+      applicationId: map['application_id'] as String?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListMyApplicationClaimsRequest) return false;
+    return applicationId == other.applicationId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([applicationId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    if (applicationId != null) map['application_id'] = applicationId!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListMyApplicationClaimsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListMyApplicationClaimsRequest(
+      applicationId: map['application_id'] == null
+          ? null
+          : map['application_id'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListMyApplicationClaimsRequest.fromCbor(List<int> bytes) =>
+      ListMyApplicationClaimsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SetMyApplicationClaimRequest {
+  final String applicationId;
+  final String claimType;
+  final Uint8List claimValue;
+
+  const SetMyApplicationClaimRequest({
+    required this.applicationId,
+    required this.claimType,
+    required this.claimValue,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    return map;
+  }
+
+  factory SetMyApplicationClaimRequest.fromMap(Map<String, Object?> map) {
+    return SetMyApplicationClaimRequest(
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SetMyApplicationClaimRequest) return false;
+    return applicationId == other.applicationId &&
+        claimType == other.claimType &&
+        _bytesEqual(claimValue, other.claimValue);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hashAll([applicationId, claimType, Object.hashAll(claimValue)]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    map['claim_value'] = claimValue;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SetMyApplicationClaimRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SetMyApplicationClaimRequest(
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+      claimValue: map['claim_value'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SetMyApplicationClaimRequest.fromCbor(List<int> bytes) =>
+      SetMyApplicationClaimRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RemoveMyApplicationClaimRequest {
+  final String applicationId;
+  final String claimType;
+
+  const RemoveMyApplicationClaimRequest({
+    required this.applicationId,
+    required this.claimType,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  factory RemoveMyApplicationClaimRequest.fromMap(Map<String, Object?> map) {
+    return RemoveMyApplicationClaimRequest(
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RemoveMyApplicationClaimRequest) return false;
+    return applicationId == other.applicationId && claimType == other.claimType;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([applicationId, claimType]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['application_id'] = applicationId;
+    map['claim_type'] = claimType;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RemoveMyApplicationClaimRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RemoveMyApplicationClaimRequest(
+      applicationId: map['application_id'] as String,
+      claimType: map['claim_type'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RemoveMyApplicationClaimRequest.fromCbor(List<int> bytes) =>
+      RemoveMyApplicationClaimRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationClaimsRequest {
+  final ApplicationRef application;
+  final String instanceId;
+  final DateTime requestedAt;
+  final Uint8List nonce;
+
+  const ApplicationClaimsRequest({
+    required this.application,
+    required this.instanceId,
+    required this.requestedAt,
+    required this.nonce,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['application'] = application;
+    map['instance_id'] = instanceId;
+    map['requested_at'] = requestedAt;
+    map['nonce'] = nonce;
+    return map;
+  }
+
+  factory ApplicationClaimsRequest.fromMap(Map<String, Object?> map) {
+    return ApplicationClaimsRequest(
+      application: map['application'] as ApplicationRef,
+      instanceId: map['instance_id'] as String,
+      requestedAt: map['requested_at'] as DateTime,
+      nonce: map['nonce'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationClaimsRequest) return false;
+    return application == other.application &&
+        instanceId == other.instanceId &&
+        requestedAt == other.requestedAt &&
+        _bytesEqual(nonce, other.nonce);
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    application,
+    instanceId,
+    requestedAt,
+    Object.hashAll(nonce),
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['application'] = application.toCborValue();
+    map['instance_id'] = instanceId;
+    map['requested_at'] = requestedAt;
+    map['nonce'] = nonce;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationClaimsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationClaimsRequest(
+      application: ApplicationRef.fromCborValue(map['application']),
+      instanceId: map['instance_id'] as String,
+      requestedAt: map['requested_at'] as DateTime,
+      nonce: map['nonce'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationClaimsRequest.fromCbor(List<int> bytes) =>
+      ApplicationClaimsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedApplicationClaimsRequest {
+  final Uint8List request;
+  final ApplicationKeySignature signature;
+
+  const SignedApplicationClaimsRequest({
+    required this.request,
+    required this.signature,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['request'] = request;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory SignedApplicationClaimsRequest.fromMap(Map<String, Object?> map) {
+    return SignedApplicationClaimsRequest(
+      request: map['request'] as Uint8List,
+      signature: map['signature'] as ApplicationKeySignature,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedApplicationClaimsRequest) return false;
+    return _bytesEqual(request, other.request) && signature == other.signature;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([Object.hashAll(request), signature]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['request'] = request;
+    map['signature'] = signature.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedApplicationClaimsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedApplicationClaimsRequest(
+      request: map['request'] as Uint8List,
+      signature: ApplicationKeySignature.fromCborValue(map['signature']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedApplicationClaimsRequest.fromCbor(List<int> bytes) =>
+      SignedApplicationClaimsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationClaimsResponse {
+  final List<ApplicationClaim> claims;
+
+  const ApplicationClaimsResponse({required this.claims});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['claims'] = claims;
+    return map;
+  }
+
+  factory ApplicationClaimsResponse.fromMap(Map<String, Object?> map) {
+    return ApplicationClaimsResponse(
+      claims: map['claims'] as List<ApplicationClaim>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationClaimsResponse) return false;
+    return claims == other.claims;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([claims]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['claims'] = claims.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationClaimsResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationClaimsResponse(
+      claims: CsilCbor.listOf(
+        map['claims'],
+        (csilE) => ApplicationClaim.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationClaimsResponse.fromCbor(List<int> bytes) =>
+      ApplicationClaimsResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RpVerifyApplicationClaimsRequest {
+  final ApplicationRef application;
+  final List<ApplicationClaim> claims;
+
+  const RpVerifyApplicationClaimsRequest({
+    required this.application,
+    required this.claims,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['application'] = application;
+    map['claims'] = claims;
+    return map;
+  }
+
+  factory RpVerifyApplicationClaimsRequest.fromMap(Map<String, Object?> map) {
+    return RpVerifyApplicationClaimsRequest(
+      application: map['application'] as ApplicationRef,
+      claims: map['claims'] as List<ApplicationClaim>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RpVerifyApplicationClaimsRequest) return false;
+    return application == other.application && claims == other.claims;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([application, claims]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['application'] = application.toCborValue();
+    map['claims'] = claims.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RpVerifyApplicationClaimsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RpVerifyApplicationClaimsRequest(
+      application: ApplicationRef.fromCborValue(map['application']),
+      claims: CsilCbor.listOf(
+        map['claims'],
+        (csilE) => ApplicationClaim.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RpVerifyApplicationClaimsRequest.fromCbor(List<int> bytes) =>
+      RpVerifyApplicationClaimsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationSessionChallenge {
+  final ApplicationRef audience;
+  final Uint8List challenge;
+  final DateTime expiresAt;
+  final ApplicationClaimRequest? requestedClaims;
+
+  const ApplicationSessionChallenge({
+    required this.audience,
+    required this.challenge,
+    required this.expiresAt,
+    this.requestedClaims,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['audience'] = audience;
+    map['challenge'] = challenge;
+    map['expires_at'] = expiresAt;
+    if (requestedClaims != null) map['requested_claims'] = requestedClaims;
+    return map;
+  }
+
+  factory ApplicationSessionChallenge.fromMap(Map<String, Object?> map) {
+    return ApplicationSessionChallenge(
+      audience: map['audience'] as ApplicationRef,
+      challenge: map['challenge'] as Uint8List,
+      expiresAt: map['expires_at'] as DateTime,
+      requestedClaims: map['requested_claims'] as ApplicationClaimRequest?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationSessionChallenge) return false;
+    return audience == other.audience &&
+        _bytesEqual(challenge, other.challenge) &&
+        expiresAt == other.expiresAt &&
+        requestedClaims == other.requestedClaims;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    audience,
+    Object.hashAll(challenge),
+    expiresAt,
+    requestedClaims,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['audience'] = audience.toCborValue();
+    map['challenge'] = challenge;
+    map['expires_at'] = expiresAt;
+    if (requestedClaims != null)
+      map['requested_claims'] = requestedClaims!.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationSessionChallenge.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationSessionChallenge(
+      audience: ApplicationRef.fromCborValue(map['audience']),
+      challenge: map['challenge'] as Uint8List,
+      expiresAt: map['expires_at'] as DateTime,
+      requestedClaims: map['requested_claims'] == null
+          ? null
+          : ApplicationClaimRequest.fromCborValue(map['requested_claims']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationSessionChallenge.fromCbor(List<int> bytes) =>
+      ApplicationSessionChallenge.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationSessionOpen {
+  final ApplicationRef caller;
+  final String instanceId;
+  final ApplicationRef audience;
+  final Uint8List challenge;
+  final Uint8List sessionId;
+  final DateTime openedAt;
+  final DateTime expiresAt;
+
+  const ApplicationSessionOpen({
+    required this.caller,
+    required this.instanceId,
+    required this.audience,
+    required this.challenge,
+    required this.sessionId,
+    required this.openedAt,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['caller'] = caller;
+    map['instance_id'] = instanceId;
+    map['audience'] = audience;
+    map['challenge'] = challenge;
+    map['session_id'] = sessionId;
+    map['opened_at'] = openedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory ApplicationSessionOpen.fromMap(Map<String, Object?> map) {
+    return ApplicationSessionOpen(
+      caller: map['caller'] as ApplicationRef,
+      instanceId: map['instance_id'] as String,
+      audience: map['audience'] as ApplicationRef,
+      challenge: map['challenge'] as Uint8List,
+      sessionId: map['session_id'] as Uint8List,
+      openedAt: map['opened_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationSessionOpen) return false;
+    return caller == other.caller &&
+        instanceId == other.instanceId &&
+        audience == other.audience &&
+        _bytesEqual(challenge, other.challenge) &&
+        _bytesEqual(sessionId, other.sessionId) &&
+        openedAt == other.openedAt &&
+        expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    caller,
+    instanceId,
+    audience,
+    Object.hashAll(challenge),
+    Object.hashAll(sessionId),
+    openedAt,
+    expiresAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['caller'] = caller.toCborValue();
+    map['instance_id'] = instanceId;
+    map['audience'] = audience.toCborValue();
+    map['challenge'] = challenge;
+    map['session_id'] = sessionId;
+    map['opened_at'] = openedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationSessionOpen.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationSessionOpen(
+      caller: ApplicationRef.fromCborValue(map['caller']),
+      instanceId: map['instance_id'] as String,
+      audience: ApplicationRef.fromCborValue(map['audience']),
+      challenge: map['challenge'] as Uint8List,
+      sessionId: map['session_id'] as Uint8List,
+      openedAt: map['opened_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationSessionOpen.fromCbor(List<int> bytes) =>
+      ApplicationSessionOpen.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedApplicationSessionOpen {
+  final Uint8List open;
+  final ApplicationKeySignature signature;
+  final List<ApplicationClaim> claims;
+
+  const SignedApplicationSessionOpen({
+    required this.open,
+    required this.signature,
+    required this.claims,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['open'] = open;
+    map['signature'] = signature;
+    map['claims'] = claims;
+    return map;
+  }
+
+  factory SignedApplicationSessionOpen.fromMap(Map<String, Object?> map) {
+    return SignedApplicationSessionOpen(
+      open: map['open'] as Uint8List,
+      signature: map['signature'] as ApplicationKeySignature,
+      claims: map['claims'] as List<ApplicationClaim>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedApplicationSessionOpen) return false;
+    return _bytesEqual(open, other.open) &&
+        signature == other.signature &&
+        claims == other.claims;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([Object.hashAll(open), signature, claims]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['open'] = open;
+    map['signature'] = signature.toCborValue();
+    map['claims'] = claims.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedApplicationSessionOpen.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedApplicationSessionOpen(
+      open: map['open'] as Uint8List,
+      signature: ApplicationKeySignature.fromCborValue(map['signature']),
+      claims: CsilCbor.listOf(
+        map['claims'],
+        (csilE) => ApplicationClaim.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedApplicationSessionOpen.fromCbor(List<int> bytes) =>
+      SignedApplicationSessionOpen.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationSessionAccepted {
+  final DateTime expiresAt;
+
+  const ApplicationSessionAccepted({required this.expiresAt});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory ApplicationSessionAccepted.fromMap(Map<String, Object?> map) {
+    return ApplicationSessionAccepted(expiresAt: map['expires_at'] as DateTime);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationSessionAccepted) return false;
+    return expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([expiresAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationSessionAccepted.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationSessionAccepted(expiresAt: map['expires_at'] as DateTime);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationSessionAccepted.fromCbor(List<int> bytes) =>
+      ApplicationSessionAccepted.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ApplicationCall {
+  final Uint8List sessionId;
+  final int counter;
+  final Uint8List requestDigest;
+  final DateTime calledAt;
+
+  const ApplicationCall({
+    required this.sessionId,
+    required this.counter,
+    required this.requestDigest,
+    required this.calledAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['session_id'] = sessionId;
+    map['counter'] = counter;
+    map['request_digest'] = requestDigest;
+    map['called_at'] = calledAt;
+    return map;
+  }
+
+  factory ApplicationCall.fromMap(Map<String, Object?> map) {
+    return ApplicationCall(
+      sessionId: map['session_id'] as Uint8List,
+      counter: map['counter'] as int,
+      requestDigest: map['request_digest'] as Uint8List,
+      calledAt: map['called_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ApplicationCall) return false;
+    return _bytesEqual(sessionId, other.sessionId) &&
+        counter == other.counter &&
+        _bytesEqual(requestDigest, other.requestDigest) &&
+        calledAt == other.calledAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    Object.hashAll(sessionId),
+    counter,
+    Object.hashAll(requestDigest),
+    calledAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['session_id'] = sessionId;
+    map['counter'] = counter;
+    map['request_digest'] = requestDigest;
+    map['called_at'] = calledAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ApplicationCall.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ApplicationCall(
+      sessionId: map['session_id'] as Uint8List,
+      counter: map['counter'] as int,
+      requestDigest: map['request_digest'] as Uint8List,
+      calledAt: map['called_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ApplicationCall.fromCbor(List<int> bytes) =>
+      ApplicationCall.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedApplicationCall {
+  final Uint8List call;
+  final ApplicationKeySignature signature;
+
+  const SignedApplicationCall({required this.call, required this.signature});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['call'] = call;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory SignedApplicationCall.fromMap(Map<String, Object?> map) {
+    return SignedApplicationCall(
+      call: map['call'] as Uint8List,
+      signature: map['signature'] as ApplicationKeySignature,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedApplicationCall) return false;
+    return _bytesEqual(call, other.call) && signature == other.signature;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([Object.hashAll(call), signature]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['call'] = call;
+    map['signature'] = signature.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedApplicationCall.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedApplicationCall(
+      call: map['call'] as Uint8List,
+      signature: ApplicationKeySignature.fromCborValue(map['signature']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedApplicationCall.fromCbor(List<int> bytes) =>
+      SignedApplicationCall.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class CreateDeviceEnrollmentTokenRequest {
+  final String? label;
+
+  const CreateDeviceEnrollmentTokenRequest({this.label});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    if (label != null) map['label'] = label;
+    return map;
+  }
+
+  factory CreateDeviceEnrollmentTokenRequest.fromMap(Map<String, Object?> map) {
+    return CreateDeviceEnrollmentTokenRequest(label: map['label'] as String?);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CreateDeviceEnrollmentTokenRequest) return false;
+    return label == other.label;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([label]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    if (label != null) map['label'] = label!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory CreateDeviceEnrollmentTokenRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return CreateDeviceEnrollmentTokenRequest(
+      label: map['label'] == null ? null : map['label'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory CreateDeviceEnrollmentTokenRequest.fromCbor(List<int> bytes) =>
+      CreateDeviceEnrollmentTokenRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class CreateDeviceEnrollmentTokenResponse {
+  final String token;
+  final DateTime expiresAt;
+
+  const CreateDeviceEnrollmentTokenResponse({
+    required this.token,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['token'] = token;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory CreateDeviceEnrollmentTokenResponse.fromMap(
+    Map<String, Object?> map,
+  ) {
+    return CreateDeviceEnrollmentTokenResponse(
+      token: map['token'] as String,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CreateDeviceEnrollmentTokenResponse) return false;
+    return token == other.token && expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([token, expiresAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['token'] = token;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory CreateDeviceEnrollmentTokenResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return CreateDeviceEnrollmentTokenResponse(
+      token: map['token'] as String,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory CreateDeviceEnrollmentTokenResponse.fromCbor(List<int> bytes) =>
+      CreateDeviceEnrollmentTokenResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceEnrollmentRequest {
+  final String subjectDomain;
+  final KeyAlgorithm algorithm;
+  final Uint8List publicKey;
+  final DeviceKeyProtection protection;
+  final Uint8List tokenDigest;
+  final DateTime requestedAt;
+
+  const DeviceEnrollmentRequest({
+    required this.subjectDomain,
+    required this.algorithm,
+    required this.publicKey,
+    required this.protection,
+    required this.tokenDigest,
+    required this.requestedAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_domain'] = subjectDomain;
+    map['algorithm'] = algorithm.wireValue;
+    map['public_key'] = publicKey;
+    map['protection'] = protection.wireValue;
+    map['token_digest'] = tokenDigest;
+    map['requested_at'] = requestedAt;
+    return map;
+  }
+
+  factory DeviceEnrollmentRequest.fromMap(Map<String, Object?> map) {
+    return DeviceEnrollmentRequest(
+      subjectDomain: map['subject_domain'] as String,
+      algorithm: KeyAlgorithm.fromWire(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      protection: DeviceKeyProtection.fromWire(map['protection']),
+      tokenDigest: map['token_digest'] as Uint8List,
+      requestedAt: map['requested_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceEnrollmentRequest) return false;
+    return subjectDomain == other.subjectDomain &&
+        algorithm == other.algorithm &&
+        _bytesEqual(publicKey, other.publicKey) &&
+        protection == other.protection &&
+        _bytesEqual(tokenDigest, other.tokenDigest) &&
+        requestedAt == other.requestedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subjectDomain,
+    algorithm,
+    Object.hashAll(publicKey),
+    protection,
+    Object.hashAll(tokenDigest),
+    requestedAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_domain'] = subjectDomain;
+    map['algorithm'] = algorithm.wireNumber;
+    map['public_key'] = publicKey;
+    map['protection'] = protection.wireNumber;
+    map['token_digest'] = tokenDigest;
+    map['requested_at'] = requestedAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceEnrollmentRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceEnrollmentRequest(
+      subjectDomain: map['subject_domain'] as String,
+      algorithm: KeyAlgorithm.fromNumber(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      protection: DeviceKeyProtection.fromNumber(map['protection']),
+      tokenDigest: map['token_digest'] as Uint8List,
+      requestedAt: map['requested_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceEnrollmentRequest.fromCbor(List<int> bytes) =>
+      DeviceEnrollmentRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedDeviceEnrollmentRequest {
+  final Uint8List request;
+  final Uint8List signature;
+
+  const SignedDeviceEnrollmentRequest({
+    required this.request,
+    required this.signature,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['request'] = request;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory SignedDeviceEnrollmentRequest.fromMap(Map<String, Object?> map) {
+    return SignedDeviceEnrollmentRequest(
+      request: map['request'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedDeviceEnrollmentRequest) return false;
+    return _bytesEqual(request, other.request) &&
+        _bytesEqual(signature, other.signature);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hashAll([Object.hashAll(request), Object.hashAll(signature)]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['request'] = request;
+    map['signature'] = signature;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedDeviceEnrollmentRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedDeviceEnrollmentRequest(
+      request: map['request'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedDeviceEnrollmentRequest.fromCbor(List<int> bytes) =>
+      SignedDeviceEnrollmentRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class EnrollDeviceRequest {
+  final SignedDeviceEnrollmentRequest signedRequest;
+  final String token;
+
+  const EnrollDeviceRequest({required this.signedRequest, required this.token});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['signed_request'] = signedRequest;
+    map['token'] = token;
+    return map;
+  }
+
+  factory EnrollDeviceRequest.fromMap(Map<String, Object?> map) {
+    return EnrollDeviceRequest(
+      signedRequest: map['signed_request'] as SignedDeviceEnrollmentRequest,
+      token: map['token'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! EnrollDeviceRequest) return false;
+    return signedRequest == other.signedRequest && token == other.token;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([signedRequest, token]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['signed_request'] = signedRequest.toCborValue();
+    map['token'] = token;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory EnrollDeviceRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return EnrollDeviceRequest(
+      signedRequest: SignedDeviceEnrollmentRequest.fromCborValue(
+        map['signed_request'],
+      ),
+      token: map['token'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory EnrollDeviceRequest.fromCbor(List<int> bytes) =>
+      EnrollDeviceRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceEnrollment {
+  final String subjectUserId;
+  final String subjectDomain;
+  final String deviceKeyId;
+  final KeyAlgorithm algorithm;
+  final Uint8List publicKey;
+  final DeviceKeyProtection protection;
+  final bool evidenceVerified;
+  final DateTime enrolledAt;
+
+  const DeviceEnrollment({
+    required this.subjectUserId,
+    required this.subjectDomain,
+    required this.deviceKeyId,
+    required this.algorithm,
+    required this.publicKey,
+    required this.protection,
+    required this.evidenceVerified,
+    required this.enrolledAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['algorithm'] = algorithm.wireValue;
+    map['public_key'] = publicKey;
+    map['protection'] = protection.wireValue;
+    map['evidence_verified'] = evidenceVerified;
+    map['enrolled_at'] = enrolledAt;
+    return map;
+  }
+
+  factory DeviceEnrollment.fromMap(Map<String, Object?> map) {
+    return DeviceEnrollment(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      algorithm: KeyAlgorithm.fromWire(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      protection: DeviceKeyProtection.fromWire(map['protection']),
+      evidenceVerified: map['evidence_verified'] as bool,
+      enrolledAt: map['enrolled_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceEnrollment) return false;
+    return subjectUserId == other.subjectUserId &&
+        subjectDomain == other.subjectDomain &&
+        deviceKeyId == other.deviceKeyId &&
+        algorithm == other.algorithm &&
+        _bytesEqual(publicKey, other.publicKey) &&
+        protection == other.protection &&
+        evidenceVerified == other.evidenceVerified &&
+        enrolledAt == other.enrolledAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subjectUserId,
+    subjectDomain,
+    deviceKeyId,
+    algorithm,
+    Object.hashAll(publicKey),
+    protection,
+    evidenceVerified,
+    enrolledAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['algorithm'] = algorithm.wireNumber;
+    map['public_key'] = publicKey;
+    map['protection'] = protection.wireNumber;
+    map['evidence_verified'] = evidenceVerified;
+    map['enrolled_at'] = enrolledAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceEnrollment.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceEnrollment(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      algorithm: KeyAlgorithm.fromNumber(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      protection: DeviceKeyProtection.fromNumber(map['protection']),
+      evidenceVerified: map['evidence_verified'] as bool,
+      enrolledAt: map['enrolled_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceEnrollment.fromCbor(List<int> bytes) =>
+      DeviceEnrollment.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedDeviceEnrollment {
+  final Uint8List enrollment;
+  final List<ClaimSignature> signatures;
+
+  const SignedDeviceEnrollment({
+    required this.enrollment,
+    required this.signatures,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['enrollment'] = enrollment;
+    map['signatures'] = signatures;
+    return map;
+  }
+
+  factory SignedDeviceEnrollment.fromMap(Map<String, Object?> map) {
+    return SignedDeviceEnrollment(
+      enrollment: map['enrollment'] as Uint8List,
+      signatures: map['signatures'] as List<ClaimSignature>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedDeviceEnrollment) return false;
+    return _bytesEqual(enrollment, other.enrollment) &&
+        signatures == other.signatures;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([Object.hashAll(enrollment), signatures]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['enrollment'] = enrollment;
+    map['signatures'] = signatures.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedDeviceEnrollment.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedDeviceEnrollment(
+      enrollment: map['enrollment'] as Uint8List,
+      signatures: CsilCbor.listOf(
+        map['signatures'],
+        (csilE) => ClaimSignature.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedDeviceEnrollment.fromCbor(List<int> bytes) =>
+      SignedDeviceEnrollment.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class EnrollDeviceResponse {
+  final SignedDeviceEnrollment enrollment;
+
+  const EnrollDeviceResponse({required this.enrollment});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['enrollment'] = enrollment;
+    return map;
+  }
+
+  factory EnrollDeviceResponse.fromMap(Map<String, Object?> map) {
+    return EnrollDeviceResponse(
+      enrollment: map['enrollment'] as SignedDeviceEnrollment,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! EnrollDeviceResponse) return false;
+    return enrollment == other.enrollment;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([enrollment]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['enrollment'] = enrollment.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory EnrollDeviceResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return EnrollDeviceResponse(
+      enrollment: SignedDeviceEnrollment.fromCborValue(map['enrollment']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory EnrollDeviceResponse.fromCbor(List<int> bytes) =>
+      EnrollDeviceResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceProof {
+  final String subjectUserId;
+  final String subjectDomain;
+  final String deviceKeyId;
+  final String audience;
+  final Uint8List challenge;
+  final DateTime issuedAt;
+  final DateTime expiresAt;
+
+  const DeviceProof({
+    required this.subjectUserId,
+    required this.subjectDomain,
+    required this.deviceKeyId,
+    required this.audience,
+    required this.challenge,
+    required this.issuedAt,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['audience'] = audience;
+    map['challenge'] = challenge;
+    map['issued_at'] = issuedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory DeviceProof.fromMap(Map<String, Object?> map) {
+    return DeviceProof(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      audience: map['audience'] as String,
+      challenge: map['challenge'] as Uint8List,
+      issuedAt: map['issued_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceProof) return false;
+    return subjectUserId == other.subjectUserId &&
+        subjectDomain == other.subjectDomain &&
+        deviceKeyId == other.deviceKeyId &&
+        audience == other.audience &&
+        _bytesEqual(challenge, other.challenge) &&
+        issuedAt == other.issuedAt &&
+        expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subjectUserId,
+    subjectDomain,
+    deviceKeyId,
+    audience,
+    Object.hashAll(challenge),
+    issuedAt,
+    expiresAt,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['audience'] = audience;
+    map['challenge'] = challenge;
+    map['issued_at'] = issuedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceProof.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceProof(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      audience: map['audience'] as String,
+      challenge: map['challenge'] as Uint8List,
+      issuedAt: map['issued_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceProof.fromCbor(List<int> bytes) =>
+      DeviceProof.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedDeviceProof {
+  final Uint8List proof;
+  final Uint8List signature;
+  final SignedDeviceEnrollment enrollment;
+
+  const SignedDeviceProof({
+    required this.proof,
+    required this.signature,
+    required this.enrollment,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['proof'] = proof;
+    map['signature'] = signature;
+    map['enrollment'] = enrollment;
+    return map;
+  }
+
+  factory SignedDeviceProof.fromMap(Map<String, Object?> map) {
+    return SignedDeviceProof(
+      proof: map['proof'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+      enrollment: map['enrollment'] as SignedDeviceEnrollment,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedDeviceProof) return false;
+    return _bytesEqual(proof, other.proof) &&
+        _bytesEqual(signature, other.signature) &&
+        enrollment == other.enrollment;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    Object.hashAll(proof),
+    Object.hashAll(signature),
+    enrollment,
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['proof'] = proof;
+    map['signature'] = signature;
+    map['enrollment'] = enrollment.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedDeviceProof.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedDeviceProof(
+      proof: map['proof'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+      enrollment: SignedDeviceEnrollment.fromCborValue(map['enrollment']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedDeviceProof.fromCbor(List<int> bytes) =>
+      SignedDeviceProof.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceCreateEnrollmentTokenRequest {
+  final SignedDeviceProof proof;
+  final String? label;
+
+  const DeviceCreateEnrollmentTokenRequest({required this.proof, this.label});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['proof'] = proof;
+    if (label != null) map['label'] = label;
+    return map;
+  }
+
+  factory DeviceCreateEnrollmentTokenRequest.fromMap(Map<String, Object?> map) {
+    return DeviceCreateEnrollmentTokenRequest(
+      proof: map['proof'] as SignedDeviceProof,
+      label: map['label'] as String?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceCreateEnrollmentTokenRequest) return false;
+    return proof == other.proof && label == other.label;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([proof, label]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['proof'] = proof.toCborValue();
+    if (label != null) map['label'] = label!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceCreateEnrollmentTokenRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceCreateEnrollmentTokenRequest(
+      proof: SignedDeviceProof.fromCborValue(map['proof']),
+      label: map['label'] == null ? null : map['label'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceCreateEnrollmentTokenRequest.fromCbor(List<int> bytes) =>
+      DeviceCreateEnrollmentTokenRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceAuthorizeRequest {
+  final String signedRequest;
+  final SignedDeviceProof proof;
+
+  const DeviceAuthorizeRequest({
+    required this.signedRequest,
+    required this.proof,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['signed_request'] = signedRequest;
+    map['proof'] = proof;
+    return map;
+  }
+
+  factory DeviceAuthorizeRequest.fromMap(Map<String, Object?> map) {
+    return DeviceAuthorizeRequest(
+      signedRequest: map['signed_request'] as String,
+      proof: map['proof'] as SignedDeviceProof,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceAuthorizeRequest) return false;
+    return signedRequest == other.signedRequest && proof == other.proof;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([signedRequest, proof]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['signed_request'] = signedRequest;
+    map['proof'] = proof.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceAuthorizeRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceAuthorizeRequest(
+      signedRequest: map['signed_request'] as String,
+      proof: SignedDeviceProof.fromCborValue(map['proof']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceAuthorizeRequest.fromCbor(List<int> bytes) =>
+      DeviceAuthorizeRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceAuthorizeResponse {
+  final String redirectUrl;
+
+  const DeviceAuthorizeResponse({required this.redirectUrl});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['redirect_url'] = redirectUrl;
+    return map;
+  }
+
+  factory DeviceAuthorizeResponse.fromMap(Map<String, Object?> map) {
+    return DeviceAuthorizeResponse(redirectUrl: map['redirect_url'] as String);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceAuthorizeResponse) return false;
+    return redirectUrl == other.redirectUrl;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([redirectUrl]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['redirect_url'] = redirectUrl;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceAuthorizeResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceAuthorizeResponse(redirectUrl: map['redirect_url'] as String);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceAuthorizeResponse.fromCbor(List<int> bytes) =>
+      DeviceAuthorizeResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceUnenrollRequest {
+  final SignedDeviceProof proof;
+
+  const DeviceUnenrollRequest({required this.proof});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['proof'] = proof;
+    return map;
+  }
+
+  factory DeviceUnenrollRequest.fromMap(Map<String, Object?> map) {
+    return DeviceUnenrollRequest(proof: map['proof'] as SignedDeviceProof);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceUnenrollRequest) return false;
+    return proof == other.proof;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([proof]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['proof'] = proof.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceUnenrollRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceUnenrollRequest(
+      proof: SignedDeviceProof.fromCborValue(map['proof']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceUnenrollRequest.fromCbor(List<int> bytes) =>
+      DeviceUnenrollRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceUnenrollResponse {
+  final DateTime revokedAt;
+
+  const DeviceUnenrollResponse({required this.revokedAt});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  factory DeviceUnenrollResponse.fromMap(Map<String, Object?> map) {
+    return DeviceUnenrollResponse(revokedAt: map['revoked_at'] as DateTime);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceUnenrollResponse) return false;
+    return revokedAt == other.revokedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([revokedAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceUnenrollResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceUnenrollResponse(revokedAt: map['revoked_at'] as DateTime);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceUnenrollResponse.fromCbor(List<int> bytes) =>
+      DeviceUnenrollResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class GetDeviceEnrollmentStatusRequest {
+  final String subjectUserId;
+  final String deviceKeyId;
+
+  const GetDeviceEnrollmentStatusRequest({
+    required this.subjectUserId,
+    required this.deviceKeyId,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  factory GetDeviceEnrollmentStatusRequest.fromMap(Map<String, Object?> map) {
+    return GetDeviceEnrollmentStatusRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! GetDeviceEnrollmentStatusRequest) return false;
+    return subjectUserId == other.subjectUserId &&
+        deviceKeyId == other.deviceKeyId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([subjectUserId, deviceKeyId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory GetDeviceEnrollmentStatusRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return GetDeviceEnrollmentStatusRequest(
+      subjectUserId: map['subject_user_id'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory GetDeviceEnrollmentStatusRequest.fromCbor(List<int> bytes) =>
+      GetDeviceEnrollmentStatusRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceEnrollmentStatus {
+  final String subjectUserId;
+  final String subjectDomain;
+  final String deviceKeyId;
+  final DeviceEnrollmentState state;
+  final DateTime? revokedAt;
+  final DateTime checkedAt;
+
+  const DeviceEnrollmentStatus({
+    required this.subjectUserId,
+    required this.subjectDomain,
+    required this.deviceKeyId,
+    required this.state,
+    this.revokedAt,
+    required this.checkedAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['state'] = state.wireValue;
+    if (revokedAt != null) map['revoked_at'] = revokedAt;
+    map['checked_at'] = checkedAt;
+    return map;
+  }
+
+  factory DeviceEnrollmentStatus.fromMap(Map<String, Object?> map) {
+    return DeviceEnrollmentStatus(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      state: DeviceEnrollmentState.fromWire(map['state']),
+      revokedAt: map['revoked_at'] as DateTime?,
+      checkedAt: map['checked_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceEnrollmentStatus) return false;
+    return subjectUserId == other.subjectUserId &&
+        subjectDomain == other.subjectDomain &&
+        deviceKeyId == other.deviceKeyId &&
+        state == other.state &&
+        revokedAt == other.revokedAt &&
+        checkedAt == other.checkedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subjectUserId,
+    subjectDomain,
+    deviceKeyId,
+    state,
+    revokedAt,
+    checkedAt,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject_user_id'] = subjectUserId;
+    map['subject_domain'] = subjectDomain;
+    map['device_key_id'] = deviceKeyId;
+    map['state'] = state.wireNumber;
+    if (revokedAt != null) map['revoked_at'] = revokedAt!;
+    map['checked_at'] = checkedAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceEnrollmentStatus.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceEnrollmentStatus(
+      subjectUserId: map['subject_user_id'] as String,
+      subjectDomain: map['subject_domain'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+      state: DeviceEnrollmentState.fromNumber(map['state']),
+      revokedAt: map['revoked_at'] == null
+          ? null
+          : map['revoked_at'] as DateTime,
+      checkedAt: map['checked_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceEnrollmentStatus.fromCbor(List<int> bytes) =>
+      DeviceEnrollmentStatus.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SignedDeviceEnrollmentStatus {
+  final Uint8List status;
+  final List<ClaimSignature> signatures;
+
+  const SignedDeviceEnrollmentStatus({
+    required this.status,
+    required this.signatures,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['status'] = status;
+    map['signatures'] = signatures;
+    return map;
+  }
+
+  factory SignedDeviceEnrollmentStatus.fromMap(Map<String, Object?> map) {
+    return SignedDeviceEnrollmentStatus(
+      status: map['status'] as Uint8List,
+      signatures: map['signatures'] as List<ClaimSignature>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SignedDeviceEnrollmentStatus) return false;
+    return _bytesEqual(status, other.status) && signatures == other.signatures;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([Object.hashAll(status), signatures]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['status'] = status;
+    map['signatures'] = signatures.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SignedDeviceEnrollmentStatus.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SignedDeviceEnrollmentStatus(
+      status: map['status'] as Uint8List,
+      signatures: CsilCbor.listOf(
+        map['signatures'],
+        (csilE) => ClaimSignature.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SignedDeviceEnrollmentStatus.fromCbor(List<int> bytes) =>
+      SignedDeviceEnrollmentStatus.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class DeviceSummary {
+  final String deviceKeyId;
+  final String? label;
+  final KeyAlgorithm algorithm;
+  final DeviceKeyProtection protection;
+  final bool evidenceVerified;
+  final DateTime enrolledAt;
+  final DateTime? lastUsedAt;
+  final DateTime? revokedAt;
+
+  const DeviceSummary({
+    required this.deviceKeyId,
+    this.label,
+    required this.algorithm,
+    required this.protection,
+    required this.evidenceVerified,
+    required this.enrolledAt,
+    this.lastUsedAt,
+    this.revokedAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['device_key_id'] = deviceKeyId;
+    if (label != null) map['label'] = label;
+    map['algorithm'] = algorithm.wireValue;
+    map['protection'] = protection.wireValue;
+    map['evidence_verified'] = evidenceVerified;
+    map['enrolled_at'] = enrolledAt;
+    if (lastUsedAt != null) map['last_used_at'] = lastUsedAt;
+    if (revokedAt != null) map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  factory DeviceSummary.fromMap(Map<String, Object?> map) {
+    return DeviceSummary(
+      deviceKeyId: map['device_key_id'] as String,
+      label: map['label'] as String?,
+      algorithm: KeyAlgorithm.fromWire(map['algorithm']),
+      protection: DeviceKeyProtection.fromWire(map['protection']),
+      evidenceVerified: map['evidence_verified'] as bool,
+      enrolledAt: map['enrolled_at'] as DateTime,
+      lastUsedAt: map['last_used_at'] as DateTime?,
+      revokedAt: map['revoked_at'] as DateTime?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! DeviceSummary) return false;
+    return deviceKeyId == other.deviceKeyId &&
+        label == other.label &&
+        algorithm == other.algorithm &&
+        protection == other.protection &&
+        evidenceVerified == other.evidenceVerified &&
+        enrolledAt == other.enrolledAt &&
+        lastUsedAt == other.lastUsedAt &&
+        revokedAt == other.revokedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    deviceKeyId,
+    label,
+    algorithm,
+    protection,
+    evidenceVerified,
+    enrolledAt,
+    lastUsedAt,
+    revokedAt,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['device_key_id'] = deviceKeyId;
+    if (label != null) map['label'] = label!;
+    map['algorithm'] = algorithm.wireNumber;
+    map['protection'] = protection.wireNumber;
+    map['evidence_verified'] = evidenceVerified;
+    map['enrolled_at'] = enrolledAt;
+    if (lastUsedAt != null) map['last_used_at'] = lastUsedAt!;
+    if (revokedAt != null) map['revoked_at'] = revokedAt!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory DeviceSummary.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return DeviceSummary(
+      deviceKeyId: map['device_key_id'] as String,
+      label: map['label'] == null ? null : map['label'] as String,
+      algorithm: KeyAlgorithm.fromNumber(map['algorithm']),
+      protection: DeviceKeyProtection.fromNumber(map['protection']),
+      evidenceVerified: map['evidence_verified'] as bool,
+      enrolledAt: map['enrolled_at'] as DateTime,
+      lastUsedAt: map['last_used_at'] == null
+          ? null
+          : map['last_used_at'] as DateTime,
+      revokedAt: map['revoked_at'] == null
+          ? null
+          : map['revoked_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory DeviceSummary.fromCbor(List<int> bytes) =>
+      DeviceSummary.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListDevicesResponse {
+  final List<DeviceSummary> devices;
+
+  const ListDevicesResponse({required this.devices});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['devices'] = devices;
+    return map;
+  }
+
+  factory ListDevicesResponse.fromMap(Map<String, Object?> map) {
+    return ListDevicesResponse(devices: map['devices'] as List<DeviceSummary>);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListDevicesResponse) return false;
+    return devices == other.devices;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([devices]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['devices'] = devices.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListDevicesResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListDevicesResponse(
+      devices: CsilCbor.listOf(
+        map['devices'],
+        (csilE) => DeviceSummary.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListDevicesResponse.fromCbor(List<int> bytes) =>
+      ListDevicesResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeDeviceRequest {
+  final String deviceKeyId;
+
+  const RevokeDeviceRequest({required this.deviceKeyId});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  factory RevokeDeviceRequest.fromMap(Map<String, Object?> map) {
+    return RevokeDeviceRequest(deviceKeyId: map['device_key_id'] as String);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeDeviceRequest) return false;
+    return deviceKeyId == other.deviceKeyId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([deviceKeyId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeDeviceRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeDeviceRequest(deviceKeyId: map['device_key_id'] as String);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeDeviceRequest.fromCbor(List<int> bytes) =>
+      RevokeDeviceRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeDeviceResponse {
+  final DateTime revokedAt;
+
+  const RevokeDeviceResponse({required this.revokedAt});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  factory RevokeDeviceResponse.fromMap(Map<String, Object?> map) {
+    return RevokeDeviceResponse(revokedAt: map['revoked_at'] as DateTime);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeDeviceResponse) return false;
+    return revokedAt == other.revokedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([revokedAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeDeviceResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeDeviceResponse(revokedAt: map['revoked_at'] as DateTime);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeDeviceResponse.fromCbor(List<int> bytes) =>
+      RevokeDeviceResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListUserDevicesRequest {
+  final String userId;
+
+  const ListUserDevicesRequest({required this.userId});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    return map;
+  }
+
+  factory ListUserDevicesRequest.fromMap(Map<String, Object?> map) {
+    return ListUserDevicesRequest(userId: map['user_id'] as String);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListUserDevicesRequest) return false;
+    return userId == other.userId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([userId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListUserDevicesRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListUserDevicesRequest(userId: map['user_id'] as String);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListUserDevicesRequest.fromCbor(List<int> bytes) =>
+      ListUserDevicesRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeUserDeviceRequest {
+  final String userId;
+  final String deviceKeyId;
+
+  const RevokeUserDeviceRequest({
+    required this.userId,
+    required this.deviceKeyId,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  factory RevokeUserDeviceRequest.fromMap(Map<String, Object?> map) {
+    return RevokeUserDeviceRequest(
+      userId: map['user_id'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeUserDeviceRequest) return false;
+    return userId == other.userId && deviceKeyId == other.deviceKeyId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([userId, deviceKeyId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    map['device_key_id'] = deviceKeyId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeUserDeviceRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeUserDeviceRequest(
+      userId: map['user_id'] as String,
+      deviceKeyId: map['device_key_id'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeUserDeviceRequest.fromCbor(List<int> bytes) =>
+      RevokeUserDeviceRequest.fromCborValue(CsilCbor.decode(bytes));
 }
 
 final class PreviewReleasePolicyRequest {

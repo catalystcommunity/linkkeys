@@ -1607,6 +1607,121 @@ defmodule Csilgen.Generated.AdminClient do
 
     Csilgen.Generated.GetApplicationUsageResponse.from_cbor(resp)
   end
+
+  @spec list_application_claim_types(t(), Csilgen.Generated.EmptyRequest.t()) ::
+          Csilgen.Generated.ListApplicationClaimTypesResponse.t()
+  def list_application_claim_types(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "list-application-claim-types",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListApplicationClaimTypesResponse.from_cbor(resp)
+  end
+
+  @spec set_application_claim_type(t(), Csilgen.Generated.SetApplicationClaimTypeRequest.t()) ::
+          Csilgen.Generated.SetApplicationClaimTypeResponse.t()
+  def set_application_claim_type(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "set-application-claim-type",
+        Csilgen.Generated.SetApplicationClaimTypeRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.SetApplicationClaimTypeResponse.from_cbor(resp)
+  end
+
+  @spec remove_application_claim_type(
+          t(),
+          Csilgen.Generated.RemoveApplicationClaimTypeRequest.t()
+        ) ::
+          Csilgen.Generated.RemoveApplicationClaimTypeResponse.t()
+  def remove_application_claim_type(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "remove-application-claim-type",
+        Csilgen.Generated.RemoveApplicationClaimTypeRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RemoveApplicationClaimTypeResponse.from_cbor(resp)
+  end
+
+  @spec list_application_claims(t(), Csilgen.Generated.ListApplicationClaimsRequest.t()) ::
+          Csilgen.Generated.ListApplicationClaimsResponse.t()
+  def list_application_claims(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "list-application-claims",
+        Csilgen.Generated.ListApplicationClaimsRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListApplicationClaimsResponse.from_cbor(resp)
+  end
+
+  @spec set_application_claim(t(), Csilgen.Generated.SetApplicationClaimRequest.t()) ::
+          Csilgen.Generated.SetApplicationClaimResponse.t()
+  def set_application_claim(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "set-application-claim",
+        Csilgen.Generated.SetApplicationClaimRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.SetApplicationClaimResponse.from_cbor(resp)
+  end
+
+  @spec remove_application_claim(t(), Csilgen.Generated.RemoveApplicationClaimRequest.t()) ::
+          Csilgen.Generated.RemoveApplicationClaimResponse.t()
+  def remove_application_claim(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "remove-application-claim",
+        Csilgen.Generated.RemoveApplicationClaimRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RemoveApplicationClaimResponse.from_cbor(resp)
+  end
+
+  @spec list_user_devices(t(), Csilgen.Generated.ListUserDevicesRequest.t()) ::
+          Csilgen.Generated.ListDevicesResponse.t()
+  def list_user_devices(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "list-user-devices",
+        Csilgen.Generated.ListUserDevicesRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListDevicesResponse.from_cbor(resp)
+  end
+
+  @spec revoke_user_device(t(), Csilgen.Generated.RevokeUserDeviceRequest.t()) ::
+          Csilgen.Generated.RevokeDeviceResponse.t()
+  def revoke_user_device(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "revoke-user-device",
+        Csilgen.Generated.RevokeUserDeviceRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RevokeDeviceResponse.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.AccountClient do
@@ -1859,6 +1974,107 @@ defmodule Csilgen.Generated.AccountClient do
 
     Csilgen.Generated.RevokeActAsGrantResponse.from_cbor(resp)
   end
+
+  @spec list_application_claim_types(t(), Csilgen.Generated.EmptyRequest.t()) ::
+          Csilgen.Generated.ListApplicationClaimTypesResponse.t()
+  def list_application_claim_types(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "list-application-claim-types",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListApplicationClaimTypesResponse.from_cbor(resp)
+  end
+
+  @spec list_my_application_claims(t(), Csilgen.Generated.ListMyApplicationClaimsRequest.t()) ::
+          Csilgen.Generated.ListApplicationClaimsResponse.t()
+  def list_my_application_claims(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "list-my-application-claims",
+        Csilgen.Generated.ListMyApplicationClaimsRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListApplicationClaimsResponse.from_cbor(resp)
+  end
+
+  @spec set_my_application_claim(t(), Csilgen.Generated.SetMyApplicationClaimRequest.t()) ::
+          Csilgen.Generated.SetApplicationClaimResponse.t()
+  def set_my_application_claim(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "set-my-application-claim",
+        Csilgen.Generated.SetMyApplicationClaimRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.SetApplicationClaimResponse.from_cbor(resp)
+  end
+
+  @spec remove_my_application_claim(t(), Csilgen.Generated.RemoveMyApplicationClaimRequest.t()) ::
+          Csilgen.Generated.RemoveApplicationClaimResponse.t()
+  def remove_my_application_claim(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "remove-my-application-claim",
+        Csilgen.Generated.RemoveMyApplicationClaimRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RemoveApplicationClaimResponse.from_cbor(resp)
+  end
+
+  @spec create_device_enrollment_token(
+          t(),
+          Csilgen.Generated.CreateDeviceEnrollmentTokenRequest.t()
+        ) ::
+          Csilgen.Generated.CreateDeviceEnrollmentTokenResponse.t()
+  def create_device_enrollment_token(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "create-device-enrollment-token",
+        Csilgen.Generated.CreateDeviceEnrollmentTokenRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.CreateDeviceEnrollmentTokenResponse.from_cbor(resp)
+  end
+
+  @spec list_devices(t(), Csilgen.Generated.EmptyRequest.t()) ::
+          Csilgen.Generated.ListDevicesResponse.t()
+  def list_devices(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "list-devices",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListDevicesResponse.from_cbor(resp)
+  end
+
+  @spec revoke_device(t(), Csilgen.Generated.RevokeDeviceRequest.t()) ::
+          Csilgen.Generated.RevokeDeviceResponse.t()
+  def revoke_device(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "revoke-device",
+        Csilgen.Generated.RevokeDeviceRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RevokeDeviceResponse.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.AttestationClient do
@@ -2039,6 +2255,20 @@ defmodule Csilgen.Generated.RpClient do
 
     Csilgen.Generated.RpVerifyClaimsResponse.from_cbor(resp)
   end
+
+  @spec verify_application_claims(t(), Csilgen.Generated.RpVerifyApplicationClaimsRequest.t()) ::
+          Csilgen.Generated.RpVerifyClaimsResponse.t()
+  def verify_application_claims(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Rp",
+        "verify-application-claims",
+        Csilgen.Generated.RpVerifyApplicationClaimsRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RpVerifyClaimsResponse.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.ActAsClient do
@@ -2102,5 +2332,111 @@ defmodule Csilgen.Generated.LocalRpClient do
       )
 
     Csilgen.Generated.LocalRpTicketRedemptionResponse.from_cbor(resp)
+  end
+end
+
+defmodule Csilgen.Generated.ApplicationClaimsClient do
+  @moduledoc "Typed client for the ApplicationClaims service. The client owns (de)serialization via the codec; the transport only moves bytes."
+
+  @enforce_keys [:transport]
+  defstruct [:transport]
+  @type t :: %__MODULE__{transport: Csilgen.Generated.Transport.t()}
+
+  @spec new(Csilgen.Generated.Transport.t()) :: t()
+  def new(transport), do: %__MODULE__{transport: transport}
+
+  @spec get_claims(t(), Csilgen.Generated.SignedApplicationClaimsRequest.t()) ::
+          Csilgen.Generated.ApplicationClaimsResponse.t()
+  def get_claims(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "ApplicationClaims",
+        "get-claims",
+        Csilgen.Generated.SignedApplicationClaimsRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ApplicationClaimsResponse.from_cbor(resp)
+  end
+end
+
+defmodule Csilgen.Generated.DeviceClient do
+  @moduledoc "Typed client for the Device service. The client owns (de)serialization via the codec; the transport only moves bytes."
+
+  @enforce_keys [:transport]
+  defstruct [:transport]
+  @type t :: %__MODULE__{transport: Csilgen.Generated.Transport.t()}
+
+  @spec new(Csilgen.Generated.Transport.t()) :: t()
+  def new(transport), do: %__MODULE__{transport: transport}
+
+  @spec enroll(t(), Csilgen.Generated.EnrollDeviceRequest.t()) ::
+          Csilgen.Generated.EnrollDeviceResponse.t()
+  def enroll(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Device",
+        "enroll",
+        Csilgen.Generated.EnrollDeviceRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.EnrollDeviceResponse.from_cbor(resp)
+  end
+
+  @spec create_enrollment_token(t(), Csilgen.Generated.DeviceCreateEnrollmentTokenRequest.t()) ::
+          Csilgen.Generated.CreateDeviceEnrollmentTokenResponse.t()
+  def create_enrollment_token(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Device",
+        "create-enrollment-token",
+        Csilgen.Generated.DeviceCreateEnrollmentTokenRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.CreateDeviceEnrollmentTokenResponse.from_cbor(resp)
+  end
+
+  @spec authorize(t(), Csilgen.Generated.DeviceAuthorizeRequest.t()) ::
+          Csilgen.Generated.DeviceAuthorizeResponse.t()
+  def authorize(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Device",
+        "authorize",
+        Csilgen.Generated.DeviceAuthorizeRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.DeviceAuthorizeResponse.from_cbor(resp)
+  end
+
+  @spec unenroll(t(), Csilgen.Generated.DeviceUnenrollRequest.t()) ::
+          Csilgen.Generated.DeviceUnenrollResponse.t()
+  def unenroll(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Device",
+        "unenroll",
+        Csilgen.Generated.DeviceUnenrollRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.DeviceUnenrollResponse.from_cbor(resp)
+  end
+
+  @spec get_enrollment_status(t(), Csilgen.Generated.GetDeviceEnrollmentStatusRequest.t()) ::
+          Csilgen.Generated.SignedDeviceEnrollmentStatus.t()
+  def get_enrollment_status(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Device",
+        "get-enrollment-status",
+        Csilgen.Generated.GetDeviceEnrollmentStatusRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.SignedDeviceEnrollmentStatus.from_cbor(resp)
   end
 end

@@ -3,9 +3,11 @@ import { api } from "../../transport";
 import { claimTypeLabel, t } from "../../i18n";
 import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
-import type { AdminUser, Claim, ClaimTypePolicy, Relation, UserAuthenticationActivity } from "../../generated/types.gen";
-import { serviceMessage as message } from "../../ui-logic";
-import { AdminPage, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
+import { AccountKind, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type UserAuthenticationActivity } from "../../generated/types.gen";
+import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccount, serviceMessage as message } from "../../ui-logic";
+import { ClaimValueInput, encodeClaimValue } from "../../claim-value";
+import { applicationClaimTables, deviceName, deviceTable } from "../devices";
+import { AdminPage, Messages, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
 
 const RELATIONS = ["admin", "manage_users", "manage_claims", "api_access", "issue_claims", "ui_extension"];
 const OBJECT_TYPES = ["domain", "claim_type"];
@@ -211,6 +213,26 @@ export class AdminUserPage extends AdminPage {
   private readonly claimTable = new Slot();
   private readonly relationTable = new Slot();
 
+  // Devices and application details. Each block loads on its own and shows
+  // its own messages, so a failure in one block does not stop the page.
+  private devices: DeviceSummary[] = [];
+  private readonly devicesSlot = new Slot();
+  private readonly deviceTableSlot = new Slot();
+  private readonly deviceMessages = new Messages();
+  private devicesCard?: HTMLElement;
+  private deviceLoads = 0;
+  private appClaims: ApplicationClaim[] = [];
+  private appTypes: ApplicationClaimTypePolicy[] = [];
+  private appType = "";
+  private readonly appSlot = new Slot();
+  private readonly appTableSlot = new Slot();
+  private readonly appMessages = new Messages();
+  private appCard?: HTMLElement;
+  private appLoads = 0;
+  private appApplication?: ZestTextField | ZestComboBox;
+  private readonly appTypeSelect = comboBox(t("app.account.field_detail"), [], { required: true, on: { change: () => this.chooseAppType(this.appTypeSelect.value, true) } });
+  private readonly appValue = new ClaimValueInput(t("app.account.field_value"), "application-claim-value");
+
   private readonly displayName = textField(t("app.admin.display_name"), { maxlength: 254, required: true });
   private readonly claimType = suggestField(t("app.account.field_detail"), [], { required: true });
   private readonly claimValue = textField(t("app.account.field_value"), { required: true });
@@ -277,6 +299,8 @@ export class AdminUserPage extends AdminPage {
     this.renderPassword(user);
     this.renderClaims();
     this.renderRelations();
+    this.renderDeviceBlock(user);
+    this.renderApplicationBlock(user);
   }
 
   private buildSections(): void {
@@ -293,7 +317,7 @@ export class AdminUserPage extends AdminPage {
       this.relation, this.objectType, this.objectId,
       this.busy.control(button(t("app.admin_user.grant"), { type: "submit" }))));
     const relations = h("section", { class: "card" }, h("h2", null, t("app.admin_user.relations_title")), h("p", null, t("app.admin_user.relations_intro")), this.relationTable.anchor, grantForm);
-    this.body.set(summary, this.passwordSlot.anchor, claims, relations);
+    this.body.set(summary, this.passwordSlot.anchor, claims, this.devicesSlot.anchor, this.appSlot.anchor, relations);
   }
 
   private renderFacts(user: AdminUser): void {
@@ -386,6 +410,157 @@ export class AdminUserPage extends AdminPage {
 
   private objectTypeOptions(): void {
     setOptions(this.objectId, this.objectType.value === "claim_type" ? claimTypeOptions(this.claimTypes) : []);
+  }
+
+  // -- Devices ---------------------------------------------------------------
+
+  /** Show the block only for an account that can enroll devices. */
+  private renderDeviceBlock(user: AdminUser): void {
+    if (!personalAccount(user, this.relations)) {
+      if (this.devicesCard) { this.devicesSlot.set(); this.devicesCard = undefined; this.busy.region("devices"); }
+      return;
+    }
+    if (!this.devicesCard) {
+      this.devicesCard = h("section", { class: "card", id: "account-devices" },
+        h("h2", null, t("app.devices.admin_title")),
+        h("p", null, t("app.devices.admin_intro")),
+        this.deviceTableSlot.anchor,
+        this.deviceMessages.element);
+      this.devicesSlot.set(this.devicesCard);
+      this.deviceTableSlot.set(h("p", { role: "status" }, t("app.devices.loading")));
+    }
+    void this.loadDevices();
+  }
+
+  private async loadDevices(): Promise<void> {
+    const count = ++this.deviceLoads;
+    try {
+      const { devices } = await api.admin.listUserDevices({ userId: this.userId });
+      if (!this.isActive() || count !== this.deviceLoads) return;
+      this.devices = devices;
+      this.deviceMessages.fail("");
+      this.renderDevices();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.deviceLoads) return;
+      this.deviceTableSlot.set();
+      this.deviceMessages.fail(message(cause, t("app.devices.load_failed")));
+    }
+  }
+
+  private renderDevices(): void {
+    const control = this.busy.region("devices");
+    if (!this.devices.length) { this.deviceTableSlot.set(h("p", { class: "muted" }, t("app.devices.admin_empty"))); return; }
+    this.deviceTableSlot.set(deviceTable(this.devices, (device) => control(textButton(t("app.devices.revoke"), () => this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name: deviceName(device) }) }))));
+  }
+
+  private revokeDevice(device: DeviceSummary): void {
+    const name = deviceName(device);
+    if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
+    void this.blockAct(this.deviceMessages, () => api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId }), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+  }
+
+  // -- Application details ---------------------------------------------------
+
+  /** Show the block only for an account that can have application claims. */
+  private renderApplicationBlock(user: AdminUser): void {
+    if (!holdsApplicationClaims(user, this.relations)) {
+      if (this.appCard) { this.appSlot.set(); this.appCard = undefined; this.busy.region("applications"); }
+      return;
+    }
+    if (!this.appCard) {
+      // An application account has claims only for its own application id.
+      this.appApplication = user.kind === AccountKind.APPLICATION
+        ? textField(t("app.app_claims.field_application"), { value: user.applicationId, readonly: true, autocomplete: "off" })
+        : suggestField(t("app.app_claims.field_application"), [], { required: true });
+      const setForm = this.busy.form(form({ id: "admin-application-claim-form", class: "account-form", onSubmit: () => void this.saveAppClaim() },
+        this.appApplication, this.appTypeSelect, this.appValue.anchor,
+        this.busy.control(button(t("app.app_claims.save"), { type: "submit" }))));
+      this.appCard = h("section", { class: "card", id: "account-application-details" },
+        h("h2", null, t("app.app_claims.admin_title")),
+        h("p", null, user.kind === AccountKind.APPLICATION ? t("app.app_claims.admin_intro_application") : t("app.app_claims.admin_intro_person")),
+        this.appTableSlot.anchor,
+        h("h3", null, t("app.app_claims.form_title")),
+        setForm,
+        this.appMessages.element);
+      this.appSlot.set(this.appCard);
+      this.appTableSlot.set(h("p", { role: "status" }, t("app.app_claims.loading")));
+      this.appValue.setType(undefined, undefined, true);
+    }
+    void this.loadAppClaims();
+  }
+
+  private async loadAppClaims(): Promise<void> {
+    const count = ++this.appLoads;
+    try {
+      const [registry, held] = await Promise.all([api.admin.listApplicationClaimTypes({}), api.admin.listApplicationClaims({ subjectUserId: this.userId })]);
+      if (!this.isActive() || count !== this.appLoads) return;
+      this.appTypes = registry.claimTypes;
+      this.appClaims = held.claims;
+      this.appMessages.fail("");
+      this.renderAppClaims();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.appLoads) return;
+      this.appTableSlot.set();
+      this.appMessages.fail(message(cause, t("app.app_claims.load_failed")));
+    }
+  }
+
+  private renderAppClaims(): void {
+    const control = this.busy.region("applications");
+    this.appTableSlot.set(this.appClaims.length
+      ? applicationClaimTables(this.appClaims, this.appTypes, (claim, type) => control(textButton(t("app.common.remove"), () => this.removeAppClaim(claim, type?.label ?? claim.claimType), { "aria-label": t("app.app_claims.remove_label", { label: type?.label ?? claim.claimType, application: claim.application.applicationId }) })))
+      : h("p", { class: "muted" }, t("app.app_claims.admin_empty")));
+    if (this.appApplication && this.appApplication.tagName === "COMBO-BOX") {
+      setOptions(this.appApplication as ZestComboBox, [...new Set(this.appClaims.map((claim) => claim.application.applicationId))].sort().map((id) => ({ value: id, label: id })));
+    }
+    this.appTypeSelect.options = this.appTypes.map((type) => ({ value: type.claimType, label: type.label }));
+    const keep = this.appTypes.some((type) => type.claimType === this.appType);
+    this.chooseAppType(keep ? this.appType : this.appTypes[0]?.claimType ?? "", false);
+  }
+
+  private chooseAppType(claimType: string, clear: boolean): void {
+    this.appType = claimType;
+    this.appTypeSelect.value = claimType;
+    const type = this.appTypes.find((entry) => entry.claimType === claimType);
+    this.appValue.setType(type?.valueType, type?.maxBytes, clear);
+  }
+
+  private async saveAppClaim(): Promise<void> {
+    this.appMessages.clear();
+    const type = this.appTypes.find((entry) => entry.claimType === this.appType);
+    const applicationId = this.appApplication?.value.trim() ?? "";
+    const value = this.appValue.value;
+    if (!type) return this.appMessages.fail(t("app.app_claims.choose_detail"));
+    if (!applicationId) return this.appMessages.fail(t("app.app_claims.application_missing"));
+    if (claimValueTooLong(value, type.maxBytes)) return this.appMessages.fail(t("app.claim.too_long", { label: type.label, max: type.maxBytes }));
+    const request = { subjectUserId: this.userId, applicationId, claimType: type.claimType, claimValue: encodeClaimValue(value) };
+    if (await this.blockAct(this.appMessages, () => api.admin.setApplicationClaim(request), () => this.loadAppClaims(), t("app.app_claims.saved", { label: type.label, application: applicationId }), (cause) => applicationClaimFailure(cause, t("app.app_claims.save_failed")))) this.appValue.clear();
+  }
+
+  private removeAppClaim(claim: ApplicationClaim, label: string): void {
+    const application = claim.application.applicationId;
+    if (!window.confirm(t("app.app_claims.admin_remove_confirm", { label, application }))) return;
+    void this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+  }
+
+  /** Run one change of a block, load that block again, and tell the result
+   * in the block. The load shows its own problem, so it does not throw. */
+  private async blockAct(messages: Messages, work: () => Promise<unknown>, reload: () => Promise<void>, done: string, failed: (cause: unknown) => string): Promise<boolean> {
+    this.busy.set(true);
+    messages.clear();
+    try {
+      await work();
+      if (!this.isActive()) return false;
+      await reload();
+      if (!this.isActive()) return false;
+      messages.status(done);
+      return true;
+    } catch (cause) {
+      if (this.isActive()) messages.fail(failed(cause));
+      return false;
+    } finally {
+      if (this.isActive()) this.busy.set(false);
+    }
   }
 
   private saveName(): void {

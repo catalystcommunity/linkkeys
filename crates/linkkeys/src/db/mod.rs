@@ -1,6 +1,7 @@
 pub mod account_security;
 pub mod act_as;
 pub mod app_access;
+pub mod application_claims;
 pub mod application_keys;
 pub mod applications;
 pub mod auth_credentials;
@@ -8,6 +9,7 @@ pub mod claim_policy;
 pub mod claims;
 pub mod consent_grants;
 pub mod db_time;
+pub mod devices;
 pub mod domain_keys;
 pub mod domain_pins;
 pub mod guestbook;
@@ -1174,6 +1176,37 @@ impl DbPool {
                     )
                     .execute(conn)?;
 
+                    // Application claims and devices of the purged account. The
+                    // `users` row stays, so no foreign key removes them.
+                    {
+                        use crate::schema::pg::{
+                            application_claims, device_enrollment_tokens, device_enrollments,
+                        };
+                        diesel::delete(
+                            application_claims::table
+                                .filter(application_claims::subject_user_id.eq(uid)),
+                        )
+                        .execute(conn)?;
+                        diesel::delete(
+                            device_enrollment_tokens::table
+                                .filter(device_enrollment_tokens::user_id.eq(uid)),
+                        )
+                        .execute(conn)?;
+                        diesel::update(
+                            device_enrollments::table
+                                .filter(device_enrollments::user_id.eq(uid))
+                                .filter(device_enrollments::revoked_at.is_null()),
+                        )
+                        .set(device_enrollments::revoked_at.eq(Some(now)))
+                        .execute(conn)?;
+                        // A device label is a name the person chose.
+                        diesel::update(
+                            device_enrollments::table.filter(device_enrollments::user_id.eq(uid)),
+                        )
+                        .set(device_enrollments::label.eq(None::<String>))
+                        .execute(conn)?;
+                    }
+
                     let profiles_deleted =
                         diesel::delete(profiles::table.filter(profiles::account_id.eq(uid)))
                             .execute(conn)?;
@@ -1324,6 +1357,38 @@ impl DbPool {
                             .filter(local_rp_claim_tickets::user_id.eq(user_id)),
                     )
                     .execute(conn)?;
+
+                    // Application claims and devices of the purged account. The
+                    // `users` row stays, so no foreign key removes them.
+                    {
+                        use crate::schema::sqlite::{
+                            application_claims, device_enrollment_tokens, device_enrollments,
+                        };
+                        diesel::delete(
+                            application_claims::table
+                                .filter(application_claims::subject_user_id.eq(user_id)),
+                        )
+                        .execute(conn)?;
+                        diesel::delete(
+                            device_enrollment_tokens::table
+                                .filter(device_enrollment_tokens::user_id.eq(user_id)),
+                        )
+                        .execute(conn)?;
+                        diesel::update(
+                            device_enrollments::table
+                                .filter(device_enrollments::user_id.eq(user_id))
+                                .filter(device_enrollments::revoked_at.is_null()),
+                        )
+                        .set(device_enrollments::revoked_at.eq(Some(&now)))
+                        .execute(conn)?;
+                        // A device label is a name the person chose.
+                        diesel::update(
+                            device_enrollments::table
+                                .filter(device_enrollments::user_id.eq(user_id)),
+                        )
+                        .set(device_enrollments::label.eq(None::<String>))
+                        .execute(conn)?;
+                    }
 
                     let profiles_deleted =
                         diesel::delete(profiles::table.filter(profiles::account_id.eq(user_id)))

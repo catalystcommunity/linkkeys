@@ -1042,6 +1042,100 @@ final class AdminClient {
     );
     return GetApplicationUsageResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  ListApplicationClaimTypesResponse listApplicationClaimTypes(
+    EmptyRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'list-application-claim-types',
+      request.toCbor(),
+    );
+    return ListApplicationClaimTypesResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  SetApplicationClaimTypeResponse setApplicationClaimType(
+    SetApplicationClaimTypeRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'set-application-claim-type',
+      request.toCbor(),
+    );
+    return SetApplicationClaimTypeResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  RemoveApplicationClaimTypeResponse removeApplicationClaimType(
+    RemoveApplicationClaimTypeRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'remove-application-claim-type',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimTypeResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  ListApplicationClaimsResponse listApplicationClaims(
+    ListApplicationClaimsRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'list-application-claims',
+      request.toCbor(),
+    );
+    return ListApplicationClaimsResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  SetApplicationClaimResponse setApplicationClaim(
+    SetApplicationClaimRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'set-application-claim',
+      request.toCbor(),
+    );
+    return SetApplicationClaimResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RemoveApplicationClaimResponse removeApplicationClaim(
+    RemoveApplicationClaimRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'remove-application-claim',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  ListDevicesResponse listUserDevices(ListUserDevicesRequest request) {
+    final csilResp = transport.call(
+      'Admin',
+      'list-user-devices',
+      request.toCbor(),
+    );
+    return ListDevicesResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RevokeDeviceResponse revokeUserDevice(RevokeUserDeviceRequest request) {
+    final csilResp = transport.call(
+      'Admin',
+      'revoke-user-device',
+      request.toCbor(),
+    );
+    return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the Account service. The client owns
@@ -1228,6 +1322,87 @@ final class AccountClient {
     );
     return RevokeActAsGrantResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  ListApplicationClaimTypesResponse listApplicationClaimTypes(
+    EmptyRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'list-application-claim-types',
+      request.toCbor(),
+    );
+    return ListApplicationClaimTypesResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  ListApplicationClaimsResponse listMyApplicationClaims(
+    ListMyApplicationClaimsRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'list-my-application-claims',
+      request.toCbor(),
+    );
+    return ListApplicationClaimsResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  SetApplicationClaimResponse setMyApplicationClaim(
+    SetMyApplicationClaimRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'set-my-application-claim',
+      request.toCbor(),
+    );
+    return SetApplicationClaimResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RemoveApplicationClaimResponse removeMyApplicationClaim(
+    RemoveMyApplicationClaimRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'remove-my-application-claim',
+      request.toCbor(),
+    );
+    return RemoveApplicationClaimResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  CreateDeviceEnrollmentTokenResponse createDeviceEnrollmentToken(
+    CreateDeviceEnrollmentTokenRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'create-device-enrollment-token',
+      request.toCbor(),
+    );
+    return CreateDeviceEnrollmentTokenResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  ListDevicesResponse listDevices(EmptyRequest request) {
+    final csilResp = transport.call(
+      'Account',
+      'list-devices',
+      request.toCbor(),
+    );
+    return ListDevicesResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RevokeDeviceResponse revokeDevice(RevokeDeviceRequest request) {
+    final csilResp = transport.call(
+      'Account',
+      'revoke-device',
+      request.toCbor(),
+    );
+    return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the Attestation service. The client
@@ -1373,6 +1548,17 @@ final class RpClient {
     final csilResp = transport.call('Rp', 'verify-claims', request.toCbor());
     return RpVerifyClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  RpVerifyClaimsResponse verifyApplicationClaims(
+    RpVerifyApplicationClaimsRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Rp',
+      'verify-application-claims',
+      request.toCbor(),
+    );
+    return RpVerifyClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the ActAs service. The client owns
@@ -1415,6 +1601,70 @@ final class LocalRpClient {
       request.toCbor(),
     );
     return LocalRpTicketRedemptionResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+}
+
+/// A typed, transport-agnostic client for the ApplicationClaims service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class ApplicationClaimsClient {
+  final CsilTransport transport;
+  const ApplicationClaimsClient(this.transport);
+
+  ApplicationClaimsResponse getClaims(SignedApplicationClaimsRequest request) {
+    final csilResp = transport.call(
+      'ApplicationClaims',
+      'get-claims',
+      request.toCbor(),
+    );
+    return ApplicationClaimsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the Device service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+final class DeviceClient {
+  final CsilTransport transport;
+  const DeviceClient(this.transport);
+
+  EnrollDeviceResponse enroll(EnrollDeviceRequest request) {
+    final csilResp = transport.call('Device', 'enroll', request.toCbor());
+    return EnrollDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  CreateDeviceEnrollmentTokenResponse createEnrollmentToken(
+    DeviceCreateEnrollmentTokenRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Device',
+      'create-enrollment-token',
+      request.toCbor(),
+    );
+    return CreateDeviceEnrollmentTokenResponse.fromCborValue(
+      CsilCbor.decode(csilResp),
+    );
+  }
+
+  DeviceAuthorizeResponse authorize(DeviceAuthorizeRequest request) {
+    final csilResp = transport.call('Device', 'authorize', request.toCbor());
+    return DeviceAuthorizeResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  DeviceUnenrollResponse unenroll(DeviceUnenrollRequest request) {
+    final csilResp = transport.call('Device', 'unenroll', request.toCbor());
+    return DeviceUnenrollResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  SignedDeviceEnrollmentStatus getEnrollmentStatus(
+    GetDeviceEnrollmentStatusRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Device',
+      'get-enrollment-status',
+      request.toCbor(),
+    );
+    return SignedDeviceEnrollmentStatus.fromCborValue(
       CsilCbor.decode(csilResp),
     );
   }

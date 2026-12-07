@@ -1,0 +1,42 @@
+{
+  "challenges": [
+    {
+      "body_hex": "6578616d706c652d7369676e65642d72657175657374",
+      "challenge_hex": "f8533502ec661066e0a1b0f850b6537382f7d7c96faeb11cb70dd7ad9ffc10bf",
+      "op": "authorize"
+    },
+    {
+      "body_hex": "6c6170746f70",
+      "challenge_hex": "d1240fc14a10e14a2b1580172345dff8f277bc4dc41697277b05ebec839ef99b",
+      "op": "create-enrollment-token"
+    },
+    {
+      "body_hex": "",
+      "challenge_hex": "9dd710808df8a97e2d31037e03a6815d829714d83700ec6415c30eeb288a0be2",
+      "op": "create-enrollment-token"
+    },
+    {
+      "body_hex": "",
+      "challenge_hex": "b16e3590841777f532ebc833ec5cb4f2b4ea3c5d9aacaeee483ac8368a94a14c",
+      "op": "unenroll"
+    }
+  ],
+  "device_key_ids": [
+    {
+      "algorithm": "ed25519",
+      "device_key_id": "a3c761e56d55f45e06a31c3c7e32f79cfba417d3e2e2397767ef5a453f35ffe7",
+      "public_key_hex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d"
+    }
+  ],
+  "note": "Pure derivations of the device module. device_key_id is the lowercase hex SHA-256 fingerprint of the public key bytes. token_digest is SHA-256 of the UTF-8 token text. A device operation challenge is SHA-256 of the deterministic CBOR array [\"Device\", op: tstr, body: bstr]. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
+  "token_digests": [
+    {
+      "digest_hex": "6372933825ac1f698884011539e7d96909b9bf1f73974bdc17560f30291ac6c7",
+      "token": "conformance-enrollment-token"
+    },
+    {
+      "digest_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "token": ""
+    }
+  ]
+}

@@ -1262,6 +1262,102 @@ public struct AdminAsyncClient {
     return try GetApplicationUsageResponse.fromCbor(csilResp)
   }
 
+  public func listApplicationClaimTypes(
+    _ request: EmptyRequest
+  ) async throws -> ListApplicationClaimTypesResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "list-application-claim-types",
+      request: csilRequest
+    )
+    return try ListApplicationClaimTypesResponse.fromCbor(csilResp)
+  }
+
+  public func setApplicationClaimType(
+    _ request: SetApplicationClaimTypeRequest
+  ) async throws -> SetApplicationClaimTypeResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "set-application-claim-type",
+      request: csilRequest
+    )
+    return try SetApplicationClaimTypeResponse.fromCbor(csilResp)
+  }
+
+  public func removeApplicationClaimType(
+    _ request: RemoveApplicationClaimTypeRequest
+  ) async throws -> RemoveApplicationClaimTypeResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "remove-application-claim-type",
+      request: csilRequest
+    )
+    return try RemoveApplicationClaimTypeResponse.fromCbor(csilResp)
+  }
+
+  public func listApplicationClaims(
+    _ request: ListApplicationClaimsRequest
+  ) async throws -> ListApplicationClaimsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "list-application-claims",
+      request: csilRequest
+    )
+    return try ListApplicationClaimsResponse.fromCbor(csilResp)
+  }
+
+  public func setApplicationClaim(
+    _ request: SetApplicationClaimRequest
+  ) async throws -> SetApplicationClaimResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "set-application-claim",
+      request: csilRequest
+    )
+    return try SetApplicationClaimResponse.fromCbor(csilResp)
+  }
+
+  public func removeApplicationClaim(
+    _ request: RemoveApplicationClaimRequest
+  ) async throws -> RemoveApplicationClaimResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "remove-application-claim",
+      request: csilRequest
+    )
+    return try RemoveApplicationClaimResponse.fromCbor(csilResp)
+  }
+
+  public func listUserDevices(
+    _ request: ListUserDevicesRequest
+  ) async throws -> ListDevicesResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "list-user-devices",
+      request: csilRequest
+    )
+    return try ListDevicesResponse.fromCbor(csilResp)
+  }
+
+  public func revokeUserDevice(
+    _ request: RevokeUserDeviceRequest
+  ) async throws -> RevokeDeviceResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "revoke-user-device",
+      request: csilRequest
+    )
+    return try RevokeDeviceResponse.fromCbor(csilResp)
+  }
+
 }
 
 /// AccountAsyncClient is a typed client for the Account service. The client owns
@@ -1464,6 +1560,86 @@ public struct AccountAsyncClient {
     return try RevokeActAsGrantResponse.fromCbor(csilResp)
   }
 
+  public func listApplicationClaimTypes(
+    _ request: EmptyRequest
+  ) async throws -> ListApplicationClaimTypesResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "list-application-claim-types",
+      request: csilRequest
+    )
+    return try ListApplicationClaimTypesResponse.fromCbor(csilResp)
+  }
+
+  public func listMyApplicationClaims(
+    _ request: ListMyApplicationClaimsRequest
+  ) async throws -> ListApplicationClaimsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "list-my-application-claims",
+      request: csilRequest
+    )
+    return try ListApplicationClaimsResponse.fromCbor(csilResp)
+  }
+
+  public func setMyApplicationClaim(
+    _ request: SetMyApplicationClaimRequest
+  ) async throws -> SetApplicationClaimResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "set-my-application-claim",
+      request: csilRequest
+    )
+    return try SetApplicationClaimResponse.fromCbor(csilResp)
+  }
+
+  public func removeMyApplicationClaim(
+    _ request: RemoveMyApplicationClaimRequest
+  ) async throws -> RemoveApplicationClaimResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "remove-my-application-claim",
+      request: csilRequest
+    )
+    return try RemoveApplicationClaimResponse.fromCbor(csilResp)
+  }
+
+  public func createDeviceEnrollmentToken(
+    _ request: CreateDeviceEnrollmentTokenRequest
+  ) async throws -> CreateDeviceEnrollmentTokenResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "create-device-enrollment-token",
+      request: csilRequest
+    )
+    return try CreateDeviceEnrollmentTokenResponse.fromCbor(csilResp)
+  }
+
+  public func listDevices(_ request: EmptyRequest) async throws -> ListDevicesResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "list-devices",
+      request: csilRequest
+    )
+    return try ListDevicesResponse.fromCbor(csilResp)
+  }
+
+  public func revokeDevice(_ request: RevokeDeviceRequest) async throws -> RevokeDeviceResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "revoke-device",
+      request: csilRequest
+    )
+    return try RevokeDeviceResponse.fromCbor(csilResp)
+  }
+
 }
 
 /// AttestationAsyncClient is a typed client for the Attestation service. The client owns
@@ -1630,6 +1806,18 @@ public struct RpAsyncClient {
     return try RpVerifyClaimsResponse.fromCbor(csilResp)
   }
 
+  public func verifyApplicationClaims(
+    _ request: RpVerifyApplicationClaimsRequest
+  ) async throws -> RpVerifyClaimsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Rp",
+      op: "verify-application-claims",
+      request: csilRequest
+    )
+    return try RpVerifyClaimsResponse.fromCbor(csilResp)
+  }
+
 }
 
 /// ActAsAsyncClient is a typed client for the ActAs service. The client owns
@@ -1684,6 +1872,84 @@ public struct LocalRpAsyncClient {
       request: csilRequest
     )
     return try LocalRpTicketRedemptionResponse.fromCbor(csilResp)
+  }
+
+}
+
+/// ApplicationClaimsAsyncClient is a typed client for the ApplicationClaims service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+public struct ApplicationClaimsAsyncClient {
+  public let transport: AsyncCsilTransport
+  public init(transport: AsyncCsilTransport) {
+    self.transport = transport
+  }
+
+  public func getClaims(
+    _ request: SignedApplicationClaimsRequest
+  ) async throws -> ApplicationClaimsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "ApplicationClaims",
+      op: "get-claims",
+      request: csilRequest
+    )
+    return try ApplicationClaimsResponse.fromCbor(csilResp)
+  }
+
+}
+
+/// DeviceAsyncClient is a typed client for the Device service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+public struct DeviceAsyncClient {
+  public let transport: AsyncCsilTransport
+  public init(transport: AsyncCsilTransport) {
+    self.transport = transport
+  }
+
+  public func enroll(_ request: EnrollDeviceRequest) async throws -> EnrollDeviceResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(service: "Device", op: "enroll", request: csilRequest)
+    return try EnrollDeviceResponse.fromCbor(csilResp)
+  }
+
+  public func createEnrollmentToken(
+    _ request: DeviceCreateEnrollmentTokenRequest
+  ) async throws -> CreateDeviceEnrollmentTokenResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Device",
+      op: "create-enrollment-token",
+      request: csilRequest
+    )
+    return try CreateDeviceEnrollmentTokenResponse.fromCbor(csilResp)
+  }
+
+  public func authorize(_ request: DeviceAuthorizeRequest) async throws -> DeviceAuthorizeResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Device",
+      op: "authorize",
+      request: csilRequest
+    )
+    return try DeviceAuthorizeResponse.fromCbor(csilResp)
+  }
+
+  public func unenroll(_ request: DeviceUnenrollRequest) async throws -> DeviceUnenrollResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(service: "Device", op: "unenroll", request: csilRequest)
+    return try DeviceUnenrollResponse.fromCbor(csilResp)
+  }
+
+  public func getEnrollmentStatus(
+    _ request: GetDeviceEnrollmentStatusRequest
+  ) async throws -> SignedDeviceEnrollmentStatus {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Device",
+      op: "get-enrollment-status",
+      request: csilRequest
+    )
+    return try SignedDeviceEnrollmentStatus.fromCbor(csilResp)
   }
 
 }

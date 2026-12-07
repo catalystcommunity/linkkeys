@@ -991,6 +991,111 @@ public sealed class IssuedClaimOutcomeJsonConverter : System.Text.Json.Serializa
     });
 }
 
+[System.Text.Json.Serialization.JsonConverter(typeof(ApplicationClaimSetterJsonConverter))]
+public enum ApplicationClaimSetter : long
+{
+    Administrator = 1,
+    AccountOwner = 2,
+}
+
+public static class ApplicationClaimSetterNumbers
+{
+    public static long ToNumber(this ApplicationClaimSetter value) => (long)value;
+
+    public static ApplicationClaimSetter FromNumber(long number) => System.Enum.IsDefined(typeof(ApplicationClaimSetter), number)
+        ? (ApplicationClaimSetter)number
+        : throw new System.ArgumentOutOfRangeException(nameof(number));
+}
+
+public sealed class ApplicationClaimSetterJsonConverter : System.Text.Json.Serialization.JsonConverter<ApplicationClaimSetter>
+{
+    public override ApplicationClaimSetter Read(ref System.Text.Json.Utf8JsonReader reader, System.Type type, System.Text.Json.JsonSerializerOptions options) => reader.GetString() switch
+    {
+        "administrator" => ApplicationClaimSetter.Administrator,
+        "account_owner" => ApplicationClaimSetter.AccountOwner,
+        _ => throw new System.Text.Json.JsonException("unknown ApplicationClaimSetter label"),
+    };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, ApplicationClaimSetter value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value switch
+    {
+        ApplicationClaimSetter.Administrator => "administrator",
+        ApplicationClaimSetter.AccountOwner => "account_owner",
+        _ => throw new System.Text.Json.JsonException("unknown ApplicationClaimSetter value"),
+    });
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(DeviceKeyProtectionJsonConverter))]
+public enum DeviceKeyProtection : long
+{
+    Hardware = 1,
+    OsKeystore = 2,
+    Software = 3,
+}
+
+public static class DeviceKeyProtectionNumbers
+{
+    public static long ToNumber(this DeviceKeyProtection value) => (long)value;
+
+    public static DeviceKeyProtection FromNumber(long number) => System.Enum.IsDefined(typeof(DeviceKeyProtection), number)
+        ? (DeviceKeyProtection)number
+        : throw new System.ArgumentOutOfRangeException(nameof(number));
+}
+
+public sealed class DeviceKeyProtectionJsonConverter : System.Text.Json.Serialization.JsonConverter<DeviceKeyProtection>
+{
+    public override DeviceKeyProtection Read(ref System.Text.Json.Utf8JsonReader reader, System.Type type, System.Text.Json.JsonSerializerOptions options) => reader.GetString() switch
+    {
+        "hardware" => DeviceKeyProtection.Hardware,
+        "os_keystore" => DeviceKeyProtection.OsKeystore,
+        "software" => DeviceKeyProtection.Software,
+        _ => throw new System.Text.Json.JsonException("unknown DeviceKeyProtection label"),
+    };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, DeviceKeyProtection value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value switch
+    {
+        DeviceKeyProtection.Hardware => "hardware",
+        DeviceKeyProtection.OsKeystore => "os_keystore",
+        DeviceKeyProtection.Software => "software",
+        _ => throw new System.Text.Json.JsonException("unknown DeviceKeyProtection value"),
+    });
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(DeviceEnrollmentStateJsonConverter))]
+public enum DeviceEnrollmentState : long
+{
+    Enrolled = 1,
+    Revoked = 2,
+    Unknown = 3,
+}
+
+public static class DeviceEnrollmentStateNumbers
+{
+    public static long ToNumber(this DeviceEnrollmentState value) => (long)value;
+
+    public static DeviceEnrollmentState FromNumber(long number) => System.Enum.IsDefined(typeof(DeviceEnrollmentState), number)
+        ? (DeviceEnrollmentState)number
+        : throw new System.ArgumentOutOfRangeException(nameof(number));
+}
+
+public sealed class DeviceEnrollmentStateJsonConverter : System.Text.Json.Serialization.JsonConverter<DeviceEnrollmentState>
+{
+    public override DeviceEnrollmentState Read(ref System.Text.Json.Utf8JsonReader reader, System.Type type, System.Text.Json.JsonSerializerOptions options) => reader.GetString() switch
+    {
+        "enrolled" => DeviceEnrollmentState.Enrolled,
+        "revoked" => DeviceEnrollmentState.Revoked,
+        "unknown" => DeviceEnrollmentState.Unknown,
+        _ => throw new System.Text.Json.JsonException("unknown DeviceEnrollmentState label"),
+    };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, DeviceEnrollmentState value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value switch
+    {
+        DeviceEnrollmentState.Enrolled => "enrolled",
+        DeviceEnrollmentState.Revoked => "revoked",
+        DeviceEnrollmentState.Unknown => "unknown",
+        _ => throw new System.Text.Json.JsonException("unknown DeviceEnrollmentState value"),
+    });
+}
+
 public sealed record HelloRequest
 {
     // CBOR key: name
@@ -4339,6 +4444,486 @@ public sealed record RevokeActAsGrantResponse
 {
     // CBOR key: revoked_at
     public required System.DateTimeOffset RevokedAt { get; init; }
+}
+
+public sealed record ApplicationClaim
+{
+    // CBOR key: claim_id
+    public required string ClaimId { get; init; }
+    // CBOR key: application
+    public required ApplicationRef Application { get; init; }
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+    // CBOR key: claim_value
+    public required byte[] ClaimValue { get; init; }
+    // CBOR key: signatures
+    public required System.Collections.Generic.List<ClaimSignature> Signatures { get; init; }
+    // CBOR key: attested_at
+    public required System.DateTimeOffset AttestedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record ApplicationClaimRequest
+{
+    // CBOR key: required
+    public required System.Collections.Generic.List<string> Required { get; init; }
+    // CBOR key: optional
+    public required System.Collections.Generic.List<string> Optional { get; init; }
+}
+
+public sealed record ApplicationClaimTypePolicy
+{
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+    // CBOR key: label
+    public required string Label { get; init; }
+    // CBOR key: description
+    public required string Description { get; init; }
+    // CBOR key: value_type
+    public required ClaimValueType ValueType { get; init; }
+    // CBOR key: max_bytes
+    public required long MaxBytes { get; init; }
+    // CBOR key: set_by
+    public required ApplicationClaimSetter SetBy { get; init; }
+}
+
+public sealed record ListApplicationClaimTypesResponse
+{
+    // CBOR key: claim_types
+    public required System.Collections.Generic.List<ApplicationClaimTypePolicy> ClaimTypes { get; init; }
+}
+
+public sealed record SetApplicationClaimTypeRequest
+{
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+    // CBOR key: label
+    public required string Label { get; init; }
+    // CBOR key: description
+    public string? Description { get; init; }
+    // CBOR key: value_type
+    public required ClaimValueType ValueType { get; init; }
+    // CBOR key: max_bytes
+    public required long MaxBytes { get; init; }
+    // CBOR key: set_by
+    public required ApplicationClaimSetter SetBy { get; init; }
+}
+
+public sealed record SetApplicationClaimTypeResponse
+{
+    // CBOR key: claim_type
+    public required ApplicationClaimTypePolicy ClaimType { get; init; }
+}
+
+public sealed record RemoveApplicationClaimTypeRequest
+{
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+}
+
+public sealed record RemoveApplicationClaimTypeResponse
+{
+    // CBOR key: removed
+    public required bool Removed { get; init; }
+}
+
+public sealed record ListApplicationClaimsRequest
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: application_id
+    public string? ApplicationId { get; init; }
+}
+
+public sealed record ListApplicationClaimsResponse
+{
+    // CBOR key: claims
+    public required System.Collections.Generic.List<ApplicationClaim> Claims { get; init; }
+}
+
+public sealed record SetApplicationClaimRequest
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: application_id
+    public required string ApplicationId { get; init; }
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+    // CBOR key: claim_value
+    public required byte[] ClaimValue { get; init; }
+}
+
+public sealed record SetApplicationClaimResponse
+{
+    // CBOR key: claim
+    public required ApplicationClaim Claim { get; init; }
+}
+
+public sealed record RemoveApplicationClaimRequest
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: application_id
+    public required string ApplicationId { get; init; }
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+}
+
+public sealed record RemoveApplicationClaimResponse
+{
+    // CBOR key: removed
+    public required bool Removed { get; init; }
+}
+
+public sealed record ListMyApplicationClaimsRequest
+{
+    // CBOR key: application_id
+    public string? ApplicationId { get; init; }
+}
+
+public sealed record SetMyApplicationClaimRequest
+{
+    // CBOR key: application_id
+    public required string ApplicationId { get; init; }
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+    // CBOR key: claim_value
+    public required byte[] ClaimValue { get; init; }
+}
+
+public sealed record RemoveMyApplicationClaimRequest
+{
+    // CBOR key: application_id
+    public required string ApplicationId { get; init; }
+    // CBOR key: claim_type
+    public required string ClaimType { get; init; }
+}
+
+public sealed record ApplicationClaimsRequest
+{
+    // CBOR key: application
+    public required ApplicationRef Application { get; init; }
+    // CBOR key: instance_id
+    public required string InstanceId { get; init; }
+    // CBOR key: requested_at
+    public required System.DateTimeOffset RequestedAt { get; init; }
+    // CBOR key: nonce
+    public required byte[] Nonce { get; init; }
+}
+
+public sealed record SignedApplicationClaimsRequest
+{
+    // CBOR key: request
+    public required byte[] Request { get; init; }
+    // CBOR key: signature
+    public required ApplicationKeySignature Signature { get; init; }
+}
+
+public sealed record ApplicationClaimsResponse
+{
+    // CBOR key: claims
+    public required System.Collections.Generic.List<ApplicationClaim> Claims { get; init; }
+}
+
+public sealed record RpVerifyApplicationClaimsRequest
+{
+    // CBOR key: application
+    public required ApplicationRef Application { get; init; }
+    // CBOR key: claims
+    public required System.Collections.Generic.List<ApplicationClaim> Claims { get; init; }
+}
+
+public sealed record ApplicationSessionChallenge
+{
+    // CBOR key: audience
+    public required ApplicationRef Audience { get; init; }
+    // CBOR key: challenge
+    public required byte[] Challenge { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+    // CBOR key: requested_claims
+    public ApplicationClaimRequest? RequestedClaims { get; init; }
+}
+
+public sealed record ApplicationSessionOpen
+{
+    // CBOR key: caller
+    public required ApplicationRef Caller { get; init; }
+    // CBOR key: instance_id
+    public required string InstanceId { get; init; }
+    // CBOR key: audience
+    public required ApplicationRef Audience { get; init; }
+    // CBOR key: challenge
+    public required byte[] Challenge { get; init; }
+    // CBOR key: session_id
+    public required byte[] SessionId { get; init; }
+    // CBOR key: opened_at
+    public required System.DateTimeOffset OpenedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record SignedApplicationSessionOpen
+{
+    // CBOR key: open
+    public required byte[] Open { get; init; }
+    // CBOR key: signature
+    public required ApplicationKeySignature Signature { get; init; }
+    // CBOR key: claims
+    public required System.Collections.Generic.List<ApplicationClaim> Claims { get; init; }
+}
+
+public sealed record ApplicationSessionAccepted
+{
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record ApplicationCall
+{
+    // CBOR key: session_id
+    public required byte[] SessionId { get; init; }
+    // CBOR key: counter
+    public required long Counter { get; init; }
+    // CBOR key: request_digest
+    public required byte[] RequestDigest { get; init; }
+    // CBOR key: called_at
+    public required System.DateTimeOffset CalledAt { get; init; }
+}
+
+public sealed record SignedApplicationCall
+{
+    // CBOR key: call
+    public required byte[] Call { get; init; }
+    // CBOR key: signature
+    public required ApplicationKeySignature Signature { get; init; }
+}
+
+public sealed record CreateDeviceEnrollmentTokenRequest
+{
+    // CBOR key: label
+    public string? Label { get; init; }
+}
+
+public sealed record CreateDeviceEnrollmentTokenResponse
+{
+    // CBOR key: token
+    public required string Token { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record DeviceEnrollmentRequest
+{
+    // CBOR key: subject_domain
+    public required string SubjectDomain { get; init; }
+    // CBOR key: algorithm
+    public required KeyAlgorithm Algorithm { get; init; }
+    // CBOR key: public_key
+    public required byte[] PublicKey { get; init; }
+    // CBOR key: protection
+    public required DeviceKeyProtection Protection { get; init; }
+    // CBOR key: token_digest
+    public required byte[] TokenDigest { get; init; }
+    // CBOR key: requested_at
+    public required System.DateTimeOffset RequestedAt { get; init; }
+}
+
+public sealed record SignedDeviceEnrollmentRequest
+{
+    // CBOR key: request
+    public required byte[] Request { get; init; }
+    // CBOR key: signature
+    public required byte[] Signature { get; init; }
+}
+
+public sealed record EnrollDeviceRequest
+{
+    // CBOR key: signed_request
+    public required SignedDeviceEnrollmentRequest SignedRequest { get; init; }
+    // CBOR key: token
+    public required string Token { get; init; }
+}
+
+public sealed record DeviceEnrollment
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: subject_domain
+    public required string SubjectDomain { get; init; }
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+    // CBOR key: algorithm
+    public required KeyAlgorithm Algorithm { get; init; }
+    // CBOR key: public_key
+    public required byte[] PublicKey { get; init; }
+    // CBOR key: protection
+    public required DeviceKeyProtection Protection { get; init; }
+    // CBOR key: evidence_verified
+    public required bool EvidenceVerified { get; init; }
+    // CBOR key: enrolled_at
+    public required System.DateTimeOffset EnrolledAt { get; init; }
+}
+
+public sealed record SignedDeviceEnrollment
+{
+    // CBOR key: enrollment
+    public required byte[] Enrollment { get; init; }
+    // CBOR key: signatures
+    public required System.Collections.Generic.List<ClaimSignature> Signatures { get; init; }
+}
+
+public sealed record EnrollDeviceResponse
+{
+    // CBOR key: enrollment
+    public required SignedDeviceEnrollment Enrollment { get; init; }
+}
+
+public sealed record DeviceProof
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: subject_domain
+    public required string SubjectDomain { get; init; }
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+    // CBOR key: audience
+    public required string Audience { get; init; }
+    // CBOR key: challenge
+    public required byte[] Challenge { get; init; }
+    // CBOR key: issued_at
+    public required System.DateTimeOffset IssuedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record SignedDeviceProof
+{
+    // CBOR key: proof
+    public required byte[] Proof { get; init; }
+    // CBOR key: signature
+    public required byte[] Signature { get; init; }
+    // CBOR key: enrollment
+    public required SignedDeviceEnrollment Enrollment { get; init; }
+}
+
+public sealed record DeviceCreateEnrollmentTokenRequest
+{
+    // CBOR key: proof
+    public required SignedDeviceProof Proof { get; init; }
+    // CBOR key: label
+    public string? Label { get; init; }
+}
+
+public sealed record DeviceAuthorizeRequest
+{
+    // CBOR key: signed_request
+    public required string SignedRequest { get; init; }
+    // CBOR key: proof
+    public required SignedDeviceProof Proof { get; init; }
+}
+
+public sealed record DeviceAuthorizeResponse
+{
+    // CBOR key: redirect_url
+    public required string RedirectUrl { get; init; }
+}
+
+public sealed record DeviceUnenrollRequest
+{
+    // CBOR key: proof
+    public required SignedDeviceProof Proof { get; init; }
+}
+
+public sealed record DeviceUnenrollResponse
+{
+    // CBOR key: revoked_at
+    public required System.DateTimeOffset RevokedAt { get; init; }
+}
+
+public sealed record GetDeviceEnrollmentStatusRequest
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+}
+
+public sealed record DeviceEnrollmentStatus
+{
+    // CBOR key: subject_user_id
+    public required string SubjectUserId { get; init; }
+    // CBOR key: subject_domain
+    public required string SubjectDomain { get; init; }
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+    // CBOR key: state
+    public required DeviceEnrollmentState State { get; init; }
+    // CBOR key: revoked_at
+    public System.DateTimeOffset? RevokedAt { get; init; }
+    // CBOR key: checked_at
+    public required System.DateTimeOffset CheckedAt { get; init; }
+}
+
+public sealed record SignedDeviceEnrollmentStatus
+{
+    // CBOR key: status
+    public required byte[] Status { get; init; }
+    // CBOR key: signatures
+    public required System.Collections.Generic.List<ClaimSignature> Signatures { get; init; }
+}
+
+public sealed record DeviceSummary
+{
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+    // CBOR key: label
+    public string? Label { get; init; }
+    // CBOR key: algorithm
+    public required KeyAlgorithm Algorithm { get; init; }
+    // CBOR key: protection
+    public required DeviceKeyProtection Protection { get; init; }
+    // CBOR key: evidence_verified
+    public required bool EvidenceVerified { get; init; }
+    // CBOR key: enrolled_at
+    public required System.DateTimeOffset EnrolledAt { get; init; }
+    // CBOR key: last_used_at
+    public System.DateTimeOffset? LastUsedAt { get; init; }
+    // CBOR key: revoked_at
+    public System.DateTimeOffset? RevokedAt { get; init; }
+}
+
+public sealed record ListDevicesResponse
+{
+    // CBOR key: devices
+    public required System.Collections.Generic.List<DeviceSummary> Devices { get; init; }
+}
+
+public sealed record RevokeDeviceRequest
+{
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
+}
+
+public sealed record RevokeDeviceResponse
+{
+    // CBOR key: revoked_at
+    public required System.DateTimeOffset RevokedAt { get; init; }
+}
+
+public sealed record ListUserDevicesRequest
+{
+    // CBOR key: user_id
+    public required string UserId { get; init; }
+}
+
+public sealed record RevokeUserDeviceRequest
+{
+    // CBOR key: user_id
+    public required string UserId { get; init; }
+    // CBOR key: device_key_id
+    public required string DeviceKeyId { get; init; }
 }
 
 public sealed record PreviewReleasePolicyRequest

@@ -639,6 +639,46 @@ class AdminClient
   def get_application_usage(req)
     GetApplicationUsageResponse.from_cbor(@transport.call("Admin", "get-application-usage", req.to_cbor))
   end
+
+  # list-application-claim-types: -> ListApplicationClaimTypesResponse
+  def list_application_claim_types(req)
+    ListApplicationClaimTypesResponse.from_cbor(@transport.call("Admin", "list-application-claim-types", req.to_cbor))
+  end
+
+  # set-application-claim-type: -> SetApplicationClaimTypeResponse
+  def set_application_claim_type(req)
+    SetApplicationClaimTypeResponse.from_cbor(@transport.call("Admin", "set-application-claim-type", req.to_cbor))
+  end
+
+  # remove-application-claim-type: -> RemoveApplicationClaimTypeResponse
+  def remove_application_claim_type(req)
+    RemoveApplicationClaimTypeResponse.from_cbor(@transport.call("Admin", "remove-application-claim-type", req.to_cbor))
+  end
+
+  # list-application-claims: -> ListApplicationClaimsResponse
+  def list_application_claims(req)
+    ListApplicationClaimsResponse.from_cbor(@transport.call("Admin", "list-application-claims", req.to_cbor))
+  end
+
+  # set-application-claim: -> SetApplicationClaimResponse
+  def set_application_claim(req)
+    SetApplicationClaimResponse.from_cbor(@transport.call("Admin", "set-application-claim", req.to_cbor))
+  end
+
+  # remove-application-claim: -> RemoveApplicationClaimResponse
+  def remove_application_claim(req)
+    RemoveApplicationClaimResponse.from_cbor(@transport.call("Admin", "remove-application-claim", req.to_cbor))
+  end
+
+  # list-user-devices: -> ListDevicesResponse
+  def list_user_devices(req)
+    ListDevicesResponse.from_cbor(@transport.call("Admin", "list-user-devices", req.to_cbor))
+  end
+
+  # revoke-user-device: -> RevokeDeviceResponse
+  def revoke_user_device(req)
+    RevokeDeviceResponse.from_cbor(@transport.call("Admin", "revoke-user-device", req.to_cbor))
+  end
 end
 
 # Typed client for the Account service.
@@ -731,6 +771,41 @@ class AccountClient
   def revoke_act_as_grant(req)
     RevokeActAsGrantResponse.from_cbor(@transport.call("Account", "revoke-act-as-grant", req.to_cbor))
   end
+
+  # list-application-claim-types: -> ListApplicationClaimTypesResponse
+  def list_application_claim_types(req)
+    ListApplicationClaimTypesResponse.from_cbor(@transport.call("Account", "list-application-claim-types", req.to_cbor))
+  end
+
+  # list-my-application-claims: -> ListApplicationClaimsResponse
+  def list_my_application_claims(req)
+    ListApplicationClaimsResponse.from_cbor(@transport.call("Account", "list-my-application-claims", req.to_cbor))
+  end
+
+  # set-my-application-claim: -> SetApplicationClaimResponse
+  def set_my_application_claim(req)
+    SetApplicationClaimResponse.from_cbor(@transport.call("Account", "set-my-application-claim", req.to_cbor))
+  end
+
+  # remove-my-application-claim: -> RemoveApplicationClaimResponse
+  def remove_my_application_claim(req)
+    RemoveApplicationClaimResponse.from_cbor(@transport.call("Account", "remove-my-application-claim", req.to_cbor))
+  end
+
+  # create-device-enrollment-token: -> CreateDeviceEnrollmentTokenResponse
+  def create_device_enrollment_token(req)
+    CreateDeviceEnrollmentTokenResponse.from_cbor(@transport.call("Account", "create-device-enrollment-token", req.to_cbor))
+  end
+
+  # list-devices: -> ListDevicesResponse
+  def list_devices(req)
+    ListDevicesResponse.from_cbor(@transport.call("Account", "list-devices", req.to_cbor))
+  end
+
+  # revoke-device: -> RevokeDeviceResponse
+  def revoke_device(req)
+    RevokeDeviceResponse.from_cbor(@transport.call("Account", "revoke-device", req.to_cbor))
+  end
 end
 
 # Typed client for the Attestation service.
@@ -800,6 +875,11 @@ class RpClient
   def verify_claims(req)
     RpVerifyClaimsResponse.from_cbor(@transport.call("Rp", "verify-claims", req.to_cbor))
   end
+
+  # verify-application-claims: -> RpVerifyClaimsResponse
+  def verify_application_claims(req)
+    RpVerifyClaimsResponse.from_cbor(@transport.call("Rp", "verify-application-claims", req.to_cbor))
+  end
 end
 
 # Typed client for the ActAs service.
@@ -828,5 +908,49 @@ class LocalRpClient
   # redeem-claim-ticket: -> LocalRpTicketRedemptionResponse
   def redeem_claim_ticket(req)
     LocalRpTicketRedemptionResponse.from_cbor(@transport.call("LocalRp", "redeem-claim-ticket", req.to_cbor))
+  end
+end
+
+# Typed client for the ApplicationClaims service.
+class ApplicationClaimsClient
+  def initialize(transport)
+    @transport = transport
+  end
+
+  # get-claims: -> ApplicationClaimsResponse
+  def get_claims(req)
+    ApplicationClaimsResponse.from_cbor(@transport.call("ApplicationClaims", "get-claims", req.to_cbor))
+  end
+end
+
+# Typed client for the Device service.
+class DeviceClient
+  def initialize(transport)
+    @transport = transport
+  end
+
+  # enroll: -> EnrollDeviceResponse
+  def enroll(req)
+    EnrollDeviceResponse.from_cbor(@transport.call("Device", "enroll", req.to_cbor))
+  end
+
+  # create-enrollment-token: -> CreateDeviceEnrollmentTokenResponse
+  def create_enrollment_token(req)
+    CreateDeviceEnrollmentTokenResponse.from_cbor(@transport.call("Device", "create-enrollment-token", req.to_cbor))
+  end
+
+  # authorize: -> DeviceAuthorizeResponse
+  def authorize(req)
+    DeviceAuthorizeResponse.from_cbor(@transport.call("Device", "authorize", req.to_cbor))
+  end
+
+  # unenroll: -> DeviceUnenrollResponse
+  def unenroll(req)
+    DeviceUnenrollResponse.from_cbor(@transport.call("Device", "unenroll", req.to_cbor))
+  end
+
+  # get-enrollment-status: -> SignedDeviceEnrollmentStatus
+  def get_enrollment_status(req)
+    SignedDeviceEnrollmentStatus.from_cbor(@transport.call("Device", "get-enrollment-status", req.to_cbor))
   end
 end

@@ -55,13 +55,19 @@ import { RpErrorCodeNumbers } from "./types.gen.ts";
 export { RpErrorCodeNumbers };
 import { IssuedClaimOutcomeNumbers } from "./types.gen.ts";
 export { IssuedClaimOutcomeNumbers };
+import { ApplicationClaimSetterNumbers } from "./types.gen.ts";
+export { ApplicationClaimSetterNumbers };
+import { DeviceKeyProtectionNumbers } from "./types.gen.ts";
+export { DeviceKeyProtectionNumbers };
+import { DeviceEnrollmentStateNumbers } from "./types.gen.ts";
+export { DeviceEnrollmentStateNumbers };
 import { VerifyingPartyNumbers } from "./types.gen.ts";
 export { VerifyingPartyNumbers };
 import { ClaimCheckStatusNumbers } from "./types.gen.ts";
 export { ClaimCheckStatusNumbers };
 import { ApiErrorCodeNumbers } from "./types.gen.ts";
 export { ApiErrorCodeNumbers };
-import type { AccountKind, AccountLimits, ActAsCredential, ActAsGrant, ActAsGrantRequest, ActAsGrantRevocation, ActAsGrantSummary, ActAsPresentation, ActAsRefreshRequest, ActAsScopeEntry, ActAsScopeSet, ActAsScopeSetRequest, ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminLocalRp, AdminUser, AdminUserClaimsRequest, AdminUserClaimsResponse, AeadSuite, AlgorithmSupport, ApiError, ApiErrorCode, ApiKeyInfo, AppAccessDenial, AppAccessMode, AppAccessPolicy, AppAccessTarget, AppAccessTargetKind, ApplicationKeyAddition, ApplicationKeyAttestation, ApplicationKeyChallengePurpose, ApplicationKeyRenewal, ApplicationKeyRevocation, ApplicationKeySignature, ApplicationRef, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthFlow, AuthFlowContext, AuthRequest, AuthenticateRequest, AuthenticateResponse, AuthenticationRequirements, AuthorizeFinalizeRequest, AuthorizeFinalizeResponse, AuthorizeValidateRequest, AuthorizeValidateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserActAsParty, BrowserActAsScopeEntry, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserConsentClaim, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, BrowserSessionInfo, ChangePasswordRequest, ChangePasswordResponse, CheckEntries, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CheckValue, Claim, ClaimApproval, ClaimApprovalStatus, ClaimCheck, ClaimCheckStatus, ClaimOperator, ClaimRequest, ClaimSignature, ClaimTypeLabel, ClaimTypePolicy, ClaimValueType, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, ConsentGrant, ConsentRowPolicy, CreateApiKeyRequest, CreateApiKeyResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, DestinationKind, DomainClaim, DomainPublicKey, DomainSignatureCheck, EmptyRequest, EncryptedToken, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserClaimsRequest, GetUserClaimsResponse, GetUserInfoRequest, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GranteeProof, GranteeRef, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, IdentityAssertion, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, IssuedClaimOutcome, IssuedClaimResult, KeyAlgorithm, KeyUsage, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpAdmission, LocalRpCallbackHeader, LocalRpCallbackPayload, LocalRpDescriptor, LocalRpEncryptedCallback, LocalRpLoginRequest, LocalRpPolicy, LocalRpStatus, LocalRpTicketRedemptionRequest, LocalRpTicketRedemptionResponse, LocaleMessages, MyClaimSetting, MyClaimSettingsResponse, NotificationCapability, NotificationChannel, NotificationPurpose, PasswordPolicy, PinRecheckOutcome, PinRecheckResult, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PreviewReleaseRow, Profile, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, Relation, ReleaseDisposition, ReleaseRule, RelyingPartyApplication, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, RequestedClaim, ResetPasswordRequest, ResetPasswordResponse, RevocationCertificate, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpCacheStatus, RpDecryptRequest, RpDecryptResponse, RpError, RpErrorCode, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUsageDay, RpUserInfoRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimOutcome, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetRule, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SettableClaimPolicy, SignInPolicy, SignedActAsGrant, SignedActAsGrantRequest, SignedActAsGrantRevocation, SignedActAsPresentation, SignedActAsRefreshRequest, SignedActAsScopeSet, SignedApplicationKeyAddition, SignedApplicationKeyAttestation, SignedApplicationKeyRenewal, SignedAuthRequest, SignedConsentGrant, SignedIdentityAssertion, SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest, SignedLocalRpTicketRedemptionRequest, SignedSigningRequest, SignedUserInfoRequest, SigningRequest, SigningRule, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, TrustedIssuer, UiDisplaySettings, UiExtension, UiTheme, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserAuthenticationActivity, UserInfo, UserInfoRequest, UserPublicKey, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse, VerifiedContactMethod, VerifyingParty } from "./types.gen.ts";
+import type { AccountKind, AccountLimits, ActAsCredential, ActAsGrant, ActAsGrantRequest, ActAsGrantRevocation, ActAsGrantSummary, ActAsPresentation, ActAsRefreshRequest, ActAsScopeEntry, ActAsScopeSet, ActAsScopeSetRequest, ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminLocalRp, AdminUser, AdminUserClaimsRequest, AdminUserClaimsResponse, AeadSuite, AlgorithmSupport, ApiError, ApiErrorCode, ApiKeyInfo, AppAccessDenial, AppAccessMode, AppAccessPolicy, AppAccessTarget, AppAccessTargetKind, ApplicationCall, ApplicationClaim, ApplicationClaimRequest, ApplicationClaimSetter, ApplicationClaimTypePolicy, ApplicationClaimsRequest, ApplicationClaimsResponse, ApplicationKeyAddition, ApplicationKeyAttestation, ApplicationKeyChallengePurpose, ApplicationKeyRenewal, ApplicationKeyRevocation, ApplicationKeySignature, ApplicationRef, ApplicationSessionAccepted, ApplicationSessionChallenge, ApplicationSessionOpen, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthFlow, AuthFlowContext, AuthRequest, AuthenticateRequest, AuthenticateResponse, AuthenticationRequirements, AuthorizeFinalizeRequest, AuthorizeFinalizeResponse, AuthorizeValidateRequest, AuthorizeValidateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserActAsParty, BrowserActAsScopeEntry, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserConsentClaim, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, BrowserSessionInfo, ChangePasswordRequest, ChangePasswordResponse, CheckEntries, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CheckValue, Claim, ClaimApproval, ClaimApprovalStatus, ClaimCheck, ClaimCheckStatus, ClaimOperator, ClaimRequest, ClaimSignature, ClaimTypeLabel, ClaimTypePolicy, ClaimValueType, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, ConsentGrant, ConsentRowPolicy, CreateApiKeyRequest, CreateApiKeyResponse, CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, DestinationKind, DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceCreateEnrollmentTokenRequest, DeviceEnrollment, DeviceEnrollmentRequest, DeviceEnrollmentState, DeviceEnrollmentStatus, DeviceKeyProtection, DeviceProof, DeviceSummary, DeviceUnenrollRequest, DeviceUnenrollResponse, DomainClaim, DomainPublicKey, DomainSignatureCheck, EmptyRequest, EncryptedToken, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, EnrollDeviceRequest, EnrollDeviceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDeviceEnrollmentStatusRequest, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserClaimsRequest, GetUserClaimsResponse, GetUserInfoRequest, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GranteeProof, GranteeRef, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, IdentityAssertion, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, IssuedClaimOutcome, IssuedClaimResult, KeyAlgorithm, KeyUsage, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListApplicationClaimTypesResponse, ListApplicationClaimsRequest, ListApplicationClaimsResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListDevicesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListMyApplicationClaimsRequest, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUserDevicesRequest, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpAdmission, LocalRpCallbackHeader, LocalRpCallbackPayload, LocalRpDescriptor, LocalRpEncryptedCallback, LocalRpLoginRequest, LocalRpPolicy, LocalRpStatus, LocalRpTicketRedemptionRequest, LocalRpTicketRedemptionResponse, LocaleMessages, MyClaimSetting, MyClaimSettingsResponse, NotificationCapability, NotificationChannel, NotificationPurpose, PasswordPolicy, PinRecheckOutcome, PinRecheckResult, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PreviewReleaseRow, Profile, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, Relation, ReleaseDisposition, ReleaseRule, RelyingPartyApplication, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveApplicationClaimRequest, RemoveApplicationClaimResponse, RemoveApplicationClaimTypeRequest, RemoveApplicationClaimTypeResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyApplicationClaimRequest, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, RequestedClaim, ResetPasswordRequest, ResetPasswordResponse, RevocationCertificate, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDeviceRequest, RevokeDeviceResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeUserDeviceRequest, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpCacheStatus, RpDecryptRequest, RpDecryptResponse, RpError, RpErrorCode, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUsageDay, RpUserInfoRequest, RpVerifyApplicationClaimsRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationClaimRequest, SetApplicationClaimResponse, SetApplicationClaimTypeRequest, SetApplicationClaimTypeResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimOutcome, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyApplicationClaimRequest, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetRule, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SettableClaimPolicy, SignInPolicy, SignedActAsGrant, SignedActAsGrantRequest, SignedActAsGrantRevocation, SignedActAsPresentation, SignedActAsRefreshRequest, SignedActAsScopeSet, SignedApplicationCall, SignedApplicationClaimsRequest, SignedApplicationKeyAddition, SignedApplicationKeyAttestation, SignedApplicationKeyRenewal, SignedApplicationSessionOpen, SignedAuthRequest, SignedConsentGrant, SignedDeviceEnrollment, SignedDeviceEnrollmentRequest, SignedDeviceEnrollmentStatus, SignedDeviceProof, SignedIdentityAssertion, SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest, SignedLocalRpTicketRedemptionRequest, SignedSigningRequest, SignedUserInfoRequest, SigningRequest, SigningRule, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, TrustedIssuer, UiDisplaySettings, UiExtension, UiTheme, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserAuthenticationActivity, UserInfo, UserInfoRequest, UserPublicKey, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse, VerifiedContactMethod, VerifyingParty } from "./types.gen.ts";
 
 
 export function encodeDate(value: string): CborTag {
@@ -8666,6 +8672,1251 @@ export function toRevokeActAsGrantResponseCbor(v: RevokeActAsGrantResponse): Uin
 
 export function fromRevokeActAsGrantResponseCbor(bytes: Uint8Array): RevokeActAsGrantResponse {
   return fromRevokeActAsGrantResponseCborValue(decode(bytes));
+}
+
+export function toApplicationClaimCborValue(v: ApplicationClaim): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_id", v.claimId);
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  csilMap.set("signatures", v.signatures.map((csilE): CborValue => toClaimSignatureCborValue(csilE)));
+  csilMap.set("application", toApplicationRefCborValue(v.application));
+  csilMap.set("attested_at", { tag: 0, value: csilTsToText(v.attestedAt) });
+  csilMap.set("claim_value", v.claimValue);
+  return csilMap;
+}
+
+export function fromApplicationClaimCborValue(value: CborValue): ApplicationClaim {
+  asMap(value);
+  return {
+    claimId: asString(requireKey(value, "claim_id")),
+    application: fromApplicationRefCborValue(requireKey(value, "application")),
+    claimType: asString(requireKey(value, "claim_type")),
+    claimValue: asBytes(requireKey(value, "claim_value")),
+    signatures: asArray(requireKey(value, "signatures")).map((csilE) => fromClaimSignatureCborValue(csilE)),
+    attestedAt: asTimestamp(requireKey(value, "attested_at")),
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+  };
+}
+
+export function toApplicationClaimCbor(v: ApplicationClaim): Uint8Array {
+  return encodeValue(toApplicationClaimCborValue(v));
+}
+
+export function fromApplicationClaimCbor(bytes: Uint8Array): ApplicationClaim {
+  return fromApplicationClaimCborValue(decode(bytes));
+}
+
+export function toApplicationClaimRequestCborValue(v: ApplicationClaimRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("optional", v.optional);
+  csilMap.set("required", v.required);
+  return csilMap;
+}
+
+export function fromApplicationClaimRequestCborValue(value: CborValue): ApplicationClaimRequest {
+  asMap(value);
+  return {
+    required: asArray(requireKey(value, "required")).map((csilE) => asString(csilE)),
+    optional: asArray(requireKey(value, "optional")).map((csilE) => asString(csilE)),
+  };
+}
+
+export function toApplicationClaimRequestCbor(v: ApplicationClaimRequest): Uint8Array {
+  return encodeValue(toApplicationClaimRequestCborValue(v));
+}
+
+export function fromApplicationClaimRequestCbor(bytes: Uint8Array): ApplicationClaimRequest {
+  return fromApplicationClaimRequestCborValue(decode(bytes));
+}
+
+export function toApplicationClaimTypePolicyCborValue(v: ApplicationClaimTypePolicy): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("label", v.label);
+  csilMap.set("set_by", ApplicationClaimSetterNumbers.numberFromEnum(v.setBy as Parameters<typeof ApplicationClaimSetterNumbers.numberFromEnum>[0]));
+  csilMap.set("max_bytes", v.maxBytes);
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("value_type", ClaimValueTypeNumbers.numberFromEnum(v.valueType as Parameters<typeof ClaimValueTypeNumbers.numberFromEnum>[0]));
+  csilMap.set("description", v.description);
+  return csilMap;
+}
+
+export function fromApplicationClaimTypePolicyCborValue(value: CborValue): ApplicationClaimTypePolicy {
+  asMap(value);
+  return {
+    claimType: asString(requireKey(value, "claim_type")),
+    label: asString(requireKey(value, "label")),
+    description: asString(requireKey(value, "description")),
+    valueType: ClaimValueTypeNumbers.enumFromNumber(requireKey(value, "value_type")),
+    maxBytes: asNumber(requireKey(value, "max_bytes")),
+    setBy: ApplicationClaimSetterNumbers.enumFromNumber(requireKey(value, "set_by")),
+  };
+}
+
+export function toApplicationClaimTypePolicyCbor(v: ApplicationClaimTypePolicy): Uint8Array {
+  return encodeValue(toApplicationClaimTypePolicyCborValue(v));
+}
+
+export function fromApplicationClaimTypePolicyCbor(bytes: Uint8Array): ApplicationClaimTypePolicy {
+  return fromApplicationClaimTypePolicyCborValue(decode(bytes));
+}
+
+export function toListApplicationClaimTypesResponseCborValue(v: ListApplicationClaimTypesResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_types", v.claimTypes.map((csilE): CborValue => toApplicationClaimTypePolicyCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromListApplicationClaimTypesResponseCborValue(value: CborValue): ListApplicationClaimTypesResponse {
+  asMap(value);
+  return {
+    claimTypes: asArray(requireKey(value, "claim_types")).map((csilE) => fromApplicationClaimTypePolicyCborValue(csilE)),
+  };
+}
+
+export function toListApplicationClaimTypesResponseCbor(v: ListApplicationClaimTypesResponse): Uint8Array {
+  return encodeValue(toListApplicationClaimTypesResponseCborValue(v));
+}
+
+export function fromListApplicationClaimTypesResponseCbor(bytes: Uint8Array): ListApplicationClaimTypesResponse {
+  return fromListApplicationClaimTypesResponseCborValue(decode(bytes));
+}
+
+export function toSetApplicationClaimTypeRequestCborValue(v: SetApplicationClaimTypeRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("label", v.label);
+  csilMap.set("set_by", ApplicationClaimSetterNumbers.numberFromEnum(v.setBy as Parameters<typeof ApplicationClaimSetterNumbers.numberFromEnum>[0]));
+  csilMap.set("max_bytes", v.maxBytes);
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("value_type", ClaimValueTypeNumbers.numberFromEnum(v.valueType as Parameters<typeof ClaimValueTypeNumbers.numberFromEnum>[0]));
+  if (v.description !== undefined) csilMap.set("description", v.description);
+  return csilMap;
+}
+
+export function fromSetApplicationClaimTypeRequestCborValue(value: CborValue): SetApplicationClaimTypeRequest {
+  asMap(value);
+  return {
+    claimType: asString(requireKey(value, "claim_type")),
+    label: asString(requireKey(value, "label")),
+    description: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "description")),
+    valueType: ClaimValueTypeNumbers.enumFromNumber(requireKey(value, "value_type")),
+    maxBytes: asNumber(requireKey(value, "max_bytes")),
+    setBy: ApplicationClaimSetterNumbers.enumFromNumber(requireKey(value, "set_by")),
+  };
+}
+
+export function toSetApplicationClaimTypeRequestCbor(v: SetApplicationClaimTypeRequest): Uint8Array {
+  return encodeValue(toSetApplicationClaimTypeRequestCborValue(v));
+}
+
+export function fromSetApplicationClaimTypeRequestCbor(bytes: Uint8Array): SetApplicationClaimTypeRequest {
+  return fromSetApplicationClaimTypeRequestCborValue(decode(bytes));
+}
+
+export function toSetApplicationClaimTypeResponseCborValue(v: SetApplicationClaimTypeResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", toApplicationClaimTypePolicyCborValue(v.claimType));
+  return csilMap;
+}
+
+export function fromSetApplicationClaimTypeResponseCborValue(value: CborValue): SetApplicationClaimTypeResponse {
+  asMap(value);
+  return {
+    claimType: fromApplicationClaimTypePolicyCborValue(requireKey(value, "claim_type")),
+  };
+}
+
+export function toSetApplicationClaimTypeResponseCbor(v: SetApplicationClaimTypeResponse): Uint8Array {
+  return encodeValue(toSetApplicationClaimTypeResponseCborValue(v));
+}
+
+export function fromSetApplicationClaimTypeResponseCbor(bytes: Uint8Array): SetApplicationClaimTypeResponse {
+  return fromSetApplicationClaimTypeResponseCborValue(decode(bytes));
+}
+
+export function toRemoveApplicationClaimTypeRequestCborValue(v: RemoveApplicationClaimTypeRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  return csilMap;
+}
+
+export function fromRemoveApplicationClaimTypeRequestCborValue(value: CborValue): RemoveApplicationClaimTypeRequest {
+  asMap(value);
+  return {
+    claimType: asString(requireKey(value, "claim_type")),
+  };
+}
+
+export function toRemoveApplicationClaimTypeRequestCbor(v: RemoveApplicationClaimTypeRequest): Uint8Array {
+  return encodeValue(toRemoveApplicationClaimTypeRequestCborValue(v));
+}
+
+export function fromRemoveApplicationClaimTypeRequestCbor(bytes: Uint8Array): RemoveApplicationClaimTypeRequest {
+  return fromRemoveApplicationClaimTypeRequestCborValue(decode(bytes));
+}
+
+export function toRemoveApplicationClaimTypeResponseCborValue(v: RemoveApplicationClaimTypeResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("removed", v.removed);
+  return csilMap;
+}
+
+export function fromRemoveApplicationClaimTypeResponseCborValue(value: CborValue): RemoveApplicationClaimTypeResponse {
+  asMap(value);
+  return {
+    removed: asBool(requireKey(value, "removed")),
+  };
+}
+
+export function toRemoveApplicationClaimTypeResponseCbor(v: RemoveApplicationClaimTypeResponse): Uint8Array {
+  return encodeValue(toRemoveApplicationClaimTypeResponseCborValue(v));
+}
+
+export function fromRemoveApplicationClaimTypeResponseCbor(bytes: Uint8Array): RemoveApplicationClaimTypeResponse {
+  return fromRemoveApplicationClaimTypeResponseCborValue(decode(bytes));
+}
+
+export function toListApplicationClaimsRequestCborValue(v: ListApplicationClaimsRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.applicationId !== undefined) csilMap.set("application_id", v.applicationId);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromListApplicationClaimsRequestCborValue(value: CborValue): ListApplicationClaimsRequest {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    applicationId: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "application_id")),
+  };
+}
+
+export function toListApplicationClaimsRequestCbor(v: ListApplicationClaimsRequest): Uint8Array {
+  return encodeValue(toListApplicationClaimsRequestCborValue(v));
+}
+
+export function fromListApplicationClaimsRequestCbor(bytes: Uint8Array): ListApplicationClaimsRequest {
+  return fromListApplicationClaimsRequestCborValue(decode(bytes));
+}
+
+export function toListApplicationClaimsResponseCborValue(v: ListApplicationClaimsResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claims", v.claims.map((csilE): CborValue => toApplicationClaimCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromListApplicationClaimsResponseCborValue(value: CborValue): ListApplicationClaimsResponse {
+  asMap(value);
+  return {
+    claims: asArray(requireKey(value, "claims")).map((csilE) => fromApplicationClaimCborValue(csilE)),
+  };
+}
+
+export function toListApplicationClaimsResponseCbor(v: ListApplicationClaimsResponse): Uint8Array {
+  return encodeValue(toListApplicationClaimsResponseCborValue(v));
+}
+
+export function fromListApplicationClaimsResponseCbor(bytes: Uint8Array): ListApplicationClaimsResponse {
+  return fromListApplicationClaimsResponseCborValue(decode(bytes));
+}
+
+export function toSetApplicationClaimRequestCborValue(v: SetApplicationClaimRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("claim_value", v.claimValue);
+  csilMap.set("application_id", v.applicationId);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromSetApplicationClaimRequestCborValue(value: CborValue): SetApplicationClaimRequest {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    applicationId: asString(requireKey(value, "application_id")),
+    claimType: asString(requireKey(value, "claim_type")),
+    claimValue: asBytes(requireKey(value, "claim_value")),
+  };
+}
+
+export function toSetApplicationClaimRequestCbor(v: SetApplicationClaimRequest): Uint8Array {
+  return encodeValue(toSetApplicationClaimRequestCborValue(v));
+}
+
+export function fromSetApplicationClaimRequestCbor(bytes: Uint8Array): SetApplicationClaimRequest {
+  return fromSetApplicationClaimRequestCborValue(decode(bytes));
+}
+
+export function toSetApplicationClaimResponseCborValue(v: SetApplicationClaimResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim", toApplicationClaimCborValue(v.claim));
+  return csilMap;
+}
+
+export function fromSetApplicationClaimResponseCborValue(value: CborValue): SetApplicationClaimResponse {
+  asMap(value);
+  return {
+    claim: fromApplicationClaimCborValue(requireKey(value, "claim")),
+  };
+}
+
+export function toSetApplicationClaimResponseCbor(v: SetApplicationClaimResponse): Uint8Array {
+  return encodeValue(toSetApplicationClaimResponseCborValue(v));
+}
+
+export function fromSetApplicationClaimResponseCbor(bytes: Uint8Array): SetApplicationClaimResponse {
+  return fromSetApplicationClaimResponseCborValue(decode(bytes));
+}
+
+export function toRemoveApplicationClaimRequestCborValue(v: RemoveApplicationClaimRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("application_id", v.applicationId);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromRemoveApplicationClaimRequestCborValue(value: CborValue): RemoveApplicationClaimRequest {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    applicationId: asString(requireKey(value, "application_id")),
+    claimType: asString(requireKey(value, "claim_type")),
+  };
+}
+
+export function toRemoveApplicationClaimRequestCbor(v: RemoveApplicationClaimRequest): Uint8Array {
+  return encodeValue(toRemoveApplicationClaimRequestCborValue(v));
+}
+
+export function fromRemoveApplicationClaimRequestCbor(bytes: Uint8Array): RemoveApplicationClaimRequest {
+  return fromRemoveApplicationClaimRequestCborValue(decode(bytes));
+}
+
+export function toRemoveApplicationClaimResponseCborValue(v: RemoveApplicationClaimResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("removed", v.removed);
+  return csilMap;
+}
+
+export function fromRemoveApplicationClaimResponseCborValue(value: CborValue): RemoveApplicationClaimResponse {
+  asMap(value);
+  return {
+    removed: asBool(requireKey(value, "removed")),
+  };
+}
+
+export function toRemoveApplicationClaimResponseCbor(v: RemoveApplicationClaimResponse): Uint8Array {
+  return encodeValue(toRemoveApplicationClaimResponseCborValue(v));
+}
+
+export function fromRemoveApplicationClaimResponseCbor(bytes: Uint8Array): RemoveApplicationClaimResponse {
+  return fromRemoveApplicationClaimResponseCborValue(decode(bytes));
+}
+
+export function toListMyApplicationClaimsRequestCborValue(v: ListMyApplicationClaimsRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.applicationId !== undefined) csilMap.set("application_id", v.applicationId);
+  return csilMap;
+}
+
+export function fromListMyApplicationClaimsRequestCborValue(value: CborValue): ListMyApplicationClaimsRequest {
+  asMap(value);
+  return {
+    applicationId: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "application_id")),
+  };
+}
+
+export function toListMyApplicationClaimsRequestCbor(v: ListMyApplicationClaimsRequest): Uint8Array {
+  return encodeValue(toListMyApplicationClaimsRequestCborValue(v));
+}
+
+export function fromListMyApplicationClaimsRequestCbor(bytes: Uint8Array): ListMyApplicationClaimsRequest {
+  return fromListMyApplicationClaimsRequestCborValue(decode(bytes));
+}
+
+export function toSetMyApplicationClaimRequestCborValue(v: SetMyApplicationClaimRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("claim_value", v.claimValue);
+  csilMap.set("application_id", v.applicationId);
+  return csilMap;
+}
+
+export function fromSetMyApplicationClaimRequestCborValue(value: CborValue): SetMyApplicationClaimRequest {
+  asMap(value);
+  return {
+    applicationId: asString(requireKey(value, "application_id")),
+    claimType: asString(requireKey(value, "claim_type")),
+    claimValue: asBytes(requireKey(value, "claim_value")),
+  };
+}
+
+export function toSetMyApplicationClaimRequestCbor(v: SetMyApplicationClaimRequest): Uint8Array {
+  return encodeValue(toSetMyApplicationClaimRequestCborValue(v));
+}
+
+export function fromSetMyApplicationClaimRequestCbor(bytes: Uint8Array): SetMyApplicationClaimRequest {
+  return fromSetMyApplicationClaimRequestCborValue(decode(bytes));
+}
+
+export function toRemoveMyApplicationClaimRequestCborValue(v: RemoveMyApplicationClaimRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("application_id", v.applicationId);
+  return csilMap;
+}
+
+export function fromRemoveMyApplicationClaimRequestCborValue(value: CborValue): RemoveMyApplicationClaimRequest {
+  asMap(value);
+  return {
+    applicationId: asString(requireKey(value, "application_id")),
+    claimType: asString(requireKey(value, "claim_type")),
+  };
+}
+
+export function toRemoveMyApplicationClaimRequestCbor(v: RemoveMyApplicationClaimRequest): Uint8Array {
+  return encodeValue(toRemoveMyApplicationClaimRequestCborValue(v));
+}
+
+export function fromRemoveMyApplicationClaimRequestCbor(bytes: Uint8Array): RemoveMyApplicationClaimRequest {
+  return fromRemoveMyApplicationClaimRequestCborValue(decode(bytes));
+}
+
+export function toApplicationClaimsRequestCborValue(v: ApplicationClaimsRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("nonce", v.nonce);
+  csilMap.set("application", toApplicationRefCborValue(v.application));
+  csilMap.set("instance_id", v.instanceId);
+  csilMap.set("requested_at", { tag: 0, value: csilTsToText(v.requestedAt) });
+  return csilMap;
+}
+
+export function fromApplicationClaimsRequestCborValue(value: CborValue): ApplicationClaimsRequest {
+  asMap(value);
+  return {
+    application: fromApplicationRefCborValue(requireKey(value, "application")),
+    instanceId: asString(requireKey(value, "instance_id")),
+    requestedAt: asTimestamp(requireKey(value, "requested_at")),
+    nonce: asBytes(requireKey(value, "nonce")),
+  };
+}
+
+export function toApplicationClaimsRequestCbor(v: ApplicationClaimsRequest): Uint8Array {
+  return encodeValue(toApplicationClaimsRequestCborValue(v));
+}
+
+export function fromApplicationClaimsRequestCbor(bytes: Uint8Array): ApplicationClaimsRequest {
+  return fromApplicationClaimsRequestCborValue(decode(bytes));
+}
+
+export function toSignedApplicationClaimsRequestCborValue(v: SignedApplicationClaimsRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("request", v.request);
+  csilMap.set("signature", toApplicationKeySignatureCborValue(v.signature));
+  return csilMap;
+}
+
+export function fromSignedApplicationClaimsRequestCborValue(value: CborValue): SignedApplicationClaimsRequest {
+  asMap(value);
+  return {
+    request: asBytes(requireKey(value, "request")),
+    signature: fromApplicationKeySignatureCborValue(requireKey(value, "signature")),
+  };
+}
+
+export function toSignedApplicationClaimsRequestCbor(v: SignedApplicationClaimsRequest): Uint8Array {
+  return encodeValue(toSignedApplicationClaimsRequestCborValue(v));
+}
+
+export function fromSignedApplicationClaimsRequestCbor(bytes: Uint8Array): SignedApplicationClaimsRequest {
+  return fromSignedApplicationClaimsRequestCborValue(decode(bytes));
+}
+
+export function toApplicationClaimsResponseCborValue(v: ApplicationClaimsResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claims", v.claims.map((csilE): CborValue => toApplicationClaimCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromApplicationClaimsResponseCborValue(value: CborValue): ApplicationClaimsResponse {
+  asMap(value);
+  return {
+    claims: asArray(requireKey(value, "claims")).map((csilE) => fromApplicationClaimCborValue(csilE)),
+  };
+}
+
+export function toApplicationClaimsResponseCbor(v: ApplicationClaimsResponse): Uint8Array {
+  return encodeValue(toApplicationClaimsResponseCborValue(v));
+}
+
+export function fromApplicationClaimsResponseCbor(bytes: Uint8Array): ApplicationClaimsResponse {
+  return fromApplicationClaimsResponseCborValue(decode(bytes));
+}
+
+export function toRpVerifyApplicationClaimsRequestCborValue(v: RpVerifyApplicationClaimsRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claims", v.claims.map((csilE): CborValue => toApplicationClaimCborValue(csilE)));
+  csilMap.set("application", toApplicationRefCborValue(v.application));
+  return csilMap;
+}
+
+export function fromRpVerifyApplicationClaimsRequestCborValue(value: CborValue): RpVerifyApplicationClaimsRequest {
+  asMap(value);
+  return {
+    application: fromApplicationRefCborValue(requireKey(value, "application")),
+    claims: asArray(requireKey(value, "claims")).map((csilE) => fromApplicationClaimCborValue(csilE)),
+  };
+}
+
+export function toRpVerifyApplicationClaimsRequestCbor(v: RpVerifyApplicationClaimsRequest): Uint8Array {
+  return encodeValue(toRpVerifyApplicationClaimsRequestCborValue(v));
+}
+
+export function fromRpVerifyApplicationClaimsRequestCbor(bytes: Uint8Array): RpVerifyApplicationClaimsRequest {
+  return fromRpVerifyApplicationClaimsRequestCborValue(decode(bytes));
+}
+
+export function toApplicationSessionChallengeCborValue(v: ApplicationSessionChallenge): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("audience", toApplicationRefCborValue(v.audience));
+  csilMap.set("challenge", v.challenge);
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  if (v.requestedClaims !== undefined) csilMap.set("requested_claims", toApplicationClaimRequestCborValue(v.requestedClaims));
+  return csilMap;
+}
+
+export function fromApplicationSessionChallengeCborValue(value: CborValue): ApplicationSessionChallenge {
+  asMap(value);
+  return {
+    audience: fromApplicationRefCborValue(requireKey(value, "audience")),
+    challenge: asBytes(requireKey(value, "challenge")),
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+    requestedClaims: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : fromApplicationClaimRequestCborValue(csilV))(mapGet(value, "requested_claims")),
+  };
+}
+
+export function toApplicationSessionChallengeCbor(v: ApplicationSessionChallenge): Uint8Array {
+  return encodeValue(toApplicationSessionChallengeCborValue(v));
+}
+
+export function fromApplicationSessionChallengeCbor(bytes: Uint8Array): ApplicationSessionChallenge {
+  return fromApplicationSessionChallengeCborValue(decode(bytes));
+}
+
+export function toApplicationSessionOpenCborValue(v: ApplicationSessionOpen): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("caller", toApplicationRefCborValue(v.caller));
+  csilMap.set("audience", toApplicationRefCborValue(v.audience));
+  csilMap.set("challenge", v.challenge);
+  csilMap.set("opened_at", { tag: 0, value: csilTsToText(v.openedAt) });
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  csilMap.set("session_id", v.sessionId);
+  csilMap.set("instance_id", v.instanceId);
+  return csilMap;
+}
+
+export function fromApplicationSessionOpenCborValue(value: CborValue): ApplicationSessionOpen {
+  asMap(value);
+  return {
+    caller: fromApplicationRefCborValue(requireKey(value, "caller")),
+    instanceId: asString(requireKey(value, "instance_id")),
+    audience: fromApplicationRefCborValue(requireKey(value, "audience")),
+    challenge: asBytes(requireKey(value, "challenge")),
+    sessionId: asBytes(requireKey(value, "session_id")),
+    openedAt: asTimestamp(requireKey(value, "opened_at")),
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+  };
+}
+
+export function toApplicationSessionOpenCbor(v: ApplicationSessionOpen): Uint8Array {
+  return encodeValue(toApplicationSessionOpenCborValue(v));
+}
+
+export function fromApplicationSessionOpenCbor(bytes: Uint8Array): ApplicationSessionOpen {
+  return fromApplicationSessionOpenCborValue(decode(bytes));
+}
+
+export function toSignedApplicationSessionOpenCborValue(v: SignedApplicationSessionOpen): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("open", v.open);
+  csilMap.set("claims", v.claims.map((csilE): CborValue => toApplicationClaimCborValue(csilE)));
+  csilMap.set("signature", toApplicationKeySignatureCborValue(v.signature));
+  return csilMap;
+}
+
+export function fromSignedApplicationSessionOpenCborValue(value: CborValue): SignedApplicationSessionOpen {
+  asMap(value);
+  return {
+    open: asBytes(requireKey(value, "open")),
+    signature: fromApplicationKeySignatureCborValue(requireKey(value, "signature")),
+    claims: asArray(requireKey(value, "claims")).map((csilE) => fromApplicationClaimCborValue(csilE)),
+  };
+}
+
+export function toSignedApplicationSessionOpenCbor(v: SignedApplicationSessionOpen): Uint8Array {
+  return encodeValue(toSignedApplicationSessionOpenCborValue(v));
+}
+
+export function fromSignedApplicationSessionOpenCbor(bytes: Uint8Array): SignedApplicationSessionOpen {
+  return fromSignedApplicationSessionOpenCborValue(decode(bytes));
+}
+
+export function toApplicationSessionAcceptedCborValue(v: ApplicationSessionAccepted): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  return csilMap;
+}
+
+export function fromApplicationSessionAcceptedCborValue(value: CborValue): ApplicationSessionAccepted {
+  asMap(value);
+  return {
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+  };
+}
+
+export function toApplicationSessionAcceptedCbor(v: ApplicationSessionAccepted): Uint8Array {
+  return encodeValue(toApplicationSessionAcceptedCborValue(v));
+}
+
+export function fromApplicationSessionAcceptedCbor(bytes: Uint8Array): ApplicationSessionAccepted {
+  return fromApplicationSessionAcceptedCborValue(decode(bytes));
+}
+
+export function toApplicationCallCborValue(v: ApplicationCall): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("counter", v.counter);
+  csilMap.set("called_at", { tag: 0, value: csilTsToText(v.calledAt) });
+  csilMap.set("session_id", v.sessionId);
+  csilMap.set("request_digest", v.requestDigest);
+  return csilMap;
+}
+
+export function fromApplicationCallCborValue(value: CborValue): ApplicationCall {
+  asMap(value);
+  return {
+    sessionId: asBytes(requireKey(value, "session_id")),
+    counter: asNumber(requireKey(value, "counter")),
+    requestDigest: asBytes(requireKey(value, "request_digest")),
+    calledAt: asTimestamp(requireKey(value, "called_at")),
+  };
+}
+
+export function toApplicationCallCbor(v: ApplicationCall): Uint8Array {
+  return encodeValue(toApplicationCallCborValue(v));
+}
+
+export function fromApplicationCallCbor(bytes: Uint8Array): ApplicationCall {
+  return fromApplicationCallCborValue(decode(bytes));
+}
+
+export function toSignedApplicationCallCborValue(v: SignedApplicationCall): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("call", v.call);
+  csilMap.set("signature", toApplicationKeySignatureCborValue(v.signature));
+  return csilMap;
+}
+
+export function fromSignedApplicationCallCborValue(value: CborValue): SignedApplicationCall {
+  asMap(value);
+  return {
+    call: asBytes(requireKey(value, "call")),
+    signature: fromApplicationKeySignatureCborValue(requireKey(value, "signature")),
+  };
+}
+
+export function toSignedApplicationCallCbor(v: SignedApplicationCall): Uint8Array {
+  return encodeValue(toSignedApplicationCallCborValue(v));
+}
+
+export function fromSignedApplicationCallCbor(bytes: Uint8Array): SignedApplicationCall {
+  return fromSignedApplicationCallCborValue(decode(bytes));
+}
+
+export function toCreateDeviceEnrollmentTokenRequestCborValue(v: CreateDeviceEnrollmentTokenRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.label !== undefined) csilMap.set("label", v.label);
+  return csilMap;
+}
+
+export function fromCreateDeviceEnrollmentTokenRequestCborValue(value: CborValue): CreateDeviceEnrollmentTokenRequest {
+  asMap(value);
+  return {
+    label: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "label")),
+  };
+}
+
+export function toCreateDeviceEnrollmentTokenRequestCbor(v: CreateDeviceEnrollmentTokenRequest): Uint8Array {
+  return encodeValue(toCreateDeviceEnrollmentTokenRequestCborValue(v));
+}
+
+export function fromCreateDeviceEnrollmentTokenRequestCbor(bytes: Uint8Array): CreateDeviceEnrollmentTokenRequest {
+  return fromCreateDeviceEnrollmentTokenRequestCborValue(decode(bytes));
+}
+
+export function toCreateDeviceEnrollmentTokenResponseCborValue(v: CreateDeviceEnrollmentTokenResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("token", v.token);
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  return csilMap;
+}
+
+export function fromCreateDeviceEnrollmentTokenResponseCborValue(value: CborValue): CreateDeviceEnrollmentTokenResponse {
+  asMap(value);
+  return {
+    token: asString(requireKey(value, "token")),
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+  };
+}
+
+export function toCreateDeviceEnrollmentTokenResponseCbor(v: CreateDeviceEnrollmentTokenResponse): Uint8Array {
+  return encodeValue(toCreateDeviceEnrollmentTokenResponseCborValue(v));
+}
+
+export function fromCreateDeviceEnrollmentTokenResponseCbor(bytes: Uint8Array): CreateDeviceEnrollmentTokenResponse {
+  return fromCreateDeviceEnrollmentTokenResponseCborValue(decode(bytes));
+}
+
+export function toDeviceEnrollmentRequestCborValue(v: DeviceEnrollmentRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("algorithm", KeyAlgorithmNumbers.numberFromEnum(v.algorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
+  csilMap.set("protection", DeviceKeyProtectionNumbers.numberFromEnum(v.protection as Parameters<typeof DeviceKeyProtectionNumbers.numberFromEnum>[0]));
+  csilMap.set("public_key", v.publicKey);
+  csilMap.set("requested_at", { tag: 0, value: csilTsToText(v.requestedAt) });
+  csilMap.set("token_digest", v.tokenDigest);
+  csilMap.set("subject_domain", v.subjectDomain);
+  return csilMap;
+}
+
+export function fromDeviceEnrollmentRequestCborValue(value: CborValue): DeviceEnrollmentRequest {
+  asMap(value);
+  return {
+    subjectDomain: asString(requireKey(value, "subject_domain")),
+    algorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "algorithm")),
+    publicKey: asBytes(requireKey(value, "public_key")),
+    protection: DeviceKeyProtectionNumbers.enumFromNumber(requireKey(value, "protection")),
+    tokenDigest: asBytes(requireKey(value, "token_digest")),
+    requestedAt: asTimestamp(requireKey(value, "requested_at")),
+  };
+}
+
+export function toDeviceEnrollmentRequestCbor(v: DeviceEnrollmentRequest): Uint8Array {
+  return encodeValue(toDeviceEnrollmentRequestCborValue(v));
+}
+
+export function fromDeviceEnrollmentRequestCbor(bytes: Uint8Array): DeviceEnrollmentRequest {
+  return fromDeviceEnrollmentRequestCborValue(decode(bytes));
+}
+
+export function toSignedDeviceEnrollmentRequestCborValue(v: SignedDeviceEnrollmentRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("request", v.request);
+  csilMap.set("signature", v.signature);
+  return csilMap;
+}
+
+export function fromSignedDeviceEnrollmentRequestCborValue(value: CborValue): SignedDeviceEnrollmentRequest {
+  asMap(value);
+  return {
+    request: asBytes(requireKey(value, "request")),
+    signature: asBytes(requireKey(value, "signature")),
+  };
+}
+
+export function toSignedDeviceEnrollmentRequestCbor(v: SignedDeviceEnrollmentRequest): Uint8Array {
+  return encodeValue(toSignedDeviceEnrollmentRequestCborValue(v));
+}
+
+export function fromSignedDeviceEnrollmentRequestCbor(bytes: Uint8Array): SignedDeviceEnrollmentRequest {
+  return fromSignedDeviceEnrollmentRequestCborValue(decode(bytes));
+}
+
+export function toEnrollDeviceRequestCborValue(v: EnrollDeviceRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("token", v.token);
+  csilMap.set("signed_request", toSignedDeviceEnrollmentRequestCborValue(v.signedRequest));
+  return csilMap;
+}
+
+export function fromEnrollDeviceRequestCborValue(value: CborValue): EnrollDeviceRequest {
+  asMap(value);
+  return {
+    signedRequest: fromSignedDeviceEnrollmentRequestCborValue(requireKey(value, "signed_request")),
+    token: asString(requireKey(value, "token")),
+  };
+}
+
+export function toEnrollDeviceRequestCbor(v: EnrollDeviceRequest): Uint8Array {
+  return encodeValue(toEnrollDeviceRequestCborValue(v));
+}
+
+export function fromEnrollDeviceRequestCbor(bytes: Uint8Array): EnrollDeviceRequest {
+  return fromEnrollDeviceRequestCborValue(decode(bytes));
+}
+
+export function toDeviceEnrollmentCborValue(v: DeviceEnrollment): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("algorithm", KeyAlgorithmNumbers.numberFromEnum(v.algorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
+  csilMap.set("protection", DeviceKeyProtectionNumbers.numberFromEnum(v.protection as Parameters<typeof DeviceKeyProtectionNumbers.numberFromEnum>[0]));
+  csilMap.set("public_key", v.publicKey);
+  csilMap.set("enrolled_at", { tag: 0, value: csilTsToText(v.enrolledAt) });
+  csilMap.set("device_key_id", v.deviceKeyId);
+  csilMap.set("subject_domain", v.subjectDomain);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  csilMap.set("evidence_verified", v.evidenceVerified);
+  return csilMap;
+}
+
+export function fromDeviceEnrollmentCborValue(value: CborValue): DeviceEnrollment {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    subjectDomain: asString(requireKey(value, "subject_domain")),
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+    algorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "algorithm")),
+    publicKey: asBytes(requireKey(value, "public_key")),
+    protection: DeviceKeyProtectionNumbers.enumFromNumber(requireKey(value, "protection")),
+    evidenceVerified: asBool(requireKey(value, "evidence_verified")),
+    enrolledAt: asTimestamp(requireKey(value, "enrolled_at")),
+  };
+}
+
+export function toDeviceEnrollmentCbor(v: DeviceEnrollment): Uint8Array {
+  return encodeValue(toDeviceEnrollmentCborValue(v));
+}
+
+export function fromDeviceEnrollmentCbor(bytes: Uint8Array): DeviceEnrollment {
+  return fromDeviceEnrollmentCborValue(decode(bytes));
+}
+
+export function toSignedDeviceEnrollmentCborValue(v: SignedDeviceEnrollment): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("enrollment", v.enrollment);
+  csilMap.set("signatures", v.signatures.map((csilE): CborValue => toClaimSignatureCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromSignedDeviceEnrollmentCborValue(value: CborValue): SignedDeviceEnrollment {
+  asMap(value);
+  return {
+    enrollment: asBytes(requireKey(value, "enrollment")),
+    signatures: asArray(requireKey(value, "signatures")).map((csilE) => fromClaimSignatureCborValue(csilE)),
+  };
+}
+
+export function toSignedDeviceEnrollmentCbor(v: SignedDeviceEnrollment): Uint8Array {
+  return encodeValue(toSignedDeviceEnrollmentCborValue(v));
+}
+
+export function fromSignedDeviceEnrollmentCbor(bytes: Uint8Array): SignedDeviceEnrollment {
+  return fromSignedDeviceEnrollmentCborValue(decode(bytes));
+}
+
+export function toEnrollDeviceResponseCborValue(v: EnrollDeviceResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("enrollment", toSignedDeviceEnrollmentCborValue(v.enrollment));
+  return csilMap;
+}
+
+export function fromEnrollDeviceResponseCborValue(value: CborValue): EnrollDeviceResponse {
+  asMap(value);
+  return {
+    enrollment: fromSignedDeviceEnrollmentCborValue(requireKey(value, "enrollment")),
+  };
+}
+
+export function toEnrollDeviceResponseCbor(v: EnrollDeviceResponse): Uint8Array {
+  return encodeValue(toEnrollDeviceResponseCborValue(v));
+}
+
+export function fromEnrollDeviceResponseCbor(bytes: Uint8Array): EnrollDeviceResponse {
+  return fromEnrollDeviceResponseCborValue(decode(bytes));
+}
+
+export function toDeviceProofCborValue(v: DeviceProof): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("audience", v.audience);
+  csilMap.set("challenge", v.challenge);
+  csilMap.set("issued_at", { tag: 0, value: csilTsToText(v.issuedAt) });
+  csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
+  csilMap.set("device_key_id", v.deviceKeyId);
+  csilMap.set("subject_domain", v.subjectDomain);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromDeviceProofCborValue(value: CborValue): DeviceProof {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    subjectDomain: asString(requireKey(value, "subject_domain")),
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+    audience: asString(requireKey(value, "audience")),
+    challenge: asBytes(requireKey(value, "challenge")),
+    issuedAt: asTimestamp(requireKey(value, "issued_at")),
+    expiresAt: asTimestamp(requireKey(value, "expires_at")),
+  };
+}
+
+export function toDeviceProofCbor(v: DeviceProof): Uint8Array {
+  return encodeValue(toDeviceProofCborValue(v));
+}
+
+export function fromDeviceProofCbor(bytes: Uint8Array): DeviceProof {
+  return fromDeviceProofCborValue(decode(bytes));
+}
+
+export function toSignedDeviceProofCborValue(v: SignedDeviceProof): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("proof", v.proof);
+  csilMap.set("signature", v.signature);
+  csilMap.set("enrollment", toSignedDeviceEnrollmentCborValue(v.enrollment));
+  return csilMap;
+}
+
+export function fromSignedDeviceProofCborValue(value: CborValue): SignedDeviceProof {
+  asMap(value);
+  return {
+    proof: asBytes(requireKey(value, "proof")),
+    signature: asBytes(requireKey(value, "signature")),
+    enrollment: fromSignedDeviceEnrollmentCborValue(requireKey(value, "enrollment")),
+  };
+}
+
+export function toSignedDeviceProofCbor(v: SignedDeviceProof): Uint8Array {
+  return encodeValue(toSignedDeviceProofCborValue(v));
+}
+
+export function fromSignedDeviceProofCbor(bytes: Uint8Array): SignedDeviceProof {
+  return fromSignedDeviceProofCborValue(decode(bytes));
+}
+
+export function toDeviceCreateEnrollmentTokenRequestCborValue(v: DeviceCreateEnrollmentTokenRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.label !== undefined) csilMap.set("label", v.label);
+  csilMap.set("proof", toSignedDeviceProofCborValue(v.proof));
+  return csilMap;
+}
+
+export function fromDeviceCreateEnrollmentTokenRequestCborValue(value: CborValue): DeviceCreateEnrollmentTokenRequest {
+  asMap(value);
+  return {
+    proof: fromSignedDeviceProofCborValue(requireKey(value, "proof")),
+    label: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "label")),
+  };
+}
+
+export function toDeviceCreateEnrollmentTokenRequestCbor(v: DeviceCreateEnrollmentTokenRequest): Uint8Array {
+  return encodeValue(toDeviceCreateEnrollmentTokenRequestCborValue(v));
+}
+
+export function fromDeviceCreateEnrollmentTokenRequestCbor(bytes: Uint8Array): DeviceCreateEnrollmentTokenRequest {
+  return fromDeviceCreateEnrollmentTokenRequestCborValue(decode(bytes));
+}
+
+export function toDeviceAuthorizeRequestCborValue(v: DeviceAuthorizeRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("proof", toSignedDeviceProofCborValue(v.proof));
+  csilMap.set("signed_request", v.signedRequest);
+  return csilMap;
+}
+
+export function fromDeviceAuthorizeRequestCborValue(value: CborValue): DeviceAuthorizeRequest {
+  asMap(value);
+  return {
+    signedRequest: asString(requireKey(value, "signed_request")),
+    proof: fromSignedDeviceProofCborValue(requireKey(value, "proof")),
+  };
+}
+
+export function toDeviceAuthorizeRequestCbor(v: DeviceAuthorizeRequest): Uint8Array {
+  return encodeValue(toDeviceAuthorizeRequestCborValue(v));
+}
+
+export function fromDeviceAuthorizeRequestCbor(bytes: Uint8Array): DeviceAuthorizeRequest {
+  return fromDeviceAuthorizeRequestCborValue(decode(bytes));
+}
+
+export function toDeviceAuthorizeResponseCborValue(v: DeviceAuthorizeResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("redirect_url", v.redirectUrl);
+  return csilMap;
+}
+
+export function fromDeviceAuthorizeResponseCborValue(value: CborValue): DeviceAuthorizeResponse {
+  asMap(value);
+  return {
+    redirectUrl: asString(requireKey(value, "redirect_url")),
+  };
+}
+
+export function toDeviceAuthorizeResponseCbor(v: DeviceAuthorizeResponse): Uint8Array {
+  return encodeValue(toDeviceAuthorizeResponseCborValue(v));
+}
+
+export function fromDeviceAuthorizeResponseCbor(bytes: Uint8Array): DeviceAuthorizeResponse {
+  return fromDeviceAuthorizeResponseCborValue(decode(bytes));
+}
+
+export function toDeviceUnenrollRequestCborValue(v: DeviceUnenrollRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("proof", toSignedDeviceProofCborValue(v.proof));
+  return csilMap;
+}
+
+export function fromDeviceUnenrollRequestCborValue(value: CborValue): DeviceUnenrollRequest {
+  asMap(value);
+  return {
+    proof: fromSignedDeviceProofCborValue(requireKey(value, "proof")),
+  };
+}
+
+export function toDeviceUnenrollRequestCbor(v: DeviceUnenrollRequest): Uint8Array {
+  return encodeValue(toDeviceUnenrollRequestCborValue(v));
+}
+
+export function fromDeviceUnenrollRequestCbor(bytes: Uint8Array): DeviceUnenrollRequest {
+  return fromDeviceUnenrollRequestCborValue(decode(bytes));
+}
+
+export function toDeviceUnenrollResponseCborValue(v: DeviceUnenrollResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("revoked_at", { tag: 0, value: csilTsToText(v.revokedAt) });
+  return csilMap;
+}
+
+export function fromDeviceUnenrollResponseCborValue(value: CborValue): DeviceUnenrollResponse {
+  asMap(value);
+  return {
+    revokedAt: asTimestamp(requireKey(value, "revoked_at")),
+  };
+}
+
+export function toDeviceUnenrollResponseCbor(v: DeviceUnenrollResponse): Uint8Array {
+  return encodeValue(toDeviceUnenrollResponseCborValue(v));
+}
+
+export function fromDeviceUnenrollResponseCbor(bytes: Uint8Array): DeviceUnenrollResponse {
+  return fromDeviceUnenrollResponseCborValue(decode(bytes));
+}
+
+export function toGetDeviceEnrollmentStatusRequestCborValue(v: GetDeviceEnrollmentStatusRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("device_key_id", v.deviceKeyId);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromGetDeviceEnrollmentStatusRequestCborValue(value: CborValue): GetDeviceEnrollmentStatusRequest {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+  };
+}
+
+export function toGetDeviceEnrollmentStatusRequestCbor(v: GetDeviceEnrollmentStatusRequest): Uint8Array {
+  return encodeValue(toGetDeviceEnrollmentStatusRequestCborValue(v));
+}
+
+export function fromGetDeviceEnrollmentStatusRequestCbor(bytes: Uint8Array): GetDeviceEnrollmentStatusRequest {
+  return fromGetDeviceEnrollmentStatusRequestCborValue(decode(bytes));
+}
+
+export function toDeviceEnrollmentStatusCborValue(v: DeviceEnrollmentStatus): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("state", DeviceEnrollmentStateNumbers.numberFromEnum(v.state as Parameters<typeof DeviceEnrollmentStateNumbers.numberFromEnum>[0]));
+  csilMap.set("checked_at", { tag: 0, value: csilTsToText(v.checkedAt) });
+  if (v.revokedAt !== undefined) csilMap.set("revoked_at", { tag: 0, value: csilTsToText(v.revokedAt) });
+  csilMap.set("device_key_id", v.deviceKeyId);
+  csilMap.set("subject_domain", v.subjectDomain);
+  csilMap.set("subject_user_id", v.subjectUserId);
+  return csilMap;
+}
+
+export function fromDeviceEnrollmentStatusCborValue(value: CborValue): DeviceEnrollmentStatus {
+  asMap(value);
+  return {
+    subjectUserId: asString(requireKey(value, "subject_user_id")),
+    subjectDomain: asString(requireKey(value, "subject_domain")),
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+    state: DeviceEnrollmentStateNumbers.enumFromNumber(requireKey(value, "state")),
+    revokedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "revoked_at")),
+    checkedAt: asTimestamp(requireKey(value, "checked_at")),
+  };
+}
+
+export function toDeviceEnrollmentStatusCbor(v: DeviceEnrollmentStatus): Uint8Array {
+  return encodeValue(toDeviceEnrollmentStatusCborValue(v));
+}
+
+export function fromDeviceEnrollmentStatusCbor(bytes: Uint8Array): DeviceEnrollmentStatus {
+  return fromDeviceEnrollmentStatusCborValue(decode(bytes));
+}
+
+export function toSignedDeviceEnrollmentStatusCborValue(v: SignedDeviceEnrollmentStatus): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("status", v.status);
+  csilMap.set("signatures", v.signatures.map((csilE): CborValue => toClaimSignatureCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromSignedDeviceEnrollmentStatusCborValue(value: CborValue): SignedDeviceEnrollmentStatus {
+  asMap(value);
+  return {
+    status: asBytes(requireKey(value, "status")),
+    signatures: asArray(requireKey(value, "signatures")).map((csilE) => fromClaimSignatureCborValue(csilE)),
+  };
+}
+
+export function toSignedDeviceEnrollmentStatusCbor(v: SignedDeviceEnrollmentStatus): Uint8Array {
+  return encodeValue(toSignedDeviceEnrollmentStatusCborValue(v));
+}
+
+export function fromSignedDeviceEnrollmentStatusCbor(bytes: Uint8Array): SignedDeviceEnrollmentStatus {
+  return fromSignedDeviceEnrollmentStatusCborValue(decode(bytes));
+}
+
+export function toDeviceSummaryCborValue(v: DeviceSummary): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.label !== undefined) csilMap.set("label", v.label);
+  csilMap.set("algorithm", KeyAlgorithmNumbers.numberFromEnum(v.algorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
+  csilMap.set("protection", DeviceKeyProtectionNumbers.numberFromEnum(v.protection as Parameters<typeof DeviceKeyProtectionNumbers.numberFromEnum>[0]));
+  if (v.revokedAt !== undefined) csilMap.set("revoked_at", { tag: 0, value: csilTsToText(v.revokedAt) });
+  csilMap.set("enrolled_at", { tag: 0, value: csilTsToText(v.enrolledAt) });
+  if (v.lastUsedAt !== undefined) csilMap.set("last_used_at", { tag: 0, value: csilTsToText(v.lastUsedAt) });
+  csilMap.set("device_key_id", v.deviceKeyId);
+  csilMap.set("evidence_verified", v.evidenceVerified);
+  return csilMap;
+}
+
+export function fromDeviceSummaryCborValue(value: CborValue): DeviceSummary {
+  asMap(value);
+  return {
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+    label: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "label")),
+    algorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "algorithm")),
+    protection: DeviceKeyProtectionNumbers.enumFromNumber(requireKey(value, "protection")),
+    evidenceVerified: asBool(requireKey(value, "evidence_verified")),
+    enrolledAt: asTimestamp(requireKey(value, "enrolled_at")),
+    lastUsedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "last_used_at")),
+    revokedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "revoked_at")),
+  };
+}
+
+export function toDeviceSummaryCbor(v: DeviceSummary): Uint8Array {
+  return encodeValue(toDeviceSummaryCborValue(v));
+}
+
+export function fromDeviceSummaryCbor(bytes: Uint8Array): DeviceSummary {
+  return fromDeviceSummaryCborValue(decode(bytes));
+}
+
+export function toListDevicesResponseCborValue(v: ListDevicesResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("devices", v.devices.map((csilE): CborValue => toDeviceSummaryCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromListDevicesResponseCborValue(value: CborValue): ListDevicesResponse {
+  asMap(value);
+  return {
+    devices: asArray(requireKey(value, "devices")).map((csilE) => fromDeviceSummaryCborValue(csilE)),
+  };
+}
+
+export function toListDevicesResponseCbor(v: ListDevicesResponse): Uint8Array {
+  return encodeValue(toListDevicesResponseCborValue(v));
+}
+
+export function fromListDevicesResponseCbor(bytes: Uint8Array): ListDevicesResponse {
+  return fromListDevicesResponseCborValue(decode(bytes));
+}
+
+export function toRevokeDeviceRequestCborValue(v: RevokeDeviceRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("device_key_id", v.deviceKeyId);
+  return csilMap;
+}
+
+export function fromRevokeDeviceRequestCborValue(value: CborValue): RevokeDeviceRequest {
+  asMap(value);
+  return {
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+  };
+}
+
+export function toRevokeDeviceRequestCbor(v: RevokeDeviceRequest): Uint8Array {
+  return encodeValue(toRevokeDeviceRequestCborValue(v));
+}
+
+export function fromRevokeDeviceRequestCbor(bytes: Uint8Array): RevokeDeviceRequest {
+  return fromRevokeDeviceRequestCborValue(decode(bytes));
+}
+
+export function toRevokeDeviceResponseCborValue(v: RevokeDeviceResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("revoked_at", { tag: 0, value: csilTsToText(v.revokedAt) });
+  return csilMap;
+}
+
+export function fromRevokeDeviceResponseCborValue(value: CborValue): RevokeDeviceResponse {
+  asMap(value);
+  return {
+    revokedAt: asTimestamp(requireKey(value, "revoked_at")),
+  };
+}
+
+export function toRevokeDeviceResponseCbor(v: RevokeDeviceResponse): Uint8Array {
+  return encodeValue(toRevokeDeviceResponseCborValue(v));
+}
+
+export function fromRevokeDeviceResponseCbor(bytes: Uint8Array): RevokeDeviceResponse {
+  return fromRevokeDeviceResponseCborValue(decode(bytes));
+}
+
+export function toListUserDevicesRequestCborValue(v: ListUserDevicesRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("user_id", v.userId);
+  return csilMap;
+}
+
+export function fromListUserDevicesRequestCborValue(value: CborValue): ListUserDevicesRequest {
+  asMap(value);
+  return {
+    userId: asString(requireKey(value, "user_id")),
+  };
+}
+
+export function toListUserDevicesRequestCbor(v: ListUserDevicesRequest): Uint8Array {
+  return encodeValue(toListUserDevicesRequestCborValue(v));
+}
+
+export function fromListUserDevicesRequestCbor(bytes: Uint8Array): ListUserDevicesRequest {
+  return fromListUserDevicesRequestCborValue(decode(bytes));
+}
+
+export function toRevokeUserDeviceRequestCborValue(v: RevokeUserDeviceRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("user_id", v.userId);
+  csilMap.set("device_key_id", v.deviceKeyId);
+  return csilMap;
+}
+
+export function fromRevokeUserDeviceRequestCborValue(value: CborValue): RevokeUserDeviceRequest {
+  asMap(value);
+  return {
+    userId: asString(requireKey(value, "user_id")),
+    deviceKeyId: asString(requireKey(value, "device_key_id")),
+  };
+}
+
+export function toRevokeUserDeviceRequestCbor(v: RevokeUserDeviceRequest): Uint8Array {
+  return encodeValue(toRevokeUserDeviceRequestCborValue(v));
+}
+
+export function fromRevokeUserDeviceRequestCbor(bytes: Uint8Array): RevokeUserDeviceRequest {
+  return fromRevokeUserDeviceRequestCborValue(decode(bytes));
 }
 
 export function toPreviewReleasePolicyRequestCborValue(v: PreviewReleasePolicyRequest): CborValue {

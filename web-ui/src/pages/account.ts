@@ -4,12 +4,15 @@
 // changes only the parts that change.
 import { api } from "../transport";
 import { claimTypeLabel, t } from "../i18n";
-import { attribute, button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
+import { button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
 import { createPage, Page } from "../page";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../shared";
-import { ClaimValueType, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type Claim, type MyClaimSetting, type Profile, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
+import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type Relation, type MyClaimSetting, type Profile, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
 import { fromSigningRequestCbor, toSignedSigningRequestCbor } from "../generated/codec.gen";
-import { actAsGrantState, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, inputType, serviceMessage as message, siteDomain } from "../ui-logic";
+import { actAsGrantState, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, personalAccount, serviceMessage as message, siteDomain } from "../ui-logic";
+import { applyTextRules, ClaimValueInput, encodeClaimValue, valueKind, type ValueControl, type ValueKind } from "../claim-value";
+import { applicationClaimTables, deviceName, deviceTable } from "./devices";
+import { setOptions } from "./admin/common";
 
 export function accountPage(context: PageProps): Element {
   return createPage("linkkeys-account-page", AccountPage, context);
@@ -373,31 +376,292 @@ class ConfirmationRequest extends Section {
 }
 
 // ---------------------------------------------------------------------------
+// Devices: sign in without a browser
+// ---------------------------------------------------------------------------
+
+class DeviceList extends Section {
+  private devices: DeviceSummary[] = [];
+  private busy = false;
+  private loadCount = 0;
+  private token = "";
+  private tokenArea?: ZestTextArea;
+  private list = h("div", null, h("p", { role: "status" }, t("app.devices.loading")));
+  private revokeButtons: ZestPushButton[] = [];
+  private labelField = textField(t("app.devices.label"), { name: "device-label", maxlength: 64, autocomplete: "off", helper: t("app.devices.label_hint") });
+  private createButton = button(t("app.devices.create"), { type: "submit" });
+  private createForm = form({ id: "device-token-form", class: "inline-form", onSubmit: () => void this.createToken() }, this.labelField, this.createButton);
+  private tokenSlot = new Slot();
+  private feedback = new Feedback();
+  private element = h("section", { class: "card", id: "devices" },
+    h("h2", null, t("app.devices.title")),
+    h("p", null, t("app.devices.intro")),
+    this.list,
+    h("h3", null, t("app.devices.add_title")),
+    h("p", null, t("app.devices.add_intro")),
+    this.createForm,
+    this.tokenSlot.anchor,
+    this.feedback.element);
+
+  nodes(): Node[] {
+    return [this.element];
+  }
+
+  async load(): Promise<void> {
+    const count = ++this.loadCount;
+    try {
+      const { devices } = await api.account.listDevices({});
+      if (!this.active() || count !== this.loadCount) return;
+      this.devices = devices;
+      this.renderList();
+    } catch (cause) {
+      if (!this.active() || count !== this.loadCount) return;
+      if (!this.signedOut(cause)) fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.devices.load_failed")));
+    }
+  }
+
+  private renderList(): void {
+    this.revokeButtons = [];
+    if (!this.devices.length) return fill(this.list, h("p", { class: "muted" }, t("app.devices.empty")));
+    fill(this.list, deviceTable(this.devices, (device) => {
+      const revoke = textButton(t("app.devices.revoke"), () => void this.revoke(device), { "aria-label": t("app.devices.revoke_label", { name: deviceName(device) }), disabled: this.busy });
+      this.revokeButtons.push(revoke);
+      return revoke;
+    }));
+  }
+
+  private setBusyState(busy: boolean): void {
+    this.busy = busy;
+    setBusy(this.createForm, busy, [this.createButton, ...this.revokeButtons]);
+  }
+
+  private async createToken(): Promise<void> {
+    if (this.busy) return;
+    this.closeToken();
+    this.setBusyState(true);
+    try {
+      const made = await api.account.createDeviceEnrollmentToken({ label: this.labelField.value.trim() || undefined });
+      if (!this.active()) return;
+      this.labelField.value = "";
+      this.showToken(made.token, made.expiresAt);
+    } catch (cause) {
+      if (this.active() && !this.signedOut(cause)) this.feedback.error(message(cause, t("app.devices.create_failed")));
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
+  }
+
+  /** Show the token one time. The server keeps only its digest, so this is
+   * the only copy. Closing the panel removes it from the page and memory. */
+  private showToken(token: string, expiresAt: Date): void {
+    this.token = token;
+    const area = textArea("", { readonly: true, rows: 2, value: token, autocomplete: "off", "aria-label": t("app.devices.token_label"), on: { focusin: () => area.select() } });
+    this.tokenArea = area;
+    this.tokenSlot.set(h("div", { class: "notice", role: "group", "aria-label": t("app.devices.token_title"), "data-device-token": true },
+      h("p", null, h("strong", null, t("app.devices.token_title"))),
+      h("p", null, t("app.devices.token_run", { domain: this.context.configuration.domain })),
+      area,
+      h("p", null, t("app.devices.token_expires", { until: expiresAt.toLocaleString() })),
+      h("p", null, t("app.devices.token_once")),
+      h("p", null, t("app.devices.token_warning")),
+      h("div", { class: "button-row" },
+        button(t("app.devices.token_copy"), { onClick: () => void this.copy() }),
+        button(t("app.devices.token_close"), { variant: "primary", onClick: () => this.closeToken(true) }))));
+  }
+
+  /** Remove the token from the page and drop each reference to it. */
+  private closeToken(focus = false): void {
+    if (this.tokenArea) this.tokenArea.value = "";
+    this.tokenArea = undefined;
+    this.token = "";
+    this.tokenSlot.set();
+    this.feedback.clear();
+    if (focus) this.createButton.focus();
+  }
+
+  private async copy(): Promise<void> {
+    if (!this.token) return;
+    this.feedback.clear();
+    try {
+      await navigator.clipboard.writeText(this.token);
+      if (this.active()) this.feedback.status(t("app.devices.token_copied"));
+    } catch {
+      if (this.active()) this.feedback.error(t("app.devices.token_copy_failed"));
+    }
+  }
+
+  private async revoke(device: DeviceSummary): Promise<void> {
+    if (this.busy) return;
+    const name = deviceName(device);
+    if (!window.confirm(t("app.devices.revoke_confirm", { name }))) return;
+    this.setBusyState(true);
+    this.feedback.clear();
+    try {
+      await api.account.revokeDevice({ deviceKeyId: device.deviceKeyId });
+      if (!this.active()) return;
+      await this.load();
+      if (!this.active()) return;
+      this.feedback.status(t("app.devices.revoked", { name }));
+    } catch (cause) {
+      if (this.active() && !this.signedOut(cause)) this.feedback.error(message(cause, t("app.devices.revoke_failed")));
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Details of the applications that the account enrolled
+// ---------------------------------------------------------------------------
+
+class ApplicationDetails extends Section {
+  private types: ApplicationClaimTypePolicy[] = [];
+  private claims: ApplicationClaim[] = [];
+  private busy = false;
+  private loadCount = 0;
+  private claimType = "";
+  private removeButtons: ZestPushButton[] = [];
+  private slot = new Slot();
+  private list = h("div", null, h("p", { role: "status" }, t("app.app_claims.loading")));
+  private applicationField = comboBox(t("app.app_claims.field_application"), [], { editable: true, required: true, name: "application-id" });
+  private typeSelect = comboBox(t("app.account.field_detail"), [], { required: true, name: "application-claim-type", on: { change: () => this.chooseType(this.typeSelect.value) } });
+  private description = h("p", { class: "muted" });
+  private value = new ClaimValueInput(t("app.account.field_value"), "application-claim-value");
+  private submit = button(t("app.app_claims.save"), { type: "submit" });
+  private setForm = form({ id: "application-claim-form", class: "account-form", onSubmit: () => void this.save() },
+    this.applicationField, this.typeSelect, this.value.anchor, this.description, this.submit);
+  private formSlot = new Slot();
+  private adminOnly = h("p", { class: "muted" }, t("app.app_claims.admin_only"));
+  private feedback = new Feedback();
+  private element = h("section", { class: "card", id: "application-details" },
+    h("h2", null, t("app.app_claims.title")),
+    h("p", null, t("app.app_claims.intro")),
+    this.list,
+    h("h3", null, t("app.app_claims.form_title")),
+    this.formSlot.anchor,
+    this.feedback.element);
+
+  nodes(): Node[] {
+    return [this.slot.anchor];
+  }
+
+  async load(): Promise<void> {
+    if (this.slot.anchor.parentNode && !this.element.isConnected) this.slot.set(this.element);
+    const count = ++this.loadCount;
+    try {
+      const [registry, mine] = await Promise.all([api.account.listApplicationClaimTypes({}), api.account.listMyApplicationClaims({})]);
+      if (!this.active() || count !== this.loadCount) return;
+      this.types = registry.claimTypes;
+      this.claims = mine.claims;
+      this.render();
+    } catch (cause) {
+      if (!this.active() || count !== this.loadCount) return;
+      if (!this.signedOut(cause)) fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.app_claims.load_failed")));
+    }
+  }
+
+  private settable(): ApplicationClaimTypePolicy[] {
+    return ownerSettableTypes(this.types);
+  }
+
+  /** With no claim types, the section has nothing to show. */
+  private render(): void {
+    this.slot.set(this.types.length > 0 && this.element);
+    this.removeButtons = [];
+    fill(this.list, this.claims.length
+      ? applicationClaimTables(this.claims, this.types, (claim, type) => this.action(claim, type))
+      : h("p", { class: "muted" }, t("app.app_claims.empty")));
+    const settable = this.settable();
+    this.formSlot.set(settable.length ? this.setForm : this.adminOnly);
+    setOptions(this.applicationField, [...new Set(this.claims.map((claim) => claim.application.applicationId))].sort().map((id) => ({ value: id, label: id })));
+    this.typeSelect.options = settable.map((type) => ({ value: type.claimType, label: type.label }));
+    if (!settable.some((type) => type.claimType === this.claimType)) this.claimType = settable[0]?.claimType ?? "";
+    this.typeSelect.value = this.claimType;
+    this.renderType(false);
+  }
+
+  private action(claim: ApplicationClaim, type: ApplicationClaimTypePolicy | undefined): Child {
+    if (type?.setBy !== ApplicationClaimSetter.ACCOUNT_OWNER) return h("span", { class: "muted" }, t("app.app_claims.read_only"));
+    const label = type.label;
+    const remove = textButton(t("app.common.remove"), () => void this.remove(claim, label), { "aria-label": t("app.app_claims.remove_label", { label, application: claim.application.applicationId }), disabled: this.busy });
+    this.removeButtons.push(remove);
+    return remove;
+  }
+
+  private selectedType(): ApplicationClaimTypePolicy | undefined {
+    return this.settable().find((type) => type.claimType === this.claimType);
+  }
+
+  private renderType(clear: boolean): void {
+    const type = this.selectedType();
+    fill(this.description, type?.description ?? "");
+    this.description.hidden = !type?.description;
+    this.value.setType(type?.valueType, type?.maxBytes, clear);
+  }
+
+  private chooseType(claimType: string): void {
+    this.claimType = claimType;
+    this.renderType(true);
+  }
+
+  private setBusyState(busy: boolean): void {
+    this.busy = busy;
+    setBusy(this.setForm, busy, [this.submit, ...this.removeButtons]);
+  }
+
+  private async save(): Promise<void> {
+    if (this.busy) return;
+    this.feedback.clear();
+    const type = this.selectedType();
+    const applicationId = this.applicationField.value.trim();
+    const value = this.value.value;
+    if (!type) return this.feedback.error(t("app.app_claims.choose_detail"));
+    if (!applicationId) return this.feedback.error(t("app.app_claims.application_missing"));
+    if (claimValueTooLong(value, type.maxBytes)) return this.feedback.error(t("app.claim.too_long", { label: type.label, max: type.maxBytes }));
+    this.setBusyState(true);
+    try {
+      await api.account.setMyApplicationClaim({ applicationId, claimType: type.claimType, claimValue: encodeClaimValue(value) });
+      if (!this.active()) return;
+      this.value.clear();
+      await this.load();
+      if (!this.active()) return;
+      this.feedback.status(t("app.app_claims.saved", { label: type.label, application: applicationId }));
+    } catch (cause) {
+      if (this.active() && !this.signedOut(cause)) this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.save_failed")));
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
+  }
+
+  private async remove(claim: ApplicationClaim, label: string): Promise<void> {
+    if (this.busy) return;
+    const application = claim.application.applicationId;
+    if (!window.confirm(t("app.app_claims.remove_confirm", { label, application }))) return;
+    this.setBusyState(true);
+    this.feedback.clear();
+    try {
+      await api.account.removeMyApplicationClaim({ applicationId: application, claimType: claim.claimType });
+      if (!this.active()) return;
+      await this.load();
+      if (!this.active()) return;
+      this.feedback.status(t("app.app_claims.removed", { label, application }));
+    } catch (cause) {
+      if (this.active() && !this.signedOut(cause)) this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The account page
 // ---------------------------------------------------------------------------
 
 type FeedbackArea = "claims" | "contacts" | "password" | "";
-type ValueKind = "bool" | "date" | "text";
-type ValueControl = ZestTextField | ZestComboBox | ZestDateTimePicker;
-
-function valueKind(policy: SettableClaimPolicy | undefined): ValueKind {
-  if (policy?.datatype === ClaimValueType.BOOL) return "bool";
-  return inputType(policy?.datatype) === "date" ? "date" : "text";
-}
-
-/** Give a text field the rules of the detail's data type. A text field has
- * no `number` type, so a number is text with a numeric keyboard and the
- * whole-number rule of a native number input (its default step is 1). */
-function applyTextRules(field: ZestTextField, policy: SettableClaimPolicy | undefined): void {
-  const type = inputType(policy?.datatype);
-  field.type = type === "number" ? "text" : type;
-  attribute(field, "inputmode", type === "number" ? "numeric" : null);
-  attribute(field, "pattern", type === "number" ? "-?[0-9]+" : null);
-  attribute(field, "maxlength", policy?.maxBytes);
-}
 
 class AccountPage extends Page {
   private claims: Claim[] = [];
+  private user?: AdminUser;
+  private relations: Relation[] = [];
   private contacts: VerifiedContactMethod[] = [];
   private policies: SettableClaimPolicy[] = [];
   private claimType = "";
@@ -546,7 +810,14 @@ class AccountPage extends Page {
     }
     if (this.shown === "ready") return;
     this.shown = "ready";
-    this.sections = [new DetailChoices(this, this.context), new ProfileList(this, this.context), new ActAsGrantList(this, this.context), new ConfirmationRequest(this, this.context)];
+    const personal = personalAccount(this.user, this.relations);
+    this.sections = [
+      new DetailChoices(this, this.context),
+      new ProfileList(this, this.context),
+      ...(personal ? [new DeviceList(this, this.context), new ApplicationDetails(this, this.context)] : []),
+      new ActAsGrantList(this, this.context),
+      new ConfirmationRequest(this, this.context),
+    ];
     this.setBody(this.claimsCard, this.contactsCard, this.sections.map((section) => section.nodes()), this.passwordCard, this.generalError.anchor);
     this.renderFeedback();
     for (const section of this.sections) void section.load();
@@ -598,9 +869,9 @@ class AccountPage extends Page {
   private renderPolicyDetails(clear: boolean): void {
     const policy = this.selectedPolicy();
     this.claimDescription.set(policy?.description && h("small", null, policy.description));
-    const kind = valueKind(policy);
+    const kind = valueKind(policy?.datatype);
     if (!clear && this.valueControl && kind === this.valueKind) {
-      if (kind === "text") applyTextRules(this.valueControl as ZestTextField, policy);
+      if (kind === "text") applyTextRules(this.valueControl as ZestTextField, policy?.datatype, policy?.maxBytes);
       return;
     }
     const value = clear ? "" : this.valueControl?.value ?? "";
@@ -616,7 +887,7 @@ class AccountPage extends Page {
       this.valueSlot.set(h("label", null, h("span", null, label), picker));
     } else {
       const field = textField(label, { value, required: true });
-      applyTextRules(field, policy);
+      applyTextRules(field, policy?.datatype, policy?.maxBytes);
       this.valueControl = field;
       this.valueSlot.set(field);
     }
@@ -685,6 +956,8 @@ class AccountPage extends Page {
       if (!this.isActive() || count !== this.refreshCount) return;
       const settable = settablePolicies(available.policies);
       this.claims = account.claims;
+      this.user = account.user;
+      this.relations = account.relations ?? [];
       this.contacts = verified.contactMethods;
       this.policies = settable;
       if (!settable.some((policy) => policy.claimType === this.claimType)) this.claimType = settable[0]?.claimType ?? "";

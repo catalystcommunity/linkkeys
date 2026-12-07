@@ -1,0 +1,519 @@
+//! The device client library (`linkkeys-device`) against the real server
+//! dispatcher and a real test database: enroll, list, a token made by an
+//! enrolled device, a second device, sign-in at an application, status,
+//! unenroll, and refusal of a proof after unenroll.
+//!
+//! The transport is the HTTPS-carrier dispatcher in process, with an offline
+//! network. Each test runs in its own rolled-back transaction (DataUtils
+//! pattern). The device stores are in temporary directories that are deleted
+//! when the test ends.
+
+mod common;
+
+use common::data_factory::{create_auth_credential, create_domain_key, create_user, DataMap};
+use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
+use liblinkkeys::claims::DomainKeySet;
+use liblinkkeys::crypto::{self, SigningAlgorithm};
+use liblinkkeys::generated::codec;
+use liblinkkeys::generated::types::{
+    ApplicationRef, ClaimRequest, CreateDeviceEnrollmentTokenRequest,
+    DeviceCreateEnrollmentTokenRequest, DeviceEnrollmentState, DomainPublicKey, EmptyRequest,
+    RelyingPartyApplication, RequestedClaim,
+};
+use linkkeys::db::models::{DomainKey, User};
+use linkkeys::db::DbPool;
+use linkkeys::services::auth;
+use linkkeys_device::{
+    DeviceStore, EnrollOptions, Error, KeyProtection, Transport, TransportError,
+};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard};
+use time::Duration;
+
+const DOMAIN: &str = "devices-cli.test";
+const PASSPHRASE: &[u8] = b"test-passphrase";
+const FORBIDDEN: i32 = 4;
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+/// The warm domain signer is a process-wide cache. Tests that sign run one at
+/// a time and drop the cache first.
+static SIGNING: Mutex<()> = Mutex::new(());
+
+struct Env {
+    pool: DbPool,
+    domain_key: DomainKey,
+    _guard: MutexGuard<'static, ()>,
+}
+
+fn setup() -> Env {
+    let guard = SIGNING.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("DOMAIN_NAME", DOMAIN);
+    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    std::env::set_var("PUBLIC_READ_BURST", "1000000");
+    std::env::set_var("PUBLIC_READ_RATE_PER_MINUTE", "1000000");
+    linkkeys::services::warm_signer::invalidate();
+    let pool = common::create_test_pool();
+    let domain_key = create_domain_key(&pool);
+    Env {
+        pool,
+        domain_key,
+        _guard: guard,
+    }
+}
+
+fn home_keys(env: &Env) -> DomainKeySet {
+    DomainKeySet {
+        domain: DOMAIN.to_string(),
+        keys: vec![DomainPublicKey::from(&env.domain_key)],
+    }
+}
+
+/// A temporary directory, deleted with its key files when dropped.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "linkkeys-device-cli-{name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn store(&self) -> DeviceStore {
+        DeviceStore::open(self.0.join("devices")).unwrap()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The server dispatcher in process, on the HTTPS carrier (it has the
+/// outbound context that `Device/authorize` needs), with an offline network.
+struct InProcess<'a> {
+    pool: &'a DbPool,
+    net: linkkeys::net::Net,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl<'a> InProcess<'a> {
+    fn new(pool: &'a DbPool) -> Self {
+        Self {
+            pool,
+            net: common::net::offline_net(),
+            runtime: tokio::runtime::Runtime::new().unwrap(),
+        }
+    }
+
+    fn call_as(
+        &self,
+        service: &str,
+        op: &str,
+        payload: Vec<u8>,
+        api_key: Option<&str>,
+    ) -> Result<Vec<u8>, TransportError> {
+        let mut request = csilgen_transport::rpc::RpcRequest::new(service, op, payload);
+        if let Some(key) = api_key {
+            request = request.with_auth(key);
+        }
+        let ready = Arc::new(AtomicBool::new(true));
+        let outbound = linkkeys::tcp::OutboundCtx {
+            net: &self.net,
+            rt: self.runtime.handle(),
+        };
+        let bytes = linkkeys::tcp::dispatch_web_envelope(
+            &request.encode().unwrap(),
+            &ready,
+            self.pool,
+            None,
+            "test-peer",
+            &outbound,
+        );
+        let response = csilgen_transport::rpc::RpcResponse::decode(&bytes).unwrap();
+        if response.status.is_ok() {
+            Ok(response.payload)
+        } else {
+            Err(TransportError::Server {
+                status: response.status.code() as i32,
+                message: response.error.unwrap_or_default(),
+            })
+        }
+    }
+}
+
+impl Transport for InProcess<'_> {
+    fn call(&self, service: &str, op: &str, payload: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        self.call_as(service, op, payload, None)
+    }
+}
+
+fn api_key_for(pool: &DbPool, user_id: &str) -> String {
+    let (api_key, hash) = auth::generate_api_key(user_id);
+    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
+    api_key
+}
+
+/// The account makes a token with its API key, as `linkkeys account
+/// create-device-token` does.
+fn account_token(t: &InProcess<'_>, api_key: &str, label: &str) -> String {
+    let reply = t
+        .call_as(
+            "Account",
+            "create-device-enrollment-token",
+            codec::encode_create_device_enrollment_token_request(
+                &CreateDeviceEnrollmentTokenRequest {
+                    label: Some(label.to_string()),
+                },
+            )
+            .unwrap(),
+            Some(api_key),
+        )
+        .expect("token issued");
+    codec::decode_create_device_enrollment_token_response(&reply)
+        .unwrap()
+        .token
+}
+
+// ---------------------------------------------------------------------------
+// Application sign-in fixtures (the domain is its own relying party, so the
+// test needs no network)
+// ---------------------------------------------------------------------------
+
+fn rp_application() -> RelyingPartyApplication {
+    RelyingPartyApplication {
+        application: ApplicationRef {
+            subject_user_id: "00000000-0000-0000-0000-0000000000ce".to_string(),
+            subject_domain: DOMAIN.to_string(),
+            application_id: "device-cli-app".to_string(),
+        },
+        display_name: "Device CLI App".to_string(),
+    }
+}
+
+fn signed_request(env: &Env, nonce: &str) -> String {
+    let sk =
+        crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
+    let mut request = build_auth_request(
+        DOMAIN,
+        &format!("https://{DOMAIN}/cb"),
+        nonce,
+        &env.domain_key.id,
+        Some(ClaimRequest {
+            required: vec![RequestedClaim {
+                claim_type: "email".to_string(),
+                datatype: liblinkkeys::claim_policy::ValueType::Email,
+                verified_by: None,
+            }],
+            optional: Vec::new(),
+        }),
+        None,
+        rp_application(),
+    );
+    request.relying_party_claims = None;
+    let signed =
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+    liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
+}
+
+fn user_with_email(env: &Env) -> User {
+    let user = create_user(&env.pool, &DataMap::new());
+    env.pool
+        .create_claim(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            "email",
+            b"device-cli@example.com",
+            &[],
+            None,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+        )
+        .unwrap();
+    user
+}
+
+fn grant_email(env: &Env, user: &User) {
+    let issued_at = liblinkkeys::timestamp::now_whole_seconds();
+    env.pool
+        .upsert_consent_grant(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            DOMAIN,
+            DOMAIN,
+            Some(&rp_application().application),
+            &["email".to_string()],
+            &["email".to_string()],
+            b"grant",
+            None,
+            issued_at,
+            issued_at + Duration::days(30),
+        )
+        .unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn device_life_cycle_through_the_client_library() {
+    let env = setup();
+    // A vouched encryption key, so the sign-in can seal the assertion.
+    let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = user_with_email(&env);
+    grant_email(&env, &user);
+    let api_key = api_key_for(&env.pool, &user.id);
+    let t = InProcess::new(&env.pool);
+    let keys = home_keys(&env);
+
+    // 1. The account makes a token; the first device enrolls with a
+    //    passphrase.
+    let dir1 = TempDir::new("one");
+    let store1 = dir1.store();
+    let token = account_token(&t, &api_key, "laptop");
+    let e1 = linkkeys_device::enroll(
+        &store1,
+        &t,
+        EnrollOptions {
+            domain: DOMAIN,
+            token: &token,
+            key_protection: KeyProtection::Passphrase(b"device passphrase"),
+            label: Some("my laptop"),
+            home_domain_keys: Some(&keys),
+        },
+    )
+    .expect("first device enrolled");
+    assert_eq!(e1.account_id(), user.id);
+    assert_eq!(e1.domain(), DOMAIN);
+    assert!(e1.key_encrypted());
+    let row = env
+        .pool
+        .find_device_enrollment(e1.device_key_id())
+        .unwrap()
+        .expect("stored at the home domain");
+    assert_eq!(row.user_id, user.id);
+    assert_eq!(row.label.as_deref(), Some("laptop"));
+    assert_eq!(
+        row.signed_enrollment,
+        codec::encode_signed_device_enrollment(e1.signed_record()).unwrap(),
+        "the device keeps the record as the server signed it"
+    );
+
+    // The token is single use.
+    let reuse = linkkeys_device::enroll(
+        &TempDir::new("reuse").store(),
+        &t,
+        EnrollOptions {
+            domain: DOMAIN,
+            token: &token,
+            key_protection: KeyProtection::Unencrypted,
+            label: None,
+            home_domain_keys: Some(&keys),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            reuse,
+            Error::Transport(TransportError::Server {
+                status: FORBIDDEN,
+                ..
+            })
+        ),
+        "{reuse}"
+    );
+
+    // 2. List.
+    let listed = store1.list().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].device_key_id(), e1.device_key_id());
+    assert_eq!(listed[0].label(), Some("my laptop"));
+
+    // 3. The enrolled device makes a token for a second device, which
+    //    enrolls with it (no passphrase).
+    let device1 = e1.unlock(Some(b"device passphrase")).unwrap();
+    let token2 = device1
+        .create_enrollment_token(&t, Some("ci runner"))
+        .expect("device-made token");
+    assert!(token2.expires_at > liblinkkeys::timestamp::now_whole_seconds());
+    let dir2 = TempDir::new("two");
+    let store2 = dir2.store();
+    let e2 = linkkeys_device::enroll(
+        &store2,
+        &t,
+        EnrollOptions {
+            domain: DOMAIN,
+            token: &token2.token,
+            key_protection: KeyProtection::Unencrypted,
+            label: None,
+            home_domain_keys: Some(&keys),
+        },
+    )
+    .expect("second device enrolled");
+    assert_eq!(e2.account_id(), user.id);
+    assert_ne!(e2.device_key_id(), e1.device_key_id());
+    assert!(!e2.key_encrypted());
+    let row2 = env
+        .pool
+        .find_device_enrollment(e2.device_key_id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(row2.label.as_deref(), Some("ci runner"));
+
+    // The account sees both devices.
+    let reply = t
+        .call_as(
+            "Account",
+            "list-devices",
+            codec::encode_empty_request(&EmptyRequest {}).unwrap(),
+            Some(&api_key),
+        )
+        .unwrap();
+    assert_eq!(
+        codec::decode_list_devices_response(&reply)
+            .unwrap()
+            .devices
+            .len(),
+        2
+    );
+
+    // 4. Sign in at an application with the standing grant.
+    let url = device1
+        .authorize(&t, &signed_request(&env, "device-cli-nonce-1"))
+        .expect("signed in");
+    assert!(
+        url.starts_with(&format!("https://{DOMAIN}/cb?encrypted_token=")),
+        "{url}"
+    );
+
+    // 5. Status, with the domain signature checked.
+    let status = linkkeys_device::enrollment_status(&t, &e1, Some(&keys)).unwrap();
+    assert_eq!(status.state, DeviceEnrollmentState::Enrolled);
+    assert!(status.signature_verified);
+
+    // 6. Unenroll the first device. A proof made before is refused after.
+    let stale = device1
+        .prove_operation(linkkeys_device::OP_CREATE_ENROLLMENT_TOKEN, b"")
+        .unwrap();
+    let revoked_at = device1.unenroll(&t, &store1).expect("unenrolled");
+    assert!(store1.list().unwrap().is_empty(), "local files are deleted");
+    let refused = t
+        .call(
+            linkkeys_device::SERVICE,
+            linkkeys_device::OP_CREATE_ENROLLMENT_TOKEN,
+            codec::encode_device_create_enrollment_token_request(
+                &DeviceCreateEnrollmentTokenRequest {
+                    proof: stale,
+                    label: None,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap_err();
+    match refused {
+        TransportError::Server { status, message } => {
+            assert_eq!(status, FORBIDDEN);
+            assert!(message.contains("not enrolled"), "{message}");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let status = linkkeys_device::enrollment_status(&t, &e1, Some(&keys)).unwrap();
+    assert_eq!(status.state, DeviceEnrollmentState::Revoked);
+    assert_eq!(status.revoked_at, Some(revoked_at));
+
+    // The second device is not affected.
+    let status = linkkeys_device::enrollment_status(&t, &e2, Some(&keys)).unwrap();
+    assert_eq!(status.state, DeviceEnrollmentState::Enrolled);
+    e2.unlock(None)
+        .unwrap()
+        .create_enrollment_token(&t, None)
+        .expect("the second device still works");
+}
+
+#[test]
+fn a_second_local_enrollment_of_the_same_account_is_ended_again() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let api_key = api_key_for(&env.pool, &user.id);
+    let t = InProcess::new(&env.pool);
+    let keys = home_keys(&env);
+    let dir = TempDir::new("twice");
+    let store = dir.store();
+    let enroll = |token: &str| {
+        linkkeys_device::enroll(
+            &store,
+            &t,
+            EnrollOptions {
+                domain: DOMAIN,
+                token,
+                key_protection: KeyProtection::Unencrypted,
+                label: None,
+                home_domain_keys: Some(&keys),
+            },
+        )
+    };
+    let first = enroll(&account_token(&t, &api_key, "a")).unwrap();
+    let err = enroll(&account_token(&t, &api_key, "b")).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::AlreadyEnrolled {
+                rolled_back: true,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    let rows = env.pool.list_device_enrollments_for_user(&user.id).unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(
+            row.revoked_at.is_none(),
+            row.device_key_id == first.device_key_id(),
+            "only the new enrollment is revoked"
+        );
+    }
+}
+
+#[test]
+fn sign_in_without_an_approval_needs_the_browser() {
+    let env = setup();
+    let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = user_with_email(&env);
+    let api_key = api_key_for(&env.pool, &user.id);
+    let t = InProcess::new(&env.pool);
+    let dir = TempDir::new("browser");
+    let store = dir.store();
+    let e = linkkeys_device::enroll(
+        &store,
+        &t,
+        EnrollOptions {
+            domain: DOMAIN,
+            token: &account_token(&t, &api_key, "x"),
+            key_protection: KeyProtection::Unencrypted,
+            label: None,
+            home_domain_keys: Some(&home_keys(&env)),
+        },
+    )
+    .unwrap();
+    let err = e
+        .unlock(None)
+        .unwrap()
+        .authorize(&t, &signed_request(&env, "device-cli-nonce-2"))
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::BrowserSignInRequired(ref m) if m.contains("in a browser")),
+        "{err}"
+    );
+}
