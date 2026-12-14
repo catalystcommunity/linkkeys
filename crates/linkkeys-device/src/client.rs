@@ -8,7 +8,7 @@ use liblinkkeys::claims::DomainKeySet;
 use liblinkkeys::device as dev;
 use liblinkkeys::generated as codec;
 use liblinkkeys::generated::types::{
-    CreateDeviceEnrollmentTokenResponse, DeviceAuthorizeRequest,
+    CreateDeviceEnrollmentTokenResponse, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest,
     DeviceCreateEnrollmentTokenRequest, DeviceEnrollment, DeviceEnrollmentRequest,
     DeviceEnrollmentState, DeviceKeyProtection, DeviceProof, DeviceUnenrollRequest,
     EnrollDeviceRequest, GetDeviceEnrollmentStatusRequest, KeyAlgorithm, SignedDeviceEnrollment,
@@ -401,9 +401,12 @@ impl UnlockedDevice {
     /// The reply is decoded by its output arm. A `DeviceAuthorizeRefusal`
     /// (the home domain needs a browser sign-in first) is
     /// [`Error::BrowserSignInRequired`] with the code and the message of the
-    /// server. A reply that names no arm or an unknown arm is
-    /// [`Error::UntrustedResponse`]: the operation has two arms, so the
-    /// server must name one.
+    /// server for `consent_required` and `more_factors_required` (sign in to
+    /// the application), and [`Error::HomeSignInRequired`] for
+    /// `sign_in_required` (sign in to the home domain). A refusal code that
+    /// this version does not know is [`Error::Codec`]. A reply that names no
+    /// arm or an unknown arm is [`Error::UntrustedResponse`]: the operation
+    /// has two arms, so the server must name one.
     pub fn authorize<T: Transport>(
         &self,
         transport: &T,
@@ -423,10 +426,21 @@ impl UnlockedDevice {
                 Ok(codec::decode_device_authorize_response(&reply.payload)?.redirect_url)
             }
             Some(VARIANT_AUTHORIZE_REFUSAL) => {
+                // A code that this version does not know does not decode, so
+                // it is an error, never a sign-in.
                 let refusal = codec::decode_device_authorize_refusal(&reply.payload)?;
-                Err(Error::BrowserSignInRequired {
-                    code: refusal.code,
-                    message: refusal.message,
+                Err(match refusal.code {
+                    DeviceAuthorizeRefusalCode::SignInRequired => Error::HomeSignInRequired {
+                        domain: self.enrollment.domain().to_string(),
+                        message: refusal.message,
+                    },
+                    code @ (DeviceAuthorizeRefusalCode::ConsentRequired
+                    | DeviceAuthorizeRefusalCode::MoreFactorsRequired) => {
+                        Error::BrowserSignInRequired {
+                            code,
+                            message: refusal.message,
+                        }
+                    }
                 })
             }
             Some(other) => Err(Error::UntrustedResponse(format!(
@@ -674,6 +688,23 @@ mod tests {
                     match r.signed_request.as_str() {
                         "needs-consent" => refusal(DeviceAuthorizeRefusalCode::ConsentRequired),
                         "needs-factors" => refusal(DeviceAuthorizeRefusalCode::MoreFactorsRequired),
+                        "needs-home-sign-in" => refusal(DeviceAuthorizeRefusalCode::SignInRequired),
+                        // A refusal code from a newer server (9): the
+                        // encoded `code` value is changed in place.
+                        "unknown-code" => {
+                            let mut bytes =
+                                codec::encode_device_authorize_refusal(&DeviceAuthorizeRefusal {
+                                    code: DeviceAuthorizeRefusalCode::ConsentRequired,
+                                    message: "Something new.".to_string(),
+                                })
+                                .unwrap();
+                            let at = bytes
+                                .windows(6)
+                                .position(|w| w == b"\x64code\x01")
+                                .expect("code key in the encoding");
+                            bytes[at + 5] = 9;
+                            Ok(Reply::typed(VARIANT_AUTHORIZE_REFUSAL, bytes))
+                        }
                         "no-arm" => Ok(Reply::untyped(success())),
                         "unknown-arm" => Ok(Reply::typed("SomethingElse", success())),
                         // A text refusal is a transport error, never a
@@ -964,6 +995,18 @@ mod tests {
                 other => panic!("unexpected {other:?}"),
             }
         }
+        // The home domain needs a person sign-in there: a separate error, so
+        // a caller does not send the user to the application.
+        match unlocked.authorize(&home, "needs-home-sign-in").unwrap_err() {
+            Error::HomeSignInRequired { domain, message } => {
+                assert_eq!(domain, DOMAIN);
+                assert_eq!(message, "Approve this application in a browser.");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // A refusal code this version does not know fails closed.
+        let err = unlocked.authorize(&home, "unknown-code").unwrap_err();
+        assert!(matches!(err, Error::Codec(_)), "{err}");
         // The operation has two arms: a reply must name a known one.
         for request in ["no-arm", "unknown-arm"] {
             let err = unlocked.authorize(&home, request).unwrap_err();

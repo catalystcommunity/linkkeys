@@ -101,13 +101,13 @@ async fn verified(
     net: &Net,
     user_id: &str,
     signed_request: &str,
-) -> Result<SigningRequest, ServiceError> {
+) -> Result<(SignedSigningRequest, SigningRequest), ServiceError> {
     if !may_use_issuer(pool, user_id) {
         return Err(error(403, "You are not allowed to issue claims."));
     }
     let (signed, request) = decode(signed_request)?;
     verify(pool, net, &signed, &request).await?;
-    Ok(request)
+    Ok((signed, request))
 }
 
 pub(super) async fn inspect(
@@ -116,7 +116,7 @@ pub(super) async fn inspect(
     user_id: &str,
     req: InspectSigningRequestRequest,
 ) -> Result<InspectSigningRequestResponse, ServiceError> {
-    let request = verified(pool, net, user_id, &req.signed_request).await?;
+    let (_, request) = verified(pool, net, user_id, &req.signed_request).await?;
     let issuable_claim_types = request
         .requested_claim_types
         .iter()
@@ -142,7 +142,7 @@ pub(super) async fn issue(
         return Err(error(400, "claim_types and claim_values differ in length"));
     }
     // Verify again before signing: the request text comes from the client.
-    let request = verified(pool, net, user_id, &req.signed_request).await?;
+    let (signed, request) = verified(pool, net, user_id, &req.signed_request).await?;
     let result = |claim_type: &str, outcome: IssuedClaimOutcome, message: Option<String>| {
         IssuedClaimResult {
             claim_type: claim_type.to_string(),
@@ -194,7 +194,9 @@ pub(super) async fn issue(
                 continue;
             }
         };
-        match super::rp::deposit_claim_to_domain(net, &request.subject_domain, &claim).await {
+        match super::rp::deposit_claim_to_domain(net, &request.subject_domain, &claim, &signed)
+            .await
+        {
             Ok(()) => results.push(result(claim_type, IssuedClaimOutcome::Deposited, None)),
             Err(e) => results.push(IssuedClaimResult {
                 // A claim that cannot be encoded has no hand-off code; the

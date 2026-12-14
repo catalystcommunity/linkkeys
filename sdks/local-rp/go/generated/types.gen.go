@@ -1433,6 +1433,7 @@ type DeviceAuthorizeRefusalCode int64
 const (
 	DeviceAuthorizeRefusalCodeConsentRequired     DeviceAuthorizeRefusalCode = 1
 	DeviceAuthorizeRefusalCodeMoreFactorsRequired DeviceAuthorizeRefusalCode = 2
+	DeviceAuthorizeRefusalCodeSignInRequired      DeviceAuthorizeRefusalCode = 3
 )
 
 func (v DeviceAuthorizeRefusalCode) ToNumber() int64 {
@@ -1442,7 +1443,7 @@ func (v DeviceAuthorizeRefusalCode) ToNumber() int64 {
 func DeviceAuthorizeRefusalCodeFromNumber(number int64) (DeviceAuthorizeRefusalCode, error) {
 	v := DeviceAuthorizeRefusalCode(number)
 	switch v {
-	case DeviceAuthorizeRefusalCodeConsentRequired, DeviceAuthorizeRefusalCodeMoreFactorsRequired:
+	case DeviceAuthorizeRefusalCodeConsentRequired, DeviceAuthorizeRefusalCodeMoreFactorsRequired, DeviceAuthorizeRefusalCodeSignInRequired:
 		return v, nil
 	}
 	return 0, fmt.Errorf("unknown DeviceAuthorizeRefusalCode value %d", number)
@@ -1454,6 +1455,8 @@ func (v DeviceAuthorizeRefusalCode) MarshalText() ([]byte, error) {
 		return []byte("consent_required"), nil
 	case DeviceAuthorizeRefusalCodeMoreFactorsRequired:
 		return []byte("more_factors_required"), nil
+	case DeviceAuthorizeRefusalCodeSignInRequired:
+		return []byte("sign_in_required"), nil
 	}
 	return nil, fmt.Errorf("unknown DeviceAuthorizeRefusalCode value %d", v)
 }
@@ -1464,6 +1467,8 @@ func (v *DeviceAuthorizeRefusalCode) UnmarshalText(text []byte) error {
 		*v = DeviceAuthorizeRefusalCodeConsentRequired
 	case "more_factors_required":
 		*v = DeviceAuthorizeRefusalCodeMoreFactorsRequired
+	case "sign_in_required":
+		*v = DeviceAuthorizeRefusalCodeSignInRequired
 	default:
 		return fmt.Errorf("unknown DeviceAuthorizeRefusalCode label %q", text)
 	}
@@ -1796,7 +1801,8 @@ type SignedSigningRequest struct {
 
 // DepositClaimRequest represents a structured data type
 type DepositClaimRequest struct {
-	Claim Claim `json:"claim" yaml:"claim"`
+	Claim          Claim                `json:"claim" yaml:"claim"`
+	SigningRequest SignedSigningRequest `json:"signing_request" yaml:"signing_request"`
 }
 
 // DepositClaimResponse represents a structured data type
@@ -4296,6 +4302,42 @@ type ListUserDevicesRequest struct {
 type RevokeUserDeviceRequest struct {
 	UserId      string `json:"user_id" yaml:"user_id"`
 	DeviceKeyId string `json:"device_key_id" yaml:"device_key_id"`
+}
+
+// SavedApproval represents a structured data type
+type SavedApproval struct {
+	ApprovalId  string          `json:"approval_id" yaml:"approval_id"`
+	Audience    string          `json:"audience" yaml:"audience"`
+	Application *ApplicationRef `json:"application,omitempty" yaml:"application,omitempty"`
+	ClaimTypes  []string        `json:"claim_types" yaml:"claim_types"`
+	IssuedAt    time.Time       `json:"issued_at" yaml:"issued_at"`
+	ExpiresAt   time.Time       `json:"expires_at" yaml:"expires_at"`
+}
+
+// ListSavedApprovalsResponse represents a structured data type
+type ListSavedApprovalsResponse struct {
+	Approvals []SavedApproval `json:"approvals" yaml:"approvals"`
+}
+
+// RevokeSavedApprovalRequest represents a structured data type
+type RevokeSavedApprovalRequest struct {
+	ApprovalId string `json:"approval_id" yaml:"approval_id"`
+}
+
+// RevokeSavedApprovalResponse represents a structured data type
+type RevokeSavedApprovalResponse struct {
+	RevokedAt time.Time `json:"revoked_at" yaml:"revoked_at"`
+}
+
+// ListUserSavedApprovalsRequest represents a structured data type
+type ListUserSavedApprovalsRequest struct {
+	UserId string `json:"user_id" yaml:"user_id"`
+}
+
+// RevokeUserSavedApprovalRequest represents a structured data type
+type RevokeUserSavedApprovalRequest struct {
+	UserId     string `json:"user_id" yaml:"user_id"`
+	ApprovalId string `json:"approval_id" yaml:"approval_id"`
 }
 
 // PreviewReleasePolicyRequest represents a structured data type

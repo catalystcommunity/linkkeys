@@ -428,6 +428,7 @@ and encode_deposit_claim_request (v : deposit_claim_request) : Cbor.t =
        (fun x -> x)
        [
          Some (Cbor.Text "claim", (encode_claim v.claim));
+         Some (Cbor.Text "signing_request", (encode_signed_signing_request v.signing_request));
        ])
 
 and encode_deposit_claim_response (v : deposit_claim_response) : Cbor.t =
@@ -3769,6 +3770,60 @@ and encode_revoke_user_device_request (v : revoke_user_device_request) : Cbor.t 
          Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
        ])
 
+and encode_saved_approval (v : saved_approval) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "audience", (Cbor.Text v.audience));
+         Some (Cbor.Text "issued_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.issued_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         (match v.application with Some csil_x -> Some (Cbor.Text "application", (encode_application_ref csil_x)) | None -> None);
+         Some (Cbor.Text "approval_id", (Cbor.Text v.approval_id));
+         Some (Cbor.Text "claim_types", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.claim_types)));
+       ])
+
+and encode_list_saved_approvals_response (v : list_saved_approvals_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "approvals", (Cbor.Array (List.map (fun csil_e -> (encode_saved_approval csil_e)) v.approvals)));
+       ])
+
+and encode_revoke_saved_approval_request (v : revoke_saved_approval_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "approval_id", (Cbor.Text v.approval_id));
+       ])
+
+and encode_revoke_saved_approval_response (v : revoke_saved_approval_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.revoked_at))));
+       ])
+
+and encode_list_user_saved_approvals_request (v : list_user_saved_approvals_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
+       ])
+
+and encode_revoke_user_saved_approval_request (v : revoke_user_saved_approval_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
+         Some (Cbor.Text "approval_id", (Cbor.Text v.approval_id));
+       ])
+
 and encode_preview_release_policy_request (v : preview_release_policy_request) : Cbor.t =
   Cbor.Map
     (List.filter_map
@@ -4512,6 +4567,7 @@ and decode_deposit_claim_request (csil_c : Cbor.t) : deposit_claim_request =
       ignore csil_req;
       {
         claim = (decode_claim (csil_req "claim"));
+        signing_request = (decode_signed_signing_request (csil_req "signing_request"));
       }
   | _ -> failwith "csilgen: expected map for deposit_claim_request"
 
@@ -9541,6 +9597,90 @@ and decode_revoke_user_device_request (csil_c : Cbor.t) : revoke_user_device_req
       }
   | _ -> failwith "csilgen: expected map for revoke_user_device_request"
 
+and decode_saved_approval (csil_c : Cbor.t) : saved_approval =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        audience = (Cbor.to_text (csil_req "audience"));
+        issued_at = (match (csil_req "issued_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        application = (match csil_field "application" with Some csil_v -> Some (decode_application_ref csil_v) | None -> None);
+        approval_id = (Cbor.to_text (csil_req "approval_id"));
+        claim_types = (match (csil_req "claim_types") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for saved_approval"
+
+and decode_list_saved_approvals_response (csil_c : Cbor.t) : list_saved_approvals_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        approvals = (match (csil_req "approvals") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_saved_approval csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for list_saved_approvals_response"
+
+and decode_revoke_saved_approval_request (csil_c : Cbor.t) : revoke_saved_approval_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        approval_id = (Cbor.to_text (csil_req "approval_id"));
+      }
+  | _ -> failwith "csilgen: expected map for revoke_saved_approval_request"
+
+and decode_revoke_saved_approval_response (csil_c : Cbor.t) : revoke_saved_approval_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        revoked_at = (match (csil_req "revoked_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for revoke_saved_approval_response"
+
+and decode_list_user_saved_approvals_request (csil_c : Cbor.t) : list_user_saved_approvals_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        user_id = (Cbor.to_text (csil_req "user_id"));
+      }
+  | _ -> failwith "csilgen: expected map for list_user_saved_approvals_request"
+
+and decode_revoke_user_saved_approval_request (csil_c : Cbor.t) : revoke_user_saved_approval_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        user_id = (Cbor.to_text (csil_req "user_id"));
+        approval_id = (Cbor.to_text (csil_req "approval_id"));
+      }
+  | _ -> failwith "csilgen: expected map for revoke_user_saved_approval_request"
+
 and decode_preview_release_policy_request (csil_c : Cbor.t) : preview_release_policy_request =
   match csil_c with
   | Cbor.Map csil_kvs ->
@@ -11351,6 +11491,30 @@ let decode_list_user_devices_request_bytes (b : bytes) : list_user_devices_reque
 let encode_revoke_user_device_request_bytes (v : revoke_user_device_request) : bytes = Cbor.encode (encode_revoke_user_device_request v)
 let decode_revoke_user_device_request_bytes (b : bytes) : revoke_user_device_request =
   match Cbor.decode b with Ok c -> decode_revoke_user_device_request c | Error e -> failwith e
+
+let encode_saved_approval_bytes (v : saved_approval) : bytes = Cbor.encode (encode_saved_approval v)
+let decode_saved_approval_bytes (b : bytes) : saved_approval =
+  match Cbor.decode b with Ok c -> decode_saved_approval c | Error e -> failwith e
+
+let encode_list_saved_approvals_response_bytes (v : list_saved_approvals_response) : bytes = Cbor.encode (encode_list_saved_approvals_response v)
+let decode_list_saved_approvals_response_bytes (b : bytes) : list_saved_approvals_response =
+  match Cbor.decode b with Ok c -> decode_list_saved_approvals_response c | Error e -> failwith e
+
+let encode_revoke_saved_approval_request_bytes (v : revoke_saved_approval_request) : bytes = Cbor.encode (encode_revoke_saved_approval_request v)
+let decode_revoke_saved_approval_request_bytes (b : bytes) : revoke_saved_approval_request =
+  match Cbor.decode b with Ok c -> decode_revoke_saved_approval_request c | Error e -> failwith e
+
+let encode_revoke_saved_approval_response_bytes (v : revoke_saved_approval_response) : bytes = Cbor.encode (encode_revoke_saved_approval_response v)
+let decode_revoke_saved_approval_response_bytes (b : bytes) : revoke_saved_approval_response =
+  match Cbor.decode b with Ok c -> decode_revoke_saved_approval_response c | Error e -> failwith e
+
+let encode_list_user_saved_approvals_request_bytes (v : list_user_saved_approvals_request) : bytes = Cbor.encode (encode_list_user_saved_approvals_request v)
+let decode_list_user_saved_approvals_request_bytes (b : bytes) : list_user_saved_approvals_request =
+  match Cbor.decode b with Ok c -> decode_list_user_saved_approvals_request c | Error e -> failwith e
+
+let encode_revoke_user_saved_approval_request_bytes (v : revoke_user_saved_approval_request) : bytes = Cbor.encode (encode_revoke_user_saved_approval_request v)
+let decode_revoke_user_saved_approval_request_bytes (b : bytes) : revoke_user_saved_approval_request =
+  match Cbor.decode b with Ok c -> decode_revoke_user_saved_approval_request c | Error e -> failwith e
 
 let encode_preview_release_policy_request_bytes (v : preview_release_policy_request) : bytes = Cbor.encode (encode_preview_release_policy_request v)
 let decode_preview_release_policy_request_bytes (b : bytes) : preview_release_policy_request =

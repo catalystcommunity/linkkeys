@@ -13,12 +13,21 @@
 //!   sign-in, where the user says yes. Only that approval plus the release
 //!   policy of the domain can release claims. This path never stores claim
 //!   values and never adds a claim to an approval.
-//! - The saved approval gets a new expiry only when the account did an
-//!   interactive (browser) authentication in the renewal period
-//!   (`DEVICE_APPROVAL_RENEWAL_SECONDS`). A device key alone cannot keep an
-//!   approval alive without end.
+//! - The renewal period rule (`DEVICE_APPROVAL_RENEWAL_SECONDS`,
+//!   [`crate::services::device::device_sign_in_standing`]): when no person
+//!   signed in to the home domain for the account in the period, the device
+//!   sign-in is refused with `sign_in_required`. Inside the period the saved
+//!   approval gets a new expiry. A device key alone cannot keep access
+//!   without end. An application account is exempt.
 //! - A refusal that the user can correct in a browser is a typed
 //!   `DeviceAuthorizeRefusal`, so a client does not read message text.
+//!
+//! Order of checks: device proof (in the dispatcher), signed request, device
+//! and account again, app access policies, factor count
+//! (`more_factors_required`), renewal period (`sign_in_required`), saved
+//! approval (`consent_required`), then finalize. A device that is revoked or
+//! not enrolled stops at the first or third step and never gets a typed
+//! refusal.
 //!
 //! The rest is the same code as the browser path: the signed request check,
 //! the app access policies, and `finalize_login_url` (nonce burn, assertion,
@@ -38,7 +47,7 @@ use crate::net::Net;
 use crate::services::auth::{
     evidence_satisfies, resolve_assurance_requirement, AuthenticationEvidence, METHOD_TYPE_DEVICE,
 };
-use crate::services::device::DeviceAuth;
+use crate::services::device::{sign_in_standing, DeviceAuth, DeviceSignInStanding};
 
 fn error(code: i32, message: impl Into<String>) -> ServiceError {
     ServiceError {
@@ -52,23 +61,6 @@ fn refusal(code: DeviceAuthorizeRefusalCode, message: impl Into<String>) -> Devi
         code,
         message: message.into(),
     }
-}
-
-/// True when a device sign-in at `now` can give the saved approval a new
-/// expiry: the account did an interactive authentication not more than the
-/// renewal period before `now`. A lookup failure answers `false`; the
-/// sign-in still works, and the approval keeps its expiry.
-fn in_renewal_period(pool: &DbPool, user_id: &str, now: time::OffsetDateTime) -> bool {
-    let seconds = crate::services::device::config().approval_renewal_seconds;
-    if seconds <= 0 {
-        return false;
-    }
-    let period = time::Duration::seconds(seconds);
-    pool.find_user_authentication_activity(user_id)
-        .ok()
-        .flatten()
-        .and_then(|activity| activity.last_interactive_authenticated_at)
-        .is_some_and(|last| now - last <= period)
 }
 
 /// Finish a sign-in at the application of `signed_request` for the account of
@@ -118,6 +110,27 @@ pub(crate) async fn authorize(
         )));
     }
 
+    // The renewal period rule. After the device and account checks, so a
+    // revoked or unknown device learns nothing from this code. Before the
+    // saved approval lookup, so a refused device learns nothing about the
+    // approvals of the account.
+    let standing = sign_in_standing(
+        pool,
+        &fresh_user,
+        liblinkkeys::timestamp::now_whole_milliseconds(),
+    )?;
+    if standing == DeviceSignInStanding::SignInRequired {
+        let home = crate::conversions::get_domain_name();
+        return Ok(Err(refusal(
+            DeviceAuthorizeRefusalCode::SignInRequired,
+            format!(
+                "No person signed in to {home} for this account in the renewal period. A \
+                 device alone does not keep access. Sign in to {home} in a browser, then try \
+                 the device again."
+            ),
+        )));
+    }
+
     let policy = domain_policy_for(pool, &request.relying_party)
         .map_err(|_| error(500, "Could not load the release policy"))?;
     let Some(authorized) = silent_authorization(pool, &policy, &fresh_user.id, &request) else {
@@ -132,11 +145,7 @@ pub(crate) async fn authorize(
         .as_ref()
         .map(requested_types)
         .unwrap_or_default();
-    let renew_saved_approval = in_renewal_period(
-        pool,
-        &fresh_user.id,
-        liblinkkeys::timestamp::now_whole_milliseconds(),
-    );
+    let renew_saved_approval = standing == DeviceSignInStanding::Renew;
 
     let redirect_url = finalize_login_url(LoginFinalization {
         pool,
@@ -150,6 +159,7 @@ pub(crate) async fn authorize(
         authorized_claims: authorized,
         requested,
         renew_saved_approval,
+        from_saved_approval: true,
     })
     .await
     .map_err(|e| {

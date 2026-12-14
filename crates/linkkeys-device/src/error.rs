@@ -75,15 +75,23 @@ pub enum Error {
     /// A CBOR payload did not encode or decode.
     Codec(String),
     /// The home domain refused a device sign-in at an application with a
-    /// `DeviceAuthorizeRefusal`. For each code, the user must sign in to that
-    /// application in a browser first: to approve the application
+    /// `DeviceAuthorizeRefusal`, and the user must sign in to that
+    /// APPLICATION in a browser first: to approve the application
     /// (`ConsentRequired`), or because the application needs more sign-in
-    /// factors than a device gives (`MoreFactorsRequired`). `message` is the
-    /// text of the server.
+    /// factors than a device gives (`MoreFactorsRequired`). `code` is never
+    /// `SignInRequired`; that code is [`Error::HomeSignInRequired`].
+    /// `message` is the text of the server.
     BrowserSignInRequired {
         code: liblinkkeys::generated::types::DeviceAuthorizeRefusalCode,
         message: String,
     },
+    /// The home domain refused a device sign-in with the refusal code
+    /// `sign_in_required`: no person signed in to the HOME DOMAIN for this
+    /// account in its renewal period. The user must sign in to `domain` (the
+    /// home domain of the enrollment) in a browser, then try the device
+    /// again. Signing in to the application does not help when the
+    /// application is at another domain. `message` is the text of the server.
+    HomeSignInRequired { domain: String, message: String },
     /// The call to the home domain failed.
     Transport(TransportError),
 }
@@ -158,6 +166,7 @@ impl fmt::Display for Error {
             Error::Device(e) => write!(f, "{e}"),
             Error::Codec(e) => write!(f, "CBOR error: {e}"),
             Error::BrowserSignInRequired { message, .. } => write!(f, "{message}"),
+            Error::HomeSignInRequired { message, .. } => write!(f, "{message}"),
             Error::Transport(e) => write!(f, "{e}"),
         }
     }

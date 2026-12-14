@@ -742,6 +742,18 @@ pub trait Admin {
         ctx: &Self::Context,
         input: RevokeUserDeviceRequest,
     ) -> Result<RevokeDeviceResponse, ServiceError>;
+    /// list-user-saved-approvals (request/response).
+    fn list_user_saved_approvals(
+        &self,
+        ctx: &Self::Context,
+        input: ListUserSavedApprovalsRequest,
+    ) -> Result<ListSavedApprovalsResponse, ServiceError>;
+    /// revoke-user-saved-approval (request/response).
+    fn revoke_user_saved_approval(
+        &self,
+        ctx: &Self::Context,
+        input: RevokeUserSavedApprovalRequest,
+    ) -> Result<RevokeSavedApprovalResponse, ServiceError>;
 }
 
 /// Account service trait
@@ -891,6 +903,18 @@ pub trait Account {
         ctx: &Self::Context,
         input: RevokeDeviceRequest,
     ) -> Result<RevokeDeviceResponse, ServiceError>;
+    /// list-saved-approvals (request/response).
+    fn list_saved_approvals(
+        &self,
+        ctx: &Self::Context,
+        input: EmptyRequest,
+    ) -> Result<ListSavedApprovalsResponse, ServiceError>;
+    /// revoke-saved-approval (request/response).
+    fn revoke_saved_approval(
+        &self,
+        ctx: &Self::Context,
+        input: RevokeSavedApprovalRequest,
+    ) -> Result<RevokeSavedApprovalResponse, ServiceError>;
 }
 
 /// Attestation service trait

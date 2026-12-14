@@ -694,6 +694,7 @@ pub const DeviceEnrollmentState = enum(i64) {
 pub const DeviceAuthorizeRefusalCode = enum(i64) {
     consent_required = 1,
     more_factors_required = 2,
+    sign_in_required = 3,
 
     pub fn to_number(self: DeviceAuthorizeRefusalCode) i64 {
         return @intFromEnum(self);
@@ -707,6 +708,7 @@ pub const DeviceAuthorizeRefusalCode = enum(i64) {
         return switch (self) {
             .consent_required => "consent_required",
             .more_factors_required => "more_factors_required",
+            .sign_in_required => "sign_in_required",
         };
     }
 };
@@ -1038,6 +1040,7 @@ pub const SignedSigningRequest = struct {
 /// DepositClaimRequest is a structured data type.
 pub const DepositClaimRequest = struct {
     claim: Claim,
+    signing_request: SignedSigningRequest,
 };
 
 /// DepositClaimResponse is a structured data type.
@@ -2794,6 +2797,42 @@ pub const ListUserDevicesRequest = struct {
 pub const RevokeUserDeviceRequest = struct {
     user_id: []const u8,
     device_key_id: []const u8,
+};
+
+/// SavedApproval is a structured data type.
+pub const SavedApproval = struct {
+    approval_id: []const u8,
+    audience: []const u8,
+    application: ?ApplicationRef = null,
+    claim_types: [][]const u8,
+    issued_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
+/// ListSavedApprovalsResponse is a structured data type.
+pub const ListSavedApprovalsResponse = struct {
+    approvals: []SavedApproval,
+};
+
+/// RevokeSavedApprovalRequest is a structured data type.
+pub const RevokeSavedApprovalRequest = struct {
+    approval_id: []const u8,
+};
+
+/// RevokeSavedApprovalResponse is a structured data type.
+pub const RevokeSavedApprovalResponse = struct {
+    revoked_at: CsilTimestamp,
+};
+
+/// ListUserSavedApprovalsRequest is a structured data type.
+pub const ListUserSavedApprovalsRequest = struct {
+    user_id: []const u8,
+};
+
+/// RevokeUserSavedApprovalRequest is a structured data type.
+pub const RevokeUserSavedApprovalRequest = struct {
+    user_id: []const u8,
+    approval_id: []const u8,
 };
 
 /// PreviewReleasePolicyRequest is a structured data type.

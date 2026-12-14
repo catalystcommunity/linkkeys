@@ -1347,6 +1347,28 @@ pub const AdminClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_RevokeDeviceResponse(alloc, csil_respb, out);
     }
+
+    /// Invoke Admin/list-user-saved-approvals with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_user_saved_approvals(self: AdminClient, alloc: std.mem.Allocator, req: *const types.ListUserSavedApprovalsRequest, out: *types.ListSavedApprovalsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_ListUserSavedApprovalsRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "list-user-saved-approvals", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListSavedApprovalsResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Admin/revoke-user-saved-approval with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn revoke_user_saved_approval(self: AdminClient, alloc: std.mem.Allocator, req: *const types.RevokeUserSavedApprovalRequest, out: *types.RevokeSavedApprovalResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RevokeUserSavedApprovalRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Admin", "revoke-user-saved-approval", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RevokeSavedApprovalResponse(alloc, csil_respb, out);
+    }
 };
 
 /// AccountClient is a typed client for the Account service over a CsilgenTransport.
@@ -1619,6 +1641,28 @@ pub const AccountClient = struct {
         const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "revoke-device", csil_reqb);
         defer alloc.free(csil_respb);
         try codec.decode_RevokeDeviceResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/list-saved-approvals with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn list_saved_approvals(self: AccountClient, alloc: std.mem.Allocator, req: *const types.EmptyRequest, out: *types.ListSavedApprovalsResponse) anyerror!void {
+        const csil_reqb = try codec.encode_EmptyRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "list-saved-approvals", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ListSavedApprovalsResponse(alloc, csil_respb, out);
+    }
+
+    /// Invoke Account/revoke-saved-approval with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn revoke_saved_approval(self: AccountClient, alloc: std.mem.Allocator, req: *const types.RevokeSavedApprovalRequest, out: *types.RevokeSavedApprovalResponse) anyerror!void {
+        const csil_reqb = try codec.encode_RevokeSavedApprovalRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Account", "revoke-saved-approval", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_RevokeSavedApprovalResponse(alloc, csil_respb, out);
     }
 };
 

@@ -108,4 +108,12 @@ public final class AccountClient {
     public RevokeDeviceResponse revokeDevice(RevokeDeviceRequest req) throws ClientException {
         return CsilCbor.decodeRevokeDeviceResponse(transport.call("Account", "revoke-device", CsilCbor.encodeRevokeDeviceRequest(req)));
     }
+
+    public ListSavedApprovalsResponse listSavedApprovals(EmptyRequest req) throws ClientException {
+        return CsilCbor.decodeListSavedApprovalsResponse(transport.call("Account", "list-saved-approvals", CsilCbor.encodeEmptyRequest(req)));
+    }
+
+    public RevokeSavedApprovalResponse revokeSavedApproval(RevokeSavedApprovalRequest req) throws ClientException {
+        return CsilCbor.decodeRevokeSavedApprovalResponse(transport.call("Account", "revoke-saved-approval", CsilCbor.encodeRevokeSavedApprovalRequest(req)));
+    }
 }

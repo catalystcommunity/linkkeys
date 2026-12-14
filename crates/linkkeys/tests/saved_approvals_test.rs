@@ -1,0 +1,989 @@
+//! Saved approvals (consent grants): list and revoke for the account owner
+//! and for administrators, and the effect of a revoke on the next browser
+//! sign-in and the next device sign-in.
+//!
+//! Each test runs in its own rolled-back transaction (DataUtils pattern).
+
+mod common;
+
+use common::data_factory::{create_auth_credential, create_domain_key, create_user, DataMap};
+use csilgen_transport::rpc::{RpcRequest, RpcResponse};
+use csilgen_transport::Status as RpcStatus;
+use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
+use liblinkkeys::crypto::{self, SigningAlgorithm};
+use liblinkkeys::device as dev;
+use liblinkkeys::generated::codec;
+use liblinkkeys::generated::types::{
+    ApplicationRef, BrowserAuthorizationCompleteRequest, BrowserAuthorizationInspectRequest,
+    CreateDeviceEnrollmentTokenRequest, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest,
+    DeviceEnrollmentRequest, DeviceKeyProtection, DeviceProof, EmptyRequest, EnrollDeviceRequest,
+    KeyAlgorithm, ListSavedApprovalsResponse, ListUserSavedApprovalsRequest,
+    RelyingPartyApplication, RevokeSavedApprovalRequest, RevokeUserSavedApprovalRequest,
+    SavedApproval, SessionPasswordLoginRequest, SignedDeviceEnrollment, SignedDeviceProof,
+};
+use linkkeys::db::models::{DomainKey, User};
+use linkkeys::db::DbPool;
+use linkkeys::services::auth;
+use linkkeys::services::device as device_svc;
+use rocket::http::{ContentType, Header, Status};
+use rocket::local::asynchronous::Client;
+use std::sync::{Mutex, MutexGuard};
+use time::{Duration, OffsetDateTime};
+
+const DOMAIN: &str = "approvals.test";
+const PASSPHRASE: &[u8] = b"test-passphrase";
+const PASSWORD: &str = "correct horse battery staple";
+
+/// The transport status of a refusal (`Forbidden`).
+const FORBIDDEN: i32 = 4;
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+/// The warm domain signer is a process-wide cache, not keyed by pool. Each
+/// test has its own rolled-back transaction with its own domain key, so the
+/// tests run one at a time and drop the cache first.
+static SIGNING: Mutex<()> = Mutex::new(());
+
+struct Env {
+    pool: DbPool,
+    domain_key: DomainKey,
+    _guard: MutexGuard<'static, ()>,
+}
+
+fn setup() -> Env {
+    let guard = SIGNING.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("DOMAIN_NAME", DOMAIN);
+    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    std::env::set_var("ENABLE_PASSWORD_AUTH", "true");
+    std::env::set_var("PUBLIC_READ_BURST", "1000000");
+    std::env::set_var("PUBLIC_READ_RATE_PER_MINUTE", "1000000");
+    linkkeys::services::warm_signer::invalidate();
+    let pool = common::create_test_pool();
+    let domain_key = create_domain_key(&pool);
+    Env {
+        pool,
+        domain_key,
+        _guard: guard,
+    }
+}
+
+fn now() -> OffsetDateTime {
+    liblinkkeys::timestamp::now_whole_seconds()
+}
+
+fn api_key_for(pool: &DbPool, user_id: &str) -> String {
+    let (api_key, hash) = auth::generate_api_key(user_id);
+    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
+    api_key
+}
+
+/// The application of the relying party. This domain is its own relying
+/// party, so its keys are local and the tests need no network.
+fn rp_application() -> RelyingPartyApplication {
+    RelyingPartyApplication {
+        application: ApplicationRef {
+            subject_user_id: "00000000-0000-0000-0000-0000000000ef".to_string(),
+            subject_domain: DOMAIN.to_string(),
+            application_id: "approval-app".to_string(),
+        },
+        display_name: "Approval App".to_string(),
+    }
+}
+
+/// Store a saved approval directly, as a browser sign-in does. Returns its
+/// id.
+fn save_approval(
+    pool: &DbPool,
+    user: &User,
+    audience: &str,
+    application: Option<&ApplicationRef>,
+    claims: &[&str],
+    issued_at: OffsetDateTime,
+    expires_at: OffsetDateTime,
+) -> String {
+    let id = uuid::Uuid::now_v7().to_string();
+    let claims: Vec<String> = claims.iter().map(|c| c.to_string()).collect();
+    pool.upsert_consent_grant(
+        &id,
+        &user.id,
+        DOMAIN,
+        audience,
+        application,
+        &claims,
+        &claims,
+        b"grant",
+        None,
+        issued_at,
+        expires_at,
+    )
+    .unwrap();
+    id
+}
+
+/// A saved approval for the application of [`rp_application`], live for 30
+/// days.
+fn save_app_approval(pool: &DbPool, user: &User) -> String {
+    save_approval(
+        pool,
+        user,
+        DOMAIN,
+        Some(&rp_application().application),
+        &[],
+        now(),
+        now() + Duration::days(30),
+    )
+}
+
+struct Reply {
+    status: i32,
+    variant: Option<String>,
+    payload: Vec<u8>,
+}
+
+fn reply_of(bytes: &[u8]) -> Reply {
+    let response = RpcResponse::decode(bytes).expect("response decodes");
+    let status = response.status.code() as i32;
+    let payload = match response.error {
+        Some(message) if status != 0 => message.into_bytes(),
+        _ => response.payload,
+    };
+    Reply {
+        status,
+        variant: response.variant,
+        payload,
+    }
+}
+
+fn envelope(service: &str, op: &str, payload: Vec<u8>, auth: Option<&str>) -> Vec<u8> {
+    let mut request = RpcRequest::new(service, op, payload);
+    if let Some(auth) = auth {
+        request = request.with_auth(auth);
+    }
+    request.encode().unwrap()
+}
+
+/// Dispatch on the TCP carrier, with an API key.
+fn call(service: &str, op: &str, payload: Vec<u8>, key: &str, pool: &DbPool) -> (i32, Vec<u8>) {
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let reply = reply_of(&linkkeys::tcp::dispatch_envelope(
+        &envelope(service, op, payload, Some(key)),
+        &ready,
+        pool,
+        None,
+    ));
+    (reply.status, reply.payload)
+}
+
+fn error_text(body: &[u8]) -> String {
+    String::from_utf8_lossy(body).to_string()
+}
+
+fn list_own(pool: &DbPool, key: &str) -> Vec<SavedApproval> {
+    let (status, body) = call(
+        "Account",
+        "list-saved-approvals",
+        codec::encode_empty_request(&EmptyRequest {}).unwrap(),
+        key,
+        pool,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    codec::decode_list_saved_approvals_response(&body)
+        .unwrap()
+        .approvals
+}
+
+fn revoke_own(pool: &DbPool, key: &str, approval_id: &str) -> (i32, Vec<u8>) {
+    call(
+        "Account",
+        "revoke-saved-approval",
+        codec::encode_revoke_saved_approval_request(&RevokeSavedApprovalRequest {
+            approval_id: approval_id.to_string(),
+        })
+        .unwrap(),
+        key,
+        pool,
+    )
+}
+
+fn revoked_at(body: &[u8]) -> OffsetDateTime {
+    codec::decode_revoke_saved_approval_response(body)
+        .unwrap()
+        .revoked_at
+}
+
+fn ids(approvals: &[SavedApproval]) -> Vec<String> {
+    let mut ids: Vec<String> = approvals.iter().map(|a| a.approval_id.clone()).collect();
+    ids.sort();
+    ids
+}
+
+// ---------------------------------------------------------------------------
+// Account owner
+// ---------------------------------------------------------------------------
+
+#[test]
+fn owner_lists_only_current_approvals_of_the_own_account() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let bob = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let at = now();
+
+    let app = save_approval(
+        &env.pool,
+        &alice,
+        DOMAIN,
+        Some(&rp_application().application),
+        &["email", "display_name"],
+        at,
+        at + Duration::days(30),
+    );
+    let plain = save_approval(
+        &env.pool,
+        &alice,
+        "other.example",
+        None,
+        &[],
+        at - Duration::seconds(5),
+        at + Duration::days(30),
+    );
+    let expired = save_approval(
+        &env.pool,
+        &alice,
+        "expired.example",
+        None,
+        &[],
+        at - Duration::days(40),
+        at - Duration::days(10),
+    );
+    let revoked = save_approval(
+        &env.pool,
+        &alice,
+        "revoked.example",
+        None,
+        &[],
+        at,
+        at + Duration::days(30),
+    );
+    env.pool
+        .revoke_consent_grant_for_user(&alice.id, &revoked, at)
+        .unwrap()
+        .expect("revoked");
+    save_approval(
+        &env.pool,
+        &bob,
+        DOMAIN,
+        None,
+        &[],
+        at,
+        at + Duration::days(30),
+    );
+
+    let approvals = list_own(&env.pool, &alice_key);
+    let mut expected = vec![app.clone(), plain.clone()];
+    expected.sort();
+    assert_eq!(
+        ids(&approvals),
+        expected,
+        "not revoked, not expired, own account only"
+    );
+    assert!(!ids(&approvals).contains(&expired));
+    // Newest first.
+    assert_eq!(approvals[0].approval_id, app);
+    let first = &approvals[0];
+    assert_eq!(first.audience, DOMAIN);
+    assert_eq!(first.application, Some(rp_application().application));
+    assert_eq!(
+        first.claim_types,
+        vec!["email".to_string(), "display_name".to_string()]
+    );
+    assert_eq!(first.issued_at, at);
+    assert_eq!(first.expires_at, at + Duration::days(30));
+    let second = &approvals[1];
+    assert_eq!(second.audience, "other.example");
+    assert_eq!(second.application, None);
+    assert!(second.claim_types.is_empty());
+}
+
+#[test]
+fn owner_revokes_only_own_approvals_and_revoke_is_idempotent() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let bob = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let alice_approval = save_app_approval(&env.pool, &alice);
+    let bob_approval = save_app_approval(&env.pool, &bob);
+
+    // Bob's approval is not Alice's to revoke. The answer is the same as for
+    // an id that does not exist, and for an id that is not a UUID.
+    let foreign = revoke_own(&env.pool, &alice_key, &bob_approval);
+    assert_ne!(foreign.0, 0);
+    let unknown = revoke_own(&env.pool, &alice_key, &uuid::Uuid::now_v7().to_string());
+    let garbage = revoke_own(&env.pool, &alice_key, "not-a-uuid");
+    assert_eq!(
+        (foreign.0, error_text(&foreign.1)),
+        (unknown.0, error_text(&unknown.1))
+    );
+    assert_eq!(
+        (foreign.0, error_text(&foreign.1)),
+        (garbage.0, error_text(&garbage.1))
+    );
+    assert!(env
+        .pool
+        .find_active_consent_grant(&bob.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .is_some());
+
+    // An empty id is a bad request.
+    let (status, _) = revoke_own(&env.pool, &alice_key, "");
+    assert_ne!(status, 0);
+
+    let (status, body) = revoke_own(&env.pool, &alice_key, &alice_approval);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let first = revoked_at(&body);
+    assert!(list_own(&env.pool, &alice_key).is_empty());
+    assert!(env
+        .pool
+        .find_active_consent_grant(&alice.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .is_none());
+    assert!(!env
+        .pool
+        .has_active_consent_grant_for_audience(&alice.id, DOMAIN)
+        .unwrap());
+
+    // A second revoke returns the first revocation time.
+    let (status, body) = revoke_own(&env.pool, &alice_key, &alice_approval);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert_eq!(revoked_at(&body), first);
+}
+
+#[test]
+fn an_expired_approval_can_be_revoked() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let expired = save_approval(
+        &env.pool,
+        &alice,
+        DOMAIN,
+        None,
+        &[],
+        now() - Duration::days(40),
+        now() - Duration::days(10),
+    );
+    let (status, body) = revoke_own(&env.pool, &alice_key, &expired);
+    assert_eq!(status, 0, "{}", error_text(&body));
+}
+
+#[test]
+fn a_new_consent_after_a_revoke_is_a_new_approval() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let old = save_app_approval(&env.pool, &alice);
+    let (status, body) = revoke_own(&env.pool, &alice_key, &old);
+    assert_eq!(status, 0, "{}", error_text(&body));
+
+    let new = save_app_approval(&env.pool, &alice);
+    assert_ne!(new, old);
+    let approvals = list_own(&env.pool, &alice_key);
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0].approval_id, new);
+    // The new consent replaced the revoked row, so the old id is gone.
+    let (status, _) = revoke_own(&env.pool, &alice_key, &old);
+    assert_ne!(status, 0);
+}
+
+/// A sign-in that uses the saved approval renews it with
+/// `renew_consent_grant`. A revocation made while that sign-in runs must
+/// stay: the renewal must not write a new approval over it.
+#[test]
+fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let alice_key = api_key_for(&env.pool, &alice.id);
+    let application = rp_application().application;
+    let renew = |pool: &DbPool| {
+        pool.renew_consent_grant(
+            &uuid::Uuid::now_v7().to_string(),
+            &alice.id,
+            DOMAIN,
+            DOMAIN,
+            Some(&application),
+            &[],
+            &[],
+            b"grant",
+            None,
+            now(),
+            now() + Duration::days(30),
+        )
+        .unwrap()
+    };
+
+    // No approval: nothing to renew, and no approval appears.
+    assert!(!renew(&env.pool));
+    assert!(list_own(&env.pool, &alice_key).is_empty());
+
+    // A valid approval is renewed, with a new id.
+    let first = save_app_approval(&env.pool, &alice);
+    assert!(renew(&env.pool));
+    let approvals = list_own(&env.pool, &alice_key);
+    assert_eq!(approvals.len(), 1);
+    assert_ne!(approvals[0].approval_id, first);
+
+    // Revoked: the renewal changes nothing and the revocation stays.
+    let current = approvals[0].approval_id.clone();
+    let (status, body) = revoke_own(&env.pool, &alice_key, &current);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert!(!renew(&env.pool));
+    assert!(list_own(&env.pool, &alice_key).is_empty());
+    assert!(env
+        .pool
+        .find_active_consent_grant(&alice.id, DOMAIN, Some(&application))
+        .unwrap()
+        .is_none());
+    // The revoked row is still there: a second revoke gives the same time.
+    let (status, _) = revoke_own(&env.pool, &alice_key, &current);
+    assert_eq!(status, 0);
+
+    // Expired: the renewal does not bring it back.
+    let bob = create_user(&env.pool, &DataMap::new());
+    save_approval(
+        &env.pool,
+        &bob,
+        DOMAIN,
+        Some(&application),
+        &[],
+        now() - Duration::days(40),
+        now() - Duration::days(1),
+    );
+    let renewed = env
+        .pool
+        .renew_consent_grant(
+            &uuid::Uuid::now_v7().to_string(),
+            &bob.id,
+            DOMAIN,
+            DOMAIN,
+            Some(&application),
+            &[],
+            &[],
+            b"grant",
+            None,
+            now(),
+            now() + Duration::days(30),
+        )
+        .unwrap();
+    assert!(!renewed);
+}
+
+#[test]
+fn a_purge_deletes_every_approval_of_the_account() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let other = create_user(&env.pool, &DataMap::new());
+    save_app_approval(&env.pool, &user);
+    let revoked = save_approval(
+        &env.pool,
+        &user,
+        "revoked.example",
+        None,
+        &[],
+        now(),
+        now() + Duration::days(30),
+    );
+    env.pool
+        .revoke_consent_grant_for_user(&user.id, &revoked, now())
+        .unwrap();
+    save_app_approval(&env.pool, &other);
+
+    let summary = env
+        .pool
+        .purge_user_tombstone(&user.id, Some("test"))
+        .unwrap();
+    assert_eq!(summary.consent_grants_deleted, 2, "revoked rows too");
+    assert!(env
+        .pool
+        .list_active_consent_grants_for_user(&user.id, now())
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        env.pool
+            .list_active_consent_grants_for_user(&other.id, now())
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Administrator
+// ---------------------------------------------------------------------------
+
+#[test]
+fn administrator_lists_and_revokes_approvals_of_a_user() {
+    let env = setup();
+    let admin = env
+        .pool
+        .create_admin_account("approval-admin", "Admin", "fakehash")
+        .unwrap();
+    let admin_key = api_key_for(&env.pool, &admin.id);
+    let plain = create_user(&env.pool, &DataMap::new());
+    let plain_key = api_key_for(&env.pool, &plain.id);
+    let user = create_user(&env.pool, &DataMap::new());
+    let other = create_user(&env.pool, &DataMap::new());
+    let approval = save_app_approval(&env.pool, &user);
+    let other_approval = save_app_approval(&env.pool, &other);
+
+    let list = |key: &str, user_id: &str| {
+        call(
+            "Admin",
+            "list-user-saved-approvals",
+            codec::encode_list_user_saved_approvals_request(&ListUserSavedApprovalsRequest {
+                user_id: user_id.to_string(),
+            })
+            .unwrap(),
+            key,
+            &env.pool,
+        )
+    };
+    let revoke = |key: &str, user_id: &str, approval_id: &str| {
+        call(
+            "Admin",
+            "revoke-user-saved-approval",
+            codec::encode_revoke_user_saved_approval_request(&RevokeUserSavedApprovalRequest {
+                user_id: user_id.to_string(),
+                approval_id: approval_id.to_string(),
+            })
+            .unwrap(),
+            key,
+            &env.pool,
+        )
+    };
+
+    // A caller without the relation is refused for both operations.
+    let (status, _) = list(&plain_key, &user.id);
+    assert_eq!(status, FORBIDDEN, "list needs manage_users");
+    let (status, _) = revoke(&plain_key, &user.id, &approval);
+    assert_eq!(status, FORBIDDEN, "revoke needs admin");
+    assert!(env
+        .pool
+        .find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .is_some());
+
+    let (status, body) = list(&admin_key, &user.id);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let ListSavedApprovalsResponse { approvals } =
+        codec::decode_list_saved_approvals_response(&body).unwrap();
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0].approval_id, approval);
+
+    // An unknown user is refused.
+    let (status, _) = list(&admin_key, &uuid::Uuid::now_v7().to_string());
+    assert_ne!(status, 0);
+
+    // The approval of another user is not found under this user.
+    let (status, _) = revoke(&admin_key, &user.id, &other_approval);
+    assert_ne!(status, 0);
+    assert!(env
+        .pool
+        .find_active_consent_grant(&other.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+        .is_some());
+
+    let (status, body) = revoke(&admin_key, &user.id, &approval);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let first = revoked_at(&body);
+    let (status, body) = revoke(&admin_key, &user.id, &approval);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert_eq!(revoked_at(&body), first);
+
+    let (status, body) = list(&admin_key, &user.id);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert!(codec::decode_list_saved_approvals_response(&body)
+        .unwrap()
+        .approvals
+        .is_empty());
+}
+
+#[test]
+fn the_service_functions_match_the_dispatch() {
+    use linkkeys::services::saved_approvals as svc;
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let approval = save_app_approval(&env.pool, &user);
+    let at = liblinkkeys::timestamp::now_whole_milliseconds();
+
+    let listed = svc::admin_list_user_saved_approvals(
+        &env.pool,
+        ListUserSavedApprovalsRequest {
+            user_id: user.id.clone(),
+        },
+        at,
+    )
+    .unwrap();
+    assert_eq!(
+        listed,
+        svc::list_saved_approvals(&env.pool, &user, at).unwrap()
+    );
+    assert_eq!(listed.approvals[0].approval_id, approval);
+
+    let err = svc::revoke_saved_approval(&env.pool, &user, "", at).unwrap_err();
+    assert_eq!(err.code, 400);
+    let err = svc::revoke_saved_approval(&env.pool, &user, "nope", at).unwrap_err();
+    assert_eq!(err.code, 404);
+
+    let revoked = svc::admin_revoke_user_saved_approval(
+        &env.pool,
+        RevokeUserSavedApprovalRequest {
+            user_id: user.id.clone(),
+            approval_id: approval.clone(),
+        },
+        at,
+    )
+    .unwrap();
+    assert_eq!(revoked.revoked_at, at);
+}
+
+// ---------------------------------------------------------------------------
+// Device sign-in after a revoke
+// ---------------------------------------------------------------------------
+
+struct Device {
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
+}
+
+impl Device {
+    fn new() -> Self {
+        let (vk, sk) = crypto::generate_ed25519_keypair();
+        Self {
+            public_key: vk.as_bytes().to_vec(),
+            private_key: sk.to_bytes().to_vec(),
+        }
+    }
+
+    fn key_id(&self) -> String {
+        dev::device_key_id(KeyAlgorithm::Ed25519, &self.public_key)
+    }
+
+    fn enroll_request(&self, token: &str, at: OffsetDateTime) -> EnrollDeviceRequest {
+        let request = DeviceEnrollmentRequest {
+            subject_domain: DOMAIN.to_string(),
+            algorithm: KeyAlgorithm::Ed25519,
+            public_key: self.public_key.clone(),
+            protection: DeviceKeyProtection::Software,
+            token_digest: dev::token_digest(token).to_vec(),
+            requested_at: at,
+        };
+        EnrollDeviceRequest {
+            signed_request: dev::sign_enrollment_request(&request, &self.private_key).unwrap(),
+            token: token.to_string(),
+        }
+    }
+
+    fn proof(&self, enrollment: &SignedDeviceEnrollment, body: &[u8]) -> SignedDeviceProof {
+        let record = codec::decode_device_enrollment(&enrollment.enrollment).unwrap();
+        let at = now();
+        let proof = DeviceProof {
+            subject_user_id: record.subject_user_id,
+            subject_domain: record.subject_domain,
+            device_key_id: record.device_key_id,
+            audience: DOMAIN.to_string(),
+            challenge: dev::device_operation_challenge(device_svc::OP_AUTHORIZE, body).to_vec(),
+            issued_at: at,
+            expires_at: at + Duration::seconds(60),
+        };
+        dev::sign_device_proof(&proof, enrollment.clone(), &self.private_key).unwrap()
+    }
+}
+
+fn enrolled(pool: &DbPool, user: &User) -> (Device, SignedDeviceEnrollment) {
+    let at = now();
+    let device = Device::new();
+    let token = device_svc::create_enrollment_token(
+        pool,
+        user,
+        CreateDeviceEnrollmentTokenRequest { label: None },
+        at,
+    )
+    .expect("token issued")
+    .token;
+    let response =
+        device_svc::enroll(pool, device.enroll_request(&token, at), at).expect("enrolled");
+    (device, response.enrollment)
+}
+
+/// A login request of [`rp_application`] that asks for no claims.
+fn signed_request(env: &Env, nonce: &str) -> String {
+    let sk =
+        crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
+    let mut request = build_auth_request(
+        DOMAIN,
+        &format!("https://{DOMAIN}/cb"),
+        nonce,
+        &env.domain_key.id,
+        None,
+        None,
+        rp_application(),
+    );
+    request.relying_party_claims = None;
+    let signed =
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+    liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
+}
+
+fn device_authorize(
+    env: &Env,
+    device: &Device,
+    enrollment: &SignedDeviceEnrollment,
+    nonce: &str,
+) -> Reply {
+    let signed_request = signed_request(env, nonce);
+    let request = DeviceAuthorizeRequest {
+        proof: device.proof(enrollment, signed_request.as_bytes()),
+        signed_request,
+    };
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let net = common::net::offline_net();
+    let outbound = linkkeys::tcp::OutboundCtx {
+        net: &net,
+        rt: runtime.handle(),
+    };
+    reply_of(&linkkeys::tcp::dispatch_web_envelope(
+        &envelope(
+            "Device",
+            "authorize",
+            codec::encode_device_authorize_request(&request).unwrap(),
+            None,
+        ),
+        &ready,
+        &env.pool,
+        None,
+        "test-peer",
+        &outbound,
+    ))
+}
+
+fn assert_device_signed_in(reply: &Reply) {
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+    assert_eq!(
+        reply.variant.as_deref(),
+        Some("DeviceAuthorizeResponse"),
+        "the device sign-in is refused: {:?}",
+        codec::decode_device_authorize_refusal(&reply.payload).map(|r| (r.code, r.message))
+    );
+}
+
+fn device_refusal_code(reply: &Reply) -> DeviceAuthorizeRefusalCode {
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+    assert_eq!(reply.variant.as_deref(), Some("DeviceAuthorizeRefusal"));
+    codec::decode_device_authorize_refusal(&reply.payload)
+        .unwrap()
+        .code
+}
+
+#[test]
+fn a_revoked_approval_makes_device_authorize_ask_for_consent() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = api_key_for(&env.pool, &user.id);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    // A recent browser sign-in, so the device is in its renewal period.
+    env.pool
+        .record_user_authentication(&user.id, now() - Duration::hours(1), &["password"])
+        .unwrap();
+    let approval = save_app_approval(&env.pool, &user);
+
+    assert_device_signed_in(&device_authorize(&env, &device, &enrollment, "dev-1"));
+
+    // A sign-in that renews the approval stores it again with a new id, so
+    // the old id is not found now. Read the current id from the list.
+    let (status, _) = revoke_own(&env.pool, &key, &approval);
+    assert_ne!(status, 0, "the renewal replaced the approval");
+    let current = list_own(&env.pool, &key);
+    assert_eq!(current.len(), 1);
+    let (status, body) = revoke_own(&env.pool, &key, &current[0].approval_id);
+    assert_eq!(status, 0, "{}", error_text(&body));
+
+    assert_eq!(
+        device_refusal_code(&device_authorize(&env, &device, &enrollment, "dev-2")),
+        DeviceAuthorizeRefusalCode::ConsentRequired
+    );
+    // The refusal does not make an approval, and the device stays enrolled.
+    assert!(list_own(&env.pool, &key).is_empty());
+    assert_eq!(
+        env.pool
+            .find_device_enrollment(&device.key_id())
+            .unwrap()
+            .expect("enrollment row")
+            .revoked_at,
+        None
+    );
+
+    // A new consent (a browser sign-in) makes the device work again.
+    save_app_approval(&env.pool, &user);
+    assert_device_signed_in(&device_authorize(&env, &device, &enrollment, "dev-3"));
+}
+
+// ---------------------------------------------------------------------------
+// Browser sign-in after a revoke (same-origin `/csil/v1/rpc`)
+// ---------------------------------------------------------------------------
+
+async fn rpc(client: &Client, service: &str, op: &str, payload: Vec<u8>) -> RpcResponse {
+    let response = client
+        .post("/csil/v1/rpc")
+        .header(ContentType::new("application", "cbor"))
+        .header(Header::new("Host", DOMAIN))
+        .header(Header::new("Origin", format!("https://{DOMAIN}")))
+        .body(envelope(service, op, payload, None))
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::Ok);
+    RpcResponse::decode(&response.into_bytes().await.expect("RPC response body"))
+        .expect("decode RPC response")
+}
+
+async fn inspect_already_consented(client: &Client, signed_request: &str) -> Option<bool> {
+    let response = rpc(
+        client,
+        "BrowserAuthorization",
+        "inspect",
+        liblinkkeys::generated::encode_browser_authorization_inspect_request(
+            &BrowserAuthorizationInspectRequest {
+                signed_request: signed_request.to_string(),
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status, RpcStatus::Ok, "{:?}", response.error);
+    liblinkkeys::generated::decode_browser_authorization_inspect_response(&response.payload)
+        .unwrap()
+        .already_consented
+}
+
+async fn complete(client: &Client, signed_request: &str, use_standing_grant: bool) -> RpcStatus {
+    rpc(
+        client,
+        "BrowserAuthorization",
+        "complete",
+        liblinkkeys::generated::encode_browser_authorization_complete_request(
+            &BrowserAuthorizationCompleteRequest {
+                signed_request: signed_request.to_string(),
+                authorized_claims: Vec::new(),
+                claim_types_to_set: Vec::new(),
+                claim_values_to_set: Vec::new(),
+                use_standing_grant: use_standing_grant.then_some(true),
+            },
+        )
+        .unwrap(),
+    )
+    .await
+    .status
+}
+
+async fn browser_list(client: &Client) -> Vec<SavedApproval> {
+    let response = rpc(
+        client,
+        "Account",
+        "list-saved-approvals",
+        codec::encode_empty_request(&EmptyRequest {}).unwrap(),
+    )
+    .await;
+    assert_eq!(response.status, RpcStatus::Ok, "{:?}", response.error);
+    codec::decode_list_saved_approvals_response(&response.payload)
+        .unwrap()
+        .approvals
+}
+
+#[rocket::async_test]
+async fn a_revoked_approval_makes_the_browser_show_consent_again() {
+    let env = setup();
+    env.pool.seed_default_policies().expect("seed policies");
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let mut overrides = DataMap::new();
+    overrides.insert("username".to_string(), serde_json::json!("approver"));
+    let user = create_user(&env.pool, &overrides);
+    let hash = linkkeys::services::password::hash_for_storage(PASSWORD).unwrap();
+    create_auth_credential(&env.pool, &user.id, "password", &hash);
+
+    let config = rocket::Config {
+        secret_key: rocket::config::SecretKey::derive_from(&[9u8; 64]),
+        ..rocket::Config::debug_default()
+    };
+    let rocket = linkkeys::web::build_rocket(
+        env.pool.clone(),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        common::net::offline_net(),
+        config,
+    );
+    let client = Client::tracked(rocket).await.expect("rocket client");
+
+    let login = rpc(
+        &client,
+        "Session",
+        "login-password",
+        liblinkkeys::generated::encode_session_password_login_request(
+            &SessionPasswordLoginRequest {
+                username: format!("approver@{DOMAIN}"),
+                password: PASSWORD.to_string(),
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(login.status, RpcStatus::Ok, "{:?}", login.error);
+
+    // First sign-in: the consent page shows. The answer is saved.
+    let first = signed_request(&env, "browser-1");
+    assert_eq!(inspect_already_consented(&client, &first).await, None);
+    assert_eq!(complete(&client, &first, false).await, RpcStatus::Ok);
+    let approvals = browser_list(&client).await;
+    assert_eq!(approvals.len(), 1);
+    let old_id = approvals[0].approval_id.clone();
+    assert_eq!(approvals[0].application, Some(rp_application().application));
+
+    // Next sign-in is silent.
+    let second = signed_request(&env, "browser-2");
+    assert_eq!(
+        inspect_already_consented(&client, &second).await,
+        Some(true)
+    );
+
+    // Revoke through the browser carrier.
+    let response = rpc(
+        &client,
+        "Account",
+        "revoke-saved-approval",
+        codec::encode_revoke_saved_approval_request(&RevokeSavedApprovalRequest {
+            approval_id: old_id.clone(),
+        })
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status, RpcStatus::Ok, "{:?}", response.error);
+    assert!(browser_list(&client).await.is_empty());
+
+    // The consent page shows again, and the saved approval cannot be used.
+    assert_eq!(inspect_already_consented(&client, &second).await, None);
+    assert_ne!(complete(&client, &second, true).await, RpcStatus::Ok);
+
+    // The browser session still works (a revoke does not end sessions), and
+    // a new consent saves a new approval.
+    let third = signed_request(&env, "browser-3");
+    assert_eq!(complete(&client, &third, false).await, RpcStatus::Ok);
+    let approvals = browser_list(&client).await;
+    assert_eq!(approvals.len(), 1);
+    assert_ne!(approvals[0].approval_id, old_id);
+    let fourth = signed_request(&env, "browser-4");
+    assert_eq!(
+        inspect_already_consented(&client, &fourth).await,
+        Some(true)
+    );
+}

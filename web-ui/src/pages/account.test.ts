@@ -30,6 +30,8 @@ const account = vi.hoisted(() => ({
   listMyApplicationClaims: vi.fn(),
   setMyApplicationClaim: vi.fn(),
   removeMyApplicationClaim: vi.fn(),
+  listSavedApprovals: vi.fn(),
+  revokeSavedApproval: vi.fn(),
 }));
 
 vi.mock("../transport", async (original) => ({ ...(await original<typeof import("../transport")>()), api: { account } }));
@@ -53,6 +55,9 @@ const appTypes = [
 ];
 const laptop = { deviceKeyId: "0123456789abcdef0123456789abcdef", label: "Laptop", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.HARDWARE, evidenceVerified: false, enrolledAt: new Date("2026-11-01T00:00:00Z") };
 const oldPhone = { deviceKeyId: "fedcba9876543210fedcba9876543210", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.SOFTWARE, evidenceVerified: false, enrolledAt: new Date("2026-10-01T00:00:00Z"), revokedAt: new Date("2026-10-15T00:00:00Z") };
+
+const notesApproval = { approvalId: "g1", audience: "drive.example", application: { subjectUserId: "u7", subjectDomain: "drive.example", applicationId: "notes" }, claimTypes: ["email", "favorite_color"], issuedAt: new Date("2026-11-20T10:00:00Z"), expiresAt: new Date("2027-11-20T10:00:00Z") };
+const shopApproval = { approvalId: "g2", audience: "shop.example", claimTypes: [], issuedAt: new Date("2026-12-01T10:00:00Z"), expiresAt: new Date("2027-06-01T10:00:00Z") };
 
 function appClaim(applicationId: string, claimType: string, value: string) {
   return { claimId: `${applicationId}-${claimType}`, application: { subjectUserId: "u1", subjectDomain: "example.test", applicationId }, claimType, claimValue: new TextEncoder().encode(value), signatures: [], attestedAt: new Date(), expiresAt: new Date() };
@@ -113,6 +118,7 @@ beforeEach(() => {
   account.listDevices.mockResolvedValue({ devices: [] });
   account.listApplicationClaimTypes.mockResolvedValue({ claimTypes: appTypes });
   account.listMyApplicationClaims.mockResolvedValue({ claims: [] });
+  account.listSavedApprovals.mockResolvedValue({ approvals: [] });
 });
 
 afterEach(() => {
@@ -369,6 +375,82 @@ describe("devices", () => {
     expect(page.querySelectorAll("[data-device-token]")).toHaveLength(1);
     expect(page.innerHTML).not.toContain("first-token");
     expect(page.querySelector<ZestTextArea>("[data-device-token] text-area")!.value).toBe("second-token");
+  });
+});
+
+describe("saved approvals", () => {
+  it("shows the section for every kind of account, with an empty state", async () => {
+    for (const overrides of [{}, { isAdminAccount: true }, { kind: AccountKind.APPLICATION, applicationId: "app" }]) {
+      asPerson(overrides);
+      const page = await mount();
+      const section = page.querySelector("#saved-approvals")!;
+      expect(section.querySelector("h2")?.textContent).toBe(t("app.saved_approvals.title"));
+      expect(section.textContent).toContain(t("app.saved_approvals.empty"));
+      expect(section.querySelector("table")).toBeNull();
+      page.remove();
+    }
+    expect(account.listSavedApprovals).toHaveBeenCalledTimes(3);
+  });
+
+  it("lists each approval: site first, the application, the details, and the dates", async () => {
+    account.listSavedApprovals.mockResolvedValue({ approvals: [shopApproval, notesApproval] });
+    const page = await mount();
+    const rows = page.querySelectorAll("#saved-approvals tbody tr");
+    expect(rows).toHaveLength(2);
+    const cells = (row: Element) => [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+    expect(cells(rows[0]).slice(0, 5)).toEqual(["drive.example", "notes (drive.example)", "Email address, Favorite Color", notesApproval.issuedAt.toLocaleString(), notesApproval.expiresAt.toLocaleString()]);
+    expect(cells(rows[1]).slice(0, 3)).toEqual(["shop.example", t("app.saved_approvals.site_only"), t("app.saved_approvals.no_details")]);
+    expect(rows[0].querySelector("push-button")?.getAttribute("aria-label")).toBe(t("app.saved_approvals.revoke_label", { name: "notes at drive.example" }));
+    expect(rows[1].querySelector("push-button")?.getAttribute("aria-label")).toBe(t("app.saved_approvals.revoke_label", { name: "shop.example" }));
+  });
+
+  it("asks before it revokes, says what a revoke does, and removes the row", async () => {
+    account.listSavedApprovals.mockResolvedValueOnce({ approvals: [notesApproval, shopApproval] }).mockResolvedValue({ approvals: [shopApproval] });
+    account.revokeSavedApproval.mockResolvedValue({ revokedAt: new Date() });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#saved-approvals")!;
+    const revoke = section.querySelector<ZestPushButton>('tr[data-approval="g1"] push-button')!;
+    revoke.click();
+    await settle();
+    const question = t("app.saved_approvals.revoke_confirm", { name: "notes at drive.example" });
+    expect(confirm).toHaveBeenCalledWith(question);
+    expect(question).toContain("asks you again");
+    expect(question).toContain("does not end a session");
+    expect(account.revokeSavedApproval).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    revoke.click();
+    await settle();
+    expect(account.revokeSavedApproval).toHaveBeenCalledWith({ approvalId: "g1" });
+    expect(section.querySelector('tr[data-approval="g1"]')).toBeNull();
+    expect(section.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.saved_approvals.revoked", { name: "notes at drive.example" }));
+    expect(document.activeElement).toBe(section.querySelector("h2"));
+    expect(section.querySelector<ZestPushButton>("tbody push-button")!.disabled).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the row and tells the person when a revoke fails", async () => {
+    account.listSavedApprovals.mockResolvedValue({ approvals: [notesApproval] });
+    account.revokeSavedApproval.mockRejectedValue(new CsilTransportError(2, "boom"));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const page = await mount();
+    const section = page.querySelector("#saved-approvals")!;
+    section.querySelector<ZestPushButton>("tbody push-button")!.click();
+    await settle();
+    expect(section.querySelector('[role="alert"]')?.textContent).toBe(t("app.saved_approvals.revoke_failed"));
+    expect(section.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(section.querySelector<ZestPushButton>("tbody push-button")!.disabled).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a problem in the section when the list does not load, and keeps the rest of the page", async () => {
+    account.listSavedApprovals.mockRejectedValue(new CsilTransportError(2, "Unknown operation"));
+    const page = await mount();
+    expect(page.querySelector('#saved-approvals [role="alert"]')?.textContent).toBe(t("app.saved_approvals.load_failed"));
+    expect(page.querySelector("h1")?.textContent).toBe("Alice");
   });
 });
 

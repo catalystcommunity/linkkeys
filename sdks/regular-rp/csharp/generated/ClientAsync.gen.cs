@@ -329,6 +329,10 @@ public sealed class AdminAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<ListDevicesResponse>(await transport.Call("Admin", "list-user-devices", Codec.Encode(listUserDevicesRequest)));
     public async System.Threading.Tasks.Task<RevokeDeviceResponse> RevokeUserDeviceAsync(RevokeUserDeviceRequest revokeUserDeviceRequest) =>
         Codec.Decode<RevokeDeviceResponse>(await transport.Call("Admin", "revoke-user-device", Codec.Encode(revokeUserDeviceRequest)));
+    public async System.Threading.Tasks.Task<ListSavedApprovalsResponse> ListUserSavedApprovalsAsync(ListUserSavedApprovalsRequest listUserSavedApprovalsRequest) =>
+        Codec.Decode<ListSavedApprovalsResponse>(await transport.Call("Admin", "list-user-saved-approvals", Codec.Encode(listUserSavedApprovalsRequest)));
+    public async System.Threading.Tasks.Task<RevokeSavedApprovalResponse> RevokeUserSavedApprovalAsync(RevokeUserSavedApprovalRequest revokeUserSavedApprovalRequest) =>
+        Codec.Decode<RevokeSavedApprovalResponse>(await transport.Call("Admin", "revoke-user-saved-approval", Codec.Encode(revokeUserSavedApprovalRequest)));
 }
 
 /// <summary>Typed RPC client for the Account service. The client owns
@@ -383,6 +387,10 @@ public sealed class AccountAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<ListDevicesResponse>(await transport.Call("Account", "list-devices", Codec.Encode(emptyRequest)));
     public async System.Threading.Tasks.Task<RevokeDeviceResponse> RevokeDeviceAsync(RevokeDeviceRequest revokeDeviceRequest) =>
         Codec.Decode<RevokeDeviceResponse>(await transport.Call("Account", "revoke-device", Codec.Encode(revokeDeviceRequest)));
+    public async System.Threading.Tasks.Task<ListSavedApprovalsResponse> ListSavedApprovalsAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListSavedApprovalsResponse>(await transport.Call("Account", "list-saved-approvals", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<RevokeSavedApprovalResponse> RevokeSavedApprovalAsync(RevokeSavedApprovalRequest revokeSavedApprovalRequest) =>
+        Codec.Decode<RevokeSavedApprovalResponse>(await transport.Call("Account", "revoke-saved-approval", Codec.Encode(revokeSavedApprovalRequest)));
 }
 
 /// <summary>Typed RPC client for the Attestation service. The client owns

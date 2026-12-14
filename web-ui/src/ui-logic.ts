@@ -1,6 +1,6 @@
 import { AccountKind, ApplicationClaimSetter, ClaimValueType, ConsentRowPolicy, type BrowserAuthorizationInspectResponse, type BrowserConsentClaim } from "./generated/types.gen";
 import { CsilStatus, CsilTransportError } from "./transport";
-import { has, plural, t } from "./i18n";
+import { claimTypeLabel, has, plural, t } from "./i18n";
 
 export function authenticationFailed(error: unknown): boolean {
   return error instanceof CsilTransportError
@@ -338,4 +338,41 @@ export function ownerSettableTypes<T extends { setBy: ApplicationClaimSetter }>(
 export function applicationClaimFailure(error: unknown, fallback: string): string {
   if (error instanceof CsilTransportError && error.message.toLowerCase().includes("no such application")) return t("app.app_claims.not_enrolled");
   return serviceMessage(error, fallback);
+}
+
+// ---------------------------------------------------------------------------
+// Saved approvals
+// ---------------------------------------------------------------------------
+
+type SavedApprovalShape = { audience: string; application?: { applicationId: string }; issuedAt: Date };
+
+/** Saved approvals in the order a person looks for them: by site, the
+ * approval for the whole site before the approvals for its applications,
+ * then by application id, then the newest first. */
+export function sortSavedApprovals<T extends SavedApprovalShape>(approvals: T[]): T[] {
+  return approvals.slice().sort((a, b) =>
+    a.audience.localeCompare(b.audience)
+    || (a.application?.applicationId ?? "").localeCompare(b.application?.applicationId ?? "")
+    || b.issuedAt.getTime() - a.issuedAt.getTime());
+}
+
+/** True when the audience of a saved approval is a local application: an
+ * application on a computer of the user, which has a key fingerprint (64 hex
+ * characters) and no domain. */
+export function isLocalApplicationAudience(audience: string): boolean {
+  return /^[0-9a-f]{64}$/.test(audience);
+}
+
+/** The name of what a saved approval is for: the application at the site, or
+ * the site when the approval has no application. Uses the same words as the
+ * consent screen. */
+export function savedApprovalName(approval: { audience: string; application?: { applicationId: string } }): string {
+  if (isLocalApplicationAudience(approval.audience)) return t("app.saved_approvals.local_app", { fingerprint: approval.audience.slice(0, 16) });
+  return partyHeadline({ domain: approval.audience, applicationId: approval.application?.applicationId });
+}
+
+/** The details that a saved approval sends, as their labels. An approval
+ * with no claim types is for sign-in only. */
+export function savedApprovalDetails(claimTypes: string[]): string {
+  return claimTypes.length ? claimTypes.map(claimTypeLabel).join(", ") : t("app.saved_approvals.no_details");
 }

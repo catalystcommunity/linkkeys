@@ -1413,6 +1413,7 @@ class DepositClaimRequest
   def csil_to_tree
     csil_map = {}
     csil_map["claim"] = (claim).csil_to_tree
+    csil_map["signing_request"] = (signing_request).csil_to_tree
     csil_map
   end
 
@@ -1423,7 +1424,8 @@ class DepositClaimRequest
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "DepositClaimRequest")
     new(
-      claim: Claim.csil_from_tree(CsilCbor.required(node, "claim"))
+      claim: Claim.csil_from_tree(CsilCbor.required(node, "claim")),
+      signing_request: SignedSigningRequest.csil_from_tree(CsilCbor.required(node, "signing_request"))
     )
   end
 end
@@ -11208,6 +11210,168 @@ class RevokeUserDeviceRequest
     new(
       user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id")),
       device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+    )
+  end
+end
+
+# CBOR codec for SavedApproval: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SavedApproval
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["audience"] = audience
+    csil_map["issued_at"] = CsilCbor.enc_timestamp(issued_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["application"] = (application).csil_to_tree unless application.nil?
+    csil_map["approval_id"] = approval_id
+    csil_map["claim_types"] = (claim_types).map { |csil_e| csil_e }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SavedApproval")
+    new(
+      approval_id: CsilCbor.dec_text(CsilCbor.required(node, "approval_id")),
+      audience: CsilCbor.dec_text(CsilCbor.required(node, "audience")),
+      application: (node.key?("application") ? ApplicationRef.csil_from_tree(node["application"]) : nil),
+      claim_types: (CsilCbor.required(node, "claim_types")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      issued_at: CsilCbor.as_timestamp(CsilCbor.required(node, "issued_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for ListSavedApprovalsResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListSavedApprovalsResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["approvals"] = (approvals).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListSavedApprovalsResponse")
+    new(
+      approvals: (CsilCbor.required(node, "approvals")).map { |csil_e| SavedApproval.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for RevokeSavedApprovalRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeSavedApprovalRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["approval_id"] = approval_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeSavedApprovalRequest")
+    new(
+      approval_id: CsilCbor.dec_text(CsilCbor.required(node, "approval_id"))
+    )
+  end
+end
+
+# CBOR codec for RevokeSavedApprovalResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeSavedApprovalResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeSavedApprovalResponse")
+    new(
+      revoked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "revoked_at"))
+    )
+  end
+end
+
+# CBOR codec for ListUserSavedApprovalsRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ListUserSavedApprovalsRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["user_id"] = user_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ListUserSavedApprovalsRequest")
+    new(
+      user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id"))
+    )
+  end
+end
+
+# CBOR codec for RevokeUserSavedApprovalRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class RevokeUserSavedApprovalRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["user_id"] = user_id
+    csil_map["approval_id"] = approval_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "RevokeUserSavedApprovalRequest")
+    new(
+      user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id")),
+      approval_id: CsilCbor.dec_text(CsilCbor.required(node, "approval_id"))
     )
   end
 end

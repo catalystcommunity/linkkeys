@@ -283,6 +283,10 @@ DeviceEnrollmentState = &(
 )
 
 ;; Why `Device/authorize` refused a sign-in that the user can make possible.
+;; - sign_in_required: no person signed in to the home domain for this account
+;;   in the renewal period. A device key alone does not keep access. The user
+;;   must sign in to the home domain in a browser. Not used for a service or
+;;   application account.
 ;; - consent_required: the account has no saved approval for the application,
 ;;   or the saved approval does not cover the request. The user must sign in
 ;;   to the application one time in a browser.
@@ -291,7 +295,8 @@ DeviceEnrollmentState = &(
 ;;   application in a browser.
 DeviceAuthorizeRefusalCode = &(
     consent_required: 1,
-    more_factors_required: 2
+    more_factors_required: 2,
+    sign_in_required: 3
 )
 
 ;; How an account proved who it is in one authentication.
@@ -680,8 +685,18 @@ SignedSigningRequest = {
 ;; claim carries the issuer's signature(s); the receiving domain verifies them
 ;; against the issuer's (cached) keys, gates on its trusted-issuer policy, and
 ;; stores the claim verbatim. Server-to-server (issuer -> subject's domain).
+;;
+;; A deposit must answer a request of the subject. `signing_request` is the
+;; signed request that the subject's home domain made and the user gave to the
+;; issuer. The home domain checks its own signature on it, its expiry, that
+;; its `issuer_domain` signed the claim, that it asked for the claim type, and
+;; that its subject is the subject of the claim. One request gives at most
+;; one stored claim of each claim type. A deposit that fails one of these
+;; checks gets the same refusal for an account that exists and an account that
+;; does not exist.
 DepositClaimRequest = {
-    claim: Claim
+    claim: Claim,
+    signing_request: SignedSigningRequest
 }
 
 DepositClaimResponse = {
@@ -3615,6 +3630,51 @@ RevokeUserDeviceRequest = {
 }
 
 ;; ============================================================
+;; Saved approvals
+;; ============================================================
+;;
+;; A saved approval is the standing consent of an account for one relying
+;; party, and one application of it when `application` is present (see
+;; `ConsentGrant`). A browser sign-in with a saved approval shows no consent
+;; screen. A device sign-in needs one. The account, or an admin, can revoke a
+;; saved approval. The next sign-in then asks the user again. A revocation
+;; does not end a session that the application already has.
+
+SavedApproval = {
+    ;; The id of the consent grant.
+    approval_id: text,
+    audience: text,
+    ? application: ApplicationRef,
+    ;; The claim types the approval releases. Can be empty: an approval to
+    ;; sign in with no claims.
+    claim_types: [* text],
+    issued_at: timestamp,
+    expires_at: timestamp
+}
+
+;; Only approvals that are not revoked and not expired.
+ListSavedApprovalsResponse = {
+    approvals: [* SavedApproval]
+}
+
+RevokeSavedApprovalRequest = {
+    approval_id: text
+}
+
+RevokeSavedApprovalResponse = {
+    revoked_at: timestamp
+}
+
+ListUserSavedApprovalsRequest = {
+    user_id: text
+}
+
+RevokeUserSavedApprovalRequest = {
+    user_id: text,
+    approval_id: text
+}
+
+;; ============================================================
 ;; Services
 ;; ============================================================
 
@@ -3899,7 +3959,9 @@ service Admin {
     set-application-claim: SetApplicationClaimRequest -> SetApplicationClaimResponse,
     remove-application-claim: RemoveApplicationClaimRequest -> RemoveApplicationClaimResponse,
     list-user-devices: ListUserDevicesRequest -> ListDevicesResponse,
-    revoke-user-device: RevokeUserDeviceRequest -> RevokeDeviceResponse
+    revoke-user-device: RevokeUserDeviceRequest -> RevokeDeviceResponse,
+    list-user-saved-approvals: ListUserSavedApprovalsRequest -> ListSavedApprovalsResponse,
+    revoke-user-saved-approval: RevokeUserSavedApprovalRequest -> RevokeSavedApprovalResponse
 }
 
 service Account {
@@ -3926,7 +3988,9 @@ service Account {
     remove-my-application-claim: RemoveMyApplicationClaimRequest -> RemoveApplicationClaimResponse,
     create-device-enrollment-token: CreateDeviceEnrollmentTokenRequest -> CreateDeviceEnrollmentTokenResponse,
     list-devices: EmptyRequest -> ListDevicesResponse,
-    revoke-device: RevokeDeviceRequest -> RevokeDeviceResponse
+    revoke-device: RevokeDeviceRequest -> RevokeDeviceResponse,
+    list-saved-approvals: EmptyRequest -> ListSavedApprovalsResponse,
+    revoke-saved-approval: RevokeSavedApprovalRequest -> RevokeSavedApprovalResponse
 }
 
 ;; Attested claims (server-to-server). An issuer deposits a claim it signed about

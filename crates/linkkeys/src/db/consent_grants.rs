@@ -8,8 +8,76 @@
 //! matches only rows whose application columns are NULL: a no-application
 //! grant never stands in for an application, and the reverse.
 
+use super::{DbPool, QueryResult};
+
 /// The application key of a grant: `(subject_user_id, application_id)`.
 pub type GrantApp<'a> = Option<(&'a str, &'a str)>;
+
+/// List and revoke for one account ("saved approvals",
+/// `services::saved_approvals`).
+impl DbPool {
+    /// The current consent grants of `user_id` (not revoked, not expired),
+    /// newest first. An id that is not a UUID has no grants.
+    pub fn list_active_consent_grants_for_user(
+        &self,
+        user_id: &str,
+        now: time::OffsetDateTime,
+    ) -> QueryResult<Vec<super::models::ConsentGrantRow>> {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let Ok(uid) = user_id.parse::<uuid::Uuid>() else {
+                    return Ok(Vec::new());
+                };
+                pg::list_active_for_user(&mut *super::pg_conn(p)?, uid, now)
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => {
+                use super::db_time::DbText as _;
+                sqlite::list_active_for_user(
+                    &mut *super::sqlite_conn(p)?,
+                    user_id,
+                    &now.to_db_text(),
+                )
+            }
+        }
+    }
+
+    /// Revoke grant `grant_id` of `user_id`. A grant that has a revocation
+    /// time keeps it. Returns the stored revocation time, or `None` when
+    /// `user_id` has no grant with that id (also for an id that is not a
+    /// UUID). The row stays until the next consent for the same audience and
+    /// application replaces it.
+    pub fn revoke_consent_grant_for_user(
+        &self,
+        user_id: &str,
+        grant_id: &str,
+        now: time::OffsetDateTime,
+    ) -> QueryResult<Option<time::OffsetDateTime>> {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let (Ok(uid), Ok(id)) = (
+                    user_id.parse::<uuid::Uuid>(),
+                    grant_id.parse::<uuid::Uuid>(),
+                ) else {
+                    return Ok(None);
+                };
+                pg::revoke_for_user(&mut *super::pg_conn(p)?, uid, id, now)
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => {
+                use super::db_time::DbText as _;
+                sqlite::revoke_for_user(
+                    &mut *super::sqlite_conn(p)?,
+                    user_id,
+                    grant_id,
+                    &now.to_db_text(),
+                )
+            }
+        }
+    }
+}
 
 #[cfg(feature = "postgres")]
 pub mod pg {
@@ -41,6 +109,13 @@ pub mod pg {
     }
 
     /// Replace any existing grant for (user_id, audience, app) with this one.
+    ///
+    /// With `only_if_active` (the time now), the replace happens only when a
+    /// grant that is not revoked and not expired is there; otherwise nothing
+    /// changes and the answer is `false`. A sign-in that uses the saved
+    /// approval renews it this way, so a revocation that came after the
+    /// sign-in read the approval is not lost. The `DELETE ... RETURNING`
+    /// reads the committed row, so the check and the replace are one step.
     #[allow(clippy::too_many_arguments)]
     pub fn upsert(
         conn: &mut diesel::PgConnection,
@@ -55,13 +130,25 @@ pub mod pg {
         offered_claims: Option<&[u8]>,
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
-    ) -> QueryResult<()> {
-        conn.transaction(|conn| {
+        only_if_active: Option<time::OffsetDateTime>,
+    ) -> QueryResult<bool> {
+        let replaced = conn.transaction(|conn| {
             let existing: Vec<uuid::Uuid> = for_key(user_id, audience, app)
                 .select(consent_grants::id)
                 .load(conn)?;
-            diesel::delete(consent_grants::table.filter(consent_grants::id.eq_any(existing)))
-                .execute(conn)?;
+            let removed: Vec<(Option<time::OffsetDateTime>, time::OffsetDateTime)> =
+                diesel::delete(consent_grants::table.filter(consent_grants::id.eq_any(existing)))
+                    .returning((consent_grants::revoked_at, consent_grants::expires_at))
+                    .get_results(conn)?;
+            if let Some(now) = only_if_active {
+                let had_active = removed
+                    .iter()
+                    .any(|(revoked_at, expires_at)| revoked_at.is_none() && *expires_at > now);
+                if !had_active {
+                    // Put the removed rows back.
+                    return Err(diesel::result::Error::RollbackTransaction);
+                }
+            }
             let new_row = NewConsentGrantDbRow {
                 id,
                 user_id,
@@ -80,7 +167,14 @@ pub mod pg {
                 .values(&new_row)
                 .execute(conn)?;
             Ok(())
-        })
+        });
+        match replaced {
+            Ok(()) => Ok(true),
+            Err(diesel::result::Error::RollbackTransaction) if only_if_active.is_some() => {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The current valid grant for (user_id, audience, app): not revoked, not
@@ -131,6 +225,50 @@ pub mod pg {
             .select(ConsentGrantDbRow::as_select())
             .load::<ConsentGrantDbRow>(conn)
             .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
+    /// The current grants of one user (not revoked, not expired), newest
+    /// first.
+    pub fn list_active_for_user(
+        conn: &mut diesel::PgConnection,
+        user_id: uuid::Uuid,
+        now: time::OffsetDateTime,
+    ) -> QueryResult<Vec<ConsentGrantRow>> {
+        consent_grants::table
+            .filter(consent_grants::user_id.eq(user_id))
+            .filter(consent_grants::revoked_at.is_null())
+            .filter(consent_grants::expires_at.gt(now))
+            .order((consent_grants::issued_at.desc(), consent_grants::id.desc()))
+            .select(ConsentGrantDbRow::as_select())
+            .load::<ConsentGrantDbRow>(conn)
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Set `revoked_at` of grant `id` of `user_id` when it is not set, then
+    /// return the stored `revoked_at`. `None`: no such grant for this user.
+    pub fn revoke_for_user(
+        conn: &mut diesel::PgConnection,
+        user_id: uuid::Uuid,
+        id: uuid::Uuid,
+        now: time::OffsetDateTime,
+    ) -> QueryResult<Option<time::OffsetDateTime>> {
+        conn.transaction(|conn| {
+            diesel::update(
+                consent_grants::table
+                    .filter(consent_grants::id.eq(id))
+                    .filter(consent_grants::user_id.eq(user_id))
+                    .filter(consent_grants::revoked_at.is_null()),
+            )
+            .set(consent_grants::revoked_at.eq(Some(now)))
+            .execute(conn)?;
+            consent_grants::table
+                .filter(consent_grants::id.eq(id))
+                .filter(consent_grants::user_id.eq(user_id))
+                .select(consent_grants::revoked_at)
+                .first::<Option<time::OffsetDateTime>>(conn)
+                .optional()
+                .map(Option::flatten)
+        })
     }
 
     /// Replace the stored `CBOR(SignedConsentGrant)` of one grant.
@@ -188,8 +326,23 @@ pub mod sqlite {
         offered_claims: Option<&[u8]>,
         issued_at: &str,
         expires_at: &str,
-    ) -> QueryResult<()> {
+        only_if_active: Option<&str>,
+    ) -> QueryResult<bool> {
+        // One transaction for the check and the replace. If a revocation is
+        // committed between the two, SQLite refuses the write of this
+        // transaction (its read is then out of date), so the revocation is
+        // never written over: the sign-in fails and can be tried again.
         conn.transaction(|conn| {
+            if let Some(now) = only_if_active {
+                let active: i64 = for_key(user_id, audience, app)
+                    .filter(consent_grants::revoked_at.is_null())
+                    .filter(consent_grants::expires_at.gt(now))
+                    .count()
+                    .get_result(conn)?;
+                if active == 0 {
+                    return Ok(false);
+                }
+            }
             let existing: Vec<String> = for_key(user_id, audience, app)
                 .select(consent_grants::id)
                 .load(conn)?;
@@ -212,7 +365,7 @@ pub mod sqlite {
             diesel::insert_into(consent_grants::table)
                 .values(&new_row)
                 .execute(conn)?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -261,6 +414,46 @@ pub mod sqlite {
             .select(ConsentGrantDbRow::as_select())
             .load::<ConsentGrantDbRow>(conn)
             .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
+    pub fn list_active_for_user(
+        conn: &mut diesel::SqliteConnection,
+        user_id: &str,
+        now: &str,
+    ) -> QueryResult<Vec<ConsentGrantRow>> {
+        consent_grants::table
+            .filter(consent_grants::user_id.eq(user_id))
+            .filter(consent_grants::revoked_at.is_null())
+            .filter(consent_grants::expires_at.gt(now))
+            .order((consent_grants::issued_at.desc(), consent_grants::id.desc()))
+            .select(ConsentGrantDbRow::as_select())
+            .load::<ConsentGrantDbRow>(conn)
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
+    pub fn revoke_for_user(
+        conn: &mut diesel::SqliteConnection,
+        user_id: &str,
+        id: &str,
+        now: &str,
+    ) -> QueryResult<Option<time::OffsetDateTime>> {
+        conn.transaction(|conn| {
+            diesel::update(
+                consent_grants::table
+                    .filter(consent_grants::id.eq(id))
+                    .filter(consent_grants::user_id.eq(user_id))
+                    .filter(consent_grants::revoked_at.is_null()),
+            )
+            .set(consent_grants::revoked_at.eq(Some(now)))
+            .execute(conn)?;
+            consent_grants::table
+                .filter(consent_grants::id.eq(id))
+                .filter(consent_grants::user_id.eq(user_id))
+                .select(consent_grants::revoked_at)
+                .first::<Option<String>>(conn)
+                .optional()
+                .map(|r| crate::db::db_time::load_opt(r.flatten().as_deref()))
+        })
     }
 
     pub fn update_signed_grant(

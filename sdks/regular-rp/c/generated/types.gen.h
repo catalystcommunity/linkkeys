@@ -1039,12 +1039,14 @@ static inline bool csil_DeviceEnrollmentState_from_number(int64_t number, Device
 typedef enum DeviceAuthorizeRefusalCode {
     DEVICE_AUTHORIZE_REFUSAL_CODE_CONSENT_REQUIRED,
     DEVICE_AUTHORIZE_REFUSAL_CODE_MORE_FACTORS_REQUIRED,
+    DEVICE_AUTHORIZE_REFUSAL_CODE_SIGN_IN_REQUIRED,
 } DeviceAuthorizeRefusalCode;
 
 static inline const char *csil_DeviceAuthorizeRefusalCode_label(DeviceAuthorizeRefusalCode value) {
     switch (value) {
     case DEVICE_AUTHORIZE_REFUSAL_CODE_CONSENT_REQUIRED: return "consent_required";
     case DEVICE_AUTHORIZE_REFUSAL_CODE_MORE_FACTORS_REQUIRED: return "more_factors_required";
+    case DEVICE_AUTHORIZE_REFUSAL_CODE_SIGN_IN_REQUIRED: return "sign_in_required";
     default: return (const char *)0;
     }
 }
@@ -1053,6 +1055,7 @@ static inline bool csil_DeviceAuthorizeRefusalCode_to_number(DeviceAuthorizeRefu
     switch (value) {
     case DEVICE_AUTHORIZE_REFUSAL_CODE_CONSENT_REQUIRED: *out = 1; return true;
     case DEVICE_AUTHORIZE_REFUSAL_CODE_MORE_FACTORS_REQUIRED: *out = 2; return true;
+    case DEVICE_AUTHORIZE_REFUSAL_CODE_SIGN_IN_REQUIRED: *out = 3; return true;
     default: return false;
     }
 }
@@ -1061,6 +1064,7 @@ static inline bool csil_DeviceAuthorizeRefusalCode_from_number(int64_t number, D
     switch (number) {
     case 1: *out = DEVICE_AUTHORIZE_REFUSAL_CODE_CONSENT_REQUIRED; return true;
     case 2: *out = DEVICE_AUTHORIZE_REFUSAL_CODE_MORE_FACTORS_REQUIRED; return true;
+    case 3: *out = DEVICE_AUTHORIZE_REFUSAL_CODE_SIGN_IN_REQUIRED; return true;
     default: return false;
     }
 }
@@ -1622,6 +1626,12 @@ typedef struct RevokeDeviceRequest RevokeDeviceRequest;
 typedef struct RevokeDeviceResponse RevokeDeviceResponse;
 typedef struct ListUserDevicesRequest ListUserDevicesRequest;
 typedef struct RevokeUserDeviceRequest RevokeUserDeviceRequest;
+typedef struct SavedApproval SavedApproval;
+typedef struct ListSavedApprovalsResponse ListSavedApprovalsResponse;
+typedef struct RevokeSavedApprovalRequest RevokeSavedApprovalRequest;
+typedef struct RevokeSavedApprovalResponse RevokeSavedApprovalResponse;
+typedef struct ListUserSavedApprovalsRequest ListUserSavedApprovalsRequest;
+typedef struct RevokeUserSavedApprovalRequest RevokeUserSavedApprovalRequest;
 typedef struct PreviewReleasePolicyRequest PreviewReleasePolicyRequest;
 typedef struct PreviewReleaseRow PreviewReleaseRow;
 typedef struct PreviewReleasePolicyResponse PreviewReleasePolicyResponse;
@@ -1922,6 +1932,7 @@ typedef struct SignedSigningRequest {
 /* DepositClaimRequest is a structured data type. */
 typedef struct DepositClaimRequest {
     Claim claim;
+    SignedSigningRequest signing_request;
 } DepositClaimRequest;
 
 /* DepositClaimResponse is a structured data type. */
@@ -4330,6 +4341,44 @@ typedef struct RevokeUserDeviceRequest {
     char *user_id;
     char *device_key_id;
 } RevokeUserDeviceRequest;
+
+/* SavedApproval is a structured data type. */
+typedef struct SavedApproval {
+    char *approval_id;
+    char *audience;
+    ApplicationRef *application;
+    char **claim_types;
+    size_t claim_types_count;
+    CsilTimestamp issued_at;
+    CsilTimestamp expires_at;
+} SavedApproval;
+
+/* ListSavedApprovalsResponse is a structured data type. */
+typedef struct ListSavedApprovalsResponse {
+    SavedApproval *approvals;
+    size_t approvals_count;
+} ListSavedApprovalsResponse;
+
+/* RevokeSavedApprovalRequest is a structured data type. */
+typedef struct RevokeSavedApprovalRequest {
+    char *approval_id;
+} RevokeSavedApprovalRequest;
+
+/* RevokeSavedApprovalResponse is a structured data type. */
+typedef struct RevokeSavedApprovalResponse {
+    CsilTimestamp revoked_at;
+} RevokeSavedApprovalResponse;
+
+/* ListUserSavedApprovalsRequest is a structured data type. */
+typedef struct ListUserSavedApprovalsRequest {
+    char *user_id;
+} ListUserSavedApprovalsRequest;
+
+/* RevokeUserSavedApprovalRequest is a structured data type. */
+typedef struct RevokeUserSavedApprovalRequest {
+    char *user_id;
+    char *approval_id;
+} RevokeUserSavedApprovalRequest;
 
 /* PreviewReleasePolicyRequest is a structured data type. */
 typedef struct PreviewReleasePolicyRequest {

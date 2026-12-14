@@ -409,6 +409,15 @@ pub async fn handle(cmd: DeviceCommands) {
                     );
                     std::process::exit(EXIT_BROWSER_SIGN_IN_REQUIRED);
                 }
+                Err(Error::HomeSignInRequired { domain, message }) => {
+                    eprintln!("{message}");
+                    eprintln!(
+                        "Sign in to your home domain {domain} in a browser, then try again \
+                         (reason: {}).",
+                        linkkeys_device::DeviceAuthorizeRefusalCode::SignInRequired.as_str()
+                    );
+                    std::process::exit(EXIT_BROWSER_SIGN_IN_REQUIRED);
+                }
                 Err(err) => fail(err),
             }
         }

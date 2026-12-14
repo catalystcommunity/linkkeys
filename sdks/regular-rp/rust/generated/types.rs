@@ -1364,6 +1364,7 @@ impl DeviceEnrollmentState {
 pub enum DeviceAuthorizeRefusalCode {
     ConsentRequired,
     MoreFactorsRequired,
+    SignInRequired,
 }
 
 impl DeviceAuthorizeRefusalCode {
@@ -1371,6 +1372,7 @@ impl DeviceAuthorizeRefusalCode {
         match self {
             Self::ConsentRequired => "consent_required",
             Self::MoreFactorsRequired => "more_factors_required",
+            Self::SignInRequired => "sign_in_required",
         }
     }
 
@@ -1378,6 +1380,7 @@ impl DeviceAuthorizeRefusalCode {
         match label {
             "consent_required" => Some(Self::ConsentRequired),
             "more_factors_required" => Some(Self::MoreFactorsRequired),
+            "sign_in_required" => Some(Self::SignInRequired),
             _ => None,
         }
     }
@@ -1386,6 +1389,7 @@ impl DeviceAuthorizeRefusalCode {
         match self {
             Self::ConsentRequired => 1,
             Self::MoreFactorsRequired => 2,
+            Self::SignInRequired => 3,
         }
     }
 
@@ -1393,6 +1397,7 @@ impl DeviceAuthorizeRefusalCode {
         match number {
             1 => Some(Self::ConsentRequired),
             2 => Some(Self::MoreFactorsRequired),
+            3 => Some(Self::SignInRequired),
             _ => None,
         }
     }
@@ -1715,6 +1720,7 @@ pub struct SignedSigningRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DepositClaimRequest {
     pub claim: Claim,
+    pub signing_request: SignedSigningRequest,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4283,6 +4289,42 @@ pub struct ListUserDevicesRequest {
 pub struct RevokeUserDeviceRequest {
     pub user_id: String,
     pub device_key_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedApproval {
+    pub approval_id: String,
+    pub audience: String,
+    pub application: Option<ApplicationRef>,
+    pub claim_types: Vec<String>,
+    pub issued_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListSavedApprovalsResponse {
+    pub approvals: Vec<SavedApproval>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeSavedApprovalRequest {
+    pub approval_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeSavedApprovalResponse {
+    pub revoked_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListUserSavedApprovalsRequest {
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeUserSavedApprovalRequest {
+    pub user_id: String,
+    pub approval_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]

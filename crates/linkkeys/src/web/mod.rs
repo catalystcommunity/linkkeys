@@ -202,6 +202,9 @@ pub enum FinalizeError {
     Storage(String),
     /// An app access policy blocks this account from the relying party.
     AppAccessDenied(liblinkkeys::generated::types::AppAccessDenial),
+    /// The sign-in used the saved approval, and the approval was revoked or
+    /// expired before the sign-in ended.
+    SavedApprovalLost,
 }
 
 impl FinalizeError {
@@ -216,6 +219,7 @@ impl FinalizeError {
             FinalizeError::Signing(_) => ApiErrorCode::SigningFailed,
             FinalizeError::Storage(_) => ApiErrorCode::StorageFailed,
             FinalizeError::AppAccessDenied(_) => ApiErrorCode::Forbidden,
+            FinalizeError::SavedApprovalLost => ApiErrorCode::Forbidden,
         }
     }
 
@@ -225,6 +229,7 @@ impl FinalizeError {
             FinalizeError::AuthenticationLost => Status::Forbidden,
             FinalizeError::ApiAuthorizationLost => Status::Forbidden,
             FinalizeError::AppAccessDenied(_) => Status::Forbidden,
+            FinalizeError::SavedApprovalLost => Status::Forbidden,
             // The RP side is unreachable/untrustworthy, not this server.
             FinalizeError::RpKeyFetch(_) | FinalizeError::RpEncryptKeyUntrusted => {
                 Status::BadGateway
@@ -264,6 +269,11 @@ impl FinalizeError {
             FinalizeError::AppAccessDenied(denial) => {
                 crate::services::app_access::denial_error(denial).message
             }
+            FinalizeError::SavedApprovalLost => {
+                "The saved approval for this application is no longer valid. Sign in to this \
+                 application in a browser and approve it again."
+                    .to_string()
+            }
         }
     }
 
@@ -296,6 +306,10 @@ impl FinalizeError {
             FinalizeError::AppAccessDenied(_) => {
                 log::warn!("finalize for {relying_party}: blocked by an app access policy")
             }
+            FinalizeError::SavedApprovalLost => log::warn!(
+                "finalize for {relying_party}: the saved approval was revoked or expired \
+                 during the sign-in"
+            ),
         }
     }
 }
@@ -1266,6 +1280,7 @@ async fn complete_browser_authorization(
         authorized_claims: authorized,
         requested,
         renew_saved_approval: true,
+        from_saved_approval: request_value.use_standing_grant == Some(true),
     })
     .await
     .map_err(|error| ServiceError {
@@ -1296,6 +1311,11 @@ struct LoginFinalization<'a> {
     /// sign-in outside the renewal period: it uses the saved approval and
     /// leaves the expiry as it is.
     renew_saved_approval: bool,
+    /// The sign-in uses the saved approval and no new decision of the user:
+    /// a device sign-in, or a browser sign-in with `use_standing_grant`. The
+    /// approval must still be valid when the sign-in ends, so a revocation
+    /// made during the sign-in is not lost and not written over.
+    from_saved_approval: bool,
 }
 
 /// Same as `finalize_login` but returns the callback redirect URL instead of a
@@ -1325,6 +1345,7 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         authorized_claims,
         requested,
         renew_saved_approval,
+        from_saved_approval,
     } = input;
     // Fetch + trust-check the RP's encryption key FIRST: it is the only
     // network-fallible step, so it runs before any single-use state is burned.
@@ -1423,20 +1444,49 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         .map_err(|status| FinalizeError::Signing(format!("consent grant signing ({status})")))?;
         let grant_bytes = liblinkkeys::generated::encode_signed_consent_grant(&signed)
             .map_err(|e| FinalizeError::Signing(format!("encoding consent grant: {e}")))?;
-        pool.upsert_consent_grant(
-            &grant_id,
-            &fresh_user.id,
-            &get_domain_name(),
-            &request.relying_party,
-            request_app(request),
-            &authorized_claims,
-            &requested,
-            &grant_bytes,
-            offered_cbor.as_deref(),
-            issued_at,
-            expires_at,
-        )
-        .map_err(|e| FinalizeError::Storage(format!("consent grant upsert: {e}")))?;
+        if from_saved_approval {
+            let renewed = pool
+                .renew_consent_grant(
+                    &grant_id,
+                    &fresh_user.id,
+                    &get_domain_name(),
+                    &request.relying_party,
+                    request_app(request),
+                    &authorized_claims,
+                    &requested,
+                    &grant_bytes,
+                    offered_cbor.as_deref(),
+                    issued_at,
+                    expires_at,
+                )
+                .map_err(|e| FinalizeError::Storage(format!("consent grant renewal: {e}")))?;
+            if !renewed {
+                return Err(FinalizeError::SavedApprovalLost);
+            }
+        } else {
+            pool.upsert_consent_grant(
+                &grant_id,
+                &fresh_user.id,
+                &get_domain_name(),
+                &request.relying_party,
+                request_app(request),
+                &authorized_claims,
+                &requested,
+                &grant_bytes,
+                offered_cbor.as_deref(),
+                issued_at,
+                expires_at,
+            )
+            .map_err(|e| FinalizeError::Storage(format!("consent grant upsert: {e}")))?;
+        }
+    } else if from_saved_approval
+        && pool
+            .find_active_consent_grant(&fresh_user.id, &request.relying_party, request_app(request))
+            .map_err(|e| FinalizeError::Storage(format!("consent grant read: {e}")))?
+            .is_none()
+    {
+        // No renewal: the approval is not written, but it must still be there.
+        return Err(FinalizeError::SavedApprovalLost);
     }
 
     let token = sign_assertion_for_user(
@@ -1669,6 +1719,7 @@ async fn rp_authorize_finalize(
         authorized_claims: authorized,
         requested,
         renew_saved_approval: true,
+        from_saved_approval: false,
     })
     .await
     {

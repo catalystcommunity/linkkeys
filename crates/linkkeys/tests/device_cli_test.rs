@@ -240,8 +240,17 @@ fn signed_request_for(env: &Env, nonce: &str, claims: Option<ClaimRequest>) -> S
     liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
 }
 
+/// A person account with an email value that signed in to the home domain
+/// in a browser now, so a device sign-in is in the renewal period.
 fn user_with_email(env: &Env) -> User {
     let user = create_user(&env.pool, &DataMap::new());
+    env.pool
+        .record_user_authentication(
+            &user.id,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+            &[auth::METHOD_TYPE_PASSWORD],
+        )
+        .unwrap();
     env.pool
         .create_claim(
             &uuid::Uuid::now_v7().to_string(),
@@ -501,7 +510,16 @@ fn a_second_local_enrollment_of_the_same_account_is_ended_again() {
 
 /// Enroll one unencrypted device for a new account with an email claim.
 fn enrolled_device(env: &Env, t: &InProcess<'_>, dir: &TempDir) -> linkkeys_device::Enrollment {
-    let user = user_with_email(env);
+    enrolled_device_for(env, t, dir, &user_with_email(env))
+}
+
+/// Enroll one unencrypted device for `user`.
+fn enrolled_device_for(
+    env: &Env,
+    t: &InProcess<'_>,
+    dir: &TempDir,
+    user: &User,
+) -> linkkeys_device::Enrollment {
     let api_key = api_key_for(&env.pool, &user.id);
     linkkeys_device::enroll(
         &dir.store(),
@@ -555,4 +573,36 @@ fn sign_in_with_no_claims_and_no_approval_needs_the_browser() {
         .authorize(&t, &signed_request_for(&env, "device-cli-nonce-3", None))
         .unwrap_err();
     assert_consent_required(err);
+}
+
+#[test]
+fn sign_in_with_no_recent_browser_sign_in_needs_the_home_domain() {
+    let env = setup();
+    let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let t = InProcess::new(&env.pool);
+    let dir = TempDir::new("home-sign-in");
+    // A person account with an approval whose last browser sign-in is older
+    // than the renewal period (30 days).
+    let user = create_user(&env.pool, &DataMap::new());
+    env.pool
+        .record_user_authentication(
+            &user.id,
+            liblinkkeys::timestamp::now_whole_milliseconds() - Duration::days(31),
+            &[auth::METHOD_TYPE_PASSWORD],
+        )
+        .unwrap();
+    grant_email(&env, &user);
+    let e = enrolled_device_for(&env, &t, &dir, &user);
+    let err = e
+        .unlock(None)
+        .unwrap()
+        .authorize(&t, &signed_request(&env, "device-cli-nonce-4"))
+        .unwrap_err();
+    match err {
+        Error::HomeSignInRequired { domain, message } => {
+            assert_eq!(domain, DOMAIN);
+            assert!(message.contains(DOMAIN), "{message}");
+        }
+        other => panic!("expected a home domain sign-in refusal, got {other:?}"),
+    }
 }

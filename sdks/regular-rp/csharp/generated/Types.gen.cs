@@ -1101,6 +1101,7 @@ public enum DeviceAuthorizeRefusalCode : long
 {
     ConsentRequired = 1,
     MoreFactorsRequired = 2,
+    SignInRequired = 3,
 }
 
 public static class DeviceAuthorizeRefusalCodeNumbers
@@ -1118,6 +1119,7 @@ public sealed class DeviceAuthorizeRefusalCodeJsonConverter : System.Text.Json.S
     {
         "consent_required" => DeviceAuthorizeRefusalCode.ConsentRequired,
         "more_factors_required" => DeviceAuthorizeRefusalCode.MoreFactorsRequired,
+        "sign_in_required" => DeviceAuthorizeRefusalCode.SignInRequired,
         _ => throw new System.Text.Json.JsonException("unknown DeviceAuthorizeRefusalCode label"),
     };
 
@@ -1125,6 +1127,7 @@ public sealed class DeviceAuthorizeRefusalCodeJsonConverter : System.Text.Json.S
     {
         DeviceAuthorizeRefusalCode.ConsentRequired => "consent_required",
         DeviceAuthorizeRefusalCode.MoreFactorsRequired => "more_factors_required",
+        DeviceAuthorizeRefusalCode.SignInRequired => "sign_in_required",
         _ => throw new System.Text.Json.JsonException("unknown DeviceAuthorizeRefusalCode value"),
     });
 }
@@ -1544,6 +1547,8 @@ public sealed record DepositClaimRequest
 {
     // CBOR key: claim
     public required Claim Claim { get; init; }
+    // CBOR key: signing_request
+    public required SignedSigningRequest SigningRequest { get; init; }
 }
 
 public sealed record DepositClaimResponse
@@ -5004,6 +5009,54 @@ public sealed record RevokeUserDeviceRequest
     public required string UserId { get; init; }
     // CBOR key: device_key_id
     public required string DeviceKeyId { get; init; }
+}
+
+public sealed record SavedApproval
+{
+    // CBOR key: approval_id
+    public required string ApprovalId { get; init; }
+    // CBOR key: audience
+    public required string Audience { get; init; }
+    // CBOR key: application
+    public ApplicationRef? Application { get; init; }
+    // CBOR key: claim_types
+    public required System.Collections.Generic.List<string> ClaimTypes { get; init; }
+    // CBOR key: issued_at
+    public required System.DateTimeOffset IssuedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record ListSavedApprovalsResponse
+{
+    // CBOR key: approvals
+    public required System.Collections.Generic.List<SavedApproval> Approvals { get; init; }
+}
+
+public sealed record RevokeSavedApprovalRequest
+{
+    // CBOR key: approval_id
+    public required string ApprovalId { get; init; }
+}
+
+public sealed record RevokeSavedApprovalResponse
+{
+    // CBOR key: revoked_at
+    public required System.DateTimeOffset RevokedAt { get; init; }
+}
+
+public sealed record ListUserSavedApprovalsRequest
+{
+    // CBOR key: user_id
+    public required string UserId { get; init; }
+}
+
+public sealed record RevokeUserSavedApprovalRequest
+{
+    // CBOR key: user_id
+    public required string UserId { get; init; }
+    // CBOR key: approval_id
+    public required string ApprovalId { get; init; }
 }
 
 public sealed record PreviewReleasePolicyRequest

@@ -550,6 +550,14 @@ class AdminClient:
         """revoke-user-device"""
         return RevokeDeviceResponse.from_cbor(self._transport.call("Admin", "revoke-user-device", req.to_cbor()))
 
+    def list_user_saved_approvals(self, req: ListUserSavedApprovalsRequest) -> ListSavedApprovalsResponse:
+        """list-user-saved-approvals"""
+        return ListSavedApprovalsResponse.from_cbor(self._transport.call("Admin", "list-user-saved-approvals", req.to_cbor()))
+
+    def revoke_user_saved_approval(self, req: RevokeUserSavedApprovalRequest) -> RevokeSavedApprovalResponse:
+        """revoke-user-saved-approval"""
+        return RevokeSavedApprovalResponse.from_cbor(self._transport.call("Admin", "revoke-user-saved-approval", req.to_cbor()))
+
 class AccountClient:
     """Typed client for the Account service."""
     def __init__(self, transport: Transport):
@@ -650,6 +658,14 @@ class AccountClient:
     def revoke_device(self, req: RevokeDeviceRequest) -> RevokeDeviceResponse:
         """revoke-device"""
         return RevokeDeviceResponse.from_cbor(self._transport.call("Account", "revoke-device", req.to_cbor()))
+
+    def list_saved_approvals(self, req: EmptyRequest) -> ListSavedApprovalsResponse:
+        """list-saved-approvals"""
+        return ListSavedApprovalsResponse.from_cbor(self._transport.call("Account", "list-saved-approvals", req.to_cbor()))
+
+    def revoke_saved_approval(self, req: RevokeSavedApprovalRequest) -> RevokeSavedApprovalResponse:
+        """revoke-saved-approval"""
+        return RevokeSavedApprovalResponse.from_cbor(self._transport.call("Account", "revoke-saved-approval", req.to_cbor()))
 
 class AttestationClient:
     """Typed client for the Attestation service."""

@@ -903,8 +903,12 @@ async fn fetch_and_apply_revocations(
 /// Deposit a signed claim to `domain`'s IDP over the server-to-server CSIL-RPC
 /// transport (the `tcp=` endpoint, `Attestation/deposit-claim` op).
 /// Server-to-server: an issuer pushes an attestation it signed to the subject's
-/// home domain, which verifies + stores it. The claim's own signature is the
-/// authority, so no client cert is required — but we still pin the subject
+/// home domain, which verifies + stores it. The deposit carries
+/// `signing_request`, the signed request of the subject that this claim
+/// answers: the home domain refuses a deposit without a live request of its
+/// own, and stores one claim of each claim type for one request. The claim's
+/// own signature and that request are the authority, so no client cert is
+/// required — but we still pin the subject
 /// domain's TLS server cert to its DNS fingerprints so we only ever deliver to
 /// the real domain. Returns Err with a human message on any failure so the
 /// caller can fall back (e.g. hand the claim to the user out-of-band).
@@ -912,6 +916,7 @@ pub(super) async fn deposit_claim_to_domain(
     net: &crate::net::Net,
     domain: &str,
     claim: &liblinkkeys::generated::types::Claim,
+    signing_request: &liblinkkeys::generated::types::SignedSigningRequest,
 ) -> Result<(), String> {
     let fingerprints = lookup_linkkeys_fingerprints(net, domain)
         .await
@@ -922,6 +927,7 @@ pub(super) async fn deposit_claim_to_domain(
     let payload = liblinkkeys::generated::encode_deposit_claim_request(
         &liblinkkeys::generated::types::DepositClaimRequest {
             claim: claim.clone(),
+            signing_request: signing_request.clone(),
         },
     )
     .map_err(|e| format!("encoding deposit-claim request: {e}"))?;
@@ -1033,7 +1039,14 @@ pub(crate) async fn issue_attestation_core(
         message: format!("issue-attestation: {}", e.message),
     })?;
 
-    let deposited = match deposit_claim_to_domain(net, &request.subject_domain, &claim).await {
+    let deposited = match deposit_claim_to_domain(
+        net,
+        &request.subject_domain,
+        &claim,
+        &signed_request,
+    )
+    .await
+    {
         Ok(()) => true,
         Err(e) => {
             log::warn!(

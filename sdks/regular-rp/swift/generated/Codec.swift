@@ -2569,13 +2569,17 @@ extension DepositClaimRequest {
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
     csilEntries.append((.text("claim"), try self.claim.toCborValue()))
+    csilEntries.append((.text("signing_request"), try self.signingRequest.toCborValue()))
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
     let claim = try Claim(cborValue: try CsilCbor.require(cborValue, "claim"))
-    self.init(claim: claim)
+    let signingRequest = try SignedSigningRequest(
+      cborValue: try CsilCbor.require(cborValue, "signing_request")
+    )
+    self.init(claim: claim, signingRequest: signingRequest)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -13836,6 +13840,178 @@ extension RevokeUserDeviceRequest {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeUserDeviceRequest {
     try RevokeUserDeviceRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SavedApproval {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("audience"), .text(self.audience)))
+    csilEntries.append((.text("issued_at"), try CsilCbor.encodeTimestamp(self.issuedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    if let csilV = self.application {
+      csilEntries.append((.text("application"), try csilV.toCborValue()))
+    }
+    csilEntries.append((.text("approval_id"), .text(self.approvalId)))
+    csilEntries.append(
+      (.text("claim_types"), CsilCborValue.array(self.claimTypes.map { .text($0) }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let approvalId = try CsilCbor.asText(try CsilCbor.require(cborValue, "approval_id"))
+    let audience = try CsilCbor.asText(try CsilCbor.require(cborValue, "audience"))
+    let application: ApplicationRef? =
+      if let csilV = CsilCbor.mapGet(cborValue, "application") {
+        try ApplicationRef(cborValue: csilV)
+      } else {
+        nil
+      }
+    let claimTypes = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claim_types")).map {
+      try CsilCbor.asText($0)
+    }
+    let issuedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "issued_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(
+      approvalId: approvalId,
+      audience: audience,
+      application: application,
+      claimTypes: claimTypes,
+      issuedAt: issuedAt,
+      expiresAt: expiresAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SavedApproval {
+    try SavedApproval(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListSavedApprovalsResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("approvals"), CsilCborValue.array(try self.approvals.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let approvals = try CsilCbor.asArray(try CsilCbor.require(cborValue, "approvals")).map {
+      try SavedApproval(cborValue: $0)
+    }
+    self.init(approvals: approvals)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListSavedApprovalsResponse {
+    try ListSavedApprovalsResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeSavedApprovalRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("approval_id"), .text(self.approvalId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let approvalId = try CsilCbor.asText(try CsilCbor.require(cborValue, "approval_id"))
+    self.init(approvalId: approvalId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeSavedApprovalRequest {
+    try RevokeSavedApprovalRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeSavedApprovalResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(self.revokedAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let revokedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "revoked_at"))
+    self.init(revokedAt: revokedAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeSavedApprovalResponse {
+    try RevokeSavedApprovalResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ListUserSavedApprovalsRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("user_id"), .text(self.userId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let userId = try CsilCbor.asText(try CsilCbor.require(cborValue, "user_id"))
+    self.init(userId: userId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ListUserSavedApprovalsRequest {
+    try ListUserSavedApprovalsRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension RevokeUserSavedApprovalRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("user_id"), .text(self.userId)))
+    csilEntries.append((.text("approval_id"), .text(self.approvalId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let userId = try CsilCbor.asText(try CsilCbor.require(cborValue, "user_id"))
+    let approvalId = try CsilCbor.asText(try CsilCbor.require(cborValue, "approval_id"))
+    self.init(userId: userId, approvalId: approvalId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> RevokeUserSavedApprovalRequest {
+    try RevokeUserSavedApprovalRequest(cborValue: CsilCbor.decode(bytes))
   }
 }
 

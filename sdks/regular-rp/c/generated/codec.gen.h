@@ -1832,6 +1832,18 @@ static inline int csilc_enc_ListUserDevicesRequest(csilc_buf *b, const ListUserD
 static inline int csilc_dec_ListUserDevicesRequest(const csilc_value *m, CsilCodecArena *a, ListUserDevicesRequest *out);
 static inline int csilc_enc_RevokeUserDeviceRequest(csilc_buf *b, const RevokeUserDeviceRequest *v);
 static inline int csilc_dec_RevokeUserDeviceRequest(const csilc_value *m, CsilCodecArena *a, RevokeUserDeviceRequest *out);
+static inline int csilc_enc_SavedApproval(csilc_buf *b, const SavedApproval *v);
+static inline int csilc_dec_SavedApproval(const csilc_value *m, CsilCodecArena *a, SavedApproval *out);
+static inline int csilc_enc_ListSavedApprovalsResponse(csilc_buf *b, const ListSavedApprovalsResponse *v);
+static inline int csilc_dec_ListSavedApprovalsResponse(const csilc_value *m, CsilCodecArena *a, ListSavedApprovalsResponse *out);
+static inline int csilc_enc_RevokeSavedApprovalRequest(csilc_buf *b, const RevokeSavedApprovalRequest *v);
+static inline int csilc_dec_RevokeSavedApprovalRequest(const csilc_value *m, CsilCodecArena *a, RevokeSavedApprovalRequest *out);
+static inline int csilc_enc_RevokeSavedApprovalResponse(csilc_buf *b, const RevokeSavedApprovalResponse *v);
+static inline int csilc_dec_RevokeSavedApprovalResponse(const csilc_value *m, CsilCodecArena *a, RevokeSavedApprovalResponse *out);
+static inline int csilc_enc_ListUserSavedApprovalsRequest(csilc_buf *b, const ListUserSavedApprovalsRequest *v);
+static inline int csilc_dec_ListUserSavedApprovalsRequest(const csilc_value *m, CsilCodecArena *a, ListUserSavedApprovalsRequest *out);
+static inline int csilc_enc_RevokeUserSavedApprovalRequest(csilc_buf *b, const RevokeUserSavedApprovalRequest *v);
+static inline int csilc_dec_RevokeUserSavedApprovalRequest(const csilc_value *m, CsilCodecArena *a, RevokeUserSavedApprovalRequest *out);
 static inline int csilc_enc_PreviewReleasePolicyRequest(csilc_buf *b, const PreviewReleasePolicyRequest *v);
 static inline int csilc_dec_PreviewReleasePolicyRequest(const csilc_value *m, CsilCodecArena *a, PreviewReleasePolicyRequest *out);
 static inline int csilc_enc_PreviewReleaseRow(csilc_buf *b, const PreviewReleaseRow *v);
@@ -3578,10 +3590,12 @@ static inline int csilc_dec_SignedSigningRequest(const csilc_value *m, CsilCodec
 
 /* csilc_enc_DepositClaimRequest writes DepositClaimRequest as a canonical CBOR map. */
 static inline int csilc_enc_DepositClaimRequest(csilc_buf *b, const DepositClaimRequest *v) {
-    size_t csilc_n = 1;
+    size_t csilc_n = 2;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "claim", 5)) return -1;
     if (csilc_enc_Claim(b, &(v->claim))) return -1;
+    if (csilc_w_text(b, "signing_request", 15)) return -1;
+    if (csilc_enc_SignedSigningRequest(b, &(v->signing_request))) return -1;
     return 0;
 }
 
@@ -3592,6 +3606,8 @@ static inline int csilc_dec_DepositClaimRequest(const csilc_value *m, CsilCodecA
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
     csilc_f = csilc_map_get(m, "claim");
     if (csilc_dec_Claim(csilc_f, a, &(out->claim))) return -1;
+    csilc_f = csilc_map_get(m, "signing_request");
+    if (csilc_dec_SignedSigningRequest(csilc_f, a, &(out->signing_request))) return -1;
     return 0;
 }
 
@@ -14759,6 +14775,177 @@ static inline int csilc_dec_RevokeUserDeviceRequest(const csilc_value *m, CsilCo
     return 0;
 }
 
+/* csilc_enc_SavedApproval writes SavedApproval as a canonical CBOR map. */
+static inline int csilc_enc_SavedApproval(csilc_buf *b, const SavedApproval *v) {
+    size_t csilc_n = 5;
+    if (v->application) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "audience", 8)) return -1;
+    if (csilc_w_text(b, (v->audience), (v->audience) ? strlen(v->audience) : 0)) return -1;
+    if (csilc_w_text(b, "issued_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->issued_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (v->application) {
+        if (csilc_w_text(b, "application", 11)) return -1;
+        if (csilc_enc_ApplicationRef(b, &((*v->application)))) return -1;
+    }
+    if (csilc_w_text(b, "approval_id", 11)) return -1;
+    if (csilc_w_text(b, (v->approval_id), (v->approval_id) ? strlen(v->approval_id) : 0)) return -1;
+    if (csilc_w_text(b, "claim_types", 11)) return -1;
+    if (csilc_w_array_head(b, v->claim_types_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->claim_types_count; csilc_i++) {
+        if (csilc_w_text(b, (v->claim_types[csilc_i]), (v->claim_types[csilc_i]) ? strlen(v->claim_types[csilc_i]) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_SavedApproval reads SavedApproval from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SavedApproval(const csilc_value *m, CsilCodecArena *a, SavedApproval *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "audience");
+    if (!csilc_get_text(csilc_f, &(out->audience))) return -1;
+    csilc_f = csilc_map_get(m, "issued_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->issued_at).rfc3339, &(out->issued_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "application");
+    out->application = NULL;
+    if (csilc_f) {
+        ApplicationRef *csilc_p = (ApplicationRef *)csilc_arena_alloc(a, sizeof(ApplicationRef));
+        if (!csilc_p) return -1;
+        if (csilc_dec_ApplicationRef(csilc_f, a, &((*csilc_p)))) return -1;
+        out->application = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "approval_id");
+    if (!csilc_get_text(csilc_f, &(out->approval_id))) return -1;
+    csilc_f = csilc_map_get(m, "claim_types");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->claim_types_count = csilc_f->as.array.count;
+    out->claim_types = NULL;
+    if (out->claim_types_count) {
+        out->claim_types = (char * *)csilc_arena_alloc(a, out->claim_types_count * sizeof(char *));
+        if (!out->claim_types) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->claim_types_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->claim_types[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_ListSavedApprovalsResponse writes ListSavedApprovalsResponse as a canonical CBOR map. */
+static inline int csilc_enc_ListSavedApprovalsResponse(csilc_buf *b, const ListSavedApprovalsResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "approvals", 9)) return -1;
+    if (csilc_w_array_head(b, v->approvals_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->approvals_count; csilc_i++) {
+        if (csilc_enc_SavedApproval(b, &(v->approvals[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ListSavedApprovalsResponse reads ListSavedApprovalsResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListSavedApprovalsResponse(const csilc_value *m, CsilCodecArena *a, ListSavedApprovalsResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "approvals");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->approvals_count = csilc_f->as.array.count;
+    out->approvals = NULL;
+    if (out->approvals_count) {
+        out->approvals = (SavedApproval *)csilc_arena_alloc(a, out->approvals_count * sizeof(SavedApproval));
+        if (!out->approvals) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->approvals_count; csilc_i++) {
+            if (csilc_dec_SavedApproval(&csilc_f->as.array.items[csilc_i], a, &(out->approvals[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_RevokeSavedApprovalRequest writes RevokeSavedApprovalRequest as a canonical CBOR map. */
+static inline int csilc_enc_RevokeSavedApprovalRequest(csilc_buf *b, const RevokeSavedApprovalRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "approval_id", 11)) return -1;
+    if (csilc_w_text(b, (v->approval_id), (v->approval_id) ? strlen(v->approval_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeSavedApprovalRequest reads RevokeSavedApprovalRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeSavedApprovalRequest(const csilc_value *m, CsilCodecArena *a, RevokeSavedApprovalRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "approval_id");
+    if (!csilc_get_text(csilc_f, &(out->approval_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RevokeSavedApprovalResponse writes RevokeSavedApprovalResponse as a canonical CBOR map. */
+static inline int csilc_enc_RevokeSavedApprovalResponse(csilc_buf *b, const RevokeSavedApprovalResponse *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "revoked_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->revoked_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeSavedApprovalResponse reads RevokeSavedApprovalResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeSavedApprovalResponse(const csilc_value *m, CsilCodecArena *a, RevokeSavedApprovalResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "revoked_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->revoked_at).rfc3339, &(out->revoked_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_ListUserSavedApprovalsRequest writes ListUserSavedApprovalsRequest as a canonical CBOR map. */
+static inline int csilc_enc_ListUserSavedApprovalsRequest(csilc_buf *b, const ListUserSavedApprovalsRequest *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "user_id", 7)) return -1;
+    if (csilc_w_text(b, (v->user_id), (v->user_id) ? strlen(v->user_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ListUserSavedApprovalsRequest reads ListUserSavedApprovalsRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ListUserSavedApprovalsRequest(const csilc_value *m, CsilCodecArena *a, ListUserSavedApprovalsRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "user_id");
+    if (!csilc_get_text(csilc_f, &(out->user_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_RevokeUserSavedApprovalRequest writes RevokeUserSavedApprovalRequest as a canonical CBOR map. */
+static inline int csilc_enc_RevokeUserSavedApprovalRequest(csilc_buf *b, const RevokeUserSavedApprovalRequest *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "user_id", 7)) return -1;
+    if (csilc_w_text(b, (v->user_id), (v->user_id) ? strlen(v->user_id) : 0)) return -1;
+    if (csilc_w_text(b, "approval_id", 11)) return -1;
+    if (csilc_w_text(b, (v->approval_id), (v->approval_id) ? strlen(v->approval_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_RevokeUserSavedApprovalRequest reads RevokeUserSavedApprovalRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_RevokeUserSavedApprovalRequest(const csilc_value *m, CsilCodecArena *a, RevokeUserSavedApprovalRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "user_id");
+    if (!csilc_get_text(csilc_f, &(out->user_id))) return -1;
+    csilc_f = csilc_map_get(m, "approval_id");
+    if (!csilc_get_text(csilc_f, &(out->approval_id))) return -1;
+    return 0;
+}
+
 /* csilc_enc_PreviewReleasePolicyRequest writes PreviewReleasePolicyRequest as a canonical CBOR map. */
 static inline int csilc_enc_PreviewReleasePolicyRequest(csilc_buf *b, const PreviewReleasePolicyRequest *v) {
     size_t csilc_n = 5;
@@ -24845,6 +25032,144 @@ static inline int csil_decode_RevokeUserDeviceRequest(const uint8_t *in, size_t 
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_RevokeUserDeviceRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SavedApproval to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SavedApproval(const SavedApproval *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SavedApproval(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SavedApproval. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SavedApproval(const uint8_t *in, size_t len, SavedApproval *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SavedApproval(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListSavedApprovalsResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListSavedApprovalsResponse(const ListSavedApprovalsResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListSavedApprovalsResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListSavedApprovalsResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListSavedApprovalsResponse(const uint8_t *in, size_t len, ListSavedApprovalsResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListSavedApprovalsResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeSavedApprovalRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeSavedApprovalRequest(const RevokeSavedApprovalRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeSavedApprovalRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeSavedApprovalRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeSavedApprovalRequest(const uint8_t *in, size_t len, RevokeSavedApprovalRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeSavedApprovalRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeSavedApprovalResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeSavedApprovalResponse(const RevokeSavedApprovalResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeSavedApprovalResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeSavedApprovalResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeSavedApprovalResponse(const uint8_t *in, size_t len, RevokeSavedApprovalResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeSavedApprovalResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ListUserSavedApprovalsRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ListUserSavedApprovalsRequest(const ListUserSavedApprovalsRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ListUserSavedApprovalsRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ListUserSavedApprovalsRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ListUserSavedApprovalsRequest(const uint8_t *in, size_t len, ListUserSavedApprovalsRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ListUserSavedApprovalsRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a RevokeUserSavedApprovalRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_RevokeUserSavedApprovalRequest(const RevokeUserSavedApprovalRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_RevokeUserSavedApprovalRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a RevokeUserSavedApprovalRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_RevokeUserSavedApprovalRequest(const uint8_t *in, size_t len, RevokeUserSavedApprovalRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_RevokeUserSavedApprovalRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }

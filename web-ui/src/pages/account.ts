@@ -7,11 +7,12 @@ import { claimTypeLabel, t } from "../i18n";
 import { button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
 import { createPage, Page } from "../page";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../shared";
-import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type MyClaimSetting, type Profile, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
+import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type MyClaimSetting, type Profile, type SavedApproval, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
 import { fromSigningRequestCbor, toSignedSigningRequestCbor } from "../generated/codec.gen";
-import { actAsGrantState, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, personalAccount, serviceMessage as message, siteDomain } from "../ui-logic";
+import { actAsGrantState, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, personalAccount, savedApprovalName, serviceMessage as message, siteDomain } from "../ui-logic";
 import { applyTextRules, ClaimValueInput, encodeClaimValue, valueKind, type ValueControl, type ValueKind } from "../claim-value";
 import { applicationClaimTables, deviceName, deviceTable } from "./devices";
+import { savedApprovalTable } from "./saved-approvals";
 import { setOptions } from "./admin/common";
 
 export function accountPage(context: PageProps): Element {
@@ -510,6 +511,83 @@ class DeviceList extends Section {
 }
 
 // ---------------------------------------------------------------------------
+// Saved approvals: sign-ins with no consent screen
+// ---------------------------------------------------------------------------
+
+class SavedApprovalList extends Section {
+  private approvals: SavedApproval[] = [];
+  private busy = false;
+  private loadCount = 0;
+  private list = h("div", null, h("p", { role: "status" }, t("app.saved_approvals.loading")));
+  private revokeButtons: ZestPushButton[] = [];
+  private feedback = new Feedback();
+  private heading = h("h2", { tabindex: "-1" }, t("app.saved_approvals.title"));
+  private element = h("section", { class: "card", id: "saved-approvals" },
+    this.heading,
+    h("p", null, t("app.saved_approvals.intro")),
+    this.list,
+    this.feedback.element);
+
+  nodes(): Node[] {
+    return [this.element];
+  }
+
+  async load(): Promise<void> {
+    const count = ++this.loadCount;
+    try {
+      const { approvals } = await api.account.listSavedApprovals({});
+      if (!this.active() || count !== this.loadCount) return;
+      this.approvals = approvals;
+      this.renderList();
+    } catch (cause) {
+      if (!this.active() || count !== this.loadCount) return;
+      this.revokeButtons = [];
+      if (!this.signedOut(cause)) fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.saved_approvals.load_failed")));
+    }
+  }
+
+  private renderList(): void {
+    this.revokeButtons = [];
+    if (!this.approvals.length) return fill(this.list, h("p", { class: "muted" }, t("app.saved_approvals.empty")));
+    fill(this.list, savedApprovalTable(this.approvals, (approval) => {
+      const revoke = textButton(t("app.saved_approvals.revoke"), () => void this.revoke(approval), { "aria-label": t("app.saved_approvals.revoke_label", { name: savedApprovalName(approval) }), disabled: this.busy });
+      this.revokeButtons.push(revoke);
+      return revoke;
+    }));
+  }
+
+  private setBusyState(busy: boolean): void {
+    this.busy = busy;
+    setBusy(this.list, busy, this.revokeButtons);
+  }
+
+  private async revoke(approval: SavedApproval): Promise<void> {
+    if (this.busy) return;
+    const name = savedApprovalName(approval);
+    if (!window.confirm(t("app.saved_approvals.revoke_confirm", { name }))) return;
+    this.setBusyState(true);
+    this.feedback.clear();
+    try {
+      await api.account.revokeSavedApproval({ approvalId: approval.approvalId });
+      if (!this.active()) return;
+      await this.load();
+      if (!this.active()) return;
+      this.feedback.status(t("app.saved_approvals.revoked", { name }));
+      // The row and its button are gone. Keep the keyboard focus in this section.
+      if (!this.element.contains(document.activeElement)) this.heading.focus();
+    } catch (cause) {
+      if (this.active() && !this.signedOut(cause)) {
+        // The id of an approval changes at each sign-in. Read the list again, so the next try uses the current id.
+        await this.load();
+        if (this.active()) this.feedback.error(message(cause, t("app.saved_approvals.revoke_failed")));
+      }
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Details of the applications that the account enrolled
 // ---------------------------------------------------------------------------
 
@@ -814,6 +892,7 @@ class AccountPage extends Page {
       new DetailChoices(this, this.context),
       new ProfileList(this, this.context),
       ...(personal ? [new DeviceList(this, this.context), new ApplicationDetails(this, this.context)] : []),
+      new SavedApprovalList(this, this.context),
       new ActAsGrantList(this, this.context),
       new ConfirmationRequest(this, this.context),
     ];

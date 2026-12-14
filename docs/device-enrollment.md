@@ -120,11 +120,18 @@ The home domain does these steps in this sequence:
 4. It applies the app access policies of the domain.
 5. It checks the authentication requirement. A device sign-in is one factor
    (`device`).
-6. It finds the saved approval of the account for the application and
+6. It applies the renewal period rule (see "Renewal period"). For a person
+   account outside the period, it refuses with `sign_in_required`.
+7. It finds the saved approval of the account for the application and
    decides which claims to release. There is no consent page.
-7. It makes the assertion and encrypts it for the application.
-8. It records the sign-in as an authentication of the account with the
+8. It makes the assertion and encrypts it for the application.
+9. It records the sign-in as an authentication of the account with the
    method `device` and sets `last_used_at` of the enrollment.
+
+A device that is revoked or not enrolled stops at step 1 or step 3. It gets a
+plain refusal, never a typed refusal code. Step 6 occurs before step 7, so a
+device that gets `sign_in_required` learns nothing about the saved approvals
+of the account.
 
 ### No consent page
 
@@ -154,28 +161,66 @@ This path never stores a claim value and never adds a claim to an approval.
 sign-in. `DeviceAuthorizeRefusal` is a refusal that the user can correct in a
 browser. It has a `code` and a `message`:
 
-| Code | Number | Meaning |
-| --- | --- | --- |
-| `consent_required` | 1 | No saved approval covers the request. |
-| `more_factors_required` | 2 | The application asks for more than one sign-in factor. |
+| Code | Number | Meaning | What the user does |
+| --- | --- | --- | --- |
+| `consent_required` | 1 | No saved approval covers the request. | Sign in to the application in a browser. |
+| `more_factors_required` | 2 | The application asks for more than one sign-in factor. | Sign in to the application in a browser. |
+| `sign_in_required` | 3 | No person signed in to the home domain for this account in the renewal period. Not used for an application account. | Sign in to the home domain in a browser. |
 
 A client must read the code. It must not read the message text, because the
-text can change. All other failures are transport errors. `linkkeys device
-authorize` exits with code 3 for the two codes.
+text can change. A client must refuse a code that it does not know. All other
+failures are transport errors. `linkkeys device authorize` exits with code 3
+for each code.
 
-### Renewal of a saved approval
+### Renewal period
 
-A saved approval has an expiry. A browser sign-in to the application gives
-it a new expiry. A device sign-in gives it a new expiry only when the account
-did an interactive authentication (a browser sign-in to the home domain) in
-the renewal period before the device sign-in. The default renewal period is
-30 days (`DEVICE_APPROVAL_RENEWAL_SECONDS`).
+The renewal period starts at the last interactive authentication of the
+account: a sign-in that a person did at the home domain, with a method other
+than `device` (for example a browser sign-in with a password). A device
+sign-in does not start a renewal period and does not change this time. The
+default renewal period is 30 days (`DEVICE_APPROVAL_RENEWAL_SECONDS`).
 
-Outside the renewal period, the device sign-in still works, but the approval
-keeps its expiry. When the approval expires, the device gets
-`consent_required`. Thus a device key alone cannot keep an approval alive
-without end. This is the same idea as the renewable ticket of Kerberos: a
-person must authenticate again before the renewal limit.
+For a person account (every account that is not an application account):
+
+- Inside the renewal period, the device sign-in works and gives the saved
+  approval a new expiry.
+- Outside the renewal period, the home domain refuses the device sign-in with
+  `sign_in_required` and issues nothing. The saved approval keeps its expiry.
+  After the person signs in to the home domain in a browser, the device works
+  again.
+- An account with no interactive authentication on record is outside the
+  renewal period.
+- The end of the period is in the period: a device sign-in exactly
+  `DEVICE_APPROVAL_RENEWAL_SECONDS` after the last interactive authentication
+  works.
+
+Thus a device key alone cannot keep access without end. This is the same idea
+as the renewable ticket of Kerberos: a person must authenticate again before
+the renewal limit.
+
+An application account (an account with an `application_id`) is exempt,
+because no person signs in for it. It never gets `sign_in_required`. A device
+sign-in gives its saved approval a new expiry only inside a renewal period,
+the same as for a person account. Outside the period the approval keeps its
+expiry, and the device works until the approval expires or an administrator
+revokes the device. Note: this version does not let an application account
+enroll or use a device (see "Who can use devices"), so the exemption has no
+effect yet.
+
+When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, the renewal period check is
+off: no device sign-in gets `sign_in_required`, and no device sign-in gives a
+saved approval a new expiry. A device then works until the saved approval
+expires (default one year after the last browser sign-in to the application).
+
+A browser sign-in to the application always gives the saved approval a new
+expiry. When an approval expires, the device gets `consent_required`.
+
+To list or revoke the saved approval that a device sign-in needs, see
+[Saved approvals](claim-policy-and-consent.md#saved-approvals)
+(`linkkeys account list-approvals` / `revoke-approval`,
+`linkkeys user list-approvals` / `revoke-approval`). If a saved approval is
+revoked while a device sign-in runs, the sign-in fails and the revocation
+stays.
 
 ### One factor only
 
@@ -387,7 +432,7 @@ takes an API key. Each `Device` operation passes the public-read rate limit.
 | `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | How long an enrollment token stays usable. |
 | `DEVICE_CLOCK_SKEW_SECONDS` | `300` | The permitted clock difference for the enrollment request time and the proof issue time. |
 | `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | The longest device proof life that the home domain accepts. |
-| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | How long after a browser sign-in to the home domain a device sign-in can give a saved approval a new expiry. `0`: a device sign-in never does. The largest value is `31622400`. |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period: how long after a browser sign-in to the home domain a device of a person account can sign in, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`. `0`: the check is off; no refusal and no renewal. The largest value is `31622400`. See "Renewal period". |
 
 The server refuses to start when a value is not a whole number, when a value
 is less than 0, or when the token life or the proof life is less than 1. The
@@ -491,11 +536,13 @@ backend.
 | 0 | The command succeeded. |
 | 1 | An error. The message is on stderr. |
 | 2 | The store has more than one enrollment for the domain. Give `--account`. |
-| 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal` (`consent_required` or `more_factors_required`). Sign in to this application in a browser, then try again. See "Typed refusals". |
+| 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal`. A browser sign-in is necessary. The `reason:` on stderr tells where: `consent_required` or `more_factors_required`, sign in to this application; `sign_in_required`, sign in to your home domain. Then try again. See "Typed refusals". |
 
-For exit code 3, the command writes the message of the server and the code
-to stderr. The command uses only the code to find exit code 3. It does not
-read the message text.
+For exit code 3, the command writes the message of the server to stderr, then
+one line with the instruction and `(reason: <code>)`. The command uses only
+the code to find exit code 3 and the instruction. It does not read the
+message text. A refusal code that the command does not know is an error
+(exit code 1).
 
 ### Account commands
 

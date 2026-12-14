@@ -238,6 +238,22 @@ domain does not call Alice's.
 
 - A deposit must name a live `request_id` of the subject, match its
   `responder_policy`, and fit in `max_responses`. Otherwise it is rejected.
+
+  Built now (2026-12-13), for `deposit-claim` only: the deposit carries the
+  whole `SignedSigningRequest`, not only its `request_id`. Bob's domain
+  checks its own signature on the request, its expiry, its subject, its
+  claim types, and that its `issuer_domain` signed the claim and is a
+  trusted issuer of the claim type. It does this before it reads account
+  data. Each failure, and an account that does not exist, gets one refusal.
+  The table `used_signing_requests` keeps one row for each (`request_id`,
+  claim type), so one request gives at most one stored claim of each type:
+  `max_responses` is fixed at 1 for each claim type. The row and the claim
+  go in one transaction. Rows of expired requests are deleted.
+
+  Still planned: a `signing_requests` table at the requester (status,
+  withdraw), `responder_policy`, a `max_responses` value from the request,
+  open requests with no `issuer_domain`, and the same gate for
+  `deposit-endorsement`.
 - An endorsement must match a claim Bob holds, or a value he proposed.
 - **Unsolicited deposits are rejected.** The server emits an event
   `endorsement.unsolicited` (subject, endorser, claim type, time; no claim

@@ -760,11 +760,13 @@ public enum DeviceEnrollmentState: String, Equatable, Sendable, CaseIterable, Co
 public enum DeviceAuthorizeRefusalCode: String, Equatable, Sendable, CaseIterable, Codable {
   case consentRequired = "consent_required"
   case moreFactorsRequired = "more_factors_required"
+  case signInRequired = "sign_in_required"
 
   public var wireNumber: Int64 {
     switch self {
     case .consentRequired: return 1
     case .moreFactorsRequired: return 2
+    case .signInRequired: return 3
     }
   }
 
@@ -772,6 +774,7 @@ public enum DeviceAuthorizeRefusalCode: String, Equatable, Sendable, CaseIterabl
     switch wireNumber {
     case 1: self = .consentRequired
     case 2: self = .moreFactorsRequired
+    case 3: self = .signInRequired
     default: return nil
     }
   }
@@ -1630,14 +1633,18 @@ public struct SignedSigningRequest: Equatable, Sendable {
 /// DepositClaimRequest is a generated CSIL record type.
 public struct DepositClaimRequest: Equatable, Sendable {
   public let claim: Claim
+  /// wire key: signing_request
+  public let signingRequest: SignedSigningRequest
 
-  public init(claim: Claim) {
+  public init(claim: Claim, signingRequest: SignedSigningRequest) {
     self.claim = claim
+    self.signingRequest = signingRequest
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "claim": "claim"
+    "claim": "claim",
+    "signingRequest": "signing_request",
   ]
 }
 
@@ -9602,6 +9609,124 @@ public struct RevokeUserDeviceRequest: Equatable, Sendable {
   public static let wireKeys: [String: String] = [
     "userId": "user_id",
     "deviceKeyId": "device_key_id",
+  ]
+}
+
+/// SavedApproval is a generated CSIL record type.
+public struct SavedApproval: Equatable, Sendable {
+  /// wire key: approval_id
+  public let approvalId: String
+  public let audience: String
+  public let application: ApplicationRef?
+  /// wire key: claim_types
+  public let claimTypes: [String]
+  /// wire key: issued_at
+  public let issuedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    approvalId: String,
+    audience: String,
+    application: ApplicationRef? = nil,
+    claimTypes: [String],
+    issuedAt: String,
+    expiresAt: String
+  ) {
+    self.approvalId = approvalId
+    self.audience = audience
+    self.application = application
+    self.claimTypes = claimTypes
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvalId": "approval_id",
+    "audience": "audience",
+    "application": "application",
+    "claimTypes": "claim_types",
+    "issuedAt": "issued_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// ListSavedApprovalsResponse is a generated CSIL record type.
+public struct ListSavedApprovalsResponse: Equatable, Sendable {
+  public let approvals: [SavedApproval]
+
+  public init(approvals: [SavedApproval]) {
+    self.approvals = approvals
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvals": "approvals"
+  ]
+}
+
+/// RevokeSavedApprovalRequest is a generated CSIL record type.
+public struct RevokeSavedApprovalRequest: Equatable, Sendable {
+  /// wire key: approval_id
+  public let approvalId: String
+
+  public init(approvalId: String) {
+    self.approvalId = approvalId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvalId": "approval_id"
+  ]
+}
+
+/// RevokeSavedApprovalResponse is a generated CSIL record type.
+public struct RevokeSavedApprovalResponse: Equatable, Sendable {
+  /// wire key: revoked_at
+  public let revokedAt: String
+
+  public init(revokedAt: String) {
+    self.revokedAt = revokedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "revokedAt": "revoked_at"
+  ]
+}
+
+/// ListUserSavedApprovalsRequest is a generated CSIL record type.
+public struct ListUserSavedApprovalsRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+
+  public init(userId: String) {
+    self.userId = userId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id"
+  ]
+}
+
+/// RevokeUserSavedApprovalRequest is a generated CSIL record type.
+public struct RevokeUserSavedApprovalRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+  /// wire key: approval_id
+  public let approvalId: String
+
+  public init(userId: String, approvalId: String) {
+    self.userId = userId
+    self.approvalId = approvalId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id",
+    "approvalId": "approval_id",
   ]
 }
 

@@ -1622,8 +1622,9 @@ pub fn remove_release_rule(
 /// we ARE the subject's home domain and the caller already holds full domain
 /// `admin` authority — the same authority `set_claim` already exercises with
 /// no request/consent gate — so the signed claim is stored directly with
-/// `DbPool::create_claim`, the same low-level primitive the deposit path
-/// itself uses to persist a verified attestation.
+/// `DbPool::create_claim`. The signing-request gate and the used-id record of
+/// `Attestation/deposit-claim` do not apply here: they stop an anonymous
+/// caller, and this caller is an authenticated domain admin.
 pub fn admin_issue_attestation(
     pool: &DbPool,
     req: AdminIssueAttestationRequest,

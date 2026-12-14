@@ -1571,12 +1571,14 @@ SignedSigningRequest.from_cbor = staticmethod(_signed_signing_request_from_cbor)
 def _encode_deposit_claim_request_value(v: "DepositClaimRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
     csil_m["claim"] = _encode_claim_value(v.claim)
+    csil_m["signing_request"] = _encode_signed_signing_request_value(v.signing_request)
     return csil_m
 
 def _decode_deposit_claim_request_value(tree: Any) -> "DepositClaimRequest":
     tree = _CsilMap(_csil_expect_map(tree))
     return DepositClaimRequest(
         claim=_decode_claim_value(tree["claim"]),
+        signing_request=_decode_signed_signing_request_value(tree["signing_request"]),
     )
 
 
@@ -10978,6 +10980,158 @@ def _revoke_user_device_request_from_cbor(data: bytes) -> "RevokeUserDeviceReque
 
 RevokeUserDeviceRequest.to_cbor = _revoke_user_device_request_to_cbor
 RevokeUserDeviceRequest.from_cbor = staticmethod(_revoke_user_device_request_from_cbor)
+
+def _encode_saved_approval_value(v: "SavedApproval") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["audience"] = v.audience
+    csil_m["issued_at"] = CborTag(0, _csil_ts_to_text(v.issued_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_x = v.application
+    if csil_x is not None:
+        csil_m["application"] = _encode_application_ref_value(csil_x)
+    csil_m["approval_id"] = v.approval_id
+    csil_m["claim_types"] = v.claim_types
+    return csil_m
+
+def _decode_saved_approval_value(tree: Any) -> "SavedApproval":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SavedApproval(
+        approval_id=_csil_expect_text(tree["approval_id"]),
+        audience=_csil_expect_text(tree["audience"]),
+        application=(None if tree.get("application") is None else _decode_application_ref_value(tree["application"])),
+        claim_types=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["claim_types"])],
+        issued_at=_csil_ts_from_tree(tree["issued_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _saved_approval_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_saved_approval_value(self))
+
+
+def _saved_approval_from_cbor(data: bytes) -> "SavedApproval":
+    return _decode_saved_approval_value(cbor_decode(data))
+
+
+SavedApproval.to_cbor = _saved_approval_to_cbor
+SavedApproval.from_cbor = staticmethod(_saved_approval_from_cbor)
+
+def _encode_list_saved_approvals_response_value(v: "ListSavedApprovalsResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["approvals"] = [_encode_saved_approval_value(csil_e) for csil_e in v.approvals]
+    return csil_m
+
+def _decode_list_saved_approvals_response_value(tree: Any) -> "ListSavedApprovalsResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListSavedApprovalsResponse(
+        approvals=[_decode_saved_approval_value(csil_e) for csil_e in _csil_expect_array(tree["approvals"])],
+    )
+
+
+def _list_saved_approvals_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_saved_approvals_response_value(self))
+
+
+def _list_saved_approvals_response_from_cbor(data: bytes) -> "ListSavedApprovalsResponse":
+    return _decode_list_saved_approvals_response_value(cbor_decode(data))
+
+
+ListSavedApprovalsResponse.to_cbor = _list_saved_approvals_response_to_cbor
+ListSavedApprovalsResponse.from_cbor = staticmethod(_list_saved_approvals_response_from_cbor)
+
+def _encode_revoke_saved_approval_request_value(v: "RevokeSavedApprovalRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["approval_id"] = v.approval_id
+    return csil_m
+
+def _decode_revoke_saved_approval_request_value(tree: Any) -> "RevokeSavedApprovalRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeSavedApprovalRequest(
+        approval_id=_csil_expect_text(tree["approval_id"]),
+    )
+
+
+def _revoke_saved_approval_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_saved_approval_request_value(self))
+
+
+def _revoke_saved_approval_request_from_cbor(data: bytes) -> "RevokeSavedApprovalRequest":
+    return _decode_revoke_saved_approval_request_value(cbor_decode(data))
+
+
+RevokeSavedApprovalRequest.to_cbor = _revoke_saved_approval_request_to_cbor
+RevokeSavedApprovalRequest.from_cbor = staticmethod(_revoke_saved_approval_request_from_cbor)
+
+def _encode_revoke_saved_approval_response_value(v: "RevokeSavedApprovalResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(v.revoked_at))
+    return csil_m
+
+def _decode_revoke_saved_approval_response_value(tree: Any) -> "RevokeSavedApprovalResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeSavedApprovalResponse(
+        revoked_at=_csil_ts_from_tree(tree["revoked_at"]),
+    )
+
+
+def _revoke_saved_approval_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_saved_approval_response_value(self))
+
+
+def _revoke_saved_approval_response_from_cbor(data: bytes) -> "RevokeSavedApprovalResponse":
+    return _decode_revoke_saved_approval_response_value(cbor_decode(data))
+
+
+RevokeSavedApprovalResponse.to_cbor = _revoke_saved_approval_response_to_cbor
+RevokeSavedApprovalResponse.from_cbor = staticmethod(_revoke_saved_approval_response_from_cbor)
+
+def _encode_list_user_saved_approvals_request_value(v: "ListUserSavedApprovalsRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["user_id"] = v.user_id
+    return csil_m
+
+def _decode_list_user_saved_approvals_request_value(tree: Any) -> "ListUserSavedApprovalsRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ListUserSavedApprovalsRequest(
+        user_id=_csil_expect_text(tree["user_id"]),
+    )
+
+
+def _list_user_saved_approvals_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_list_user_saved_approvals_request_value(self))
+
+
+def _list_user_saved_approvals_request_from_cbor(data: bytes) -> "ListUserSavedApprovalsRequest":
+    return _decode_list_user_saved_approvals_request_value(cbor_decode(data))
+
+
+ListUserSavedApprovalsRequest.to_cbor = _list_user_saved_approvals_request_to_cbor
+ListUserSavedApprovalsRequest.from_cbor = staticmethod(_list_user_saved_approvals_request_from_cbor)
+
+def _encode_revoke_user_saved_approval_request_value(v: "RevokeUserSavedApprovalRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["user_id"] = v.user_id
+    csil_m["approval_id"] = v.approval_id
+    return csil_m
+
+def _decode_revoke_user_saved_approval_request_value(tree: Any) -> "RevokeUserSavedApprovalRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return RevokeUserSavedApprovalRequest(
+        user_id=_csil_expect_text(tree["user_id"]),
+        approval_id=_csil_expect_text(tree["approval_id"]),
+    )
+
+
+def _revoke_user_saved_approval_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_revoke_user_saved_approval_request_value(self))
+
+
+def _revoke_user_saved_approval_request_from_cbor(data: bytes) -> "RevokeUserSavedApprovalRequest":
+    return _decode_revoke_user_saved_approval_request_value(cbor_decode(data))
+
+
+RevokeUserSavedApprovalRequest.to_cbor = _revoke_user_saved_approval_request_to_cbor
+RevokeUserSavedApprovalRequest.from_cbor = staticmethod(_revoke_user_saved_approval_request_from_cbor)
 
 def _encode_preview_release_policy_request_value(v: "PreviewReleasePolicyRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}

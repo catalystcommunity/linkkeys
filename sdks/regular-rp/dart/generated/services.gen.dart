@@ -1136,6 +1136,28 @@ final class AdminClient {
     );
     return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  ListSavedApprovalsResponse listUserSavedApprovals(
+    ListUserSavedApprovalsRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'list-user-saved-approvals',
+      request.toCbor(),
+    );
+    return ListSavedApprovalsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RevokeSavedApprovalResponse revokeUserSavedApproval(
+    RevokeUserSavedApprovalRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Admin',
+      'revoke-user-saved-approval',
+      request.toCbor(),
+    );
+    return RevokeSavedApprovalResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the Account service. The client owns
@@ -1402,6 +1424,26 @@ final class AccountClient {
       request.toCbor(),
     );
     return RevokeDeviceResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  ListSavedApprovalsResponse listSavedApprovals(EmptyRequest request) {
+    final csilResp = transport.call(
+      'Account',
+      'list-saved-approvals',
+      request.toCbor(),
+    );
+    return ListSavedApprovalsResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  RevokeSavedApprovalResponse revokeSavedApproval(
+    RevokeSavedApprovalRequest request,
+  ) {
+    final csilResp = transport.call(
+      'Account',
+      'revoke-saved-approval',
+      request.toCbor(),
+    );
+    return RevokeSavedApprovalResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
 }
 

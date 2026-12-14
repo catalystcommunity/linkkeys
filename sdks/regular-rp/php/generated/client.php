@@ -1047,6 +1047,20 @@ class AdminClient
         return Codec::decodeRevokeDeviceResponse($reply);
     }
 
+    public function listUserSavedApprovals($request)
+    {
+        $payload = Codec::encodeListUserSavedApprovalsRequest($request);
+        $reply = $this->transport->call('Admin', 'list-user-saved-approvals', $payload);
+        return Codec::decodeListSavedApprovalsResponse($reply);
+    }
+
+    public function revokeUserSavedApproval($request)
+    {
+        $payload = Codec::encodeRevokeUserSavedApprovalRequest($request);
+        $reply = $this->transport->call('Admin', 'revoke-user-saved-approval', $payload);
+        return Codec::decodeRevokeSavedApprovalResponse($reply);
+    }
+
 }
 
 /**
@@ -1230,6 +1244,20 @@ class AccountClient
         $payload = Codec::encodeRevokeDeviceRequest($request);
         $reply = $this->transport->call('Account', 'revoke-device', $payload);
         return Codec::decodeRevokeDeviceResponse($reply);
+    }
+
+    public function listSavedApprovals($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('Account', 'list-saved-approvals', $payload);
+        return Codec::decodeListSavedApprovalsResponse($reply);
+    }
+
+    public function revokeSavedApproval($request)
+    {
+        $payload = Codec::encodeRevokeSavedApprovalRequest($request);
+        $reply = $this->transport->call('Account', 'revoke-saved-approval', $payload);
+        return Codec::decodeRevokeSavedApprovalResponse($reply);
     }
 
 }

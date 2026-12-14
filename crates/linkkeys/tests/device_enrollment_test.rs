@@ -1118,10 +1118,25 @@ fn authorize(
     )
 }
 
-/// A user with an `email` value and a saved approval of `email` for the
-/// application.
-fn user_with_standing_grant(env: &Env) -> User {
+/// Record a browser sign-in of `user` to the home domain at `at`: an
+/// interactive authentication, which starts a renewal period.
+fn browser_sign_in(env: &Env, user: &User, at: OffsetDateTime) {
+    env.pool
+        .record_user_authentication(&user.id, at, &[auth::METHOD_TYPE_PASSWORD])
+        .unwrap();
+}
+
+/// A person account that signed in to the home domain in a browser now.
+fn signed_in_person(env: &Env) -> User {
     let user = create_user(&env.pool, &DataMap::new());
+    browser_sign_in(env, &user, now());
+    user
+}
+
+/// A person account (recent browser sign-in) with an `email` value and a
+/// saved approval of `email` for the application.
+fn user_with_standing_grant(env: &Env) -> User {
+    let user = signed_in_person(env);
     env.pool
         .create_claim(
             &uuid::Uuid::now_v7().to_string(),
@@ -1215,13 +1230,14 @@ fn authorize_with_a_standing_grant_signs_in_end_to_end() {
         .unwrap();
     assert_eq!(grant.claim_types, vec!["email".to_string()]);
 
-    // The sign-in is recorded as an authentication of the account.
+    // The sign-in is recorded as an authentication of the account, after
+    // the browser sign-in of `user_with_standing_grant`.
     let activity = env
         .pool
         .find_user_authentication_activity(&user.id)
         .unwrap()
         .expect("activity recorded");
-    assert_eq!(activity.successful_authentication_count, 1);
+    assert_eq!(activity.successful_authentication_count, 2);
 
     // The login request is single use.
     let reply = authorize(
@@ -1238,7 +1254,7 @@ fn authorize_without_claims_needs_a_saved_approval_too() {
     use liblinkkeys::generated::types::DeviceAuthorizeRefusalCode;
     let env = setup();
     let _rp = rp_keys(&env);
-    let user = create_user(&env.pool, &DataMap::new());
+    let user = signed_in_person(&env);
     let (device, enrollment) = enrolled(&env.pool, &user);
 
     // The user never said yes to this application.
@@ -1268,8 +1284,18 @@ fn authorize_without_claims_needs_a_saved_approval_too() {
     signed_in(&reply);
 }
 
+/// The renewal period of the test server: the default, 30 days.
+fn renewal_period() -> Duration {
+    Duration::seconds(svc::config().approval_renewal_seconds)
+}
+
 #[test]
-fn a_device_renews_the_approval_only_after_a_recent_browser_sign_in() {
+fn the_test_server_uses_the_default_renewal_period() {
+    assert_eq!(renewal_period(), Duration::days(30));
+}
+
+#[test]
+fn a_device_sign_in_in_the_renewal_period_renews_the_approval() {
     let env = setup();
     let _rp = rp_keys(&env);
     let user = create_user(&env.pool, &DataMap::new());
@@ -1278,8 +1304,14 @@ fn a_device_renews_the_approval_only_after_a_recent_browser_sign_in() {
     save_approval(&env, &user, &[], made);
     let original_expiry = approval_expiry(&env, &user);
 
-    // No interactive authentication on record: the device signs in, and the
-    // approval keeps its expiry.
+    // A browser sign-in one minute inside the end of the period.
+    browser_sign_in(&env, &user, now() - renewal_period() + Duration::minutes(1));
+    let before = env
+        .pool
+        .find_user_authentication_activity(&user.id)
+        .unwrap()
+        .unwrap()
+        .last_interactive_authenticated_at;
     let reply = authorize(
         &env,
         &device,
@@ -1287,41 +1319,186 @@ fn a_device_renews_the_approval_only_after_a_recent_browser_sign_in() {
         &signed_request(&env, "renew-nonce-1", false, None),
     );
     signed_in(&reply);
-    assert_eq!(approval_expiry(&env, &user), original_expiry);
-
-    // A browser sign-in that is older than the renewal period: no change.
-    env.pool
-        .record_user_authentication(&user.id, now() - Duration::days(31), &["password"])
-        .unwrap();
-    let reply = authorize(
-        &env,
-        &device,
-        &enrollment,
-        &signed_request(&env, "renew-nonce-2", false, None),
-    );
-    signed_in(&reply);
-    assert_eq!(approval_expiry(&env, &user), original_expiry);
-
-    // The device sign-ins above are not interactive, so they did not start
-    // a renewal period. A browser sign-in in the period does.
-    env.pool
-        .record_user_authentication(&user.id, now() - Duration::days(1), &["password"])
-        .unwrap();
-    let reply = authorize(
-        &env,
-        &device,
-        &enrollment,
-        &signed_request(&env, "renew-nonce-3", false, None),
-    );
-    signed_in(&reply);
     assert!(approval_expiry(&env, &user) > original_expiry);
+
+    // A device sign-in is not a person sign-in: the interactive time stays.
+    let activity = env
+        .pool
+        .find_user_authentication_activity(&user.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(activity.last_interactive_authenticated_at, before);
+    assert_eq!(activity.successful_authentication_count, 2);
+}
+
+/// Assert that `reply` is the `sign_in_required` refusal and that the
+/// refused sign-in left no trace: no new approval expiry, no new
+/// authentication record.
+fn assert_sign_in_required(
+    env: &Env,
+    user: &User,
+    reply: &Reply,
+    expiry_before: OffsetDateTime,
+    count_before: i64,
+) {
+    use liblinkkeys::generated::types::DeviceAuthorizeRefusalCode;
+    let refusal = refusal_of(reply).expect("a typed refusal");
+    assert_eq!(refusal.code, DeviceAuthorizeRefusalCode::SignInRequired);
+    assert!(refusal.message.contains(DOMAIN), "{}", refusal.message);
+    assert_eq!(approval_expiry(env, user), expiry_before);
+    let count = env
+        .pool
+        .find_user_authentication_activity(&user.id)
+        .unwrap()
+        .map_or(0, |a| a.successful_authentication_count);
+    assert_eq!(count, count_before, "a refused sign-in is not recorded");
+}
+
+#[test]
+fn a_device_sign_in_outside_the_renewal_period_is_refused_until_a_browser_sign_in() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    save_approval(&env, &user, &[], now() - Duration::days(10));
+    let expiry = approval_expiry(&env, &user);
+
+    // No interactive authentication on record: refused. The saved approval
+    // is valid, but it is not enough.
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "period-nonce-1", false, None),
+    );
+    assert_sign_in_required(&env, &user, &reply, expiry, 0);
+
+    // A browser sign-in one minute older than the period: still refused.
+    browser_sign_in(&env, &user, now() - renewal_period() - Duration::minutes(1));
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "period-nonce-2", false, None),
+    );
+    assert_sign_in_required(&env, &user, &reply, expiry, 1);
+
+    // The refusal did not burn the login nonce, issued no assertion, and did
+    // not start a period. A browser sign-in now allows the device again, with
+    // the same request.
+    browser_sign_in(&env, &user, now());
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "period-nonce-2", false, None),
+    );
+    signed_in(&reply);
+    assert!(approval_expiry(&env, &user) > expiry);
+}
+
+#[test]
+fn sign_in_required_comes_before_consent_required() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+
+    // No approval and no browser sign-in: the period refusal tells nothing
+    // about the approvals of the account.
+    let refusal = refusal_of(&authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "order-nonce-1", false, None),
+    ))
+    .expect("a typed refusal");
+    assert_eq!(
+        refusal.code,
+        liblinkkeys::generated::types::DeviceAuthorizeRefusalCode::SignInRequired
+    );
+}
+
+#[test]
+fn a_revoked_device_gets_no_period_refusal() {
+    let env = setup();
+    let _rp = rp_keys(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    svc::revoke_device(&env.pool, &user, &device.key_id(), now()).unwrap();
+
+    // Outside the period too, but the device is not enrolled: a plain
+    // refusal, no typed code.
+    let reply = authorize(
+        &env,
+        &device,
+        &enrollment,
+        &signed_request(&env, "revoked-nonce-1", false, None),
+    );
+    assert_eq!(reply.status, FORBIDDEN, "{}", error_text(&reply.payload));
+    assert!(refusal_of(&reply).is_none());
+    assert!(error_text(&reply.payload).contains("not enrolled"));
+}
+
+#[test]
+fn the_renewal_rule_by_account_kind_period_and_boundary() {
+    use svc::DeviceSignInStanding::{KeepExpiry, Renew, SignInRequired};
+    let env = setup();
+    let person = create_user(&env.pool, &DataMap::new());
+    let app = env
+        .pool
+        .create_account("app-account", "App", Some("the-app"))
+        .unwrap();
+    assert!(app.is_application());
+    let at = now();
+    let day = 86_400;
+    let period = 30 * day;
+    let standing = |user: &User, seconds: i64, last: Option<OffsetDateTime>| {
+        svc::device_sign_in_standing(user, seconds, last, at)
+    };
+
+    // The boundary is in the period. One second later it is not.
+    let edge = Some(at - Duration::seconds(period));
+    let past = Some(at - Duration::seconds(period + 1));
+    assert_eq!(standing(&person, period, edge), Renew);
+    assert_eq!(standing(&person, period, past), SignInRequired);
+    assert_eq!(standing(&person, period, None), SignInRequired);
+    assert_eq!(standing(&person, period, Some(at)), Renew);
+
+    // An application account is never refused. Outside the period its
+    // approval keeps its expiry; inside, a device sign-in renews it.
+    assert_eq!(standing(&app, period, past), KeepExpiry);
+    assert_eq!(standing(&app, period, None), KeepExpiry);
+    assert_eq!(standing(&app, period, edge), Renew);
+
+    // 0: the check is off. No refusal and no renewal, for each account.
+    for user in [&person, &app] {
+        assert_eq!(standing(user, 0, None), KeepExpiry);
+        assert_eq!(standing(user, 0, past), KeepExpiry);
+        assert_eq!(standing(user, 0, Some(at)), KeepExpiry);
+    }
+
+    // The service function reads the stored interactive time.
+    assert_eq!(
+        svc::sign_in_standing(&env.pool, &person, at).unwrap(),
+        SignInRequired
+    );
+    browser_sign_in(&env, &person, at - Duration::days(1));
+    assert_eq!(
+        svc::sign_in_standing(&env.pool, &person, at).unwrap(),
+        Renew
+    );
+    assert_eq!(
+        svc::sign_in_standing(&env.pool, &app, at).unwrap(),
+        KeepExpiry
+    );
 }
 
 #[test]
 fn authorize_without_a_standing_grant_is_refused_when_claims_are_requested() {
     let env = setup();
     let _rp = rp_keys(&env);
-    let user = create_user(&env.pool, &DataMap::new());
+    let user = signed_in_person(&env);
     env.pool
         .create_claim(
             &uuid::Uuid::now_v7().to_string(),

@@ -38,6 +38,8 @@ const admin = vi.hoisted(() => ({
   removeApplicationClaim: vi.fn(),
   listUserDevices: vi.fn(),
   revokeUserDevice: vi.fn(),
+  listUserSavedApprovals: vi.fn(),
+  revokeUserSavedApproval: vi.fn(),
 }));
 const browserIssuer = vi.hoisted(() => ({ inspectSigningRequest: vi.fn(), issueForSigningRequest: vi.fn() }));
 
@@ -54,6 +56,7 @@ const service = { ...bob, id: "u4", username: "weather-app", displayName: "Weath
 const homepage = { claimType: "homepage_url", label: "Homepage", description: "", valueType: ClaimValueType.URL, maxBytes: 2048, setBy: ApplicationClaimSetter.ACCOUNT_OWNER };
 const verifiedApp = { claimType: "verified", label: "Verified", description: "Checked by us", valueType: ClaimValueType.BOOL, maxBytes: 5, setBy: ApplicationClaimSetter.ADMINISTRATOR };
 const tablet = { deviceKeyId: "aaaaaaaaaaaaaaaabbbbbbbb", label: "Tablet", algorithm: KeyAlgorithm.ED25519, protection: DeviceKeyProtection.OS_KEYSTORE, evidenceVerified: true, enrolledAt: new Date("2026-11-01T00:00:00Z") };
+const chatApproval = { approvalId: "g1", audience: "chat.example", application: { subjectUserId: "u8", subjectDomain: "chat.example", applicationId: "chat" }, claimTypes: ["email"], issuedAt: new Date("2026-11-20T10:00:00Z"), expiresAt: new Date("2027-11-20T10:00:00Z") };
 const pronouns = { claimType: "pronouns", label: "Pronouns", description: "How to refer to you", valueType: ClaimValueType.TEXT, maxBytes: 64, setRule: SetRule.ADMIN_ONLY, signingRule: SigningRule.VERIFIED, userSettable: true, defaultAutoSign: false, requiresApproval: true, suggested: false };
 
 function context(path: string, overrides: Partial<PageProps> = {}): PageProps & { path: string } {
@@ -121,6 +124,7 @@ beforeEach(() => {
   admin.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [homepage, verifiedApp] });
   admin.listApplicationClaims.mockResolvedValue({ claims: [] });
   admin.listUserDevices.mockResolvedValue({ devices: [] });
+  admin.listUserSavedApprovals.mockResolvedValue({ approvals: [] });
   vi.stubGlobal("confirm", vi.fn(() => true));
 });
 
@@ -472,6 +476,68 @@ describe("account devices and application details", () => {
     expect(page.querySelector("h1")?.textContent).toBe("Bob");
     expect(page.querySelector('#account-devices [role="alert"]')?.textContent).toBe(t("app.devices.load_failed"));
     expect(page.querySelector("#account-application-details")).not.toBeNull();
+  });
+});
+
+describe("account saved approvals", () => {
+  it("shows the block for every kind of account, with an empty state", async () => {
+    for (const [user, path] of [[human, "u2"], [{ ...human, isAdminAccount: true }, "u2"], [service, "u4"]] as const) {
+      admin.getUser.mockResolvedValue({ user });
+      const page = await mount(`/app/admin/users/${path}`);
+      expect(page.querySelector("#account-saved-approvals")?.textContent).toContain(t("app.saved_approvals.admin_empty"));
+      expect(admin.listUserSavedApprovals).toHaveBeenLastCalledWith({ userId: path });
+      page.remove();
+    }
+  });
+
+  it("lists the approvals and revokes one only after the administrator says yes", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserSavedApprovals.mockResolvedValueOnce({ approvals: [chatApproval] }).mockResolvedValue({ approvals: [] });
+    admin.revokeUserSavedApproval.mockResolvedValue({ revokedAt: new Date() });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-saved-approvals")!;
+    const row = block.querySelector('tbody tr[data-approval="g1"]')!;
+    expect(row.textContent).toContain("chat.example");
+    expect(row.textContent).toContain("chat (chat.example)");
+    expect(row.textContent).toContain("Email address");
+    buttonNamed(row, t("app.saved_approvals.revoke")).click();
+    await settle();
+    const question = t("app.saved_approvals.admin_revoke_confirm", { name: "chat at chat.example", username: "bob" });
+    expect(confirm).toHaveBeenCalledWith(question);
+    expect(question).toContain("does not end a session");
+    expect(admin.revokeUserSavedApproval).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    buttonNamed(row, t("app.saved_approvals.revoke")).click();
+    await settle();
+    expect(admin.revokeUserSavedApproval).toHaveBeenCalledWith({ userId: "u2", approvalId: "g1" });
+    expect(block.querySelector("tbody")).toBeNull();
+    expect(block.textContent).toContain(t("app.saved_approvals.admin_empty"));
+    expect(block.querySelector('[role="status"].notice')?.textContent).toBe(t("app.saved_approvals.revoked", { name: "chat at chat.example" }));
+    expect(document.activeElement).toBe(block.querySelector("h2"));
+  });
+
+  it("keeps the row and shows the problem when a revoke fails", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserSavedApprovals.mockResolvedValue({ approvals: [chatApproval] });
+    admin.revokeUserSavedApproval.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector("#account-saved-approvals")!;
+    buttonNamed(block, t("app.saved_approvals.revoke")).click();
+    await settle();
+    expect(block.querySelector('[role="alert"]')?.textContent).toBe(t("app.error.no_permission"));
+    expect(block.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(buttonNamed(block, t("app.saved_approvals.revoke")).disabled).toBe(false);
+  });
+
+  it("keeps the rest of the page when the list fails", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserSavedApprovals.mockRejectedValue(new CsilTransportError(2, "Unknown operation"));
+    const page = await mount("/app/admin/users/u2");
+    expect(page.querySelector("h1")?.textContent).toBe("Bob");
+    expect(page.querySelector('#account-saved-approvals [role="alert"]')?.textContent).toBe(t("app.saved_approvals.admin_load_failed"));
+    expect(page.querySelector("#account-devices")).not.toBeNull();
   });
 });
 
