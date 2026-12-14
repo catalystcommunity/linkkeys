@@ -1632,14 +1632,16 @@ public final class CsilCbor {
     }
 
     static CborValue encDepositClaimRequest(DepositClaimRequest v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
+        List<CborEntry> csilEntries = new ArrayList<>(2);
         csilEntries.add(new CborEntry(new CborText("claim"), encClaim(v.claim())));
+        csilEntries.add(new CborEntry(new CborText("signing_request"), encSignedSigningRequest(v.signingRequest())));
         return new CborMap(csilEntries);
     }
 
     static DepositClaimRequest decDepositClaimRequest(CborValue csilRoot) {
         Claim claim = decClaim(require(csilRoot, "claim"));
-        return new DepositClaimRequest(claim);
+        SignedSigningRequest signingRequest = decSignedSigningRequest(require(csilRoot, "signing_request"));
+        return new DepositClaimRequest(claim, signingRequest);
     }
 
     public static byte[] encodeDepositClaimRequest(DepositClaimRequest v) {
@@ -10249,6 +10251,138 @@ public final class CsilCbor {
 
     public static RevokeUserDeviceRequest decodeRevokeUserDeviceRequest(byte[] data) {
         return decRevokeUserDeviceRequest(decode(data));
+    }
+
+    static CborValue encSavedApproval(SavedApproval v) {
+        List<CborEntry> csilEntries = new ArrayList<>(6);
+        csilEntries.add(new CborEntry(new CborText("audience"), new CborText(v.audience())));
+        csilEntries.add(new CborEntry(new CborText("issued_at"), encTimestamp(v.issuedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        if (v.application() != null) {
+            csilEntries.add(new CborEntry(new CborText("application"), encApplicationRef(v.application())));
+        }
+        csilEntries.add(new CborEntry(new CborText("approval_id"), new CborText(v.approvalId())));
+        csilEntries.add(new CborEntry(new CborText("claim_types"), encArray(v.claimTypes(), csilElem0 -> new CborText(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static SavedApproval decSavedApproval(CborValue csilRoot) {
+        String approvalId = asText(require(csilRoot, "approval_id"));
+        String audience = asText(require(csilRoot, "audience"));
+        ApplicationRef application;
+        {
+            CborValue csilField = mapGet(csilRoot, "application");
+            application = csilField != null ? decApplicationRef(csilField) : null;
+        }
+        List<String> claimTypes = decArray(require(csilRoot, "claim_types"), csilE0 -> asText(csilE0));
+        Instant issuedAt = asTimestamp(require(csilRoot, "issued_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new SavedApproval(approvalId, audience, application, claimTypes, issuedAt, expiresAt);
+    }
+
+    public static byte[] encodeSavedApproval(SavedApproval v) {
+        return encode(encSavedApproval(v));
+    }
+
+    public static SavedApproval decodeSavedApproval(byte[] data) {
+        return decSavedApproval(decode(data));
+    }
+
+    static CborValue encListSavedApprovalsResponse(ListSavedApprovalsResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("approvals"), encArray(v.approvals(), csilElem0 -> encSavedApproval(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static ListSavedApprovalsResponse decListSavedApprovalsResponse(CborValue csilRoot) {
+        List<SavedApproval> approvals = decArray(require(csilRoot, "approvals"), csilE0 -> decSavedApproval(csilE0));
+        return new ListSavedApprovalsResponse(approvals);
+    }
+
+    public static byte[] encodeListSavedApprovalsResponse(ListSavedApprovalsResponse v) {
+        return encode(encListSavedApprovalsResponse(v));
+    }
+
+    public static ListSavedApprovalsResponse decodeListSavedApprovalsResponse(byte[] data) {
+        return decListSavedApprovalsResponse(decode(data));
+    }
+
+    static CborValue encRevokeSavedApprovalRequest(RevokeSavedApprovalRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("approval_id"), new CborText(v.approvalId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeSavedApprovalRequest decRevokeSavedApprovalRequest(CborValue csilRoot) {
+        String approvalId = asText(require(csilRoot, "approval_id"));
+        return new RevokeSavedApprovalRequest(approvalId);
+    }
+
+    public static byte[] encodeRevokeSavedApprovalRequest(RevokeSavedApprovalRequest v) {
+        return encode(encRevokeSavedApprovalRequest(v));
+    }
+
+    public static RevokeSavedApprovalRequest decodeRevokeSavedApprovalRequest(byte[] data) {
+        return decRevokeSavedApprovalRequest(decode(data));
+    }
+
+    static CborValue encRevokeSavedApprovalResponse(RevokeSavedApprovalResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeSavedApprovalResponse decRevokeSavedApprovalResponse(CborValue csilRoot) {
+        Instant revokedAt = asTimestamp(require(csilRoot, "revoked_at"));
+        return new RevokeSavedApprovalResponse(revokedAt);
+    }
+
+    public static byte[] encodeRevokeSavedApprovalResponse(RevokeSavedApprovalResponse v) {
+        return encode(encRevokeSavedApprovalResponse(v));
+    }
+
+    public static RevokeSavedApprovalResponse decodeRevokeSavedApprovalResponse(byte[] data) {
+        return decRevokeSavedApprovalResponse(decode(data));
+    }
+
+    static CborValue encListUserSavedApprovalsRequest(ListUserSavedApprovalsRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
+        return new CborMap(csilEntries);
+    }
+
+    static ListUserSavedApprovalsRequest decListUserSavedApprovalsRequest(CborValue csilRoot) {
+        String userId = asText(require(csilRoot, "user_id"));
+        return new ListUserSavedApprovalsRequest(userId);
+    }
+
+    public static byte[] encodeListUserSavedApprovalsRequest(ListUserSavedApprovalsRequest v) {
+        return encode(encListUserSavedApprovalsRequest(v));
+    }
+
+    public static ListUserSavedApprovalsRequest decodeListUserSavedApprovalsRequest(byte[] data) {
+        return decListUserSavedApprovalsRequest(decode(data));
+    }
+
+    static CborValue encRevokeUserSavedApprovalRequest(RevokeUserSavedApprovalRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
+        csilEntries.add(new CborEntry(new CborText("approval_id"), new CborText(v.approvalId())));
+        return new CborMap(csilEntries);
+    }
+
+    static RevokeUserSavedApprovalRequest decRevokeUserSavedApprovalRequest(CborValue csilRoot) {
+        String userId = asText(require(csilRoot, "user_id"));
+        String approvalId = asText(require(csilRoot, "approval_id"));
+        return new RevokeUserSavedApprovalRequest(userId, approvalId);
+    }
+
+    public static byte[] encodeRevokeUserSavedApprovalRequest(RevokeUserSavedApprovalRequest v) {
+        return encode(encRevokeUserSavedApprovalRequest(v));
+    }
+
+    public static RevokeUserSavedApprovalRequest decodeRevokeUserSavedApprovalRequest(byte[] data) {
+        return decRevokeUserSavedApprovalRequest(decode(data));
     }
 
     static CborValue encPreviewReleasePolicyRequest(PreviewReleasePolicyRequest v) {

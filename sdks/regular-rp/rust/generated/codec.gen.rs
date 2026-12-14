@@ -2629,8 +2629,12 @@ pub fn decode_signed_signing_request(
 fn csil_enc_deposit_claim_request(
     csil_v: &DepositClaimRequest,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
     csil_entries.push((cbor_text("claim"), csil_enc_claim(&csil_v.claim)?));
+    csil_entries.push((
+        cbor_text("signing_request"),
+        csil_enc_signed_signing_request(&csil_v.signing_request)?,
+    ));
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -2644,7 +2648,15 @@ fn csil_dec_deposit_claim_request(
         let csil_decode = csil_dec_claim;
         csil_decode(csil_field)?
     };
-    Ok(DepositClaimRequest { claim })
+    let signing_request = {
+        let csil_field = cbor_require(csil_root, "signing_request")?;
+        let csil_decode = csil_dec_signed_signing_request;
+        csil_decode(csil_field)?
+    };
+    Ok(DepositClaimRequest {
+        claim,
+        signing_request,
+    })
 }
 
 /// Encode a DepositClaimRequest to canonical CSIL CBOR bytes.
@@ -21795,6 +21807,294 @@ pub fn decode_revoke_user_device_request(
 ) -> Result<RevokeUserDeviceRequest, CsilCborError> {
     let csil_root = cbor_decode(csil_data)?;
     csil_dec_revoke_user_device_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a SavedApproval.
+fn csil_enc_saved_approval(csil_v: &SavedApproval) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
+    csil_entries.push((cbor_text("audience"), cbor_text(&csil_v.audience)));
+    csil_entries.push((
+        cbor_text("issued_at"),
+        csil_rt_enc_timestamp(&csil_v.issued_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    if let Some(csil_inner) = &csil_v.application {
+        csil_entries.push((
+            cbor_text("application"),
+            csil_enc_application_ref(csil_inner)?,
+        ));
+    }
+    csil_entries.push((cbor_text("approval_id"), cbor_text(&csil_v.approval_id)));
+    csil_entries.push((
+        cbor_text("claim_types"),
+        cbor_enc_array(&csil_v.claim_types, |csil_elem| Ok(cbor_text(csil_elem)))?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a SavedApproval from a decoded CBOR value tree.
+fn csil_dec_saved_approval(csil_root: &CsilCborValue) -> Result<SavedApproval, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let approval_id = {
+        let csil_field = cbor_require(csil_root, "approval_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let audience = {
+        let csil_field = cbor_require(csil_root, "audience")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application = match cbor_map_get(csil_root, "application") {
+        Some(csil_field) => {
+            let csil_decode = csil_dec_application_ref;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let claim_types = {
+        let csil_field = cbor_require(csil_root, "claim_types")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, cbor_as_text);
+        csil_decode(csil_field)?
+    };
+    let issued_at = {
+        let csil_field = cbor_require(csil_root, "issued_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(SavedApproval {
+        approval_id,
+        audience,
+        application,
+        claim_types,
+        issued_at,
+        expires_at,
+    })
+}
+
+/// Encode a SavedApproval to canonical CSIL CBOR bytes.
+pub fn encode_saved_approval(csil_v: &SavedApproval) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_saved_approval(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a SavedApproval.
+pub fn decode_saved_approval(csil_data: &[u8]) -> Result<SavedApproval, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_saved_approval(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListSavedApprovalsResponse.
+fn csil_enc_list_saved_approvals_response(
+    csil_v: &ListSavedApprovalsResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("approvals"),
+        cbor_enc_array(&csil_v.approvals, csil_enc_saved_approval)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListSavedApprovalsResponse from a decoded CBOR value tree.
+fn csil_dec_list_saved_approvals_response(
+    csil_root: &CsilCborValue,
+) -> Result<ListSavedApprovalsResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let approvals = {
+        let csil_field = cbor_require(csil_root, "approvals")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_saved_approval);
+        csil_decode(csil_field)?
+    };
+    Ok(ListSavedApprovalsResponse { approvals })
+}
+
+/// Encode a ListSavedApprovalsResponse to canonical CSIL CBOR bytes.
+pub fn encode_list_saved_approvals_response(
+    csil_v: &ListSavedApprovalsResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_saved_approvals_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListSavedApprovalsResponse.
+pub fn decode_list_saved_approvals_response(
+    csil_data: &[u8],
+) -> Result<ListSavedApprovalsResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_saved_approvals_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeSavedApprovalRequest.
+fn csil_enc_revoke_saved_approval_request(
+    csil_v: &RevokeSavedApprovalRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("approval_id"), cbor_text(&csil_v.approval_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeSavedApprovalRequest from a decoded CBOR value tree.
+fn csil_dec_revoke_saved_approval_request(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeSavedApprovalRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let approval_id = {
+        let csil_field = cbor_require(csil_root, "approval_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeSavedApprovalRequest { approval_id })
+}
+
+/// Encode a RevokeSavedApprovalRequest to canonical CSIL CBOR bytes.
+pub fn encode_revoke_saved_approval_request(
+    csil_v: &RevokeSavedApprovalRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_saved_approval_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeSavedApprovalRequest.
+pub fn decode_revoke_saved_approval_request(
+    csil_data: &[u8],
+) -> Result<RevokeSavedApprovalRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_saved_approval_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeSavedApprovalResponse.
+fn csil_enc_revoke_saved_approval_response(
+    csil_v: &RevokeSavedApprovalResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("revoked_at"),
+        csil_rt_enc_timestamp(&csil_v.revoked_at)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeSavedApprovalResponse from a decoded CBOR value tree.
+fn csil_dec_revoke_saved_approval_response(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeSavedApprovalResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let revoked_at = {
+        let csil_field = cbor_require(csil_root, "revoked_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeSavedApprovalResponse { revoked_at })
+}
+
+/// Encode a RevokeSavedApprovalResponse to canonical CSIL CBOR bytes.
+pub fn encode_revoke_saved_approval_response(
+    csil_v: &RevokeSavedApprovalResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_saved_approval_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeSavedApprovalResponse.
+pub fn decode_revoke_saved_approval_response(
+    csil_data: &[u8],
+) -> Result<RevokeSavedApprovalResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_saved_approval_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ListUserSavedApprovalsRequest.
+fn csil_enc_list_user_saved_approvals_request(
+    csil_v: &ListUserSavedApprovalsRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ListUserSavedApprovalsRequest from a decoded CBOR value tree.
+fn csil_dec_list_user_saved_approvals_request(
+    csil_root: &CsilCborValue,
+) -> Result<ListUserSavedApprovalsRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let user_id = {
+        let csil_field = cbor_require(csil_root, "user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(ListUserSavedApprovalsRequest { user_id })
+}
+
+/// Encode a ListUserSavedApprovalsRequest to canonical CSIL CBOR bytes.
+pub fn encode_list_user_saved_approvals_request(
+    csil_v: &ListUserSavedApprovalsRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_list_user_saved_approvals_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ListUserSavedApprovalsRequest.
+pub fn decode_list_user_saved_approvals_request(
+    csil_data: &[u8],
+) -> Result<ListUserSavedApprovalsRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_list_user_saved_approvals_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a RevokeUserSavedApprovalRequest.
+fn csil_enc_revoke_user_saved_approval_request(
+    csil_v: &RevokeUserSavedApprovalRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
+    csil_entries.push((cbor_text("approval_id"), cbor_text(&csil_v.approval_id)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a RevokeUserSavedApprovalRequest from a decoded CBOR value tree.
+fn csil_dec_revoke_user_saved_approval_request(
+    csil_root: &CsilCborValue,
+) -> Result<RevokeUserSavedApprovalRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let user_id = {
+        let csil_field = cbor_require(csil_root, "user_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let approval_id = {
+        let csil_field = cbor_require(csil_root, "approval_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeUserSavedApprovalRequest {
+        user_id,
+        approval_id,
+    })
+}
+
+/// Encode a RevokeUserSavedApprovalRequest to canonical CSIL CBOR bytes.
+pub fn encode_revoke_user_saved_approval_request(
+    csil_v: &RevokeUserSavedApprovalRequest,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_revoke_user_saved_approval_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a RevokeUserSavedApprovalRequest.
+pub fn decode_revoke_user_saved_approval_request(
+    csil_data: &[u8],
+) -> Result<RevokeUserSavedApprovalRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_revoke_user_saved_approval_request(&csil_root)
 }
 
 /// Build the canonical CBOR value tree for a PreviewReleasePolicyRequest.

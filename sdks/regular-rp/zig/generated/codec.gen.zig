@@ -2212,9 +2212,11 @@ fn dec_SignedSigningRequest(alloc: std.mem.Allocator, m: Value, out: *types.Sign
 }
 
 fn enc_DepositClaimRequest(out: *std.ArrayList(u8), v: *const types.DepositClaimRequest) CodecError!void {
-    try w_map_head(out, 1);
+    try w_map_head(out, 2);
     try w_text(out, "claim");
     try enc_Claim(out, &(v.claim));
+    try w_text(out, "signing_request");
+    try enc_SignedSigningRequest(out, &(v.signing_request));
 }
 
 fn dec_DepositClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.DepositClaimRequest) CodecError!void {
@@ -2222,6 +2224,10 @@ fn dec_DepositClaimRequest(alloc: std.mem.Allocator, m: Value, out: *types.Depos
     {
         const csil_fv = try csil_required_field(m, "claim");
         try dec_Claim(alloc, csil_fv, &(out.claim));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signing_request");
+        try dec_SignedSigningRequest(alloc, csil_fv, &(out.signing_request));
     }
 }
 
@@ -12964,6 +12970,161 @@ fn dec_RevokeUserDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.R
     }
 }
 
+fn enc_SavedApproval(out: *std.ArrayList(u8), v: *const types.SavedApproval) CodecError!void {
+    var csil_n: usize = 5;
+    if (v.application != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "audience");
+    try w_text(out, v.audience);
+    try w_text(out, "issued_at");
+    try csil_w_timestamp(out, (v.issued_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    if (v.application) |csil_x| {
+        try w_text(out, "application");
+        try enc_ApplicationRef(out, &(csil_x));
+    }
+    try w_text(out, "approval_id");
+    try w_text(out, v.approval_id);
+    try w_text(out, "claim_types");
+    try w_array_head(out, v.claim_types.len);
+    for (v.claim_types) |csil_it| {
+        try w_text(out, csil_it);
+    }
+}
+
+fn dec_SavedApproval(alloc: std.mem.Allocator, m: Value, out: *types.SavedApproval) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "audience");
+        out.audience = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "issued_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.issued_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        if (mget(m, "application")) |csil_fv| {
+            var csil_tmp: types.ApplicationRef = undefined;
+            try dec_ApplicationRef(alloc, csil_fv, &(csil_tmp));
+            out.application = csil_tmp;
+        } else {
+            out.application = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "approval_id");
+        out.approval_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "claim_types");
+        if (csil_fv != .array) return error.WrongType;
+        out.claim_types = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.claim_types[csil_i] = try as_text(csil_it);
+        }
+    }
+}
+
+fn enc_ListSavedApprovalsResponse(out: *std.ArrayList(u8), v: *const types.ListSavedApprovalsResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "approvals");
+    try w_array_head(out, v.approvals.len);
+    for (v.approvals) |csil_it| {
+        try enc_SavedApproval(out, &(csil_it));
+    }
+}
+
+fn dec_ListSavedApprovalsResponse(alloc: std.mem.Allocator, m: Value, out: *types.ListSavedApprovalsResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "approvals");
+        if (csil_fv != .array) return error.WrongType;
+        out.approvals = try alloc.alloc(types.SavedApproval, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_SavedApproval(alloc, csil_it, &(out.approvals[csil_i]));
+        }
+    }
+}
+
+fn enc_RevokeSavedApprovalRequest(out: *std.ArrayList(u8), v: *const types.RevokeSavedApprovalRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "approval_id");
+    try w_text(out, v.approval_id);
+}
+
+fn dec_RevokeSavedApprovalRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeSavedApprovalRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "approval_id");
+        out.approval_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RevokeSavedApprovalResponse(out: *std.ArrayList(u8), v: *const types.RevokeSavedApprovalResponse) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "revoked_at");
+    try csil_w_timestamp(out, (v.revoked_at).rfc3339);
+}
+
+fn dec_RevokeSavedApprovalResponse(alloc: std.mem.Allocator, m: Value, out: *types.RevokeSavedApprovalResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "revoked_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_ListUserSavedApprovalsRequest(out: *std.ArrayList(u8), v: *const types.ListUserSavedApprovalsRequest) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "user_id");
+    try w_text(out, v.user_id);
+}
+
+fn dec_ListUserSavedApprovalsRequest(alloc: std.mem.Allocator, m: Value, out: *types.ListUserSavedApprovalsRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "user_id");
+        out.user_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_RevokeUserSavedApprovalRequest(out: *std.ArrayList(u8), v: *const types.RevokeUserSavedApprovalRequest) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "user_id");
+    try w_text(out, v.user_id);
+    try w_text(out, "approval_id");
+    try w_text(out, v.approval_id);
+}
+
+fn dec_RevokeUserSavedApprovalRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeUserSavedApprovalRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "user_id");
+        out.user_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "approval_id");
+        out.approval_id = try as_text(csil_fv);
+    }
+}
+
 fn enc_PreviewReleasePolicyRequest(out: *std.ArrayList(u8), v: *const types.PreviewReleasePolicyRequest) CodecError!void {
     var csil_n: usize = 5;
     if (v.temp_audience != null) csil_n += 1;
@@ -20145,6 +20306,102 @@ pub fn encode_RevokeUserDeviceRequest(alloc: std.mem.Allocator, v: *const types.
 pub fn decode_RevokeUserDeviceRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeUserDeviceRequest) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_RevokeUserDeviceRequest(alloc, root, out);
+}
+
+/// Encode a SavedApproval to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SavedApproval(alloc: std.mem.Allocator, v: *const types.SavedApproval) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SavedApproval(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SavedApproval. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SavedApproval(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SavedApproval) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SavedApproval(alloc, root, out);
+}
+
+/// Encode a ListSavedApprovalsResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListSavedApprovalsResponse(alloc: std.mem.Allocator, v: *const types.ListSavedApprovalsResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListSavedApprovalsResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListSavedApprovalsResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListSavedApprovalsResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListSavedApprovalsResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListSavedApprovalsResponse(alloc, root, out);
+}
+
+/// Encode a RevokeSavedApprovalRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeSavedApprovalRequest(alloc: std.mem.Allocator, v: *const types.RevokeSavedApprovalRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeSavedApprovalRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeSavedApprovalRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeSavedApprovalRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeSavedApprovalRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeSavedApprovalRequest(alloc, root, out);
+}
+
+/// Encode a RevokeSavedApprovalResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeSavedApprovalResponse(alloc: std.mem.Allocator, v: *const types.RevokeSavedApprovalResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeSavedApprovalResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeSavedApprovalResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeSavedApprovalResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeSavedApprovalResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeSavedApprovalResponse(alloc, root, out);
+}
+
+/// Encode a ListUserSavedApprovalsRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ListUserSavedApprovalsRequest(alloc: std.mem.Allocator, v: *const types.ListUserSavedApprovalsRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ListUserSavedApprovalsRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ListUserSavedApprovalsRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ListUserSavedApprovalsRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ListUserSavedApprovalsRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ListUserSavedApprovalsRequest(alloc, root, out);
+}
+
+/// Encode a RevokeUserSavedApprovalRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_RevokeUserSavedApprovalRequest(alloc: std.mem.Allocator, v: *const types.RevokeUserSavedApprovalRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_RevokeUserSavedApprovalRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a RevokeUserSavedApprovalRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_RevokeUserSavedApprovalRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.RevokeUserSavedApprovalRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_RevokeUserSavedApprovalRequest(alloc, root, out);
 }
 
 /// Encode a PreviewReleasePolicyRequest to CBOR. The returned slice is owned by the caller

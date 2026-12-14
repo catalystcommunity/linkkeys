@@ -965,6 +965,12 @@ public static class Codec
         RevokeDeviceResponse csilTyped => RevokeDeviceResponseToCborValue(csilTyped),
         ListUserDevicesRequest csilTyped => ListUserDevicesRequestToCborValue(csilTyped),
         RevokeUserDeviceRequest csilTyped => RevokeUserDeviceRequestToCborValue(csilTyped),
+        SavedApproval csilTyped => SavedApprovalToCborValue(csilTyped),
+        ListSavedApprovalsResponse csilTyped => ListSavedApprovalsResponseToCborValue(csilTyped),
+        RevokeSavedApprovalRequest csilTyped => RevokeSavedApprovalRequestToCborValue(csilTyped),
+        RevokeSavedApprovalResponse csilTyped => RevokeSavedApprovalResponseToCborValue(csilTyped),
+        ListUserSavedApprovalsRequest csilTyped => ListUserSavedApprovalsRequestToCborValue(csilTyped),
+        RevokeUserSavedApprovalRequest csilTyped => RevokeUserSavedApprovalRequestToCborValue(csilTyped),
         PreviewReleasePolicyRequest csilTyped => PreviewReleasePolicyRequestToCborValue(csilTyped),
         PreviewReleaseRow csilTyped => PreviewReleaseRowToCborValue(csilTyped),
         PreviewReleasePolicyResponse csilTyped => PreviewReleasePolicyResponseToCborValue(csilTyped),
@@ -1392,6 +1398,12 @@ public static class Codec
         if (csilType == typeof(RevokeDeviceResponse)) return RevokeDeviceResponseFromCborValue(value);
         if (csilType == typeof(ListUserDevicesRequest)) return ListUserDevicesRequestFromCborValue(value);
         if (csilType == typeof(RevokeUserDeviceRequest)) return RevokeUserDeviceRequestFromCborValue(value);
+        if (csilType == typeof(SavedApproval)) return SavedApprovalFromCborValue(value);
+        if (csilType == typeof(ListSavedApprovalsResponse)) return ListSavedApprovalsResponseFromCborValue(value);
+        if (csilType == typeof(RevokeSavedApprovalRequest)) return RevokeSavedApprovalRequestFromCborValue(value);
+        if (csilType == typeof(RevokeSavedApprovalResponse)) return RevokeSavedApprovalResponseFromCborValue(value);
+        if (csilType == typeof(ListUserSavedApprovalsRequest)) return ListUserSavedApprovalsRequestFromCborValue(value);
+        if (csilType == typeof(RevokeUserSavedApprovalRequest)) return RevokeUserSavedApprovalRequestFromCborValue(value);
         if (csilType == typeof(PreviewReleasePolicyRequest)) return PreviewReleasePolicyRequestFromCborValue(value);
         if (csilType == typeof(PreviewReleaseRow)) return PreviewReleaseRowFromCborValue(value);
         if (csilType == typeof(PreviewReleasePolicyResponse)) return PreviewReleasePolicyResponseFromCborValue(value);
@@ -2668,6 +2680,7 @@ public static class Codec
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("claim"), ClaimToCborValue(value.Claim)));
+        csilEntries.Add((new CborValue.Text("signing_request"), SignedSigningRequestToCborValue(value.SigningRequest)));
         return new CborValue.Map(csilEntries);
     }
 
@@ -2675,9 +2688,11 @@ public static class Codec
     public static DepositClaimRequest DepositClaimRequestFromCborValue(CborValue value)
     {
         var csilField0 = ClaimFromCborValue(Cbor.Require(value, "claim"));
+        var csilField1 = SignedSigningRequestFromCborValue(Cbor.Require(value, "signing_request"));
         return new DepositClaimRequest
         {
             Claim = csilField0,
+            SigningRequest = csilField1,
         };
     }
 
@@ -11161,6 +11176,135 @@ public static class Codec
         {
             UserId = csilField0,
             DeviceKeyId = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SavedApproval.</summary>
+    public static CborValue SavedApprovalToCborValue(SavedApproval value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("audience"), new CborValue.Text(value.Audience)));
+        csilEntries.Add((new CborValue.Text("issued_at"), Cbor.EncTimestamp(value.IssuedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        if (value.Application is { } csilV3)
+        {
+            csilEntries.Add((new CborValue.Text("application"), ApplicationRefToCborValue(csilV3)));
+        }
+        csilEntries.Add((new CborValue.Text("approval_id"), new CborValue.Text(value.ApprovalId)));
+        csilEntries.Add((new CborValue.Text("claim_types"), new CborValue.Array(value.ClaimTypes.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SavedApproval from a decoded CBOR value tree.</summary>
+    public static SavedApproval SavedApprovalFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "approval_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "audience"));
+        ApplicationRef? csilField2 = Cbor.MapGet(value, "application") is { } csilRaw2 ? ApplicationRefFromCborValue(csilRaw2) : null;
+        var csilField3 = Cbor.AsArray(Cbor.Require(value, "claim_types")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField4 = Cbor.AsTimestamp(Cbor.Require(value, "issued_at"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new SavedApproval
+        {
+            ApprovalId = csilField0,
+            Audience = csilField1,
+            Application = csilField2,
+            ClaimTypes = csilField3,
+            IssuedAt = csilField4,
+            ExpiresAt = csilField5,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListSavedApprovalsResponse.</summary>
+    public static CborValue ListSavedApprovalsResponseToCborValue(ListSavedApprovalsResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("approvals"), new CborValue.Array(value.Approvals.Select(csilElem => (CborValue)SavedApprovalToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListSavedApprovalsResponse from a decoded CBOR value tree.</summary>
+    public static ListSavedApprovalsResponse ListSavedApprovalsResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "approvals")).Select(csilElem => SavedApprovalFromCborValue(csilElem)).ToList();
+        return new ListSavedApprovalsResponse
+        {
+            Approvals = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeSavedApprovalRequest.</summary>
+    public static CborValue RevokeSavedApprovalRequestToCborValue(RevokeSavedApprovalRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("approval_id"), new CborValue.Text(value.ApprovalId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeSavedApprovalRequest from a decoded CBOR value tree.</summary>
+    public static RevokeSavedApprovalRequest RevokeSavedApprovalRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "approval_id"));
+        return new RevokeSavedApprovalRequest
+        {
+            ApprovalId = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeSavedApprovalResponse.</summary>
+    public static CborValue RevokeSavedApprovalResponseToCborValue(RevokeSavedApprovalResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(value.RevokedAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeSavedApprovalResponse from a decoded CBOR value tree.</summary>
+    public static RevokeSavedApprovalResponse RevokeSavedApprovalResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsTimestamp(Cbor.Require(value, "revoked_at"));
+        return new RevokeSavedApprovalResponse
+        {
+            RevokedAt = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ListUserSavedApprovalsRequest.</summary>
+    public static CborValue ListUserSavedApprovalsRequestToCborValue(ListUserSavedApprovalsRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ListUserSavedApprovalsRequest from a decoded CBOR value tree.</summary>
+    public static ListUserSavedApprovalsRequest ListUserSavedApprovalsRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "user_id"));
+        return new ListUserSavedApprovalsRequest
+        {
+            UserId = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a RevokeUserSavedApprovalRequest.</summary>
+    public static CborValue RevokeUserSavedApprovalRequestToCborValue(RevokeUserSavedApprovalRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
+        csilEntries.Add((new CborValue.Text("approval_id"), new CborValue.Text(value.ApprovalId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a RevokeUserSavedApprovalRequest from a decoded CBOR value tree.</summary>
+    public static RevokeUserSavedApprovalRequest RevokeUserSavedApprovalRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "user_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "approval_id"));
+        return new RevokeUserSavedApprovalRequest
+        {
+            UserId = csilField0,
+            ApprovalId = csilField1,
         };
     }
 

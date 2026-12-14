@@ -412,11 +412,13 @@ export const DeviceEnrollmentStateNumbers = makeEnumNumbers<DeviceEnrollmentStat
 export const DeviceAuthorizeRefusalCode = {
   CONSENT_REQUIRED: "consent_required",
   MORE_FACTORS_REQUIRED: "more_factors_required",
+  SIGN_IN_REQUIRED: "sign_in_required",
 } as const;
 export type DeviceAuthorizeRefusalCode = (typeof DeviceAuthorizeRefusalCode)[keyof typeof DeviceAuthorizeRefusalCode];
 export const DeviceAuthorizeRefusalCodeNumbers = makeEnumNumbers<DeviceAuthorizeRefusalCode>([
   [DeviceAuthorizeRefusalCode.CONSENT_REQUIRED, 1n],
   [DeviceAuthorizeRefusalCode.MORE_FACTORS_REQUIRED, 2n],
+  [DeviceAuthorizeRefusalCode.SIGN_IN_REQUIRED, 3n],
 ]);
 
 export const AuthenticationMethod = {
@@ -647,6 +649,7 @@ export interface SignedSigningRequest {
 
 export interface DepositClaimRequest {
   claim: Claim;
+  signingRequest: SignedSigningRequest;
 }
 
 export interface DepositClaimResponse {
@@ -2695,6 +2698,36 @@ export interface ListUserDevicesRequest {
 export interface RevokeUserDeviceRequest {
   userId: string;
   deviceKeyId: string;
+}
+
+export interface SavedApproval {
+  approvalId: string;
+  audience: string;
+  application?: ApplicationRef;
+  claimTypes: string[];
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+export interface ListSavedApprovalsResponse {
+  approvals: SavedApproval[];
+}
+
+export interface RevokeSavedApprovalRequest {
+  approvalId: string;
+}
+
+export interface RevokeSavedApprovalResponse {
+  revokedAt: Date;
+}
+
+export interface ListUserSavedApprovalsRequest {
+  userId: string;
+}
+
+export interface RevokeUserSavedApprovalRequest {
+  userId: string;
+  approvalId: string;
 }
 
 export interface PreviewReleasePolicyRequest {

@@ -344,6 +344,10 @@ public sealed class AdminClient(ICsilTransport transport)
         Codec.Decode<ListDevicesResponse>(transport.Call("Admin", "list-user-devices", Codec.Encode(listUserDevicesRequest)));
     public RevokeDeviceResponse RevokeUserDevice(RevokeUserDeviceRequest revokeUserDeviceRequest) =>
         Codec.Decode<RevokeDeviceResponse>(transport.Call("Admin", "revoke-user-device", Codec.Encode(revokeUserDeviceRequest)));
+    public ListSavedApprovalsResponse ListUserSavedApprovals(ListUserSavedApprovalsRequest listUserSavedApprovalsRequest) =>
+        Codec.Decode<ListSavedApprovalsResponse>(transport.Call("Admin", "list-user-saved-approvals", Codec.Encode(listUserSavedApprovalsRequest)));
+    public RevokeSavedApprovalResponse RevokeUserSavedApproval(RevokeUserSavedApprovalRequest revokeUserSavedApprovalRequest) =>
+        Codec.Decode<RevokeSavedApprovalResponse>(transport.Call("Admin", "revoke-user-saved-approval", Codec.Encode(revokeUserSavedApprovalRequest)));
 }
 
 /// <summary>Typed RPC client for the Account service. The client owns
@@ -398,6 +402,10 @@ public sealed class AccountClient(ICsilTransport transport)
         Codec.Decode<ListDevicesResponse>(transport.Call("Account", "list-devices", Codec.Encode(emptyRequest)));
     public RevokeDeviceResponse RevokeDevice(RevokeDeviceRequest revokeDeviceRequest) =>
         Codec.Decode<RevokeDeviceResponse>(transport.Call("Account", "revoke-device", Codec.Encode(revokeDeviceRequest)));
+    public ListSavedApprovalsResponse ListSavedApprovals(EmptyRequest emptyRequest) =>
+        Codec.Decode<ListSavedApprovalsResponse>(transport.Call("Account", "list-saved-approvals", Codec.Encode(emptyRequest)));
+    public RevokeSavedApprovalResponse RevokeSavedApproval(RevokeSavedApprovalRequest revokeSavedApprovalRequest) =>
+        Codec.Decode<RevokeSavedApprovalResponse>(transport.Call("Account", "revoke-saved-approval", Codec.Encode(revokeSavedApprovalRequest)));
 }
 
 /// <summary>Typed RPC client for the Attestation service. The client owns

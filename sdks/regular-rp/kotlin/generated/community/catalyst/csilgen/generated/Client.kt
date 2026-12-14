@@ -432,6 +432,12 @@ class AdminClient(private val transport: Transport) {
     fun revokeUserDevice(request: RevokeUserDeviceRequest): RevokeDeviceResponse {
         return decode<RevokeDeviceResponse>(transport.call("Admin", "revoke-user-device", encode(request)))
     }
+    fun listUserSavedApprovals(request: ListUserSavedApprovalsRequest): ListSavedApprovalsResponse {
+        return decode<ListSavedApprovalsResponse>(transport.call("Admin", "list-user-saved-approvals", encode(request)))
+    }
+    fun revokeUserSavedApproval(request: RevokeUserSavedApprovalRequest): RevokeSavedApprovalResponse {
+        return decode<RevokeSavedApprovalResponse>(transport.call("Admin", "revoke-user-saved-approval", encode(request)))
+    }
 }
 
 /** Typed client for the Account service. The client owns (de)serialization;
@@ -508,6 +514,12 @@ class AccountClient(private val transport: Transport) {
     }
     fun revokeDevice(request: RevokeDeviceRequest): RevokeDeviceResponse {
         return decode<RevokeDeviceResponse>(transport.call("Account", "revoke-device", encode(request)))
+    }
+    fun listSavedApprovals(request: EmptyRequest): ListSavedApprovalsResponse {
+        return decode<ListSavedApprovalsResponse>(transport.call("Account", "list-saved-approvals", encode(request)))
+    }
+    fun revokeSavedApproval(request: RevokeSavedApprovalRequest): RevokeSavedApprovalResponse {
+        return decode<RevokeSavedApprovalResponse>(transport.call("Account", "revoke-saved-approval", encode(request)))
     }
 }
 

@@ -44,9 +44,14 @@ Sign-in consent changes:
   application in all cases. With no saved approval, the answer is a
   `DeviceAuthorizeRefusal` with the code `consent_required`. A client reads
   the code, not the message text.
-- A device sign-in gives a saved approval a new expiry only in the renewal
-  period after a browser sign-in to the home domain
-  (`DEVICE_APPROVAL_RENEWAL_SECONDS`, default 30 days).
+- A device sign-in of a person account works only in the renewal period
+  after a browser sign-in to the home domain
+  (`DEVICE_APPROVAL_RENEWAL_SECONDS`, default 30 days). Inside the period it
+  gives the saved approval a new expiry. Outside the period the answer is a
+  `DeviceAuthorizeRefusal` with the code `sign_in_required` (new), and the
+  user must sign in to the home domain in a browser. An application account
+  never gets this code. `0` turns the check off: no refusal and no renewal.
+  `linkkeys device authorize` exits with code 3 for this code too.
 - `Device/get-enrollment-status` answers `unknown` for an account that is not
   active or was purged.
 
@@ -76,6 +81,35 @@ Changes on `POST /csil/v1/rpc`:
 - `Attestation/deposit-claim` is a server-to-server operation. Over HTTPS it
   does not get the keys of the signing domains from the network, as before.
   Use the TCP carrier.
+- `Attestation/deposit-claim` now needs the signing request of the subject.
+  This is a breaking change. `DepositClaimRequest` has a new required field
+  `signing_request` (`SignedSigningRequest`). An issuer must send the signed
+  request that the user gave it. An older issuer that sends only the claim
+  gets a decode error (status 2). Upgrade the issuer and the subject domain
+  together.
+  - The subject domain checks the request before it reads account data. The
+    request must have a valid signature of a current key of the subject
+    domain, and it must not be expired. Its subject must be the subject of
+    the claim. It must ask for the claim type. Its `issuer_domain` must have
+    signed the claim and must be a trusted issuer of the claim type. A
+    trusted co-signer does not stand in for an untrusted `issuer_domain`.
+  - Each failure of the request, and an account that does not exist, gets
+    one reply: status `Forbidden` (code 5) and the message `Deposit refused:
+    the claim does not answer a valid signing request of its subject`. Thus
+    a caller cannot use the deposit to find out whether an account exists.
+  - One request gives at most one stored claim of each claim type. A second
+    deposit for the same request and claim type gets status `Forbidden` and
+    the message `Deposit refused: this signing request already gave a claim
+    of this claim type`. A request that asks for more than one claim type
+    gives one claim of each.
+  - The new table `used_signing_requests` (migration
+    `2026-12-13-000002_used_signing_requests`) records the used pairs. The
+    server adds a row in the same transaction as the claim, and deletes rows
+    of expired requests when it adds a row. Backups include the table. A
+    backup from before this change restores with the table empty.
+  - `BrowserIssuer/issue-for-signing-request` and `Rp/issue-attestation` send
+    the request with the deposit. When a deposit is refused, the operator
+    gets a hand-off code, as before.
 - `Attestation/deposit-claim` has new limits. They are constants, not
   settings:
   - A deposited claim has at most 8 different signing domains and at most 32
@@ -85,12 +119,17 @@ Changes on `POST /csil/v1/rpc`:
   - The server fetches keys only when at least one signing domain is a
     trusted issuer for the claim type. Before, it fetched the keys of each
     signing domain first.
+  - The server gets the keys of a signing domain through the domain-key
+    cache of the RP. While the cache record of a domain is fresh, a deposit
+    causes no DNS lookup and no call to that domain. The `RP_CACHE_*`
+    settings control the cache. Before, each deposit fetched the keys again.
   - Each peer address has a limit of 20 calls quickly, then 20 calls each
     minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
     prefix. All peers together have a limit of 200 calls quickly, then 20
     calls each second. This limit is separate from the public-read limit.
   - Each account has a limit of 20 stored deposited claims quickly, then 1
-    each minute. Only a stored claim counts.
+    each minute. Only a stored claim counts. The limit is exact when
+    deposits arrive at the same time.
   - A throttled call gets the status `Unavailable` (code 6) and the message
     `Rate limited. ...`, as the other throttles do. The server checks the
     peer limit before it decodes the request.
@@ -104,6 +143,14 @@ Changes on `POST /csil/v1/rpc`:
 New permissions for the new `Admin` operations: the application claim-type
 registry needs `admin`; application claim values need `manage_claims`;
 `list-user-devices` needs `manage_users`; `revoke-user-device` needs `admin`.
+
+- Saved approvals: new operations `Account/list-saved-approvals`,
+  `Account/revoke-saved-approval`, `Admin/list-user-saved-approvals`
+  (needs `manage_users`), and `Admin/revoke-user-saved-approval` (needs
+  `admin`). A revoke makes the next sign-in to that application ask the
+  person again, also a device sign-in. It does not end sessions and does not
+  revoke devices. No migration. See
+  [Saved approvals](claim-policy-and-consent.md#saved-approvals).
 
 A purge now also deletes the application claims of the account, deletes its
 device enrollment tokens, and revokes its devices. The portable backup

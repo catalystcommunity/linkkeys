@@ -1358,6 +1358,30 @@ public struct AdminAsyncClient {
     return try RevokeDeviceResponse.fromCbor(csilResp)
   }
 
+  public func listUserSavedApprovals(
+    _ request: ListUserSavedApprovalsRequest
+  ) async throws -> ListSavedApprovalsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "list-user-saved-approvals",
+      request: csilRequest
+    )
+    return try ListSavedApprovalsResponse.fromCbor(csilResp)
+  }
+
+  public func revokeUserSavedApproval(
+    _ request: RevokeUserSavedApprovalRequest
+  ) async throws -> RevokeSavedApprovalResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Admin",
+      op: "revoke-user-saved-approval",
+      request: csilRequest
+    )
+    return try RevokeSavedApprovalResponse.fromCbor(csilResp)
+  }
+
 }
 
 /// AccountAsyncClient is a typed client for the Account service. The client owns
@@ -1638,6 +1662,30 @@ public struct AccountAsyncClient {
       request: csilRequest
     )
     return try RevokeDeviceResponse.fromCbor(csilResp)
+  }
+
+  public func listSavedApprovals(
+    _ request: EmptyRequest
+  ) async throws -> ListSavedApprovalsResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "list-saved-approvals",
+      request: csilRequest
+    )
+    return try ListSavedApprovalsResponse.fromCbor(csilResp)
+  }
+
+  public func revokeSavedApproval(
+    _ request: RevokeSavedApprovalRequest
+  ) async throws -> RevokeSavedApprovalResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "Account",
+      op: "revoke-saved-approval",
+      request: csilRequest
+    )
+    return try RevokeSavedApprovalResponse.fromCbor(csilResp)
   }
 
 }

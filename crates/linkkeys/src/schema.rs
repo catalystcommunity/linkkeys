@@ -198,6 +198,15 @@ pub mod pg {
     }
 
     diesel::table! {
+        used_signing_requests (request_id, claim_type) {
+            request_id -> Varchar,
+            claim_type -> Varchar,
+            expires_at -> Timestamptz,
+            used_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
         profiles (id) {
             id -> Uuid,
             account_id -> Uuid,
@@ -990,6 +999,15 @@ pub mod sqlite {
         used_nonces (nonce) {
             nonce -> Text,
             expires_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        used_signing_requests (request_id, claim_type) {
+            request_id -> Text,
+            claim_type -> Text,
+            expires_at -> Text,
+            used_at -> Text,
         }
     }
 

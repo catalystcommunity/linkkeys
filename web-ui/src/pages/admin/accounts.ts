@@ -3,10 +3,11 @@ import { api } from "../../transport";
 import { claimTypeLabel, t } from "../../i18n";
 import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
-import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type UserAuthenticationActivity } from "../../generated/types.gen";
-import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccount, serviceMessage as message } from "../../ui-logic";
+import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
+import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccount, savedApprovalName, serviceMessage as message } from "../../ui-logic";
 import { ClaimValueInput, encodeClaimValue } from "../../claim-value";
 import { applicationClaimTables, deviceName, deviceTable } from "../devices";
+import { savedApprovalTable } from "../saved-approvals";
 import { AdminPage, Messages, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
 
 const RELATIONS = ["admin", "manage_users", "manage_claims", "api_access", "issue_claims", "ui_extension"];
@@ -241,6 +242,13 @@ export class AdminUserPage extends AdminPage {
   private readonly appMessages = new Messages();
   private appCard?: HTMLElement;
   private appLoads = 0;
+  private approvals: SavedApproval[] = [];
+  private readonly approvalsSlot = new Slot();
+  private readonly approvalTableSlot = new Slot();
+  private readonly approvalMessages = new Messages();
+  private readonly approvalsHeading = h("h2", { tabindex: "-1" }, t("app.saved_approvals.title"));
+  private approvalsCard?: HTMLElement;
+  private approvalLoads = 0;
   private appApplication?: ZestTextField | ZestComboBox;
   private readonly appTypeSelect = comboBox(t("app.account.field_detail"), [], { required: true, on: { change: () => this.chooseAppType(this.appTypeSelect.value, true) } });
   private readonly appValue = new ClaimValueInput(t("app.account.field_value"), "application-claim-value");
@@ -313,6 +321,7 @@ export class AdminUserPage extends AdminPage {
     this.renderRelations();
     this.renderDeviceBlock(user);
     this.renderApplicationBlock(user);
+    this.renderApprovalBlock();
   }
 
   private buildSections(): void {
@@ -329,7 +338,7 @@ export class AdminUserPage extends AdminPage {
       this.relation, this.objectType, this.objectId,
       this.busy.control(button(t("app.admin_user.grant"), { type: "submit" }))));
     const relations = h("section", { class: "card" }, h("h2", null, t("app.admin_user.relations_title")), h("p", null, t("app.admin_user.relations_intro")), this.relationTable.anchor, grantForm);
-    this.body.set(summary, this.passwordSlot.anchor, claims, this.devicesSlot.anchor, this.appSlot.anchor, relations);
+    this.body.set(summary, this.passwordSlot.anchor, claims, this.devicesSlot.anchor, this.appSlot.anchor, this.approvalsSlot.anchor, relations);
   }
 
   private renderFacts(user: AdminUser): void {
@@ -471,6 +480,62 @@ export class AdminUserPage extends AdminPage {
     const name = deviceName(device);
     if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
     void this.blockAct(this.deviceMessages, () => api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId }), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+  }
+
+  // -- Saved approvals -------------------------------------------------------
+
+  /** Every account can hold saved approvals, so the block always shows. */
+  private renderApprovalBlock(): void {
+    if (!this.approvalsCard) {
+      this.approvalsCard = h("section", { class: "card", id: "account-saved-approvals" },
+        this.approvalsHeading,
+        h("p", null, t("app.saved_approvals.admin_intro")),
+        this.approvalTableSlot.anchor,
+        this.approvalMessages.element);
+      this.approvalsSlot.set(this.approvalsCard);
+      this.approvalTableSlot.set(h("p", { role: "status" }, t("app.saved_approvals.loading")));
+    }
+    void this.loadApprovals();
+  }
+
+  private async loadApprovals(): Promise<void> {
+    const count = ++this.approvalLoads;
+    try {
+      const { approvals } = await api.admin.listUserSavedApprovals({ userId: this.userId });
+      if (!this.isActive() || count !== this.approvalLoads) return;
+      this.approvals = approvals;
+      this.approvalMessages.fail("");
+      this.renderApprovals();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.approvalLoads) return;
+      this.busy.region("approvals");
+      this.approvalTableSlot.set();
+      this.approvalMessages.fail(message(cause, t("app.saved_approvals.admin_load_failed")));
+    }
+  }
+
+  private renderApprovals(): void {
+    const control = this.busy.region("approvals");
+    if (!this.approvals.length) { this.approvalTableSlot.set(h("p", { class: "muted" }, t("app.saved_approvals.admin_empty"))); return; }
+    this.approvalTableSlot.set(savedApprovalTable(this.approvals, (approval) => control(textButton(t("app.saved_approvals.revoke"), () => this.revokeApproval(approval), { "aria-label": t("app.saved_approvals.revoke_label", { name: savedApprovalName(approval) }) }))));
+  }
+
+  private async revokeApproval(approval: SavedApproval): Promise<void> {
+    const name = savedApprovalName(approval);
+    if (!window.confirm(t("app.saved_approvals.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
+    const done = await this.blockAct(this.approvalMessages, () => this.revokeApprovalById(approval.approvalId), () => this.loadApprovals(), t("app.saved_approvals.revoked", { name }), (cause) => message(cause, t("app.saved_approvals.revoke_failed")));
+    // The row and its button are gone. Keep the keyboard focus in this block.
+    if (done && this.approvalsCard && !this.approvalsCard.contains(document.activeElement)) this.approvalsHeading.focus();
+  }
+
+  /** The id of an approval changes at each sign-in. After a failure, read the list again, so the next try uses the current id. */
+  private async revokeApprovalById(approvalId: string): Promise<void> {
+    try {
+      await api.admin.revokeUserSavedApproval({ userId: this.userId, approvalId });
+    } catch (cause) {
+      if (this.isActive()) await this.loadApprovals();
+      throw cause;
+    }
   }
 
   // -- Application details ---------------------------------------------------

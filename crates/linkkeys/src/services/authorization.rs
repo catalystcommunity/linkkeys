@@ -177,6 +177,12 @@ pub fn required_relation_for_op(service: &str, op: &str) -> Option<&'static str>
             // out, so it needs full admin authority.
             "list-user-devices" => RELATION_MANAGE_USERS,
             "revoke-user-device" => RELATION_ADMIN,
+            // Saved approvals (consent grants) show which applications a
+            // person uses. To list them is account management, the same as
+            // the device list. A revoke changes what a person consented to,
+            // so it needs full admin authority, the same as a device revoke.
+            "list-user-saved-approvals" => RELATION_MANAGE_USERS,
+            "revoke-user-saved-approval" => RELATION_ADMIN,
             _ => RELATION_ADMIN,
         }),
         // The Rp service exposes the domain signing/decryption keys as oracles

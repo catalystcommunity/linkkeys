@@ -287,6 +287,36 @@ pub enum UserCommands {
         /// The device key id (see `user list-devices --local`)
         device_key_id: String,
     },
+    /// List the saved approvals of an account (via TCP, API key with the
+    /// `manage_users` relation). Only approvals that are not revoked and not
+    /// expired.
+    ListApprovals {
+        /// Account UUID. With --local, a username or a UUID.
+        user: String,
+        /// Read directly from the local database instead of TCP.
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of an account (via TCP, API key with the
+    /// `admin` relation). The next sign-in to that application asks the
+    /// person again. Sessions and devices are not changed.
+    RevokeApproval {
+        /// Account UUID
+        user_id: String,
+        /// The approval id (see `user list-approvals`)
+        approval_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of an account, writing directly to the DB.
+    RevokeApprovalLocal {
+        /// Account: username or UUID
+        user: String,
+        /// The approval id (see `user list-approvals --local`)
+        approval_id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -753,6 +783,21 @@ pub enum AccountCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// List the saved approvals of your OWN account (via TCP): the
+    /// applications that you can sign in to without a consent page.
+    ListApprovals {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of your OWN account (via TCP). The next
+    /// sign-in to that application asks you again, also from a device.
+    /// Sessions that the application already has are not changed.
+    RevokeApproval {
+        /// The approval id (see `account list-approvals`)
+        approval_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
     /// List the application claim types of this domain (via TCP). The
     /// types with set_by=account_owner are the types that you can set.
     ListApplicationClaimTypes {
@@ -793,9 +838,10 @@ pub enum AccountCommands {
 }
 
 /// Exit code when the home domain refuses a device sign-in with a
-/// `DeviceAuthorizeRefusal` (code `consent_required` or
-/// `more_factors_required`). For each code, the user must sign in to the
-/// application in a browser first.
+/// `DeviceAuthorizeRefusal`. For `consent_required` and
+/// `more_factors_required`, the user must sign in to the application in a
+/// browser. For `sign_in_required`, the user must sign in to the home domain
+/// in a browser. The command prints the code as `reason: <code>`.
 pub const EXIT_BROWSER_SIGN_IN_REQUIRED: i32 = 3;
 
 #[derive(Subcommand)]
@@ -847,10 +893,11 @@ pub enum DeviceCommands {
     /// the application (the URL-parameter form) from stdin or from
     /// --signed-request-file, and writes the redirect URL to stdout.
     ///
-    /// Exit code 3: the home domain needs a browser sign-in at this
-    /// application first (to approve the application, or because the
-    /// application needs more sign-in factors than a device gives). The
-    /// message of the server goes to stderr.
+    /// Exit code 3: the home domain needs a browser sign-in first. Either
+    /// at this application (to approve the application, or because the
+    /// application needs more sign-in factors than a device gives), or at
+    /// the home domain (no person signed in for this account in the renewal
+    /// period). The message of the server and the reason code go to stderr.
     Authorize {
         #[arg(long)]
         domain: String,
@@ -888,4 +935,87 @@ pub enum DeviceCommands {
         #[arg(long)]
         account: Option<String>,
     },
+}
+
+#[cfg(test)]
+mod saved_approval_cli_tests {
+    use super::{AccountCommands as A, Cli, Commands, UserCommands as U};
+    use clap::Parser;
+
+    fn parses(args: &[&str]) -> Commands {
+        Cli::try_parse_from(args)
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"))
+            .command
+    }
+
+    #[test]
+    fn account_approval_subcommands_parse() {
+        assert!(matches!(
+            parses(&["linkkeys", "account", "list-approvals"]),
+            Commands::Account(A::ListApprovals { server: None })
+        ));
+        match parses(&[
+            "linkkeys",
+            "account",
+            "revoke-approval",
+            "ap-1",
+            "--server",
+            "idp.example:4987",
+        ]) {
+            Commands::Account(A::RevokeApproval {
+                approval_id,
+                server,
+            }) => {
+                assert_eq!(approval_id, "ap-1");
+                assert_eq!(server.as_deref(), Some("idp.example:4987"));
+            }
+            _ => panic!("account revoke-approval"),
+        }
+        // The approval id is required.
+        assert!(Cli::try_parse_from(["linkkeys", "account", "revoke-approval"]).is_err());
+    }
+
+    #[test]
+    fn admin_approval_subcommands_parse() {
+        match parses(&["linkkeys", "user", "list-approvals", "u-1"]) {
+            Commands::User(U::ListApprovals {
+                user,
+                local: false,
+                server: None,
+            }) => assert_eq!(user, "u-1"),
+            _ => panic!("user list-approvals"),
+        }
+        assert!(matches!(
+            parses(&["linkkeys", "user", "list-approvals", "alice", "--local"]),
+            Commands::User(U::ListApprovals { local: true, .. })
+        ));
+        match parses(&["linkkeys", "user", "revoke-approval", "u-1", "ap-1"]) {
+            Commands::User(U::RevokeApproval {
+                user_id,
+                approval_id,
+                server: None,
+            }) => {
+                assert_eq!(user_id, "u-1");
+                assert_eq!(approval_id, "ap-1");
+            }
+            _ => panic!("user revoke-approval"),
+        }
+        assert!(matches!(
+            parses(&["linkkeys", "user", "revoke-approval-local", "alice", "ap-1"]),
+            Commands::User(U::RevokeApprovalLocal { .. })
+        ));
+        // The local revoke does not go over the network.
+        assert!(Cli::try_parse_from([
+            "linkkeys",
+            "user",
+            "revoke-approval-local",
+            "alice",
+            "ap-1",
+            "--server",
+            "x:1"
+        ])
+        .is_err());
+        // Both arguments are required.
+        assert!(Cli::try_parse_from(["linkkeys", "user", "revoke-approval", "u-1"]).is_err());
+    }
 }

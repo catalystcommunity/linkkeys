@@ -348,7 +348,8 @@ enum class DeviceEnrollmentState(val label: String, val wireNumber: Long) {
 
 enum class DeviceAuthorizeRefusalCode(val label: String, val wireNumber: Long) {
     ConsentRequired("consent_required", 1L),
-    MoreFactorsRequired("more_factors_required", 2L);
+    MoreFactorsRequired("more_factors_required", 2L),
+    SignInRequired("sign_in_required", 3L);
 
     companion object {
         private val byNumber = values().associateBy { it.wireNumber }
@@ -845,7 +846,9 @@ data class SignedSigningRequest(
 
 /** DepositClaimRequest record. */
 data class DepositClaimRequest(
-    val claim: Claim
+    val claim: Claim,
+    // wire key: signing_request
+    val signingRequest: SignedSigningRequest
 )
 
 /** DepositClaimResponse record. */
@@ -4811,6 +4814,51 @@ data class RevokeUserDeviceRequest(
     val userId: String,
     // wire key: device_key_id
     val deviceKeyId: String
+)
+
+/** SavedApproval record. */
+data class SavedApproval(
+    // wire key: approval_id
+    val approvalId: String,
+    val audience: String,
+    val application: ApplicationRef? = null,
+    // wire key: claim_types
+    val claimTypes: List<String>,
+    // wire key: issued_at
+    val issuedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+)
+
+/** ListSavedApprovalsResponse record. */
+data class ListSavedApprovalsResponse(
+    val approvals: List<SavedApproval>
+)
+
+/** RevokeSavedApprovalRequest record. */
+data class RevokeSavedApprovalRequest(
+    // wire key: approval_id
+    val approvalId: String
+)
+
+/** RevokeSavedApprovalResponse record. */
+data class RevokeSavedApprovalResponse(
+    // wire key: revoked_at
+    val revokedAt: java.time.Instant
+)
+
+/** ListUserSavedApprovalsRequest record. */
+data class ListUserSavedApprovalsRequest(
+    // wire key: user_id
+    val userId: String
+)
+
+/** RevokeUserSavedApprovalRequest record. */
+data class RevokeUserSavedApprovalRequest(
+    // wire key: user_id
+    val userId: String,
+    // wire key: approval_id
+    val approvalId: String
 )
 
 /** PreviewReleasePolicyRequest record. */

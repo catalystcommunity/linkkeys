@@ -766,8 +766,9 @@ final class DeviceAuthorizeRefusalCode
 {
     const CONSENT_REQUIRED = 'consent_required';
     const MORE_FACTORS_REQUIRED = 'more_factors_required';
+    const SIGN_IN_REQUIRED = 'sign_in_required';
 
-    private static $byNumber = array(1 => self::CONSENT_REQUIRED, 2 => self::MORE_FACTORS_REQUIRED);
+    private static $byNumber = array(1 => self::CONSENT_REQUIRED, 2 => self::MORE_FACTORS_REQUIRED, 3 => self::SIGN_IN_REQUIRED);
 
     public static function toNumber($member)
     {
@@ -1878,10 +1879,14 @@ class DepositClaimRequest
     /** @var mixed */
     public $claim;
 
+    /** @var mixed */
+    public $signingRequest;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
         $this->claim = array_key_exists('claim', $values) ? $values['claim'] : null;
+        $this->signingRequest = array_key_exists('signing_request', $values) ? $values['signing_request'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -1889,6 +1894,7 @@ class DepositClaimRequest
     {
         return array(
             'claim' => $this->claim,
+            'signing_request' => $this->signingRequest,
         );
     }
 }
@@ -11932,6 +11938,156 @@ class RevokeUserDeviceRequest
         return array(
             'user_id' => $this->userId,
             'device_key_id' => $this->deviceKeyId,
+        );
+    }
+}
+
+class SavedApproval
+{
+    /** @var mixed */
+    public $approvalId;
+
+    /** @var mixed */
+    public $audience;
+
+    /** @var mixed */
+    public $application;
+
+    /** @var mixed */
+    public $claimTypes;
+
+    /** @var mixed */
+    public $issuedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->approvalId = array_key_exists('approval_id', $values) ? $values['approval_id'] : null;
+        $this->audience = array_key_exists('audience', $values) ? $values['audience'] : null;
+        $this->application = array_key_exists('application', $values) ? $values['application'] : null;
+        $this->claimTypes = array_key_exists('claim_types', $values) ? $values['claim_types'] : null;
+        $this->issuedAt = array_key_exists('issued_at', $values) ? $values['issued_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'approval_id' => $this->approvalId,
+            'audience' => $this->audience,
+            'application' => $this->application,
+            'claim_types' => $this->claimTypes,
+            'issued_at' => $this->issuedAt,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class ListSavedApprovalsResponse
+{
+    /** @var mixed */
+    public $approvals;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->approvals = array_key_exists('approvals', $values) ? $values['approvals'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'approvals' => $this->approvals,
+        );
+    }
+}
+
+class RevokeSavedApprovalRequest
+{
+    /** @var mixed */
+    public $approvalId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->approvalId = array_key_exists('approval_id', $values) ? $values['approval_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'approval_id' => $this->approvalId,
+        );
+    }
+}
+
+class RevokeSavedApprovalResponse
+{
+    /** @var mixed */
+    public $revokedAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'revoked_at' => $this->revokedAt,
+        );
+    }
+}
+
+class ListUserSavedApprovalsRequest
+{
+    /** @var mixed */
+    public $userId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->userId = array_key_exists('user_id', $values) ? $values['user_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'user_id' => $this->userId,
+        );
+    }
+}
+
+class RevokeUserSavedApprovalRequest
+{
+    /** @var mixed */
+    public $userId;
+
+    /** @var mixed */
+    public $approvalId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->userId = array_key_exists('user_id', $values) ? $values['user_id'] : null;
+        $this->approvalId = array_key_exists('approval_id', $values) ? $values['approval_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'user_id' => $this->userId,
+            'approval_id' => $this->approvalId,
         );
     }
 }

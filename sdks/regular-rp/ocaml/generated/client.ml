@@ -591,6 +591,16 @@ module Admin = struct
     match c.call ~service:"Admin" ~op:"revoke-user-device" ~payload:(Codec.encode_revoke_user_device_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_revoke_device_response_bytes payload)
     | Error _ as e -> e
+
+  let list_user_saved_approvals (c : client) (req : list_user_saved_approvals_request) : (list_saved_approvals_response, string) result =
+    match c.call ~service:"Admin" ~op:"list-user-saved-approvals" ~payload:(Codec.encode_list_user_saved_approvals_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_saved_approvals_response_bytes payload)
+    | Error _ as e -> e
+
+  let revoke_user_saved_approval (c : client) (req : revoke_user_saved_approval_request) : (revoke_saved_approval_response, string) result =
+    match c.call ~service:"Admin" ~op:"revoke-user-saved-approval" ~payload:(Codec.encode_revoke_user_saved_approval_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_revoke_saved_approval_response_bytes payload)
+    | Error _ as e -> e
 end
 
 module Account = struct
@@ -712,6 +722,16 @@ module Account = struct
   let revoke_device (c : client) (req : revoke_device_request) : (revoke_device_response, string) result =
     match c.call ~service:"Account" ~op:"revoke-device" ~payload:(Codec.encode_revoke_device_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_revoke_device_response_bytes payload)
+    | Error _ as e -> e
+
+  let list_saved_approvals (c : client) (req : empty_request) : (list_saved_approvals_response, string) result =
+    match c.call ~service:"Account" ~op:"list-saved-approvals" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_list_saved_approvals_response_bytes payload)
+    | Error _ as e -> e
+
+  let revoke_saved_approval (c : client) (req : revoke_saved_approval_request) : (revoke_saved_approval_response, string) result =
+    match c.call ~service:"Account" ~op:"revoke-saved-approval" ~payload:(Codec.encode_revoke_saved_approval_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_revoke_saved_approval_response_bytes payload)
     | Error _ as e -> e
 end
 

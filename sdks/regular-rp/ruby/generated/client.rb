@@ -679,6 +679,16 @@ class AdminClient
   def revoke_user_device(req)
     RevokeDeviceResponse.from_cbor(@transport.call("Admin", "revoke-user-device", req.to_cbor))
   end
+
+  # list-user-saved-approvals: -> ListSavedApprovalsResponse
+  def list_user_saved_approvals(req)
+    ListSavedApprovalsResponse.from_cbor(@transport.call("Admin", "list-user-saved-approvals", req.to_cbor))
+  end
+
+  # revoke-user-saved-approval: -> RevokeSavedApprovalResponse
+  def revoke_user_saved_approval(req)
+    RevokeSavedApprovalResponse.from_cbor(@transport.call("Admin", "revoke-user-saved-approval", req.to_cbor))
+  end
 end
 
 # Typed client for the Account service.
@@ -805,6 +815,16 @@ class AccountClient
   # revoke-device: -> RevokeDeviceResponse
   def revoke_device(req)
     RevokeDeviceResponse.from_cbor(@transport.call("Account", "revoke-device", req.to_cbor))
+  end
+
+  # list-saved-approvals: -> ListSavedApprovalsResponse
+  def list_saved_approvals(req)
+    ListSavedApprovalsResponse.from_cbor(@transport.call("Account", "list-saved-approvals", req.to_cbor))
+  end
+
+  # revoke-saved-approval: -> RevokeSavedApprovalResponse
+  def revoke_saved_approval(req)
+    RevokeSavedApprovalResponse.from_cbor(@transport.call("Account", "revoke-saved-approval", req.to_cbor))
   end
 end
 

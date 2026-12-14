@@ -3,6 +3,7 @@
 package csilgen.generated;
 
 public record DepositClaimRequest(
-    Claim claim /* wire: "claim" */
+    Claim claim /* wire: "claim" */,
+    SignedSigningRequest signingRequest /* wire: "signing_request" */
 ) {
 }

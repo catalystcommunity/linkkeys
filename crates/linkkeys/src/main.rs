@@ -171,6 +171,25 @@ async fn main() {
             user,
             device_key_id,
         }) => user_revoke_device_local(&user, &device_key_id),
+        Commands::User(UserCommands::ListApprovals {
+            user,
+            local,
+            server,
+        }) => {
+            if local {
+                user_list_approvals_local(&user, server.as_deref())
+            } else {
+                user_list_approvals(&user, server.as_deref())
+            }
+        }
+        Commands::User(UserCommands::RevokeApproval {
+            user_id,
+            approval_id,
+            server,
+        }) => user_revoke_approval(&user_id, &approval_id, server.as_deref()),
+        Commands::User(UserCommands::RevokeApprovalLocal { user, approval_id }) => {
+            user_revoke_approval_local(&user, &approval_id)
+        }
         Commands::Claim(ClaimCommands::Set {
             user_id,
             claim_type,
@@ -2788,6 +2807,43 @@ fn handle_account_command(cmd: AccountCommands) {
 
             println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
         }
+        AccountCommands::ListApprovals { server } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::EmptyRequest {};
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "list-saved-approvals",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_empty_request,
+                liblinkkeys::generated::decode_list_saved_approvals_response,
+            );
+
+            print_approvals(&resp);
+        }
+        AccountCommands::RevokeApproval {
+            approval_id,
+            server,
+        } => {
+            let addr = cli::tcp_client::get_server_addr(server.as_deref());
+            let key = cli::tcp_client::get_api_key();
+            let req = liblinkkeys::generated::types::RevokeSavedApprovalRequest { approval_id };
+
+            let resp = tcp_call(
+                &addr,
+                "Account",
+                "revoke-saved-approval",
+                &req,
+                &key,
+                liblinkkeys::generated::encode_revoke_saved_approval_request,
+                liblinkkeys::generated::decode_revoke_saved_approval_response,
+            );
+
+            println!("Approval revoked at {}.", resp.revoked_at.to_rfc3339());
+        }
         AccountCommands::ListApplicationClaimTypes { server } => {
             let addr = cli::tcp_client::get_server_addr(server.as_deref());
             let key = cli::tcp_client::get_api_key();
@@ -2992,6 +3048,118 @@ fn user_revoke_device_local(user_ident: &str, device_key_id: &str) {
         Some(device_key_id),
     );
     println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+}
+
+/// Human-readable rendering of a saved-approval list
+/// (`Account/list-saved-approvals` and `Admin/list-user-saved-approvals`).
+fn print_approvals(resp: &liblinkkeys::generated::types::ListSavedApprovalsResponse) {
+    for a in &resp.approvals {
+        println!(
+            "  {} audience={} application={} claim_types={} issued_at={} expires_at={}",
+            a.approval_id,
+            a.audience,
+            a.application
+                .as_ref()
+                .map(|app| format!("{} (account {})", app.application_id, app.subject_user_id))
+                .unwrap_or_else(|| "(none)".to_string()),
+            if a.claim_types.is_empty() {
+                "(none)".to_string()
+            } else {
+                a.claim_types.join(",")
+            },
+            a.issued_at.to_rfc3339(),
+            a.expires_at.to_rfc3339(),
+        );
+    }
+    println!("{} approval(s)", resp.approvals.len());
+}
+
+/// `user list-approvals` (via TCP, `Admin/list-user-saved-approvals`).
+fn user_list_approvals(user_id: &str, server: Option<&str>) {
+    let addr = cli::tcp_client::get_server_addr(server);
+    let key = cli::tcp_client::get_api_key();
+    let req = liblinkkeys::generated::types::ListUserSavedApprovalsRequest {
+        user_id: user_id.to_string(),
+    };
+    let resp = tcp_call(
+        &addr,
+        "Admin",
+        "list-user-saved-approvals",
+        &req,
+        &key,
+        liblinkkeys::generated::encode_list_user_saved_approvals_request,
+        liblinkkeys::generated::decode_list_saved_approvals_response,
+    );
+    print_approvals(&resp);
+}
+
+/// `user list-approvals --local`: the same service function as
+/// `Admin/list-user-saved-approvals`, on the local database.
+fn user_list_approvals_local(user_ident: &str, server: Option<&str>) {
+    if server.is_some() {
+        eprintln!("Error: --local cannot be combined with --server");
+        std::process::exit(1);
+    }
+    let db_pool = pool_with_migrations();
+    let user_id = resolve_local_user_id(&db_pool, user_ident);
+    let req = liblinkkeys::generated::types::ListUserSavedApprovalsRequest { user_id };
+    let resp = linkkeys::services::saved_approvals::admin_list_user_saved_approvals(
+        &db_pool,
+        req,
+        liblinkkeys::timestamp::now_whole_milliseconds(),
+    )
+    .unwrap_or_else(|e| {
+        eprintln!("Failed to list approvals: {}", e.message);
+        std::process::exit(1);
+    });
+    print_approvals(&resp);
+}
+
+/// `user revoke-approval` (via TCP, `Admin/revoke-user-saved-approval`).
+fn user_revoke_approval(user_id: &str, approval_id: &str, server: Option<&str>) {
+    let addr = cli::tcp_client::get_server_addr(server);
+    let key = cli::tcp_client::get_api_key();
+    let req = liblinkkeys::generated::types::RevokeUserSavedApprovalRequest {
+        user_id: user_id.to_string(),
+        approval_id: approval_id.to_string(),
+    };
+    let resp = tcp_call(
+        &addr,
+        "Admin",
+        "revoke-user-saved-approval",
+        &req,
+        &key,
+        liblinkkeys::generated::encode_revoke_user_saved_approval_request,
+        liblinkkeys::generated::decode_revoke_saved_approval_response,
+    );
+    println!("Approval revoked at {}.", resp.revoked_at.to_rfc3339());
+}
+
+/// `user revoke-approval-local`: the same service function as
+/// `Admin/revoke-user-saved-approval`, on the local database.
+fn user_revoke_approval_local(user_ident: &str, approval_id: &str) {
+    let db_pool = pool_with_migrations();
+    let user_id = resolve_local_user_id(&db_pool, user_ident);
+    let req = liblinkkeys::generated::types::RevokeUserSavedApprovalRequest {
+        user_id: user_id.clone(),
+        approval_id: approval_id.to_string(),
+    };
+    let resp = linkkeys::services::saved_approvals::admin_revoke_user_saved_approval(
+        &db_pool,
+        req,
+        liblinkkeys::timestamp::now_whole_milliseconds(),
+    )
+    .unwrap_or_else(|e| {
+        eprintln!("Failed to revoke approval: {}", e.message);
+        std::process::exit(1);
+    });
+    let _ = db_pool.write_audit(
+        "saved_approval.revoked.local",
+        Some(&user_id),
+        Some("local-cli"),
+        Some(approval_id),
+    );
+    println!("Approval revoked at {}.", resp.revoked_at.to_rfc3339());
 }
 
 /// Human-readable rendering of one application claim-type registry entry.

@@ -300,4 +300,12 @@ public final class AdminClient {
     public RevokeDeviceResponse revokeUserDevice(RevokeUserDeviceRequest req) throws ClientException {
         return CsilCbor.decodeRevokeDeviceResponse(transport.call("Admin", "revoke-user-device", CsilCbor.encodeRevokeUserDeviceRequest(req)));
     }
+
+    public ListSavedApprovalsResponse listUserSavedApprovals(ListUserSavedApprovalsRequest req) throws ClientException {
+        return CsilCbor.decodeListSavedApprovalsResponse(transport.call("Admin", "list-user-saved-approvals", CsilCbor.encodeListUserSavedApprovalsRequest(req)));
+    }
+
+    public RevokeSavedApprovalResponse revokeUserSavedApproval(RevokeUserSavedApprovalRequest req) throws ClientException {
+        return CsilCbor.decodeRevokeSavedApprovalResponse(transport.call("Admin", "revoke-user-saved-approval", CsilCbor.encodeRevokeUserSavedApprovalRequest(req)));
+    }
 }

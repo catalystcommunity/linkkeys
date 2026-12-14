@@ -73,9 +73,12 @@ pub struct DeviceConfig {
     pub clock_skew_seconds: i64,
     /// Longest device proof life (`DEVICE_PROOF_MAX_LIFETIME_SECONDS`).
     pub proof_max_lifetime_seconds: i64,
-    /// How long after an interactive (browser) authentication of the account
-    /// a device sign-in can give a saved approval a new expiry
-    /// (`DEVICE_APPROVAL_RENEWAL_SECONDS`). 0: a device sign-in never does.
+    /// The renewal period (`DEVICE_APPROVAL_RENEWAL_SECONDS`): how long after
+    /// an interactive (browser) authentication of the account a device can
+    /// sign in and give a saved approval a new expiry. Outside the period a
+    /// person account gets `sign_in_required`. 0: the period check is off; a
+    /// device sign-in is never refused for it and never renews. See
+    /// [`device_sign_in_standing`].
     pub approval_renewal_seconds: i64,
 }
 
@@ -567,6 +570,76 @@ pub fn still_valid(pool: &DbPool, auth: &DeviceAuth) -> Result<User, ServiceErro
         .filter(|row| row.id == auth.enrollment.id && row.revoked_at.is_none())
         .ok_or_else(device_refused)?;
     load_eligible_account(pool, &row.user_id)
+}
+
+// ---------------------------------------------------------------------------
+// Renewal period
+// ---------------------------------------------------------------------------
+
+/// What a device sign-in can do under the renewal period rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceSignInStanding {
+    /// Sign in, and give the saved approval a new expiry.
+    Renew,
+    /// Sign in. The saved approval keeps its expiry.
+    KeepExpiry,
+    /// Refuse with `sign_in_required`: a person must sign in to the home
+    /// domain in a browser first.
+    SignInRequired,
+}
+
+/// The renewal period rule (the renew-till limit of Kerberos).
+///
+/// - `renewal_seconds` is 0: the check is off. `KeepExpiry`.
+/// - The last interactive authentication of the account is not more than
+///   `renewal_seconds` before `now` (the boundary is in the period):
+///   `Renew`.
+/// - Else, for an application account: `KeepExpiry`. No person signs in for
+///   it, so the rule does not apply. Its device works until the saved
+///   approval expires or an administrator revokes the device.
+/// - Else (a person account, also one with no interactive authentication on
+///   record): `SignInRequired`.
+///
+/// Only [`User::is_application`] is exempt. Any other account kind gets the
+/// refusal, so an unknown kind fails closed. Today
+/// [`account_can_use_devices`] refuses an application account before this
+/// rule; the exemption keeps the rule correct if that changes.
+pub fn device_sign_in_standing(
+    user: &User,
+    renewal_seconds: i64,
+    last_interactive_authenticated_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> DeviceSignInStanding {
+    if renewal_seconds <= 0 {
+        return DeviceSignInStanding::KeepExpiry;
+    }
+    let period = Duration::seconds(renewal_seconds);
+    if last_interactive_authenticated_at.is_some_and(|last| now - last <= period) {
+        DeviceSignInStanding::Renew
+    } else if user.is_application() {
+        DeviceSignInStanding::KeepExpiry
+    } else {
+        DeviceSignInStanding::SignInRequired
+    }
+}
+
+/// [`device_sign_in_standing`] for `user` at `now`, with the configured
+/// renewal period and the stored last interactive authentication. A read
+/// failure is an error, not a refusal and not a sign-in.
+pub fn sign_in_standing(
+    pool: &DbPool,
+    user: &User,
+    now: OffsetDateTime,
+) -> Result<DeviceSignInStanding, ServiceError> {
+    let seconds = config().approval_renewal_seconds;
+    if seconds <= 0 {
+        return Ok(DeviceSignInStanding::KeepExpiry);
+    }
+    let last = pool
+        .find_user_authentication_activity(&user.id)
+        .map_err(|e| internal("reading the authentication activity", e))?
+        .and_then(|activity| activity.last_interactive_authenticated_at);
+    Ok(device_sign_in_standing(user, seconds, last, now))
 }
 
 /// `Device/unenroll`. The device ends its own enrollment, for good.

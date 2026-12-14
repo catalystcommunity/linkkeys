@@ -228,6 +228,9 @@ const SNAPSHOT_TABLES: &[&str] = &[
     "claim_signatures",
     "peer_keys",
     "used_nonces",
+    // Used signing requests: a restore without them would let a signing
+    // request that is still live give a second claim of the same type.
+    "used_signing_requests",
     "profiles",
     "consent_grants",
     "claim_type_policies",
@@ -393,6 +396,9 @@ mod sqlite_backend {
     });
     backup_row!(UsedNonceRow => used_nonces {
         nonce: String, expires_at: String,
+    });
+    backup_row!(UsedSigningRequestRow => used_signing_requests {
+        request_id: String, claim_type: String, expires_at: String, used_at: String,
     });
     backup_row!(ProfileRow => profiles {
         id: String, account_id: String, domain: String, is_root: i32, label: Option<String>,
@@ -560,6 +566,7 @@ mod sqlite_backend {
             $op!("claim_signatures", claim_signatures, ClaimSignatureRow, $($arg)*);
             $op!("peer_keys", peer_keys, PeerKeyRow, $($arg)*);
             $op!("used_nonces", used_nonces, UsedNonceRow, $($arg)*);
+            $op!("used_signing_requests", used_signing_requests, UsedSigningRequestRow, $($arg)*);
             $op!("profiles", profiles, ProfileRow, $($arg)*);
             $op!("consent_grants", consent_grants, ConsentGrantRow, $($arg)*);
             $op!("claim_type_policies", claim_type_policies, ClaimTypePolicyRow, $($arg)*);

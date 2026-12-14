@@ -3228,8 +3228,9 @@ func csilEncDepositClaimRequest(csilV DepositClaimRequest, csilDepth int) (cborV
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 1)
+	csilEntries := make(cborMap, 0, 2)
 	csilEntries = append(csilEntries, cborEntry{cborText("claim"), csilE.val(csilEncClaim(csilV.Claim, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signing_request"), csilE.val(csilEncSignedSigningRequest(csilV.SigningRequest, csilDepth+1))})
 	return csilE.result(csilEntries)
 }
 
@@ -3246,6 +3247,17 @@ func csilDecDepositClaimRequest(csilRoot cborValue) (DepositClaimRequest, error)
 			return csilOut, csilErr
 		}
 		csilOut.Claim = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signing_request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecSignedSigningRequest)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SigningRequest = csilVal
 	}
 	return csilOut, nil
 }
@@ -24890,7 +24902,7 @@ func csilEncDeviceAuthorizeRefusal(csilV DeviceAuthorizeRefusal, csilDepth int) 
 	}
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 2)
-	csilEntries = append(csilEntries, cborEntry{cborText("code"), csilE.val(csilRtEncMember(csilV.Code, cborInt(csilV.Code), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("code"), csilE.val(csilRtEncMember(csilV.Code, cborInt(csilV.Code), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("message"), cborText(csilV.Message)})
 	return csilE.result(csilEntries)
 }
@@ -25601,6 +25613,331 @@ func DecodeRevokeUserDeviceRequest(csilData []byte) (RevokeUserDeviceRequest, er
 		return csilZero, csilErr
 	}
 	return csilDecRevokeUserDeviceRequest(csilRoot)
+}
+
+// csilEncSavedApproval builds the canonical CBOR value tree for a SavedApproval.
+func csilEncSavedApproval(csilV SavedApproval, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
+	csilEntries = append(csilEntries, cborEntry{cborText("audience"), cborText(csilV.Audience)})
+	csilEntries = append(csilEntries, cborEntry{cborText("issued_at"), csilE.val(csilRtEncTimestamp(csilV.IssuedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	if csilV.Application != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("application"), csilE.val(csilEncApplicationRef((*csilV.Application), csilDepth+1))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("approval_id"), cborText(csilV.ApprovalId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_types"), csilE.val(cborEncArray(csilV.ClaimTypes, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSavedApproval reconstructs a SavedApproval from a decoded CBOR value tree.
+func csilDecSavedApproval(csilRoot cborValue) (SavedApproval, error) {
+	var csilOut SavedApproval
+	{
+		csilField, csilErr := cborRequire(csilRoot, "approval_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApprovalId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "audience")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Audience = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "application"); csilOk {
+		csilVal, csilErr := (csilDecApplicationRef)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Application = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_types")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimTypes = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "issued_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.IssuedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSavedApproval encodes a SavedApproval to canonical CSIL CBOR bytes.
+func EncodeSavedApproval(csilV SavedApproval) ([]byte, error) {
+	return cborEncodeE(csilEncSavedApproval(csilV, 0))
+}
+
+// DecodeSavedApproval decodes canonical CSIL CBOR bytes into a SavedApproval.
+func DecodeSavedApproval(csilData []byte) (SavedApproval, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SavedApproval
+		return csilZero, csilErr
+	}
+	return csilDecSavedApproval(csilRoot)
+}
+
+// csilEncListSavedApprovalsResponse builds the canonical CBOR value tree for a ListSavedApprovalsResponse.
+func csilEncListSavedApprovalsResponse(csilV ListSavedApprovalsResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("approvals"), csilE.val(cborEncArray(csilV.Approvals, func(csilElem SavedApproval) (cborValue, error) { return csilEncSavedApproval(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecListSavedApprovalsResponse reconstructs a ListSavedApprovalsResponse from a decoded CBOR value tree.
+func csilDecListSavedApprovalsResponse(csilRoot cborValue) (ListSavedApprovalsResponse, error) {
+	var csilOut ListSavedApprovalsResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "approvals")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]SavedApproval, error) { return cborDecArray(csilV, csilDecSavedApproval) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Approvals = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListSavedApprovalsResponse encodes a ListSavedApprovalsResponse to canonical CSIL CBOR bytes.
+func EncodeListSavedApprovalsResponse(csilV ListSavedApprovalsResponse) ([]byte, error) {
+	return cborEncodeE(csilEncListSavedApprovalsResponse(csilV, 0))
+}
+
+// DecodeListSavedApprovalsResponse decodes canonical CSIL CBOR bytes into a ListSavedApprovalsResponse.
+func DecodeListSavedApprovalsResponse(csilData []byte) (ListSavedApprovalsResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListSavedApprovalsResponse
+		return csilZero, csilErr
+	}
+	return csilDecListSavedApprovalsResponse(csilRoot)
+}
+
+// csilEncRevokeSavedApprovalRequest builds the canonical CBOR value tree for a RevokeSavedApprovalRequest.
+func csilEncRevokeSavedApprovalRequest(csilV RevokeSavedApprovalRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("approval_id"), cborText(csilV.ApprovalId)})
+	return csilEntries, nil
+}
+
+// csilDecRevokeSavedApprovalRequest reconstructs a RevokeSavedApprovalRequest from a decoded CBOR value tree.
+func csilDecRevokeSavedApprovalRequest(csilRoot cborValue) (RevokeSavedApprovalRequest, error) {
+	var csilOut RevokeSavedApprovalRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "approval_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApprovalId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeSavedApprovalRequest encodes a RevokeSavedApprovalRequest to canonical CSIL CBOR bytes.
+func EncodeRevokeSavedApprovalRequest(csilV RevokeSavedApprovalRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeSavedApprovalRequest(csilV, 0))
+}
+
+// DecodeRevokeSavedApprovalRequest decodes canonical CSIL CBOR bytes into a RevokeSavedApprovalRequest.
+func DecodeRevokeSavedApprovalRequest(csilData []byte) (RevokeSavedApprovalRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeSavedApprovalRequest
+		return csilZero, csilErr
+	}
+	return csilDecRevokeSavedApprovalRequest(csilRoot)
+}
+
+// csilEncRevokeSavedApprovalResponse builds the canonical CBOR value tree for a RevokeSavedApprovalResponse.
+func csilEncRevokeSavedApprovalResponse(csilV RevokeSavedApprovalResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp(csilV.RevokedAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecRevokeSavedApprovalResponse reconstructs a RevokeSavedApprovalResponse from a decoded CBOR value tree.
+func csilDecRevokeSavedApprovalResponse(csilRoot cborValue) (RevokeSavedApprovalResponse, error) {
+	var csilOut RevokeSavedApprovalResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revoked_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RevokedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeSavedApprovalResponse encodes a RevokeSavedApprovalResponse to canonical CSIL CBOR bytes.
+func EncodeRevokeSavedApprovalResponse(csilV RevokeSavedApprovalResponse) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeSavedApprovalResponse(csilV, 0))
+}
+
+// DecodeRevokeSavedApprovalResponse decodes canonical CSIL CBOR bytes into a RevokeSavedApprovalResponse.
+func DecodeRevokeSavedApprovalResponse(csilData []byte) (RevokeSavedApprovalResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeSavedApprovalResponse
+		return csilZero, csilErr
+	}
+	return csilDecRevokeSavedApprovalResponse(csilRoot)
+}
+
+// csilEncListUserSavedApprovalsRequest builds the canonical CBOR value tree for a ListUserSavedApprovalsRequest.
+func csilEncListUserSavedApprovalsRequest(csilV ListUserSavedApprovalsRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
+	return csilEntries, nil
+}
+
+// csilDecListUserSavedApprovalsRequest reconstructs a ListUserSavedApprovalsRequest from a decoded CBOR value tree.
+func csilDecListUserSavedApprovalsRequest(csilRoot cborValue) (ListUserSavedApprovalsRequest, error) {
+	var csilOut ListUserSavedApprovalsRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListUserSavedApprovalsRequest encodes a ListUserSavedApprovalsRequest to canonical CSIL CBOR bytes.
+func EncodeListUserSavedApprovalsRequest(csilV ListUserSavedApprovalsRequest) ([]byte, error) {
+	return cborEncodeE(csilEncListUserSavedApprovalsRequest(csilV, 0))
+}
+
+// DecodeListUserSavedApprovalsRequest decodes canonical CSIL CBOR bytes into a ListUserSavedApprovalsRequest.
+func DecodeListUserSavedApprovalsRequest(csilData []byte) (ListUserSavedApprovalsRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListUserSavedApprovalsRequest
+		return csilZero, csilErr
+	}
+	return csilDecListUserSavedApprovalsRequest(csilRoot)
+}
+
+// csilEncRevokeUserSavedApprovalRequest builds the canonical CBOR value tree for a RevokeUserSavedApprovalRequest.
+func csilEncRevokeUserSavedApprovalRequest(csilV RevokeUserSavedApprovalRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("approval_id"), cborText(csilV.ApprovalId)})
+	return csilEntries, nil
+}
+
+// csilDecRevokeUserSavedApprovalRequest reconstructs a RevokeUserSavedApprovalRequest from a decoded CBOR value tree.
+func csilDecRevokeUserSavedApprovalRequest(csilRoot cborValue) (RevokeUserSavedApprovalRequest, error) {
+	var csilOut RevokeUserSavedApprovalRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "approval_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ApprovalId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeRevokeUserSavedApprovalRequest encodes a RevokeUserSavedApprovalRequest to canonical CSIL CBOR bytes.
+func EncodeRevokeUserSavedApprovalRequest(csilV RevokeUserSavedApprovalRequest) ([]byte, error) {
+	return cborEncodeE(csilEncRevokeUserSavedApprovalRequest(csilV, 0))
+}
+
+// DecodeRevokeUserSavedApprovalRequest decodes canonical CSIL CBOR bytes into a RevokeUserSavedApprovalRequest.
+func DecodeRevokeUserSavedApprovalRequest(csilData []byte) (RevokeUserSavedApprovalRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero RevokeUserSavedApprovalRequest
+		return csilZero, csilErr
+	}
+	return csilDecRevokeUserSavedApprovalRequest(csilRoot)
 }
 
 // csilEncPreviewReleasePolicyRequest builds the canonical CBOR value tree for a PreviewReleasePolicyRequest.

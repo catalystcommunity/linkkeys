@@ -26,6 +26,7 @@ pub mod recovery;
 pub mod revocations;
 pub mod rp_cache;
 pub mod rp_claim_check;
+pub mod saved_approvals;
 pub mod self_service;
 pub mod signature_upgrade;
 pub mod ui;

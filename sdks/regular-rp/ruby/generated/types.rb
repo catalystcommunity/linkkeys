@@ -663,7 +663,8 @@ end
 class DeviceAuthorizeRefusalCode < String
   CONSENT_REQUIRED = new("consent_required").freeze
   MORE_FACTORS_REQUIRED = new("more_factors_required").freeze
-  NUMBERS = {CONSENT_REQUIRED => 1, MORE_FACTORS_REQUIRED => 2}.freeze
+  SIGN_IN_REQUIRED = new("sign_in_required").freeze
+  NUMBERS = {CONSENT_REQUIRED => 1, MORE_FACTORS_REQUIRED => 2, SIGN_IN_REQUIRED => 3}.freeze
   BY_NUMBER = NUMBERS.invert.freeze
   def self.to_number(value)
     NUMBERS.fetch(value) { raise ArgumentError, "unknown DeviceAuthorizeRefusalCode member" }
@@ -673,7 +674,7 @@ class DeviceAuthorizeRefusalCode < String
     BY_NUMBER.fetch(value) { raise ArgumentError, "unknown DeviceAuthorizeRefusalCode number" }
   end
 
-  MEMBERS_BY_WIRE = [CONSENT_REQUIRED, MORE_FACTORS_REQUIRED].to_h { |v| [v, v] }.freeze
+  MEMBERS_BY_WIRE = [CONSENT_REQUIRED, MORE_FACTORS_REQUIRED, SIGN_IN_REQUIRED].to_h { |v| [v, v] }.freeze
   private_class_method :new
 
   def self.from_wire(value)
@@ -953,7 +954,8 @@ end
 SignedSigningRequest = Data.define(:request, :signatures)
 
 # claim [Claim]
-DepositClaimRequest = Data.define(:claim)
+# signing_request [SignedSigningRequest]
+DepositClaimRequest = Data.define(:claim, :signing_request)
 
 # stored [Boolean]
 DepositClaimResponse = Data.define(:stored)
@@ -2993,6 +2995,34 @@ ListUserDevicesRequest = Data.define(:user_id)
 # user_id [String]
 # device_key_id [String]
 RevokeUserDeviceRequest = Data.define(:user_id, :device_key_id)
+
+# approval_id [String]
+# audience [String]
+# application [ApplicationRef]
+# claim_types [Array<String>]
+# issued_at [Time]
+# expires_at [Time]
+SavedApproval = Data.define(:approval_id, :audience, :application, :claim_types, :issued_at, :expires_at) do
+  def initialize(approval_id:, audience:, claim_types:, issued_at:, expires_at:, application: nil)
+    super
+  end
+end
+
+# approvals [Array<SavedApproval>]
+ListSavedApprovalsResponse = Data.define(:approvals)
+
+# approval_id [String]
+RevokeSavedApprovalRequest = Data.define(:approval_id)
+
+# revoked_at [Time]
+RevokeSavedApprovalResponse = Data.define(:revoked_at)
+
+# user_id [String]
+ListUserSavedApprovalsRequest = Data.define(:user_id)
+
+# user_id [String]
+# approval_id [String]
+RevokeUserSavedApprovalRequest = Data.define(:user_id, :approval_id)
 
 # audience [String]
 # required_claims [Array<String>]

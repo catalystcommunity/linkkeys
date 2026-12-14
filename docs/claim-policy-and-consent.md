@@ -133,6 +133,63 @@ Release policy is loaded **per audience** from the `release_policies` table
 (`domain_policy_for`). It fails **closed**: if the policy can't be loaded, the
 login/consent aborts rather than releasing claims an admin denied.
 
+### Saved approvals
+
+A saved approval is a consent grant (table `consent_grants`). It records the
+"yes" of an account for one audience (relying party), and for one
+application of that audience when the request names one. A sign-in with no
+consent page and each device sign-in (`Device/authorize`) need one.
+
+Who can do what:
+
+| Operation | Caller | Permission |
+| --- | --- | --- |
+| `Account/list-saved-approvals` | the account owner | none |
+| `Account/revoke-saved-approval` | the account owner | none |
+| `Admin/list-user-saved-approvals` | an administrator | `manage_users` |
+| `Admin/revoke-user-saved-approval` | an administrator | `admin` |
+
+Each operation works on the TCP carrier with an API key and on the browser
+carrier (same-origin `POST /csil/v1/rpc` with a browser session).
+
+Rules:
+
+- A list shows only approvals that are not revoked and not expired, newest
+  first. Each entry has `approval_id`, `audience`, `application` (if any),
+  `claim_types` (can be empty), `issued_at`, and `expires_at`.
+- A revoke sets the revocation time of the approval. The next sign-in to
+  that application asks the person again, in the browser and from a device
+  (`consent_required`). A revoke does not end the sessions that the
+  application has. It does not revoke devices.
+- A revoke is idempotent. A second revoke of the same approval returns the
+  first `revoked_at`. A revoke of an expired approval sets a revocation time.
+- An `approval_id` of a different account gets the same "not found" answer
+  as an id that does not exist.
+- The `approval_id` changes when a sign-in saves the approval again (each
+  browser sign-in, and a device sign-in in the renewal period). Read the list
+  before you revoke.
+- The next consent replaces the revoked approval with a new one.
+- A sign-in that uses the saved approval (a device sign-in, or a browser
+  sign-in with no consent page) checks the approval again when it ends. If
+  the approval was revoked or expired during the sign-in, the sign-in fails
+  and the revocation stays.
+- A purge deletes all approvals of the account.
+
+CLI (TCP commands read the API key from `LINKKEYS_API_KEY`):
+
+```sh
+linkkeys account list-approvals
+linkkeys account revoke-approval <approval_id>
+linkkeys user list-approvals <user uuid>
+linkkeys user list-approvals <username or uuid> --local
+linkkeys user revoke-approval <user uuid> <approval_id>
+linkkeys user revoke-approval-local <username or uuid> <approval_id>
+```
+
+The `--local` and `-local` forms use the local database and do not need an
+API key. `revoke-approval-local` writes the audit event
+`saved_approval.revoked.local`.
+
 ---
 
 ## 5. Data model & env
@@ -167,15 +224,23 @@ Env:
    no longer FKs `signed_by_key_id` to `domain_keys` and the column is widened to
    text, so an issuer's signature stores verbatim. An append‑only `peer_keys`
    cache (with the issuer's `expires_at`/`revoked_at`) lets stored signatures be
-   re‑verified later. `services::attestation` provides `verify_and_store_attested`
-   (trusted‑issuer gate → signature verify → store) and `verify_stored_claim`
-   (the one‑click verify). The issuer's signature is **kept and exposed** per
+   re‑verified later. `services::attestation` provides `verify_deposit_request`
+   (checks the signing request of the subject), `verify_and_store_attested`
+   (trusted‑issuer gate → signature verify → store with the used‑id record)
+   and `verify_stored_claim` (the one‑click verify). The issuer's signature is **kept and exposed** per
    `docs/claim-trust-verification.md`. Deposit is a **CBOR-RPC op**
    (`Attestation/deposit-claim`, server-to-server, dispatched like the other
-   protocol services — not a REST route). The operation is anonymous, so it
-   has limits: at most 8 signing domains and 32 signatures in one claim, a
-   per-peer rate limit, and a per-account limit on stored claims. See
-   [`UPGRADING.md`](UPGRADING.md). The user-initiated **signing request**
+   protocol services — not a REST route). The operation is anonymous, so a
+   deposit must carry the signing request of the subject. The subject domain
+   checks the request with its own keys before it reads account data: a live
+   request for this subject and claim type, from an issuer that signed the
+   claim and is trusted for the claim type. One request gives at most one
+   stored claim of each claim type (table `used_signing_requests`). Each
+   failure of the request, and an account that does not exist, gets the same
+   refusal, so a deposit does not show whether an account exists. The
+   operation also has limits: at most 8 signing domains and 32 signatures in
+   one claim, a per-peer rate limit, and a per-account limit on stored
+   claims. See [`UPGRADING.md`](UPGRADING.md). The user-initiated **signing request**
    is `liblinkkeys::signing_request` + the CSIL `SigningRequest` envelope;
    `attestation::mint_signing_request` produces it (TTL `SIGNING_REQUEST_TTL_SECONDS`,
    default 2 days for non-portable-device logistics). The full loop has UIs:

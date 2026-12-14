@@ -1,4 +1,5 @@
 mod application_claims_dispatch;
+mod approval_dispatch;
 mod device_dispatch;
 pub mod dns_pin_cache;
 pub mod limits;
@@ -876,6 +877,15 @@ fn db_error_message(e: impl std::fmt::Display) -> String {
     "internal database error".to_string()
 }
 
+/// Make the signing keys of each other domain that signed `claim` available
+/// in the peer-key cache, for the signature check that follows.
+///
+/// The keys come through the persistent domain-key cache
+/// ([`crate::services::rp_cache::resolve_domain_keys`]). A domain with a
+/// fresh cache record causes no DNS lookup, no outbound call, and no pin
+/// write. Concurrent deposits that name the same domain share one fetch.
+/// A deposit is anonymous, so without the cache each deposit could cause one
+/// fetch for each signing domain.
 fn cache_claim_signer_keys(
     db_pool: &DbPool,
     claim: &liblinkkeys::generated::types::Claim,
@@ -892,35 +902,14 @@ fn cache_claim_signer_keys(
         .filter(|d| d != &our)
         .collect();
     for domain in domains {
-        let keys = match ctx
-            .rt
-            .block_on(crate::web::rp::fetch_domain_keys(db_pool, ctx.net, &domain))
-        {
-            Ok(keys) => keys,
-            Err(e) => {
-                log::warn!("Could not fetch signer keys for {}: {}", domain, e);
-                continue;
-            }
+        let request = liblinkkeys::generated::types::RpResolveDomainKeysRequest {
+            domain: domain.clone(),
+            max_cache_age_seconds: None,
         };
-        for key in keys {
-            let peer = crate::db::models::PeerKey {
-                domain: domain.clone(),
-                key_id: key.key_id,
-                public_key: key.public_key,
-                algorithm: key.algorithm.as_str().to_string(),
-                fingerprint: key.fingerprint,
-                key_usage: key.key_usage.as_str().to_string(),
-                expires_at: key.expires_at,
-                revoked_at: key.revoked_at,
-            };
-            if let Err(e) = db_pool.cache_peer_key(&peer) {
-                log::warn!(
-                    "Could not cache signer key {} for {}: {}",
-                    peer.key_id,
-                    domain,
-                    e
-                );
-            }
+        if let Err(e) =
+            crate::services::rp_cache::resolve_domain_keys(db_pool, ctx.net, ctx.rt, request)
+        {
+            log::warn!("Could not get signer keys for {}: {}", domain, e.message);
         }
     }
 }
@@ -1716,6 +1705,10 @@ fn dispatch(
             if let Some(response) = device_dispatch::admin(op, &envelope.payload, db_pool, &user) {
                 return response;
             }
+            if let Some(response) = approval_dispatch::admin(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
             dispatch_admin(op, &envelope.payload, db_pool, &user.id)
         }
         ("Account", op) => {
@@ -1734,6 +1727,11 @@ fn dispatch(
                 return response;
             }
             if let Some(response) = device_dispatch::account(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
+            if let Some(response) =
+                approval_dispatch::account(op, &envelope.payload, db_pool, &user)
             {
                 return response;
             }
@@ -1782,8 +1780,16 @@ fn dispatch(
         // Because it is anonymous and can cause key fetches to other domains,
         // the order is: the per-peer limit, then the checks that need no
         // database (at most `MAX_DEPOSIT_SIGNER_DOMAINS` signing domains),
-        // then the trust gate and the per-account limit, and only then the
-        // key fetch and the signature check.
+        // then the signing request of the subject (signed by us, live, for
+        // this subject, claim type, and issuer), then the trust gate, the
+        // account, the used-id peek, and the per-account limit, and only then
+        // the key fetch (through the domain-key cache) and the signature
+        // check.
+        //
+        // No account lookup happens before the request is verified. Each
+        // failure that a caller without a valid request can cause, and a
+        // deleted account, gets the one reply `DEPOSIT_REFUSED`, so a reply
+        // does not show whether an account exists.
         ("Attestation", "deposit-claim") => {
             use crate::services::{attestation, public_ratelimit, ratelimit};
             if let PublicReadDecision::Limited {
@@ -1806,27 +1812,61 @@ fn dispatch(
             if let Err(e) = attestation::check_deposit_shape(&claim) {
                 return service_error_response(e);
             }
-            if db_pool.find_user_by_id(&claim.user_id).is_err() {
-                return error_response(4, "Unknown subject");
+            let signing_request = match attestation::verify_deposit_request(
+                db_pool,
+                &claim,
+                &request.signing_request,
+            ) {
+                Ok(r) => r,
+                Err(e) => return service_error_response(e),
+            };
+            if let Err(e) = attestation::require_trusted_signer(db_pool, &claim).and_then(|()| {
+                attestation::require_trusted_request_issuer(db_pool, &signing_request)
+            }) {
+                return service_error_response(e);
             }
-            if let Err(e) = attestation::require_trusted_signer(db_pool, &claim) {
-                return error_response(5, &e.message);
+            // We signed the request, so the account existed. A missing or
+            // purged account now was deleted; it gets the general refusal.
+            match db_pool.find_user_by_id(&claim.user_id) {
+                Ok(user) if user.purged_at.is_none() => {}
+                Ok(_) | Err(diesel::result::Error::NotFound) => {
+                    return error_response(5, attestation::DEPOSIT_REFUSED);
+                }
+                Err(e) => return error_response(4, &db_error_message(e)),
             }
+            // A used request causes no key fetch and takes no token.
+            match attestation::deposit_request_used(db_pool, &signing_request) {
+                Ok(false) => {}
+                Ok(true) => return error_response(5, attestation::DEPOSIT_REQUEST_USED),
+                Err(e) => return service_error_response(e),
+            }
+            const ACCOUNT_LIMITED: &str =
+                "Rate limited. Too many claims for this account. Try again later";
+            // Look at the account budget without a charge, so a full account
+            // causes no key fetch.
             if !ratelimit::DEPOSIT_CLAIM_SUBJECT.allows(&claim.user_id) {
-                return error_response(
-                    6,
-                    "Rate limited. Too many claims for this account. Try again later",
-                );
+                return error_response(6, ACCOUNT_LIMITED);
             }
             cache_claim_signer_keys(db_pool, &claim, outbound);
-            match attestation::verify_and_store_attested(db_pool, &claim.user_id, &claim) {
-                Ok(()) => {
-                    ratelimit::DEPOSIT_CLAIM_SUBJECT.check(&claim.user_id);
-                    ok_response(liblinkkeys::generated::encode_deposit_claim_response(
-                        &DepositClaimResponse { stored: true },
-                    ))
+            // Take one token before the claim is stored and give it back if
+            // the claim is refused. Concurrent deposits thus cannot store
+            // more claims than the budget, and a refused deposit holds the
+            // token only for the signature check, not for the key fetch.
+            if !ratelimit::DEPOSIT_CLAIM_SUBJECT.check(&claim.user_id) {
+                return error_response(6, ACCOUNT_LIMITED);
+            }
+            match attestation::verify_and_store_attested(db_pool, &claim, &signing_request) {
+                Ok(()) => ok_response(liblinkkeys::generated::encode_deposit_claim_response(
+                    &DepositClaimResponse { stored: true },
+                )),
+                Err(e) => {
+                    ratelimit::DEPOSIT_CLAIM_SUBJECT.refund(&claim.user_id);
+                    if e.code >= 500 {
+                        error_response(4, &e.message)
+                    } else {
+                        error_response(5, &e.message)
+                    }
                 }
-                Err(e) => error_response(5, &e.message),
             }
         }
         _ => error_response(

@@ -67,7 +67,12 @@ and issued_claim_outcome = Deposited | Handoff | Skipped | Failed
 and application_claim_setter = Administrator | Account_owner
 and device_key_protection = Hardware | Os_keystore | Software
 and device_enrollment_state = Enrolled | Revoked | Unknown
-and device_authorize_refusal_code = Consent_required | More_factors_required
+
+and device_authorize_refusal_code =
+  | Consent_required
+  | More_factors_required
+  | Sign_in_required
+
 and authentication_method = Password | Device
 and hello_request = { name : string option }
 and hello_response = { greeting : string }
@@ -257,7 +262,11 @@ and signed_signing_request = {
   signatures : claim_signature list;
 }
 
-and deposit_claim_request = { claim : claim }
+and deposit_claim_request = {
+  claim : claim;
+  signing_request : signed_signing_request;
+}
+
 and deposit_claim_response = { stored : bool }
 
 and identity_assertion = {
@@ -1929,6 +1938,32 @@ and revoke_device_response = {
 
 and list_user_devices_request = { user_id : string }
 and revoke_user_device_request = { user_id : string; device_key_id : string }
+
+and saved_approval = {
+  approval_id : string;
+  audience : string;
+  application : application_ref option;
+  claim_types : string list;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  issued_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and list_saved_approvals_response = { approvals : saved_approval list }
+and revoke_saved_approval_request = { approval_id : string }
+
+and revoke_saved_approval_response = {
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  revoked_at : string;
+}
+
+and list_user_saved_approvals_request = { user_id : string }
+
+and revoke_user_saved_approval_request = {
+  user_id : string;
+  approval_id : string;
+}
 
 and preview_release_policy_request = {
   audience : string;

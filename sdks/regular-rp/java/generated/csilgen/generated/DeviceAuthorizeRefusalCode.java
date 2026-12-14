@@ -6,7 +6,8 @@ import java.util.Map;
 
 public enum DeviceAuthorizeRefusalCode {
     CONSENT_REQUIRED("consent_required", 1L),
-    MORE_FACTORS_REQUIRED("more_factors_required", 2L);
+    MORE_FACTORS_REQUIRED("more_factors_required", 2L),
+    SIGN_IN_REQUIRED("sign_in_required", 3L);
 
     private final String value;
 

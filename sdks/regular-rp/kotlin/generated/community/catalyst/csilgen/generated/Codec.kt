@@ -1512,6 +1512,7 @@ fun signedSigningRequestFromCbor(bytes: ByteArray): SignedSigningRequest = signe
 fun DepositClaimRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("claim") to this.claim.toCborValue())
+    csilEntries.add(CborValue.CText("signing_request") to this.signingRequest.toCborValue())
     return CborValue.CMap(csilEntries)
 }
 
@@ -1521,7 +1522,8 @@ fun DepositClaimRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue()
 /** Reconstruct a DepositClaimRequest from a decoded CBOR value tree. */
 fun depositClaimRequestFromCborValue(cbor: CborValue): DepositClaimRequest {
     val claim = claimFromCborValue(CsilCbor.require(cbor, "claim"))
-    return DepositClaimRequest(claim = claim)
+    val signingRequest = signedSigningRequestFromCborValue(CsilCbor.require(cbor, "signing_request"))
+    return DepositClaimRequest(claim = claim, signingRequest = signingRequest)
 }
 
 /** Decode CSIL CBOR bytes into a DepositClaimRequest. */
@@ -9278,6 +9280,132 @@ fun revokeUserDeviceRequestFromCborValue(cbor: CborValue): RevokeUserDeviceReque
 /** Decode CSIL CBOR bytes into a RevokeUserDeviceRequest. */
 fun revokeUserDeviceRequestFromCbor(bytes: ByteArray): RevokeUserDeviceRequest = revokeUserDeviceRequestFromCborValue(CsilCbor.decode(bytes))
 
+/** The CBOR value tree for a SavedApproval (deep, canonical key order). */
+fun SavedApproval.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("audience") to CborValue.CText(this.audience))
+    csilEntries.add(CborValue.CText("issued_at") to CsilCbor.encTimestamp(this.issuedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    this.application?.let { csilV -> csilEntries.add(CborValue.CText("application") to csilV.toCborValue()) }
+    csilEntries.add(CborValue.CText("approval_id") to CborValue.CText(this.approvalId))
+    csilEntries.add(CborValue.CText("claim_types") to CborValue.CArray((this.claimTypes).map { csilE -> CborValue.CText(csilE) }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SavedApproval to canonical CSIL CBOR bytes. */
+fun SavedApproval.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SavedApproval from a decoded CBOR value tree. */
+fun savedApprovalFromCborValue(cbor: CborValue): SavedApproval {
+    val approvalId = CsilCbor.asText(CsilCbor.require(cbor, "approval_id"))
+    val audience = CsilCbor.asText(CsilCbor.require(cbor, "audience"))
+    val application = CsilCbor.mapGet(cbor, "application")?.let { csilV -> applicationRefFromCborValue(csilV) }
+    val claimTypes = CsilCbor.asArray(CsilCbor.require(cbor, "claim_types")).map { csilE -> CsilCbor.asText(csilE) }
+    val issuedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "issued_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return SavedApproval(approvalId = approvalId, audience = audience, application = application, claimTypes = claimTypes, issuedAt = issuedAt, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a SavedApproval. */
+fun savedApprovalFromCbor(bytes: ByteArray): SavedApproval = savedApprovalFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListSavedApprovalsResponse (deep, canonical key order). */
+fun ListSavedApprovalsResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("approvals") to CborValue.CArray((this.approvals).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListSavedApprovalsResponse to canonical CSIL CBOR bytes. */
+fun ListSavedApprovalsResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListSavedApprovalsResponse from a decoded CBOR value tree. */
+fun listSavedApprovalsResponseFromCborValue(cbor: CborValue): ListSavedApprovalsResponse {
+    val approvals = CsilCbor.asArray(CsilCbor.require(cbor, "approvals")).map { csilE -> savedApprovalFromCborValue(csilE) }
+    return ListSavedApprovalsResponse(approvals = approvals)
+}
+
+/** Decode CSIL CBOR bytes into a ListSavedApprovalsResponse. */
+fun listSavedApprovalsResponseFromCbor(bytes: ByteArray): ListSavedApprovalsResponse = listSavedApprovalsResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeSavedApprovalRequest (deep, canonical key order). */
+fun RevokeSavedApprovalRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("approval_id") to CborValue.CText(this.approvalId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeSavedApprovalRequest to canonical CSIL CBOR bytes. */
+fun RevokeSavedApprovalRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeSavedApprovalRequest from a decoded CBOR value tree. */
+fun revokeSavedApprovalRequestFromCborValue(cbor: CborValue): RevokeSavedApprovalRequest {
+    val approvalId = CsilCbor.asText(CsilCbor.require(cbor, "approval_id"))
+    return RevokeSavedApprovalRequest(approvalId = approvalId)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeSavedApprovalRequest. */
+fun revokeSavedApprovalRequestFromCbor(bytes: ByteArray): RevokeSavedApprovalRequest = revokeSavedApprovalRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeSavedApprovalResponse (deep, canonical key order). */
+fun RevokeSavedApprovalResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(this.revokedAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeSavedApprovalResponse to canonical CSIL CBOR bytes. */
+fun RevokeSavedApprovalResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeSavedApprovalResponse from a decoded CBOR value tree. */
+fun revokeSavedApprovalResponseFromCborValue(cbor: CborValue): RevokeSavedApprovalResponse {
+    val revokedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "revoked_at"))
+    return RevokeSavedApprovalResponse(revokedAt = revokedAt)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeSavedApprovalResponse. */
+fun revokeSavedApprovalResponseFromCbor(bytes: ByteArray): RevokeSavedApprovalResponse = revokeSavedApprovalResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ListUserSavedApprovalsRequest (deep, canonical key order). */
+fun ListUserSavedApprovalsRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ListUserSavedApprovalsRequest to canonical CSIL CBOR bytes. */
+fun ListUserSavedApprovalsRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ListUserSavedApprovalsRequest from a decoded CBOR value tree. */
+fun listUserSavedApprovalsRequestFromCborValue(cbor: CborValue): ListUserSavedApprovalsRequest {
+    val userId = CsilCbor.asText(CsilCbor.require(cbor, "user_id"))
+    return ListUserSavedApprovalsRequest(userId = userId)
+}
+
+/** Decode CSIL CBOR bytes into a ListUserSavedApprovalsRequest. */
+fun listUserSavedApprovalsRequestFromCbor(bytes: ByteArray): ListUserSavedApprovalsRequest = listUserSavedApprovalsRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a RevokeUserSavedApprovalRequest (deep, canonical key order). */
+fun RevokeUserSavedApprovalRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
+    csilEntries.add(CborValue.CText("approval_id") to CborValue.CText(this.approvalId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a RevokeUserSavedApprovalRequest to canonical CSIL CBOR bytes. */
+fun RevokeUserSavedApprovalRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a RevokeUserSavedApprovalRequest from a decoded CBOR value tree. */
+fun revokeUserSavedApprovalRequestFromCborValue(cbor: CborValue): RevokeUserSavedApprovalRequest {
+    val userId = CsilCbor.asText(CsilCbor.require(cbor, "user_id"))
+    val approvalId = CsilCbor.asText(CsilCbor.require(cbor, "approval_id"))
+    return RevokeUserSavedApprovalRequest(userId = userId, approvalId = approvalId)
+}
+
+/** Decode CSIL CBOR bytes into a RevokeUserSavedApprovalRequest. */
+fun revokeUserSavedApprovalRequestFromCbor(bytes: ByteArray): RevokeUserSavedApprovalRequest = revokeUserSavedApprovalRequestFromCborValue(CsilCbor.decode(bytes))
+
 /** The CBOR value tree for a PreviewReleasePolicyRequest (deep, canonical key order). */
 fun PreviewReleasePolicyRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
@@ -9916,6 +10044,12 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is RevokeDeviceResponse -> value.toCborValue()
     is ListUserDevicesRequest -> value.toCborValue()
     is RevokeUserDeviceRequest -> value.toCborValue()
+    is SavedApproval -> value.toCborValue()
+    is ListSavedApprovalsResponse -> value.toCborValue()
+    is RevokeSavedApprovalRequest -> value.toCborValue()
+    is RevokeSavedApprovalResponse -> value.toCborValue()
+    is ListUserSavedApprovalsRequest -> value.toCborValue()
+    is RevokeUserSavedApprovalRequest -> value.toCborValue()
     is PreviewReleasePolicyRequest -> value.toCborValue()
     is PreviewReleaseRow -> value.toCborValue()
     is PreviewReleasePolicyResponse -> value.toCborValue()
@@ -10311,6 +10445,12 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     RevokeDeviceResponse::class -> revokeDeviceResponseFromCborValue(cbor)
     ListUserDevicesRequest::class -> listUserDevicesRequestFromCborValue(cbor)
     RevokeUserDeviceRequest::class -> revokeUserDeviceRequestFromCborValue(cbor)
+    SavedApproval::class -> savedApprovalFromCborValue(cbor)
+    ListSavedApprovalsResponse::class -> listSavedApprovalsResponseFromCborValue(cbor)
+    RevokeSavedApprovalRequest::class -> revokeSavedApprovalRequestFromCborValue(cbor)
+    RevokeSavedApprovalResponse::class -> revokeSavedApprovalResponseFromCborValue(cbor)
+    ListUserSavedApprovalsRequest::class -> listUserSavedApprovalsRequestFromCborValue(cbor)
+    RevokeUserSavedApprovalRequest::class -> revokeUserSavedApprovalRequestFromCborValue(cbor)
     PreviewReleasePolicyRequest::class -> previewReleasePolicyRequestFromCborValue(cbor)
     PreviewReleaseRow::class -> previewReleaseRowFromCborValue(cbor)
     PreviewReleasePolicyResponse::class -> previewReleasePolicyResponseFromCborValue(cbor)

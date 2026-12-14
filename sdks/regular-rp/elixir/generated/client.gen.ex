@@ -1722,6 +1722,34 @@ defmodule Csilgen.Generated.AdminClient do
 
     Csilgen.Generated.RevokeDeviceResponse.from_cbor(resp)
   end
+
+  @spec list_user_saved_approvals(t(), Csilgen.Generated.ListUserSavedApprovalsRequest.t()) ::
+          Csilgen.Generated.ListSavedApprovalsResponse.t()
+  def list_user_saved_approvals(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "list-user-saved-approvals",
+        Csilgen.Generated.ListUserSavedApprovalsRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListSavedApprovalsResponse.from_cbor(resp)
+  end
+
+  @spec revoke_user_saved_approval(t(), Csilgen.Generated.RevokeUserSavedApprovalRequest.t()) ::
+          Csilgen.Generated.RevokeSavedApprovalResponse.t()
+  def revoke_user_saved_approval(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "revoke-user-saved-approval",
+        Csilgen.Generated.RevokeUserSavedApprovalRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RevokeSavedApprovalResponse.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.AccountClient do
@@ -2074,6 +2102,34 @@ defmodule Csilgen.Generated.AccountClient do
       )
 
     Csilgen.Generated.RevokeDeviceResponse.from_cbor(resp)
+  end
+
+  @spec list_saved_approvals(t(), Csilgen.Generated.EmptyRequest.t()) ::
+          Csilgen.Generated.ListSavedApprovalsResponse.t()
+  def list_saved_approvals(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "list-saved-approvals",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ListSavedApprovalsResponse.from_cbor(resp)
+  end
+
+  @spec revoke_saved_approval(t(), Csilgen.Generated.RevokeSavedApprovalRequest.t()) ::
+          Csilgen.Generated.RevokeSavedApprovalResponse.t()
+  def revoke_saved_approval(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Account",
+        "revoke-saved-approval",
+        Csilgen.Generated.RevokeSavedApprovalRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.RevokeSavedApprovalResponse.from_cbor(resp)
   end
 end
 

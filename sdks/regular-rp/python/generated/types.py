@@ -782,6 +782,7 @@ class DeviceAuthorizeRefusalCode(str, _Enum):
     __str__ = str.__str__
     CONSENT_REQUIRED = "consent_required"
     MORE_FACTORS_REQUIRED = "more_factors_required"
+    SIGN_IN_REQUIRED = "sign_in_required"
 
     @property
     def wire_number(self) -> int:
@@ -796,6 +797,7 @@ class DeviceAuthorizeRefusalCode(str, _Enum):
 _DeviceAuthorizeRefusalCode_by_number = {
     1: DeviceAuthorizeRefusalCode("consent_required"),
     2: DeviceAuthorizeRefusalCode("more_factors_required"),
+    3: DeviceAuthorizeRefusalCode("sign_in_required"),
 }
 _DeviceAuthorizeRefusalCode_numbers = {member: n for n, member in _DeviceAuthorizeRefusalCode_by_number.items()}
 
@@ -2019,17 +2021,20 @@ class SignedSigningRequest:
 @dataclass
 class DepositClaimRequest:
     claim: Claim
+    signing_request: SignedSigningRequest
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
         if hasattr(self, 'claim') and self.claim is not None:
             result['claim'] = self.claim.to_dict()
+        if hasattr(self, 'signing_request') and self.signing_request is not None:
+            result['signing_request'] = self.signing_request.to_dict()
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'DepositClaimRequest':
         """Create instance from dictionary."""
-        return cls(claim=(None if data.get('claim') is None else Claim.from_dict(data['claim'])))
+        return cls(claim=(None if data.get('claim') is None else Claim.from_dict(data['claim'])), signing_request=(None if data.get('signing_request') is None else SignedSigningRequest.from_dict(data['signing_request'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -12375,6 +12380,174 @@ class RevokeUserDeviceRequest:
 
     @classmethod
     def from_json(cls, json_str: str) -> 'RevokeUserDeviceRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SavedApproval:
+    approval_id: str
+    audience: str
+    claim_types: List[str]
+    issued_at: datetime
+    expires_at: datetime
+    application: Optional[ApplicationRef] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'approval_id') and self.approval_id is not None:
+            result['approval_id'] = self.approval_id
+        if hasattr(self, 'audience') and self.audience is not None:
+            result['audience'] = self.audience
+        if hasattr(self, 'application') and self.application is not None:
+            result['application'] = self.application.to_dict()
+        if hasattr(self, 'claim_types') and self.claim_types is not None:
+            result['claim_types'] = self.claim_types
+        if hasattr(self, 'issued_at') and self.issued_at is not None:
+            result['issued_at'] = _csil_json_timestamp_out(self.issued_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SavedApproval':
+        """Create instance from dictionary."""
+        return cls(approval_id=data.get('approval_id'), audience=data.get('audience'), application=(None if data.get('application') is None else ApplicationRef.from_dict(data['application'])), claim_types=data.get('claim_types'), issued_at=(None if data.get('issued_at') is None else _csil_json_timestamp_in(data['issued_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SavedApproval':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListSavedApprovalsResponse:
+    approvals: List[SavedApproval]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'approvals') and self.approvals is not None:
+            result['approvals'] = [item0.to_dict() for item0 in self.approvals]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListSavedApprovalsResponse':
+        """Create instance from dictionary."""
+        return cls(approvals=(None if data.get('approvals') is None else [SavedApproval.from_dict(item0) for item0 in data['approvals']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListSavedApprovalsResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeSavedApprovalRequest:
+    approval_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'approval_id') and self.approval_id is not None:
+            result['approval_id'] = self.approval_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeSavedApprovalRequest':
+        """Create instance from dictionary."""
+        return cls(approval_id=data.get('approval_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeSavedApprovalRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeSavedApprovalResponse:
+    revoked_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'revoked_at') and self.revoked_at is not None:
+            result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeSavedApprovalResponse':
+        """Create instance from dictionary."""
+        return cls(revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeSavedApprovalResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ListUserSavedApprovalsRequest:
+    user_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'user_id') and self.user_id is not None:
+            result['user_id'] = self.user_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ListUserSavedApprovalsRequest':
+        """Create instance from dictionary."""
+        return cls(user_id=data.get('user_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ListUserSavedApprovalsRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class RevokeUserSavedApprovalRequest:
+    user_id: str
+    approval_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'user_id') and self.user_id is not None:
+            result['user_id'] = self.user_id
+        if hasattr(self, 'approval_id') and self.approval_id is not None:
+            result['approval_id'] = self.approval_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RevokeUserSavedApprovalRequest':
+        """Create instance from dictionary."""
+        return cls(user_id=data.get('user_id'), approval_id=data.get('approval_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'RevokeUserSavedApprovalRequest':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
 

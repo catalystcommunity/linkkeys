@@ -22,6 +22,7 @@ pub mod profiles;
 pub mod relations;
 pub mod rp_cache;
 pub mod sign_in_policy;
+pub mod used_signing_requests;
 pub mod user_keys;
 pub mod user_release_prefs;
 pub mod users;
@@ -4011,6 +4012,76 @@ impl DbPool {
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
     ) -> QueryResult<()> {
+        self.store_consent_grant(
+            grant_id,
+            user_id,
+            subject_domain,
+            audience,
+            application,
+            claim_types,
+            requested_types,
+            signed_grant,
+            offered_claims,
+            issued_at,
+            expires_at,
+            false,
+        )
+        .map(|_| ())
+    }
+
+    /// Store a consent grant in place of the current one, but only when a
+    /// grant that is not revoked and not expired is there for the same
+    /// (user, audience, application). `Ok(false)`: there was none, and
+    /// nothing changed. A sign-in that uses the saved approval renews it with
+    /// this function, so a revocation made during the sign-in is kept.
+    #[allow(clippy::too_many_arguments)]
+    pub fn renew_consent_grant(
+        &self,
+        grant_id: &str,
+        user_id: &str,
+        subject_domain: &str,
+        audience: &str,
+        application: Option<&liblinkkeys::generated::types::ApplicationRef>,
+        claim_types: &[String],
+        requested_types: &[String],
+        signed_grant: &[u8],
+        offered_claims: Option<&[u8]>,
+        issued_at: time::OffsetDateTime,
+        expires_at: time::OffsetDateTime,
+    ) -> QueryResult<bool> {
+        self.store_consent_grant(
+            grant_id,
+            user_id,
+            subject_domain,
+            audience,
+            application,
+            claim_types,
+            requested_types,
+            signed_grant,
+            offered_claims,
+            issued_at,
+            expires_at,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn store_consent_grant(
+        &self,
+        grant_id: &str,
+        user_id: &str,
+        subject_domain: &str,
+        audience: &str,
+        application: Option<&liblinkkeys::generated::types::ApplicationRef>,
+        claim_types: &[String],
+        requested_types: &[String],
+        signed_grant: &[u8],
+        offered_claims: Option<&[u8]>,
+        issued_at: time::OffsetDateTime,
+        expires_at: time::OffsetDateTime,
+        only_if_active: bool,
+    ) -> QueryResult<bool> {
+        let now = liblinkkeys::timestamp::now_whole_milliseconds();
         let claim_types_json = serde_json::to_string(claim_types)
             .map_err(|_| diesel::result::Error::RollbackTransaction)?;
         let requested_types_json = serde_json::to_string(requested_types)
@@ -4045,6 +4116,7 @@ impl DbPool {
                     offered_claims,
                     issued,
                     expires,
+                    only_if_active.then_some(now),
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -4068,6 +4140,7 @@ impl DbPool {
                     offered_claims,
                     &db_time::store(&issued_at),
                     &db_time::store(&expires_at),
+                    only_if_active.then(|| now.to_db_text()).as_deref(),
                 )
             }
         }
@@ -4322,6 +4395,92 @@ impl DbPool {
                     )
                 })?;
                 nonces::sqlite::record(&mut conn, nonce, &expires_at.to_db_text())
+            }
+        }
+    }
+
+    /// True when (request_id, claim_type) already gave a stored deposited
+    /// claim. A peek only: [`DbPool::store_claim_for_signing_request`] is the
+    /// guard.
+    pub fn signing_request_claim_type_used(
+        &self,
+        request_id: &str,
+        claim_type: &str,
+    ) -> QueryResult<bool> {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let mut conn = p.get().map_err(|e| {
+                    diesel::result::Error::DatabaseError(
+                        diesel::result::DatabaseErrorKind::Unknown,
+                        Box::new(e.to_string()),
+                    )
+                })?;
+                used_signing_requests::pg::is_used(&mut conn, request_id, claim_type)
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => {
+                let mut conn = p.get().map_err(|e| {
+                    diesel::result::Error::DatabaseError(
+                        diesel::result::DatabaseErrorKind::Unknown,
+                        Box::new(e.to_string()),
+                    )
+                })?;
+                used_signing_requests::sqlite::is_used(&mut conn, request_id, claim_type)
+            }
+        }
+    }
+
+    /// Store a deposited claim and mark (request_id, claim type) as used, in
+    /// one transaction. Ok(true): stored. Ok(false): the pair was already
+    /// used, nothing is stored. `request_expires_at` is the expiry of the
+    /// signing request; rows past their expiry are deleted here.
+    pub fn store_claim_for_signing_request(
+        &self,
+        request_id: &str,
+        request_expires_at: time::OffsetDateTime,
+        claim: &liblinkkeys::generated::types::Claim,
+    ) -> QueryResult<bool> {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let mut conn = p.get().map_err(|e| {
+                    diesel::result::Error::DatabaseError(
+                        diesel::result::DatabaseErrorKind::Unknown,
+                        Box::new(e.to_string()),
+                    )
+                })?;
+                let id: uuid::Uuid = claim
+                    .claim_id
+                    .parse()
+                    .map_err(|_| diesel::result::Error::NotFound)?;
+                let uid: uuid::Uuid = claim
+                    .user_id
+                    .parse()
+                    .map_err(|_| diesel::result::Error::NotFound)?;
+                used_signing_requests::pg::record_and_create_claim(
+                    &mut conn,
+                    request_id,
+                    request_expires_at,
+                    id,
+                    uid,
+                    claim,
+                )
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => {
+                let mut conn = p.get().map_err(|e| {
+                    diesel::result::Error::DatabaseError(
+                        diesel::result::DatabaseErrorKind::Unknown,
+                        Box::new(e.to_string()),
+                    )
+                })?;
+                used_signing_requests::sqlite::record_and_create_claim(
+                    &mut conn,
+                    request_id,
+                    request_expires_at,
+                    claim,
+                )
             }
         }
     }

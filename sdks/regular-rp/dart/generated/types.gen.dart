@@ -956,7 +956,8 @@ enum DeviceEnrollmentState {
 
 enum DeviceAuthorizeRefusalCode {
   consentRequired('consent_required', 1),
-  moreFactorsRequired('more_factors_required', 2);
+  moreFactorsRequired('more_factors_required', 2),
+  signInRequired('sign_in_required', 3);
 
   const DeviceAuthorizeRefusalCode(this.wireValue, this.wireNumber);
   final String wireValue;
@@ -3408,39 +3409,53 @@ final class SignedSigningRequest {
 
 final class DepositClaimRequest {
   final Claim claim;
+  final SignedSigningRequest signingRequest;
 
-  const DepositClaimRequest({required this.claim});
+  const DepositClaimRequest({
+    required this.claim,
+    required this.signingRequest,
+  });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
     map['claim'] = claim;
+    map['signing_request'] = signingRequest;
     return map;
   }
 
   factory DepositClaimRequest.fromMap(Map<String, Object?> map) {
-    return DepositClaimRequest(claim: map['claim'] as Claim);
+    return DepositClaimRequest(
+      claim: map['claim'] as Claim,
+      signingRequest: map['signing_request'] as SignedSigningRequest,
+    );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! DepositClaimRequest) return false;
-    return claim == other.claim;
+    return claim == other.claim && signingRequest == other.signingRequest;
   }
 
   @override
-  int get hashCode => Object.hashAll([claim]);
+  int get hashCode => Object.hashAll([claim, signingRequest]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['claim'] = claim.toCborValue();
+    map['signing_request'] = signingRequest.toCborValue();
     return map;
   }
 
   /// Reconstruct this record from a decoded CBOR dynamic tree.
   factory DepositClaimRequest.fromCborValue(Object? cbor) {
     final map = cbor as Map;
-    return DepositClaimRequest(claim: Claim.fromCborValue(map['claim']));
+    return DepositClaimRequest(
+      claim: Claim.fromCborValue(map['claim']),
+      signingRequest: SignedSigningRequest.fromCborValue(
+        map['signing_request'],
+      ),
+    );
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -26340,6 +26355,352 @@ final class RevokeUserDeviceRequest {
   /// Decode a CSIL CBOR byte payload into this record.
   factory RevokeUserDeviceRequest.fromCbor(List<int> bytes) =>
       RevokeUserDeviceRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class SavedApproval {
+  final String approvalId;
+  final String audience;
+  final ApplicationRef? application;
+  final List<String> claimTypes;
+  final DateTime issuedAt;
+  final DateTime expiresAt;
+
+  const SavedApproval({
+    required this.approvalId,
+    required this.audience,
+    this.application,
+    required this.claimTypes,
+    required this.issuedAt,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['approval_id'] = approvalId;
+    map['audience'] = audience;
+    if (application != null) map['application'] = application;
+    map['claim_types'] = claimTypes;
+    map['issued_at'] = issuedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory SavedApproval.fromMap(Map<String, Object?> map) {
+    return SavedApproval(
+      approvalId: map['approval_id'] as String,
+      audience: map['audience'] as String,
+      application: map['application'] as ApplicationRef?,
+      claimTypes: map['claim_types'] as List<String>,
+      issuedAt: map['issued_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! SavedApproval) return false;
+    return approvalId == other.approvalId &&
+        audience == other.audience &&
+        application == other.application &&
+        claimTypes == other.claimTypes &&
+        issuedAt == other.issuedAt &&
+        expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    approvalId,
+    audience,
+    application,
+    claimTypes,
+    issuedAt,
+    expiresAt,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['approval_id'] = approvalId;
+    map['audience'] = audience;
+    if (application != null) map['application'] = application!.toCborValue();
+    map['claim_types'] = claimTypes;
+    map['issued_at'] = issuedAt;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory SavedApproval.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return SavedApproval(
+      approvalId: map['approval_id'] as String,
+      audience: map['audience'] as String,
+      application: map['application'] == null
+          ? null
+          : ApplicationRef.fromCborValue(map['application']),
+      claimTypes: CsilCbor.listOf(
+        map['claim_types'],
+        (csilE) => csilE as String,
+      ),
+      issuedAt: map['issued_at'] as DateTime,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory SavedApproval.fromCbor(List<int> bytes) =>
+      SavedApproval.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListSavedApprovalsResponse {
+  final List<SavedApproval> approvals;
+
+  const ListSavedApprovalsResponse({required this.approvals});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['approvals'] = approvals;
+    return map;
+  }
+
+  factory ListSavedApprovalsResponse.fromMap(Map<String, Object?> map) {
+    return ListSavedApprovalsResponse(
+      approvals: map['approvals'] as List<SavedApproval>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListSavedApprovalsResponse) return false;
+    return approvals == other.approvals;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([approvals]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['approvals'] = approvals.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListSavedApprovalsResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListSavedApprovalsResponse(
+      approvals: CsilCbor.listOf(
+        map['approvals'],
+        (csilE) => SavedApproval.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListSavedApprovalsResponse.fromCbor(List<int> bytes) =>
+      ListSavedApprovalsResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeSavedApprovalRequest {
+  final String approvalId;
+
+  const RevokeSavedApprovalRequest({required this.approvalId});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['approval_id'] = approvalId;
+    return map;
+  }
+
+  factory RevokeSavedApprovalRequest.fromMap(Map<String, Object?> map) {
+    return RevokeSavedApprovalRequest(approvalId: map['approval_id'] as String);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeSavedApprovalRequest) return false;
+    return approvalId == other.approvalId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([approvalId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['approval_id'] = approvalId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeSavedApprovalRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeSavedApprovalRequest(approvalId: map['approval_id'] as String);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeSavedApprovalRequest.fromCbor(List<int> bytes) =>
+      RevokeSavedApprovalRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeSavedApprovalResponse {
+  final DateTime revokedAt;
+
+  const RevokeSavedApprovalResponse({required this.revokedAt});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  factory RevokeSavedApprovalResponse.fromMap(Map<String, Object?> map) {
+    return RevokeSavedApprovalResponse(
+      revokedAt: map['revoked_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeSavedApprovalResponse) return false;
+    return revokedAt == other.revokedAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([revokedAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['revoked_at'] = revokedAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeSavedApprovalResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeSavedApprovalResponse(
+      revokedAt: map['revoked_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeSavedApprovalResponse.fromCbor(List<int> bytes) =>
+      RevokeSavedApprovalResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ListUserSavedApprovalsRequest {
+  final String userId;
+
+  const ListUserSavedApprovalsRequest({required this.userId});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    return map;
+  }
+
+  factory ListUserSavedApprovalsRequest.fromMap(Map<String, Object?> map) {
+    return ListUserSavedApprovalsRequest(userId: map['user_id'] as String);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ListUserSavedApprovalsRequest) return false;
+    return userId == other.userId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([userId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ListUserSavedApprovalsRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ListUserSavedApprovalsRequest(userId: map['user_id'] as String);
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ListUserSavedApprovalsRequest.fromCbor(List<int> bytes) =>
+      ListUserSavedApprovalsRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class RevokeUserSavedApprovalRequest {
+  final String userId;
+  final String approvalId;
+
+  const RevokeUserSavedApprovalRequest({
+    required this.userId,
+    required this.approvalId,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    map['approval_id'] = approvalId;
+    return map;
+  }
+
+  factory RevokeUserSavedApprovalRequest.fromMap(Map<String, Object?> map) {
+    return RevokeUserSavedApprovalRequest(
+      userId: map['user_id'] as String,
+      approvalId: map['approval_id'] as String,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RevokeUserSavedApprovalRequest) return false;
+    return userId == other.userId && approvalId == other.approvalId;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([userId, approvalId]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['user_id'] = userId;
+    map['approval_id'] = approvalId;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory RevokeUserSavedApprovalRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return RevokeUserSavedApprovalRequest(
+      userId: map['user_id'] as String,
+      approvalId: map['approval_id'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory RevokeUserSavedApprovalRequest.fromCbor(List<int> bytes) =>
+      RevokeUserSavedApprovalRequest.fromCborValue(CsilCbor.decode(bytes));
 }
 
 final class PreviewReleasePolicyRequest {

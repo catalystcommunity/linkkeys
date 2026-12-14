@@ -2023,6 +2023,40 @@ func (c *AdminClient) RevokeUserDevice(ctx context.Context, req RevokeUserDevice
 	return value, nil
 }
 
+func (c *AdminClient) ListUserSavedApprovals(ctx context.Context, req ListUserSavedApprovalsRequest) (ListSavedApprovalsResponse, error) {
+	var csilZero ListSavedApprovalsResponse
+	csilReq, csilErr := EncodeListUserSavedApprovalsRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "list-user-saved-approvals", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListSavedApprovalsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) RevokeUserSavedApproval(ctx context.Context, req RevokeUserSavedApprovalRequest) (RevokeSavedApprovalResponse, error) {
+	var csilZero RevokeSavedApprovalResponse
+	csilReq, csilErr := EncodeRevokeUserSavedApprovalRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "revoke-user-saved-approval", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRevokeSavedApprovalResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // AccountClient is a typed client for the Account service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type AccountClient struct {
@@ -2435,6 +2469,40 @@ func (c *AccountClient) RevokeDevice(ctx context.Context, req RevokeDeviceReques
 		return csilZero, csilErr
 	}
 	value, err := DecodeRevokeDeviceResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) ListSavedApprovals(ctx context.Context, req EmptyRequest) (ListSavedApprovalsResponse, error) {
+	var csilZero ListSavedApprovalsResponse
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "list-saved-approvals", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeListSavedApprovalsResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccountClient) RevokeSavedApproval(ctx context.Context, req RevokeSavedApprovalRequest) (RevokeSavedApprovalResponse, error) {
+	var csilZero RevokeSavedApprovalResponse
+	csilReq, csilErr := EncodeRevokeSavedApprovalRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Account", "revoke-saved-approval", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeRevokeSavedApprovalResponse(csilResp)
 	if err != nil {
 		return csilZero, &RPCDecodeError{err}
 	}

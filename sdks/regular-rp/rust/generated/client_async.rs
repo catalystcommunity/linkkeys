@@ -1953,6 +1953,40 @@ impl<T: AsyncTransport> AdminAsyncClient<T> {
             .await?;
         decode_revoke_device_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// list-user-saved-approvals (request/response).
+    pub async fn list_user_saved_approvals(
+        &self,
+        req: ListUserSavedApprovalsRequest,
+    ) -> Result<ListSavedApprovalsResponse, ClientError> {
+        let csil_req = match encode_list_user_saved_approvals_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "list-user-saved-approvals", &csil_req)
+            .await?;
+        decode_list_saved_approvals_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// revoke-user-saved-approval (request/response).
+    pub async fn revoke_user_saved_approval(
+        &self,
+        req: RevokeUserSavedApprovalRequest,
+    ) -> Result<RevokeSavedApprovalResponse, ClientError> {
+        let csil_req = match encode_revoke_user_saved_approval_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Admin", "revoke-user-saved-approval", &csil_req)
+            .await?;
+        decode_revoke_saved_approval_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the Account service.
@@ -2362,6 +2396,40 @@ impl<T: AsyncTransport> AccountAsyncClient<T> {
             .call("Account", "revoke-device", &csil_req)
             .await?;
         decode_revoke_device_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// list-saved-approvals (request/response).
+    pub async fn list_saved_approvals(
+        &self,
+        req: EmptyRequest,
+    ) -> Result<ListSavedApprovalsResponse, ClientError> {
+        let csil_req = match encode_empty_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Account", "list-saved-approvals", &csil_req)
+            .await?;
+        decode_list_saved_approvals_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// revoke-saved-approval (request/response).
+    pub async fn revoke_saved_approval(
+        &self,
+        req: RevokeSavedApprovalRequest,
+    ) -> Result<RevokeSavedApprovalResponse, ClientError> {
+        let csil_req = match encode_revoke_saved_approval_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("Account", "revoke-saved-approval", &csil_req)
+            .await?;
+        decode_revoke_saved_approval_response(&csil_resp)
+            .map_err(|e| ClientError::Decode(e.to_string()))
     }
 }
 

@@ -142,6 +142,23 @@ impl RateLimiter {
             false
         }
     }
+
+    /// Give back one token that [`RateLimiter::check`] took for `key`. Use it
+    /// when the charged work did not happen: `check` before the work makes
+    /// the limit exact for concurrent callers, and `refund` after a refusal
+    /// keeps a refused call free of charge. Never raises a bucket above its
+    /// capacity. A key that was evicted in the meantime is already full.
+    pub fn refund(&self, key: &str) {
+        let mut state = match self.inner.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        state.global.tokens = (state.global.tokens + 1.0).min(self.global_capacity);
+        let key: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+        if let Some(bucket) = state.buckets.get_mut(&key) {
+            bucket.tokens = (bucket.tokens + 1.0).min(self.capacity);
+        }
+    }
 }
 
 /// Password-login attempts, keyed by (lowercased) username. ~5 rapid attempts,
@@ -206,10 +223,13 @@ pub static TICKET_REDEMPTION: LazyLock<RateLimiter> =
 /// its address from adding an unlimited number of claims to one account.
 ///
 /// The subject in a deposit is chosen by the caller, so only a STORED claim
-/// is charged: the dispatch tests with `allows` before the key fetch and
-/// charges with `check` after the claim is stored. A stored claim needs a
-/// valid signature of a trusted issuer, so a caller without one cannot
-/// drain the bucket of an account and block real deposits to it.
+/// is charged: the dispatch tests with `allows` before the key fetch, takes
+/// a token with `check` immediately before the signature check and the
+/// store, and gives it back with `refund` if the claim is refused. The
+/// charge before the store makes the limit exact for concurrent deposits.
+/// A stored claim needs a valid signature of a trusted issuer, so a caller
+/// without one holds a token only for the time of one signature check and
+/// cannot drain the bucket of an account.
 pub static DEPOSIT_CLAIM_SUBJECT: LazyLock<RateLimiter> =
     LazyLock::new(|| RateLimiter::new(20.0, 1.0 / 60.0, 4096, 500.0, 50.0));
 
@@ -227,6 +247,27 @@ mod tests {
         assert!(rl.check("a"));
         assert!(!rl.allows("a"), "an empty bucket is reported");
         assert!(rl.allows("b"), "other keys are not affected");
+    }
+
+    #[test]
+    fn refund_gives_back_one_token_and_stops_at_the_capacity() {
+        let rl = RateLimiter::new(2.0, 0.0001, 16, 16.0, 0.0001);
+        assert!(rl.check("a"));
+        assert!(rl.check("a"));
+        assert!(!rl.check("a"));
+        rl.refund("a");
+        assert!(rl.check("a"));
+        assert!(!rl.check("a"));
+        // More refunds than charges do not raise the bucket above capacity.
+        for _ in 0..10 {
+            rl.refund("a");
+        }
+        assert!(rl.check("a"));
+        assert!(rl.check("a"));
+        assert!(!rl.check("a"));
+        // A refund for a key with no bucket adds no bucket.
+        rl.refund("never-seen");
+        assert_eq!(rl.inner.lock().unwrap().buckets.len(), 1);
     }
 
     #[test]

@@ -2343,14 +2343,17 @@ class Codec
         $out = array();
         $field = $value instanceof DepositClaimRequest ? $value->claim : (is_array($value) && array_key_exists('claim', $value) ? $value['claim'] : null);
         $out['claim'] = self::toCborClaim($field);
+        $field = $value instanceof DepositClaimRequest ? $value->signingRequest : (is_array($value) && array_key_exists('signing_request', $value) ? $value['signing_request'] : null);
+        $out['signing_request'] = self::toCborSignedSigningRequest($field);
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
     public static function fromCborDepositClaimRequest($value)
     {
-        $value = self::csilRecord($value, 'DepositClaimRequest', array('claim'));
+        $value = self::csilRecord($value, 'DepositClaimRequest', array('claim', 'signing_request'));
         return new DepositClaimRequest(array(
             'claim' => array_key_exists('claim', $value) ? self::fromCborClaim($value['claim']) : null,
+            'signing_request' => array_key_exists('signing_request', $value) ? self::fromCborSignedSigningRequest($value['signing_request']) : null,
         ));
     }
 
@@ -13463,6 +13466,182 @@ class Codec
         return new RevokeUserDeviceRequest(array(
             'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
             'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+        ));
+    }
+
+    public static function encodeSavedApproval($value)
+    {
+        return CBOR::encode(self::toCborSavedApproval($value));
+    }
+
+    public static function decodeSavedApproval($bytes)
+    {
+        return self::fromCborSavedApproval(self::csilDecode($bytes));
+    }
+
+    public static function toCborSavedApproval($value)
+    {
+        $out = array();
+        $field = $value instanceof SavedApproval ? $value->approvalId : (is_array($value) && array_key_exists('approval_id', $value) ? $value['approval_id'] : null);
+        $out['approval_id'] = $field;
+        $field = $value instanceof SavedApproval ? $value->audience : (is_array($value) && array_key_exists('audience', $value) ? $value['audience'] : null);
+        $out['audience'] = $field;
+        $field = $value instanceof SavedApproval ? $value->application : (is_array($value) && array_key_exists('application', $value) ? $value['application'] : null);
+        if ($field !== null) {
+            $out['application'] = self::toCborApplicationRef($field);
+        }
+        $field = $value instanceof SavedApproval ? $value->claimTypes : (is_array($value) && array_key_exists('claim_types', $value) ? $value['claim_types'] : null);
+        $out['claim_types'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof SavedApproval ? $value->issuedAt : (is_array($value) && array_key_exists('issued_at', $value) ? $value['issued_at'] : null);
+        $out['issued_at'] = self::timestampToCbor($field);
+        $field = $value instanceof SavedApproval ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSavedApproval($value)
+    {
+        $value = self::csilRecord($value, 'SavedApproval', array('approval_id', 'audience', 'claim_types', 'issued_at', 'expires_at'));
+        return new SavedApproval(array(
+            'approval_id' => array_key_exists('approval_id', $value) ? $value['approval_id'] : null,
+            'audience' => array_key_exists('audience', $value) ? $value['audience'] : null,
+            'application' => array_key_exists('application', $value) ? self::fromCborApplicationRef($value['application']) : null,
+            'claim_types' => array_key_exists('claim_types', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['claim_types'])) : null,
+            'issued_at' => array_key_exists('issued_at', $value) ? self::timestampFromCbor($value['issued_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeListSavedApprovalsResponse($value)
+    {
+        return CBOR::encode(self::toCborListSavedApprovalsResponse($value));
+    }
+
+    public static function decodeListSavedApprovalsResponse($bytes)
+    {
+        return self::fromCborListSavedApprovalsResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborListSavedApprovalsResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ListSavedApprovalsResponse ? $value->approvals : (is_array($value) && array_key_exists('approvals', $value) ? $value['approvals'] : null);
+        $out['approvals'] = array_map(function ($item) { return self::toCborSavedApproval($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListSavedApprovalsResponse($value)
+    {
+        $value = self::csilRecord($value, 'ListSavedApprovalsResponse', array('approvals'));
+        return new ListSavedApprovalsResponse(array(
+            'approvals' => array_key_exists('approvals', $value) ? array_map(function ($item) { return self::fromCborSavedApproval($item); }, self::csilList($value['approvals'])) : null,
+        ));
+    }
+
+    public static function encodeRevokeSavedApprovalRequest($value)
+    {
+        return CBOR::encode(self::toCborRevokeSavedApprovalRequest($value));
+    }
+
+    public static function decodeRevokeSavedApprovalRequest($bytes)
+    {
+        return self::fromCborRevokeSavedApprovalRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeSavedApprovalRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeSavedApprovalRequest ? $value->approvalId : (is_array($value) && array_key_exists('approval_id', $value) ? $value['approval_id'] : null);
+        $out['approval_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeSavedApprovalRequest($value)
+    {
+        $value = self::csilRecord($value, 'RevokeSavedApprovalRequest', array('approval_id'));
+        return new RevokeSavedApprovalRequest(array(
+            'approval_id' => array_key_exists('approval_id', $value) ? $value['approval_id'] : null,
+        ));
+    }
+
+    public static function encodeRevokeSavedApprovalResponse($value)
+    {
+        return CBOR::encode(self::toCborRevokeSavedApprovalResponse($value));
+    }
+
+    public static function decodeRevokeSavedApprovalResponse($bytes)
+    {
+        return self::fromCborRevokeSavedApprovalResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeSavedApprovalResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeSavedApprovalResponse ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
+        $out['revoked_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeSavedApprovalResponse($value)
+    {
+        $value = self::csilRecord($value, 'RevokeSavedApprovalResponse', array('revoked_at'));
+        return new RevokeSavedApprovalResponse(array(
+            'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+        ));
+    }
+
+    public static function encodeListUserSavedApprovalsRequest($value)
+    {
+        return CBOR::encode(self::toCborListUserSavedApprovalsRequest($value));
+    }
+
+    public static function decodeListUserSavedApprovalsRequest($bytes)
+    {
+        return self::fromCborListUserSavedApprovalsRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborListUserSavedApprovalsRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ListUserSavedApprovalsRequest ? $value->userId : (is_array($value) && array_key_exists('user_id', $value) ? $value['user_id'] : null);
+        $out['user_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborListUserSavedApprovalsRequest($value)
+    {
+        $value = self::csilRecord($value, 'ListUserSavedApprovalsRequest', array('user_id'));
+        return new ListUserSavedApprovalsRequest(array(
+            'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
+        ));
+    }
+
+    public static function encodeRevokeUserSavedApprovalRequest($value)
+    {
+        return CBOR::encode(self::toCborRevokeUserSavedApprovalRequest($value));
+    }
+
+    public static function decodeRevokeUserSavedApprovalRequest($bytes)
+    {
+        return self::fromCborRevokeUserSavedApprovalRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborRevokeUserSavedApprovalRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof RevokeUserSavedApprovalRequest ? $value->userId : (is_array($value) && array_key_exists('user_id', $value) ? $value['user_id'] : null);
+        $out['user_id'] = $field;
+        $field = $value instanceof RevokeUserSavedApprovalRequest ? $value->approvalId : (is_array($value) && array_key_exists('approval_id', $value) ? $value['approval_id'] : null);
+        $out['approval_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborRevokeUserSavedApprovalRequest($value)
+    {
+        $value = self::csilRecord($value, 'RevokeUserSavedApprovalRequest', array('user_id', 'approval_id'));
+        return new RevokeUserSavedApprovalRequest(array(
+            'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
+            'approval_id' => array_key_exists('approval_id', $value) ? $value['approval_id'] : null,
         ));
     }
 
