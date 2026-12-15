@@ -15,6 +15,7 @@ public record AdminUser(
     Instant updatedAt /* wire: "updated_at" */,
     Instant purgedAt /* wire: "purged_at" */,
     String purgeReason /* wire: "purge_reason" */,
-    Boolean passwordLocked /* wire: "password_locked" */
+    Boolean passwordLocked /* wire: "password_locked" */,
+    Boolean isAdminAccount /* wire: "is_admin_account" */
 ) {
 }

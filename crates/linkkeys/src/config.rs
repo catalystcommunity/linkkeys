@@ -125,6 +125,32 @@ pub fn headless() -> bool {
     std::env::var("HEADLESS").is_ok_and(|v| v == "true")
 }
 
+/// `HEADLESS_APPLICATION_RPC=true`: a headless server also serves
+/// `/csil/v1/rpc`, for applications that can use only HTTPS. Only the
+/// services in [`headless_rpc_service`] are available there. It has no effect
+/// on a server that is not headless.
+pub fn headless_application_rpc() -> bool {
+    std::env::var("HEADLESS_APPLICATION_RPC").is_ok_and(|v| v == "true")
+}
+
+/// The services a headless server gives on `/csil/v1/rpc`: the ones an
+/// application calls. `Admin`, `Account`, and each browser service are not in
+/// the list, so a headless server still serves them over TCP only or not at
+/// all.
+pub fn headless_rpc_service(service: &str) -> bool {
+    matches!(
+        service,
+        "Ops"
+            | "Handshake"
+            | "DomainKeys"
+            | "UserKeys"
+            | "Rp"
+            | "ApplicationKeys"
+            | "ApplicationClaims"
+            | "ActAs"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

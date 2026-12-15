@@ -1,3 +1,4 @@
+pub mod device;
 pub mod tcp_client;
 
 use clap::{Parser, Subcommand};
@@ -50,6 +51,15 @@ pub enum Commands {
     /// controller that holds an admin-relation API key.
     #[command(subcommand)]
     Policy(PolicyCommands),
+
+    /// Sign in without a browser: enroll this device for an account and use
+    /// it (via TCP to the home domain of the account).
+    ///
+    /// The device store is in $LINKKEYS_DEVICE_DIR, or else in the
+    /// configuration directory of this OS user (for example
+    /// ~/.config/linkkeys/devices).
+    #[command(subcommand)]
+    Device(DeviceCommands),
 
     /// Create an encrypted, storage-agnostic backup of the whole database.
     ///
@@ -247,6 +257,66 @@ pub enum UserCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// List the devices of an account (via TCP, API key with the
+    /// `manage_users` relation). Same data as the device list on the
+    /// browser app's account administration page.
+    ListDevices {
+        /// Account UUID. With --local, a username or a UUID.
+        user: String,
+        /// Read directly from the local database instead of TCP.
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a device of an account (via TCP, API key with the `admin`
+    /// relation). This is permanent.
+    RevokeDevice {
+        /// Account UUID
+        user_id: String,
+        /// The device key id (see `user list-devices`)
+        device_key_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a device of an account, writing directly to the DB. This is
+    /// permanent.
+    RevokeDeviceLocal {
+        /// Account: username or UUID
+        user: String,
+        /// The device key id (see `user list-devices --local`)
+        device_key_id: String,
+    },
+    /// List the saved approvals of an account (via TCP, API key with the
+    /// `manage_users` relation). Only approvals that are not revoked and not
+    /// expired.
+    ListApprovals {
+        /// Account UUID. With --local, a username or a UUID.
+        user: String,
+        /// Read directly from the local database instead of TCP.
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of an account (via TCP, API key with the
+    /// `admin` relation). The next sign-in to that application asks the
+    /// person again. Sessions and devices are not changed.
+    RevokeApproval {
+        /// Account UUID
+        user_id: String,
+        /// The approval id (see `user list-approvals`)
+        approval_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of an account, writing directly to the DB.
+    RevokeApprovalLocal {
+        /// Account: username or UUID
+        user: String,
+        /// The approval id (see `user list-approvals --local`)
+        approval_id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -267,6 +337,40 @@ pub enum ClaimCommands {
     Remove {
         /// Claim UUID
         claim_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the application claims of an account (via TCP, administrator
+    /// API key). Without --application-id, the claims of each application of
+    /// the account.
+    ListApplicationClaims {
+        /// Account UUID
+        user_id: String,
+        #[arg(long)]
+        application_id: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Set an application claim (via TCP, administrator API key). The home
+    /// domain signs it. A second set of the same type replaces the value.
+    SetApplicationClaim {
+        /// Account UUID
+        user_id: String,
+        /// Application id of the account
+        application_id: String,
+        claim_type: String,
+        claim_value: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Remove an application claim (via TCP, administrator API key). A copy
+    /// that the application already has stays valid until it expires.
+    RemoveApplicationClaim {
+        /// Account UUID
+        user_id: String,
+        /// Application id of the account
+        application_id: String,
+        claim_type: String,
         #[arg(long)]
         server: Option<String>,
     },
@@ -458,6 +562,38 @@ pub enum PolicyCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// List the application claim-type registry (via TCP). Application
+    /// claim types are not user claim types.
+    ListApplicationClaimTypes {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Create or update an application claim type (via TCP).
+    SetApplicationClaimType {
+        /// Claim type id (e.g. "tier")
+        claim_type: String,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        description: Option<String>,
+        /// text | url | email | bool | int | float | decimal | date | timestamp | opaque
+        #[arg(long)]
+        value_type: String,
+        #[arg(long, default_value_t = 33792)]
+        max_bytes: i64,
+        /// administrator | account_owner
+        #[arg(long)]
+        set_by: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Remove an application claim type and each stored claim of that type
+    /// (via TCP).
+    RemoveApplicationClaimType {
+        claim_type: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
     /// Set a claim-type name translation (via TCP). Fails if `claim_type`
     /// is not already registered.
     SetLabel {
@@ -625,4 +761,261 @@ pub enum AccountCommands {
         #[arg(long)]
         server: Option<String>,
     },
+    /// Make a one-time token that enrolls a new device for your OWN account
+    /// (via TCP). The token is shown one time, on stdout. Give it to the new
+    /// device: `linkkeys device enroll` reads it from stdin.
+    CreateDeviceToken {
+        /// A name for the new device, shown only to you.
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the devices enrolled for your OWN account (via TCP).
+    ListDevices {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a device of your OWN account (via TCP). This is permanent.
+    RevokeDevice {
+        /// The device key id (see `account list-devices`)
+        device_key_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the saved approvals of your OWN account (via TCP): the
+    /// applications that you can sign in to without a consent page.
+    ListApprovals {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Revoke a saved approval of your OWN account (via TCP). The next
+    /// sign-in to that application asks you again, also from a device.
+    /// Sessions that the application already has are not changed.
+    RevokeApproval {
+        /// The approval id (see `account list-approvals`)
+        approval_id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the application claim types of this domain (via TCP). The
+    /// types with set_by=account_owner are the types that you can set.
+    ListApplicationClaimTypes {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the application claims of your OWN account (via TCP). Without
+    /// --application-id, the claims of each of your applications.
+    ListApplicationClaims {
+        #[arg(long)]
+        application_id: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Set an application claim on one of your OWN applications (via TCP).
+    /// Only a human account can do this, and only for a type with
+    /// set_by=account_owner. The home domain signs the claim. A second set
+    /// of the same type replaces the value. Same operation as the
+    /// application claim form on the browser app's `/app/account` page.
+    SetApplicationClaim {
+        /// The application id of your application
+        application_id: String,
+        claim_type: String,
+        claim_value: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Remove an application claim from one of your OWN applications (via
+    /// TCP). The same rules as `set-application-claim` apply. A copy that
+    /// the application already has stays valid until it expires.
+    RemoveApplicationClaim {
+        /// The application id of your application
+        application_id: String,
+        claim_type: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+}
+
+/// Exit code when the home domain refuses a device sign-in with a
+/// `DeviceAuthorizeRefusal`. For `consent_required` and
+/// `more_factors_required`, the user must sign in to the application in a
+/// browser. For `sign_in_required`, the user must sign in to the home domain
+/// in a browser. The command prints the code as `reason: <code>`.
+pub const EXIT_BROWSER_SIGN_IN_REQUIRED: i32 = 3;
+
+#[derive(Subcommand)]
+pub enum DeviceCommands {
+    /// Enroll this device for an account. Makes a new device key.
+    ///
+    /// The one-time enrollment token comes from $LINKKEYS_DEVICE_TOKEN, or
+    /// from stdin when stdin is not a terminal, or else from a prompt. There
+    /// is no argument for the token: arguments are visible in process lists
+    /// and in shell history.
+    ///
+    /// The key file is encrypted with a passphrase from
+    /// $LINKKEYS_DEVICE_PASSPHRASE, or else from a prompt (asked two times).
+    Enroll {
+        /// The home domain of the account.
+        #[arg(long)]
+        domain: String,
+        /// A private name for this enrollment, kept only on this device.
+        #[arg(long)]
+        label: Option<String>,
+        /// Do not encrypt the key file. Anyone who can read the file as this
+        /// OS user can sign in as the account. Only for unattended machines
+        /// (CI, servers).
+        #[arg(long)]
+        no_passphrase: bool,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the enrollments on this device (local, no network).
+    List,
+    /// Make a one-time enrollment token for a NEW device of the same account.
+    /// The token goes to stdout one time; the expiry goes to stderr.
+    Token {
+        #[arg(long)]
+        domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
+        #[arg(long)]
+        account: Option<String>,
+        /// A name for the new device, shown only to the account.
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Sign in at an application with no browser. Reads the signed request of
+    /// the application (the URL-parameter form) from stdin or from
+    /// --signed-request-file, and writes the redirect URL to stdout.
+    ///
+    /// Exit code 3: the home domain needs a browser sign-in first. Either
+    /// at this application (to approve the application, or because the
+    /// application needs more sign-in factors than a device gives), or at
+    /// the home domain (no person signed in for this account in the renewal
+    /// period). The message of the server and the reason code go to stderr.
+    Authorize {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        /// Read the signed request from this file instead of stdin.
+        #[arg(long)]
+        signed_request_file: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Show the enrollment state that the home domain reports.
+    Status {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// End the enrollment at the home domain, then delete the local files.
+    Unenroll {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Delete the local files of an enrollment only. The enrollment stays
+    /// valid at the home domain; revoke it there (`account revoke-device`).
+    Remove {
+        #[arg(long)]
+        domain: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+}
+
+#[cfg(test)]
+mod saved_approval_cli_tests {
+    use super::{AccountCommands as A, Cli, Commands, UserCommands as U};
+    use clap::Parser;
+
+    fn parses(args: &[&str]) -> Commands {
+        Cli::try_parse_from(args)
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"))
+            .command
+    }
+
+    #[test]
+    fn account_approval_subcommands_parse() {
+        assert!(matches!(
+            parses(&["linkkeys", "account", "list-approvals"]),
+            Commands::Account(A::ListApprovals { server: None })
+        ));
+        match parses(&[
+            "linkkeys",
+            "account",
+            "revoke-approval",
+            "ap-1",
+            "--server",
+            "idp.example:4987",
+        ]) {
+            Commands::Account(A::RevokeApproval {
+                approval_id,
+                server,
+            }) => {
+                assert_eq!(approval_id, "ap-1");
+                assert_eq!(server.as_deref(), Some("idp.example:4987"));
+            }
+            _ => panic!("account revoke-approval"),
+        }
+        // The approval id is required.
+        assert!(Cli::try_parse_from(["linkkeys", "account", "revoke-approval"]).is_err());
+    }
+
+    #[test]
+    fn admin_approval_subcommands_parse() {
+        match parses(&["linkkeys", "user", "list-approvals", "u-1"]) {
+            Commands::User(U::ListApprovals {
+                user,
+                local: false,
+                server: None,
+            }) => assert_eq!(user, "u-1"),
+            _ => panic!("user list-approvals"),
+        }
+        assert!(matches!(
+            parses(&["linkkeys", "user", "list-approvals", "alice", "--local"]),
+            Commands::User(U::ListApprovals { local: true, .. })
+        ));
+        match parses(&["linkkeys", "user", "revoke-approval", "u-1", "ap-1"]) {
+            Commands::User(U::RevokeApproval {
+                user_id,
+                approval_id,
+                server: None,
+            }) => {
+                assert_eq!(user_id, "u-1");
+                assert_eq!(approval_id, "ap-1");
+            }
+            _ => panic!("user revoke-approval"),
+        }
+        assert!(matches!(
+            parses(&["linkkeys", "user", "revoke-approval-local", "alice", "ap-1"]),
+            Commands::User(U::RevokeApprovalLocal { .. })
+        ));
+        // The local revoke does not go over the network.
+        assert!(Cli::try_parse_from([
+            "linkkeys",
+            "user",
+            "revoke-approval-local",
+            "alice",
+            "ap-1",
+            "--server",
+            "x:1"
+        ])
+        .is_err());
+        // Both arguments are required.
+        assert!(Cli::try_parse_from(["linkkeys", "user", "revoke-approval", "u-1"]).is_err());
+    }
 }

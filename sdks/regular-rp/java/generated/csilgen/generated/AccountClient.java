@@ -80,4 +80,40 @@ public final class AccountClient {
     public RevokeActAsGrantResponse revokeActAsGrant(RevokeActAsGrantRequest req) throws ClientException {
         return CsilCbor.decodeRevokeActAsGrantResponse(transport.call("Account", "revoke-act-as-grant", CsilCbor.encodeRevokeActAsGrantRequest(req)));
     }
+
+    public ListApplicationClaimTypesResponse listApplicationClaimTypes(EmptyRequest req) throws ClientException {
+        return CsilCbor.decodeListApplicationClaimTypesResponse(transport.call("Account", "list-application-claim-types", CsilCbor.encodeEmptyRequest(req)));
+    }
+
+    public ListApplicationClaimsResponse listMyApplicationClaims(ListMyApplicationClaimsRequest req) throws ClientException {
+        return CsilCbor.decodeListApplicationClaimsResponse(transport.call("Account", "list-my-application-claims", CsilCbor.encodeListMyApplicationClaimsRequest(req)));
+    }
+
+    public SetApplicationClaimResponse setMyApplicationClaim(SetMyApplicationClaimRequest req) throws ClientException {
+        return CsilCbor.decodeSetApplicationClaimResponse(transport.call("Account", "set-my-application-claim", CsilCbor.encodeSetMyApplicationClaimRequest(req)));
+    }
+
+    public RemoveApplicationClaimResponse removeMyApplicationClaim(RemoveMyApplicationClaimRequest req) throws ClientException {
+        return CsilCbor.decodeRemoveApplicationClaimResponse(transport.call("Account", "remove-my-application-claim", CsilCbor.encodeRemoveMyApplicationClaimRequest(req)));
+    }
+
+    public CreateDeviceEnrollmentTokenResponse createDeviceEnrollmentToken(CreateDeviceEnrollmentTokenRequest req) throws ClientException {
+        return CsilCbor.decodeCreateDeviceEnrollmentTokenResponse(transport.call("Account", "create-device-enrollment-token", CsilCbor.encodeCreateDeviceEnrollmentTokenRequest(req)));
+    }
+
+    public ListDevicesResponse listDevices(EmptyRequest req) throws ClientException {
+        return CsilCbor.decodeListDevicesResponse(transport.call("Account", "list-devices", CsilCbor.encodeEmptyRequest(req)));
+    }
+
+    public RevokeDeviceResponse revokeDevice(RevokeDeviceRequest req) throws ClientException {
+        return CsilCbor.decodeRevokeDeviceResponse(transport.call("Account", "revoke-device", CsilCbor.encodeRevokeDeviceRequest(req)));
+    }
+
+    public ListSavedApprovalsResponse listSavedApprovals(EmptyRequest req) throws ClientException {
+        return CsilCbor.decodeListSavedApprovalsResponse(transport.call("Account", "list-saved-approvals", CsilCbor.encodeEmptyRequest(req)));
+    }
+
+    public RevokeSavedApprovalResponse revokeSavedApproval(RevokeSavedApprovalRequest req) throws ClientException {
+        return CsilCbor.decodeRevokeSavedApprovalResponse(transport.call("Account", "revoke-saved-approval", CsilCbor.encodeRevokeSavedApprovalRequest(req)));
+    }
 }

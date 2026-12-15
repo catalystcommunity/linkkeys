@@ -1,6 +1,6 @@
-import { ClaimValueType, ConsentRowPolicy, type BrowserAuthorizationInspectResponse, type BrowserConsentClaim } from "./generated/types.gen";
+import { AccountKind, ApplicationClaimSetter, ClaimValueType, ConsentRowPolicy, type BrowserAuthorizationInspectResponse, type BrowserConsentClaim } from "./generated/types.gen";
 import { CsilStatus, CsilTransportError } from "./transport";
-import { has, plural, t } from "./i18n";
+import { claimTypeLabel, has, plural, t } from "./i18n";
 
 export function authenticationFailed(error: unknown): boolean {
   return error instanceof CsilTransportError
@@ -283,4 +283,96 @@ export function localRpFailureMessage(error: unknown): string {
   return error instanceof CsilTransportError && /^[a-z_]+$/.test(error.message)
     ? reasonText(error.message)
     : t("app.error.reason.connection");
+}
+
+// ---------------------------------------------------------------------------
+// Devices and application claims
+// ---------------------------------------------------------------------------
+
+type AccountShape = { kind?: AccountKind; applicationId?: string; isActive?: boolean; isAdminAccount?: boolean };
+
+/** A personal account: human, with no application id, active, and not an
+ * administrator account. Only this kind of account enrolls devices and sets
+ * the details of the applications that it enrolled. */
+export function personalAccount(user: AccountShape | undefined): boolean {
+  return user?.kind === AccountKind.HUMAN && !user.applicationId && user.isActive !== false && user.isAdminAccount !== true;
+}
+
+/** True when the account can have application claims: an application
+ * account with an application id, or a personal account. An administrator
+ * account has none. */
+export function holdsApplicationClaims(user: AccountShape | undefined): boolean {
+  if (user?.isAdminAccount === true) return false;
+  if (user?.kind === AccountKind.APPLICATION) return Boolean(user.applicationId) && user.isActive !== false;
+  return personalAccount(user);
+}
+
+/** The first part of a device key id (a hex key fingerprint), enough to
+ * tell two devices apart. */
+export function shortKeyId(deviceKeyId: string): string {
+  return deviceKeyId.length > 16 ? `${deviceKeyId.slice(0, 16)}…` : deviceKeyId;
+}
+
+/** Application claims in groups by application id, in name order, with the
+ * claims of each group in claim type order. */
+export function groupApplicationClaims<T extends { application: { applicationId: string }; claimType: string }>(claims: T[]): { applicationId: string; claims: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const claim of claims) {
+    const id = claim.application.applicationId;
+    groups.set(id, [...(groups.get(id) ?? []), claim]);
+  }
+  return [...groups.keys()].sort().map((applicationId) => ({
+    applicationId,
+    claims: groups.get(applicationId)!.slice().sort((a, b) => a.claimType.localeCompare(b.claimType)),
+  }));
+}
+
+/** The claim types that the account sets itself. */
+export function ownerSettableTypes<T extends { setBy: ApplicationClaimSetter }>(types: T[]): T[] {
+  return types.filter((type) => type.setBy === ApplicationClaimSetter.ACCOUNT_OWNER);
+}
+
+/** The text for a failed application claim change. The server gives the
+ * same answer for an unknown application id and for an application that the
+ * account did not enroll. */
+export function applicationClaimFailure(error: unknown, fallback: string): string {
+  if (error instanceof CsilTransportError && error.message.toLowerCase().includes("no such application")) return t("app.app_claims.not_enrolled");
+  return serviceMessage(error, fallback);
+}
+
+// ---------------------------------------------------------------------------
+// Saved approvals
+// ---------------------------------------------------------------------------
+
+type SavedApprovalShape = { audience: string; application?: { applicationId: string }; issuedAt: Date };
+
+/** Saved approvals in the order a person looks for them: by site, the
+ * approval for the whole site before the approvals for its applications,
+ * then by application id, then the newest first. */
+export function sortSavedApprovals<T extends SavedApprovalShape>(approvals: T[]): T[] {
+  return approvals.slice().sort((a, b) =>
+    a.audience.localeCompare(b.audience)
+    || (a.application?.applicationId ?? "").localeCompare(b.application?.applicationId ?? "")
+    || b.issuedAt.getTime() - a.issuedAt.getTime());
+}
+
+/** True when the audience of a saved approval is a local application: an
+ * application on a computer of the user, which has a key fingerprint (64 hex
+ * characters) and no domain. */
+export function isLocalApplicationAudience(audience: string): boolean {
+  return /^[0-9a-f]{64}$/.test(audience);
+}
+
+/** The name of what a saved approval is for: the application at the site, or
+ * the site when the approval has no application. Uses the same words as the
+ * consent screen. */
+export function savedApprovalName(approval: { audience: string; application?: { applicationId: string } }): string {
+  if (isLocalApplicationAudience(approval.audience)) return t("app.saved_approvals.local_app", { fingerprint: approval.audience.slice(0, 16) });
+  return partyHeadline({ domain: approval.audience, applicationId: approval.application?.applicationId });
+}
+
+/** The details that a saved approval sends, as their labels. An approval
+ * with no claim types is for sign-in only. */
+export function savedApprovalDetails(claimTypes: string[]): string {
+  return claimTypes.length ? claimTypes.map(claimTypeLabel).join(", ") : t("app.saved_approvals.no_details");
 }

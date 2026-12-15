@@ -179,8 +179,10 @@ stop honoring any cached copy of it for subsequent verification.
 
 ## 6. Device keys *(Reserved)*
 
-> **Reserved.** Not implemented. Will change. MUST NOT be relied on for
-> interoperability, and no conformance level includes it.
+> **Reserved.** A first part of device keys is implemented in the reference
+> server, with conformance vectors. It is not specified here yet. Will change.
+> MUST NOT be relied on for interoperability, and no conformance level
+> includes it. Application-key coupling is not implemented.
 
 Application keys are Normative and specified in
 [`application-keys.md`](application-keys.md). This section covers device keys,

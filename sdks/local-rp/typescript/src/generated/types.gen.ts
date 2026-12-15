@@ -375,6 +375,62 @@ export const IssuedClaimOutcomeNumbers = makeEnumNumbers<IssuedClaimOutcome>([
   [IssuedClaimOutcome.FAILED, 4n],
 ]);
 
+export const ApplicationClaimSetter = {
+  ADMINISTRATOR: "administrator",
+  ACCOUNT_OWNER: "account_owner",
+} as const;
+export type ApplicationClaimSetter = (typeof ApplicationClaimSetter)[keyof typeof ApplicationClaimSetter];
+export const ApplicationClaimSetterNumbers = makeEnumNumbers<ApplicationClaimSetter>([
+  [ApplicationClaimSetter.ADMINISTRATOR, 1n],
+  [ApplicationClaimSetter.ACCOUNT_OWNER, 2n],
+]);
+
+export const DeviceKeyProtection = {
+  HARDWARE: "hardware",
+  OS_KEYSTORE: "os_keystore",
+  SOFTWARE: "software",
+} as const;
+export type DeviceKeyProtection = (typeof DeviceKeyProtection)[keyof typeof DeviceKeyProtection];
+export const DeviceKeyProtectionNumbers = makeEnumNumbers<DeviceKeyProtection>([
+  [DeviceKeyProtection.HARDWARE, 1n],
+  [DeviceKeyProtection.OS_KEYSTORE, 2n],
+  [DeviceKeyProtection.SOFTWARE, 3n],
+]);
+
+export const DeviceEnrollmentState = {
+  ENROLLED: "enrolled",
+  REVOKED: "revoked",
+  UNKNOWN: "unknown",
+} as const;
+export type DeviceEnrollmentState = (typeof DeviceEnrollmentState)[keyof typeof DeviceEnrollmentState];
+export const DeviceEnrollmentStateNumbers = makeEnumNumbers<DeviceEnrollmentState>([
+  [DeviceEnrollmentState.ENROLLED, 1n],
+  [DeviceEnrollmentState.REVOKED, 2n],
+  [DeviceEnrollmentState.UNKNOWN, 3n],
+]);
+
+export const DeviceAuthorizeRefusalCode = {
+  CONSENT_REQUIRED: "consent_required",
+  MORE_FACTORS_REQUIRED: "more_factors_required",
+  SIGN_IN_REQUIRED: "sign_in_required",
+} as const;
+export type DeviceAuthorizeRefusalCode = (typeof DeviceAuthorizeRefusalCode)[keyof typeof DeviceAuthorizeRefusalCode];
+export const DeviceAuthorizeRefusalCodeNumbers = makeEnumNumbers<DeviceAuthorizeRefusalCode>([
+  [DeviceAuthorizeRefusalCode.CONSENT_REQUIRED, 1n],
+  [DeviceAuthorizeRefusalCode.MORE_FACTORS_REQUIRED, 2n],
+  [DeviceAuthorizeRefusalCode.SIGN_IN_REQUIRED, 3n],
+]);
+
+export const AuthenticationMethod = {
+  PASSWORD: "password",
+  DEVICE: "device",
+} as const;
+export type AuthenticationMethod = (typeof AuthenticationMethod)[keyof typeof AuthenticationMethod];
+export const AuthenticationMethodNumbers = makeEnumNumbers<AuthenticationMethod>([
+  [AuthenticationMethod.PASSWORD, 1n],
+  [AuthenticationMethod.DEVICE, 2n],
+]);
+
 export interface HelloRequest {
   name?: string;
 }
@@ -593,6 +649,7 @@ export interface SignedSigningRequest {
 
 export interface DepositClaimRequest {
   claim: Claim;
+  signingRequest: SignedSigningRequest;
 }
 
 export interface DepositClaimResponse {
@@ -711,6 +768,7 @@ export interface AdminUser {
   purgedAt?: Date;
   purgeReason?: string;
   passwordLocked?: boolean;
+  isAdminAccount?: boolean;
 }
 
 export interface ListUsersRequest {
@@ -737,6 +795,8 @@ export interface UserAuthenticationActivity {
   lastSeenAt?: Date;
   successfulAuthenticationCount: number;
   activeBrowserSessionCount: number;
+  lastAuthenticationMethods?: AuthenticationMethod[];
+  lastInteractiveAuthenticatedAt?: Date;
 }
 
 export interface GetUserAuthenticationActivityRequest {
@@ -2342,6 +2402,332 @@ export interface RevokeActAsGrantRequest {
 
 export interface RevokeActAsGrantResponse {
   revokedAt: Date;
+}
+
+export interface ApplicationClaim {
+  claimId: string;
+  application: ApplicationRef;
+  claimType: string;
+  claimValue: Uint8Array;
+  signatures: ClaimSignature[];
+  attestedAt: Date;
+  expiresAt: Date;
+}
+
+export interface ApplicationClaimRequest {
+  required: string[];
+  optional: string[];
+}
+
+export interface ApplicationClaimTypePolicy {
+  claimType: string;
+  label: string;
+  description: string;
+  valueType: ClaimValueType;
+  maxBytes: number;
+  setBy: ApplicationClaimSetter;
+}
+
+export interface ListApplicationClaimTypesResponse {
+  claimTypes: ApplicationClaimTypePolicy[];
+}
+
+export interface SetApplicationClaimTypeRequest {
+  claimType: string;
+  label: string;
+  description?: string;
+  valueType: ClaimValueType;
+  maxBytes: number;
+  setBy: ApplicationClaimSetter;
+}
+
+export interface SetApplicationClaimTypeResponse {
+  claimType: ApplicationClaimTypePolicy;
+}
+
+export interface RemoveApplicationClaimTypeRequest {
+  claimType: string;
+}
+
+export interface RemoveApplicationClaimTypeResponse {
+  removed: boolean;
+}
+
+export interface ListApplicationClaimsRequest {
+  subjectUserId: string;
+  applicationId?: string;
+}
+
+export interface ListApplicationClaimsResponse {
+  claims: ApplicationClaim[];
+}
+
+export interface SetApplicationClaimRequest {
+  subjectUserId: string;
+  applicationId: string;
+  claimType: string;
+  claimValue: Uint8Array;
+}
+
+export interface SetApplicationClaimResponse {
+  claim: ApplicationClaim;
+}
+
+export interface RemoveApplicationClaimRequest {
+  subjectUserId: string;
+  applicationId: string;
+  claimType: string;
+}
+
+export interface RemoveApplicationClaimResponse {
+  removed: boolean;
+}
+
+export interface ListMyApplicationClaimsRequest {
+  applicationId?: string;
+}
+
+export interface SetMyApplicationClaimRequest {
+  applicationId: string;
+  claimType: string;
+  claimValue: Uint8Array;
+}
+
+export interface RemoveMyApplicationClaimRequest {
+  applicationId: string;
+  claimType: string;
+}
+
+export interface ApplicationClaimsRequest {
+  application: ApplicationRef;
+  instanceId: string;
+  requestedAt: Date;
+  nonce: Uint8Array;
+}
+
+export interface SignedApplicationClaimsRequest {
+  request: Uint8Array;
+  signature: ApplicationKeySignature;
+}
+
+export interface ApplicationClaimsResponse {
+  claims: ApplicationClaim[];
+}
+
+export interface RpVerifyApplicationClaimsRequest {
+  application: ApplicationRef;
+  claims: ApplicationClaim[];
+}
+
+export interface ApplicationSessionChallenge {
+  audience: ApplicationRef;
+  challenge: Uint8Array;
+  expiresAt: Date;
+  requestedClaims?: ApplicationClaimRequest;
+}
+
+export interface ApplicationSessionOpen {
+  caller: ApplicationRef;
+  instanceId: string;
+  audience: ApplicationRef;
+  challenge: Uint8Array;
+  sessionId: Uint8Array;
+  openedAt: Date;
+  expiresAt: Date;
+}
+
+export interface SignedApplicationSessionOpen {
+  open: Uint8Array;
+  signature: ApplicationKeySignature;
+  claims: ApplicationClaim[];
+}
+
+export interface ApplicationSessionAccepted {
+  expiresAt: Date;
+}
+
+export interface ApplicationCall {
+  sessionId: Uint8Array;
+  counter: number;
+  requestDigest: Uint8Array;
+  calledAt: Date;
+}
+
+export interface SignedApplicationCall {
+  call: Uint8Array;
+  signature: ApplicationKeySignature;
+}
+
+export interface CreateDeviceEnrollmentTokenRequest {
+  label?: string;
+}
+
+export interface CreateDeviceEnrollmentTokenResponse {
+  token: string;
+  expiresAt: Date;
+}
+
+export interface DeviceEnrollmentRequest {
+  subjectDomain: string;
+  algorithm: KeyAlgorithm;
+  publicKey: Uint8Array;
+  protection: DeviceKeyProtection;
+  tokenDigest: Uint8Array;
+  requestedAt: Date;
+}
+
+export interface SignedDeviceEnrollmentRequest {
+  request: Uint8Array;
+  signature: Uint8Array;
+}
+
+export interface EnrollDeviceRequest {
+  signedRequest: SignedDeviceEnrollmentRequest;
+  token: string;
+}
+
+export interface DeviceEnrollment {
+  subjectUserId: string;
+  subjectDomain: string;
+  deviceKeyId: string;
+  algorithm: KeyAlgorithm;
+  publicKey: Uint8Array;
+  protection: DeviceKeyProtection;
+  evidenceVerified: boolean;
+  enrolledAt: Date;
+}
+
+export interface SignedDeviceEnrollment {
+  enrollment: Uint8Array;
+  signatures: ClaimSignature[];
+}
+
+export interface EnrollDeviceResponse {
+  enrollment: SignedDeviceEnrollment;
+}
+
+export interface DeviceProof {
+  subjectUserId: string;
+  subjectDomain: string;
+  deviceKeyId: string;
+  audience: string;
+  challenge: Uint8Array;
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+export interface SignedDeviceProof {
+  proof: Uint8Array;
+  signature: Uint8Array;
+  enrollment: SignedDeviceEnrollment;
+}
+
+export interface DeviceCreateEnrollmentTokenRequest {
+  proof: SignedDeviceProof;
+  label?: string;
+}
+
+export interface DeviceAuthorizeRequest {
+  signedRequest: string;
+  proof: SignedDeviceProof;
+}
+
+export interface DeviceAuthorizeResponse {
+  redirectUrl: string;
+}
+
+export interface DeviceAuthorizeRefusal {
+  code: DeviceAuthorizeRefusalCode;
+  message: string;
+}
+
+export interface DeviceUnenrollRequest {
+  proof: SignedDeviceProof;
+}
+
+export interface DeviceUnenrollResponse {
+  revokedAt: Date;
+}
+
+export interface GetDeviceEnrollmentStatusRequest {
+  subjectUserId: string;
+  deviceKeyId: string;
+}
+
+export interface DeviceEnrollmentStatus {
+  subjectUserId: string;
+  subjectDomain: string;
+  deviceKeyId: string;
+  state: DeviceEnrollmentState;
+  revokedAt?: Date;
+  checkedAt: Date;
+}
+
+export interface SignedDeviceEnrollmentStatus {
+  status: Uint8Array;
+  signatures: ClaimSignature[];
+}
+
+export interface DeviceSummary {
+  deviceKeyId: string;
+  label?: string;
+  algorithm: KeyAlgorithm;
+  protection: DeviceKeyProtection;
+  evidenceVerified: boolean;
+  enrolledAt: Date;
+  lastUsedAt?: Date;
+  revokedAt?: Date;
+}
+
+export interface ListDevicesResponse {
+  devices: DeviceSummary[];
+}
+
+export interface RevokeDeviceRequest {
+  deviceKeyId: string;
+}
+
+export interface RevokeDeviceResponse {
+  revokedAt: Date;
+}
+
+export interface ListUserDevicesRequest {
+  userId: string;
+}
+
+export interface RevokeUserDeviceRequest {
+  userId: string;
+  deviceKeyId: string;
+}
+
+export interface SavedApproval {
+  approvalId: string;
+  audience: string;
+  application?: ApplicationRef;
+  claimTypes: string[];
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+export interface ListSavedApprovalsResponse {
+  approvals: SavedApproval[];
+}
+
+export interface RevokeSavedApprovalRequest {
+  approvalId: string;
+}
+
+export interface RevokeSavedApprovalResponse {
+  revokedAt: Date;
+}
+
+export interface ListUserSavedApprovalsRequest {
+  userId: string;
+}
+
+export interface RevokeUserSavedApprovalRequest {
+  userId: string;
+  approvalId: string;
 }
 
 export interface PreviewReleasePolicyRequest {

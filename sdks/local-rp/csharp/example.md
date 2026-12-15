@@ -139,14 +139,14 @@ server-to-server calls to the IDP on your behalf):
    `UserInfo{user_id, domain, display_name, claims}`. Fetches the user's
    consented claims. Skip it if you only need proof of identity (no claims).
 
-## TCP-only, and the raw-API-key trap
+## TCP in this example, and the raw-API-key trap
 
-Your app drives the RP server's `Rp` service over **TCP CSIL-RPC only**. The
-old `POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP, and
-the generic HTTP RPC carrier cannot complete this flow — `verify-assertion`
-and `userinfo-fetch` need the outbound S2S context only the TCP carrier has.
-`docs/DEPLOYING-RP.md`'s "Web App Integration" section documents this same
-constraint; treat it as current.
+This example drives the RP server's `Rp` service over **TCP CSIL-RPC**. The
+old `POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP.
+The HTTPS carrier `POST /csil/v1/rpc` also completes this flow now. It gives
+the `Rp` ops the same outbound context as TCP. The RP server itself still
+uses TCP to reach other domains. `docs/DEPLOYING-RP.md`'s "Web App
+Integration" section documents both carriers.
 
 All five `Rp` operations are authenticated the same way: the API key rides
 the CSIL-RPC envelope's `auth` field, not an application-level parameter or

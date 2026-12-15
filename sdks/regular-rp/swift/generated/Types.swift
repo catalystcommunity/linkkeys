@@ -687,6 +687,120 @@ public enum IssuedClaimOutcome: String, Equatable, Sendable, CaseIterable, Codab
   }
 }
 
+/// ApplicationClaimSetter is a generated CSIL string enum (a closed set of wire values).
+public enum ApplicationClaimSetter: String, Equatable, Sendable, CaseIterable, Codable {
+  case administrator = "administrator"
+  case accountOwner = "account_owner"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .administrator: return 1
+    case .accountOwner: return 2
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .administrator
+    case 2: self = .accountOwner
+    default: return nil
+    }
+  }
+}
+
+/// DeviceKeyProtection is a generated CSIL string enum (a closed set of wire values).
+public enum DeviceKeyProtection: String, Equatable, Sendable, CaseIterable, Codable {
+  case hardware = "hardware"
+  case osKeystore = "os_keystore"
+  case software = "software"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .hardware: return 1
+    case .osKeystore: return 2
+    case .software: return 3
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .hardware
+    case 2: self = .osKeystore
+    case 3: self = .software
+    default: return nil
+    }
+  }
+}
+
+/// DeviceEnrollmentState is a generated CSIL string enum (a closed set of wire values).
+public enum DeviceEnrollmentState: String, Equatable, Sendable, CaseIterable, Codable {
+  case enrolled = "enrolled"
+  case revoked = "revoked"
+  case unknown = "unknown"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .enrolled: return 1
+    case .revoked: return 2
+    case .unknown: return 3
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .enrolled
+    case 2: self = .revoked
+    case 3: self = .unknown
+    default: return nil
+    }
+  }
+}
+
+/// DeviceAuthorizeRefusalCode is a generated CSIL string enum (a closed set of wire values).
+public enum DeviceAuthorizeRefusalCode: String, Equatable, Sendable, CaseIterable, Codable {
+  case consentRequired = "consent_required"
+  case moreFactorsRequired = "more_factors_required"
+  case signInRequired = "sign_in_required"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .consentRequired: return 1
+    case .moreFactorsRequired: return 2
+    case .signInRequired: return 3
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .consentRequired
+    case 2: self = .moreFactorsRequired
+    case 3: self = .signInRequired
+    default: return nil
+    }
+  }
+}
+
+/// AuthenticationMethod is a generated CSIL string enum (a closed set of wire values).
+public enum AuthenticationMethod: String, Equatable, Sendable, CaseIterable, Codable {
+  case password = "password"
+  case device = "device"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .password: return 1
+    case .device: return 2
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .password
+    case 2: self = .device
+    default: return nil
+    }
+  }
+}
+
 /// HelloRequest is a generated CSIL record type.
 public struct HelloRequest: Equatable, Sendable {
   public let name: String?
@@ -1519,14 +1633,18 @@ public struct SignedSigningRequest: Equatable, Sendable {
 /// DepositClaimRequest is a generated CSIL record type.
 public struct DepositClaimRequest: Equatable, Sendable {
   public let claim: Claim
+  /// wire key: signing_request
+  public let signingRequest: SignedSigningRequest
 
-  public init(claim: Claim) {
+  public init(claim: Claim, signingRequest: SignedSigningRequest) {
     self.claim = claim
+    self.signingRequest = signingRequest
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "claim": "claim"
+    "claim": "claim",
+    "signingRequest": "signing_request",
   ]
 }
 
@@ -1960,6 +2078,8 @@ public struct AdminUser: Equatable, Sendable {
   public let purgeReason: String?
   /// wire key: password_locked
   public let passwordLocked: Bool?
+  /// wire key: is_admin_account
+  public let isAdminAccount: Bool?
 
   public init(
     id: String,
@@ -1972,7 +2092,8 @@ public struct AdminUser: Equatable, Sendable {
     updatedAt: String,
     purgedAt: String? = nil,
     purgeReason: String? = nil,
-    passwordLocked: Bool? = nil
+    passwordLocked: Bool? = nil,
+    isAdminAccount: Bool? = nil
   ) {
     self.id = id
     self.username = username
@@ -1985,6 +2106,7 @@ public struct AdminUser: Equatable, Sendable {
     self.purgedAt = purgedAt
     self.purgeReason = purgeReason
     self.passwordLocked = passwordLocked
+    self.isAdminAccount = isAdminAccount
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -2000,6 +2122,7 @@ public struct AdminUser: Equatable, Sendable {
     "purgedAt": "purged_at",
     "purgeReason": "purge_reason",
     "passwordLocked": "password_locked",
+    "isAdminAccount": "is_admin_account",
   ]
 }
 
@@ -2079,19 +2202,27 @@ public struct UserAuthenticationActivity: Equatable, Sendable {
   public let successfulAuthenticationCount: Int64
   /// wire key: active_browser_session_count
   public let activeBrowserSessionCount: Int64
+  /// wire key: last_authentication_methods
+  public let lastAuthenticationMethods: [AuthenticationMethod]?
+  /// wire key: last_interactive_authenticated_at
+  public let lastInteractiveAuthenticatedAt: String?
 
   public init(
     userId: String,
     lastAuthenticatedAt: String? = nil,
     lastSeenAt: String? = nil,
     successfulAuthenticationCount: Int64,
-    activeBrowserSessionCount: Int64
+    activeBrowserSessionCount: Int64,
+    lastAuthenticationMethods: [AuthenticationMethod]? = nil,
+    lastInteractiveAuthenticatedAt: String? = nil
   ) {
     self.userId = userId
     self.lastAuthenticatedAt = lastAuthenticatedAt
     self.lastSeenAt = lastSeenAt
     self.successfulAuthenticationCount = successfulAuthenticationCount
     self.activeBrowserSessionCount = activeBrowserSessionCount
+    self.lastAuthenticationMethods = lastAuthenticationMethods
+    self.lastInteractiveAuthenticatedAt = lastInteractiveAuthenticatedAt
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -2101,6 +2232,8 @@ public struct UserAuthenticationActivity: Equatable, Sendable {
     "lastSeenAt": "last_seen_at",
     "successfulAuthenticationCount": "successful_authentication_count",
     "activeBrowserSessionCount": "active_browser_session_count",
+    "lastAuthenticationMethods": "last_authentication_methods",
+    "lastInteractiveAuthenticatedAt": "last_interactive_authenticated_at",
   ]
 }
 
@@ -8318,6 +8451,1282 @@ public struct RevokeActAsGrantResponse: Equatable, Sendable {
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
     "revokedAt": "revoked_at"
+  ]
+}
+
+/// ApplicationClaim is a generated CSIL record type.
+public struct ApplicationClaim: Equatable, Sendable {
+  /// wire key: claim_id
+  public let claimId: String
+  public let application: ApplicationRef
+  /// wire key: claim_type
+  public let claimType: String
+  /// wire key: claim_value
+  public let claimValue: [UInt8]
+  public let signatures: [ClaimSignature]
+  /// wire key: attested_at
+  public let attestedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    claimId: String,
+    application: ApplicationRef,
+    claimType: String,
+    claimValue: [UInt8],
+    signatures: [ClaimSignature],
+    attestedAt: String,
+    expiresAt: String
+  ) {
+    self.claimId = claimId
+    self.application = application
+    self.claimType = claimType
+    self.claimValue = claimValue
+    self.signatures = signatures
+    self.attestedAt = attestedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimId": "claim_id",
+    "application": "application",
+    "claimType": "claim_type",
+    "claimValue": "claim_value",
+    "signatures": "signatures",
+    "attestedAt": "attested_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// ApplicationClaimRequest is a generated CSIL record type.
+public struct ApplicationClaimRequest: Equatable, Sendable {
+  public let required: [String]
+  public let optional: [String]
+
+  public init(required: [String], optional: [String]) {
+    self.required = required
+    self.optional = optional
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "required": "required",
+    "optional": "optional",
+  ]
+}
+
+/// ApplicationClaimTypePolicy is a generated CSIL record type.
+public struct ApplicationClaimTypePolicy: Equatable, Sendable {
+  /// wire key: claim_type
+  public let claimType: String
+  public let label: String
+  public let description: String
+  /// wire key: value_type
+  public let valueType: ClaimValueType
+  /// wire key: max_bytes
+  public let maxBytes: Int64
+  /// wire key: set_by
+  public let setBy: ApplicationClaimSetter
+
+  public init(
+    claimType: String,
+    label: String,
+    description: String,
+    valueType: ClaimValueType,
+    maxBytes: Int64,
+    setBy: ApplicationClaimSetter
+  ) {
+    self.claimType = claimType
+    self.label = label
+    self.description = description
+    self.valueType = valueType
+    self.maxBytes = maxBytes
+    self.setBy = setBy
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimType": "claim_type",
+    "label": "label",
+    "description": "description",
+    "valueType": "value_type",
+    "maxBytes": "max_bytes",
+    "setBy": "set_by",
+  ]
+}
+
+/// ListApplicationClaimTypesResponse is a generated CSIL record type.
+public struct ListApplicationClaimTypesResponse: Equatable, Sendable {
+  /// wire key: claim_types
+  public let claimTypes: [ApplicationClaimTypePolicy]
+
+  public init(claimTypes: [ApplicationClaimTypePolicy]) {
+    self.claimTypes = claimTypes
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimTypes": "claim_types"
+  ]
+}
+
+/// SetApplicationClaimTypeRequest is a generated CSIL record type.
+public struct SetApplicationClaimTypeRequest: Equatable, Sendable {
+  /// wire key: claim_type
+  public let claimType: String
+  public let label: String
+  public let description: String?
+  /// wire key: value_type
+  public let valueType: ClaimValueType
+  /// wire key: max_bytes
+  public let maxBytes: Int64
+  /// wire key: set_by
+  public let setBy: ApplicationClaimSetter
+
+  public init(
+    claimType: String,
+    label: String,
+    description: String? = nil,
+    valueType: ClaimValueType,
+    maxBytes: Int64,
+    setBy: ApplicationClaimSetter
+  ) {
+    self.claimType = claimType
+    self.label = label
+    self.description = description
+    self.valueType = valueType
+    self.maxBytes = maxBytes
+    self.setBy = setBy
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimType": "claim_type",
+    "label": "label",
+    "description": "description",
+    "valueType": "value_type",
+    "maxBytes": "max_bytes",
+    "setBy": "set_by",
+  ]
+}
+
+/// SetApplicationClaimTypeResponse is a generated CSIL record type.
+public struct SetApplicationClaimTypeResponse: Equatable, Sendable {
+  /// wire key: claim_type
+  public let claimType: ApplicationClaimTypePolicy
+
+  public init(claimType: ApplicationClaimTypePolicy) {
+    self.claimType = claimType
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimType": "claim_type"
+  ]
+}
+
+/// RemoveApplicationClaimTypeRequest is a generated CSIL record type.
+public struct RemoveApplicationClaimTypeRequest: Equatable, Sendable {
+  /// wire key: claim_type
+  public let claimType: String
+
+  public init(claimType: String) {
+    self.claimType = claimType
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claimType": "claim_type"
+  ]
+}
+
+/// RemoveApplicationClaimTypeResponse is a generated CSIL record type.
+public struct RemoveApplicationClaimTypeResponse: Equatable, Sendable {
+  public let removed: Bool
+
+  public init(removed: Bool) {
+    self.removed = removed
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "removed": "removed"
+  ]
+}
+
+/// ListApplicationClaimsRequest is a generated CSIL record type.
+public struct ListApplicationClaimsRequest: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: application_id
+  public let applicationId: String?
+
+  public init(subjectUserId: String, applicationId: String? = nil) {
+    self.subjectUserId = subjectUserId
+    self.applicationId = applicationId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "applicationId": "application_id",
+  ]
+}
+
+/// ListApplicationClaimsResponse is a generated CSIL record type.
+public struct ListApplicationClaimsResponse: Equatable, Sendable {
+  public let claims: [ApplicationClaim]
+
+  public init(claims: [ApplicationClaim]) {
+    self.claims = claims
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claims": "claims"
+  ]
+}
+
+/// SetApplicationClaimRequest is a generated CSIL record type.
+public struct SetApplicationClaimRequest: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: application_id
+  public let applicationId: String
+  /// wire key: claim_type
+  public let claimType: String
+  /// wire key: claim_value
+  public let claimValue: [UInt8]
+
+  public init(
+    subjectUserId: String,
+    applicationId: String,
+    claimType: String,
+    claimValue: [UInt8]
+  ) {
+    self.subjectUserId = subjectUserId
+    self.applicationId = applicationId
+    self.claimType = claimType
+    self.claimValue = claimValue
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "applicationId": "application_id",
+    "claimType": "claim_type",
+    "claimValue": "claim_value",
+  ]
+}
+
+/// SetApplicationClaimResponse is a generated CSIL record type.
+public struct SetApplicationClaimResponse: Equatable, Sendable {
+  public let claim: ApplicationClaim
+
+  public init(claim: ApplicationClaim) {
+    self.claim = claim
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claim": "claim"
+  ]
+}
+
+/// RemoveApplicationClaimRequest is a generated CSIL record type.
+public struct RemoveApplicationClaimRequest: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: application_id
+  public let applicationId: String
+  /// wire key: claim_type
+  public let claimType: String
+
+  public init(subjectUserId: String, applicationId: String, claimType: String) {
+    self.subjectUserId = subjectUserId
+    self.applicationId = applicationId
+    self.claimType = claimType
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "applicationId": "application_id",
+    "claimType": "claim_type",
+  ]
+}
+
+/// RemoveApplicationClaimResponse is a generated CSIL record type.
+public struct RemoveApplicationClaimResponse: Equatable, Sendable {
+  public let removed: Bool
+
+  public init(removed: Bool) {
+    self.removed = removed
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "removed": "removed"
+  ]
+}
+
+/// ListMyApplicationClaimsRequest is a generated CSIL record type.
+public struct ListMyApplicationClaimsRequest: Equatable, Sendable {
+  /// wire key: application_id
+  public let applicationId: String?
+
+  public init(applicationId: String? = nil) {
+    self.applicationId = applicationId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "applicationId": "application_id"
+  ]
+}
+
+/// SetMyApplicationClaimRequest is a generated CSIL record type.
+public struct SetMyApplicationClaimRequest: Equatable, Sendable {
+  /// wire key: application_id
+  public let applicationId: String
+  /// wire key: claim_type
+  public let claimType: String
+  /// wire key: claim_value
+  public let claimValue: [UInt8]
+
+  public init(applicationId: String, claimType: String, claimValue: [UInt8]) {
+    self.applicationId = applicationId
+    self.claimType = claimType
+    self.claimValue = claimValue
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "applicationId": "application_id",
+    "claimType": "claim_type",
+    "claimValue": "claim_value",
+  ]
+}
+
+/// RemoveMyApplicationClaimRequest is a generated CSIL record type.
+public struct RemoveMyApplicationClaimRequest: Equatable, Sendable {
+  /// wire key: application_id
+  public let applicationId: String
+  /// wire key: claim_type
+  public let claimType: String
+
+  public init(applicationId: String, claimType: String) {
+    self.applicationId = applicationId
+    self.claimType = claimType
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "applicationId": "application_id",
+    "claimType": "claim_type",
+  ]
+}
+
+/// ApplicationClaimsRequest is a generated CSIL record type.
+public struct ApplicationClaimsRequest: Equatable, Sendable {
+  public let application: ApplicationRef
+  /// wire key: instance_id
+  public let instanceId: String
+  /// wire key: requested_at
+  public let requestedAt: String
+  public let nonce: [UInt8]
+
+  public init(
+    application: ApplicationRef,
+    instanceId: String,
+    requestedAt: String,
+    nonce: [UInt8]
+  ) {
+    self.application = application
+    self.instanceId = instanceId
+    self.requestedAt = requestedAt
+    self.nonce = nonce
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "application": "application",
+    "instanceId": "instance_id",
+    "requestedAt": "requested_at",
+    "nonce": "nonce",
+  ]
+}
+
+/// SignedApplicationClaimsRequest is a generated CSIL record type.
+public struct SignedApplicationClaimsRequest: Equatable, Sendable {
+  public let request: [UInt8]
+  public let signature: ApplicationKeySignature
+
+  public init(request: [UInt8], signature: ApplicationKeySignature) {
+    self.request = request
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "request": "request",
+    "signature": "signature",
+  ]
+}
+
+/// ApplicationClaimsResponse is a generated CSIL record type.
+public struct ApplicationClaimsResponse: Equatable, Sendable {
+  public let claims: [ApplicationClaim]
+
+  public init(claims: [ApplicationClaim]) {
+    self.claims = claims
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "claims": "claims"
+  ]
+}
+
+/// RpVerifyApplicationClaimsRequest is a generated CSIL record type.
+public struct RpVerifyApplicationClaimsRequest: Equatable, Sendable {
+  public let application: ApplicationRef
+  public let claims: [ApplicationClaim]
+
+  public init(application: ApplicationRef, claims: [ApplicationClaim]) {
+    self.application = application
+    self.claims = claims
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "application": "application",
+    "claims": "claims",
+  ]
+}
+
+/// ApplicationSessionChallenge is a generated CSIL record type.
+public struct ApplicationSessionChallenge: Equatable, Sendable {
+  public let audience: ApplicationRef
+  public let challenge: [UInt8]
+  /// wire key: expires_at
+  public let expiresAt: String
+  /// wire key: requested_claims
+  public let requestedClaims: ApplicationClaimRequest?
+
+  public init(
+    audience: ApplicationRef,
+    challenge: [UInt8],
+    expiresAt: String,
+    requestedClaims: ApplicationClaimRequest? = nil
+  ) {
+    self.audience = audience
+    self.challenge = challenge
+    self.expiresAt = expiresAt
+    self.requestedClaims = requestedClaims
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "audience": "audience",
+    "challenge": "challenge",
+    "expiresAt": "expires_at",
+    "requestedClaims": "requested_claims",
+  ]
+}
+
+/// ApplicationSessionOpen is a generated CSIL record type.
+public struct ApplicationSessionOpen: Equatable, Sendable {
+  public let caller: ApplicationRef
+  /// wire key: instance_id
+  public let instanceId: String
+  public let audience: ApplicationRef
+  public let challenge: [UInt8]
+  /// wire key: session_id
+  public let sessionId: [UInt8]
+  /// wire key: opened_at
+  public let openedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    caller: ApplicationRef,
+    instanceId: String,
+    audience: ApplicationRef,
+    challenge: [UInt8],
+    sessionId: [UInt8],
+    openedAt: String,
+    expiresAt: String
+  ) {
+    self.caller = caller
+    self.instanceId = instanceId
+    self.audience = audience
+    self.challenge = challenge
+    self.sessionId = sessionId
+    self.openedAt = openedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "caller": "caller",
+    "instanceId": "instance_id",
+    "audience": "audience",
+    "challenge": "challenge",
+    "sessionId": "session_id",
+    "openedAt": "opened_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// SignedApplicationSessionOpen is a generated CSIL record type.
+public struct SignedApplicationSessionOpen: Equatable, Sendable {
+  /// wire key: open
+  public let `open`: [UInt8]
+  public let signature: ApplicationKeySignature
+  public let claims: [ApplicationClaim]
+
+  public init(`open`: [UInt8], signature: ApplicationKeySignature, claims: [ApplicationClaim]) {
+    self.`open` = `open`
+    self.signature = signature
+    self.claims = claims
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "`open`": "open",
+    "signature": "signature",
+    "claims": "claims",
+  ]
+}
+
+/// ApplicationSessionAccepted is a generated CSIL record type.
+public struct ApplicationSessionAccepted: Equatable, Sendable {
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(expiresAt: String) {
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "expiresAt": "expires_at"
+  ]
+}
+
+/// ApplicationCall is a generated CSIL record type.
+public struct ApplicationCall: Equatable, Sendable {
+  /// wire key: session_id
+  public let sessionId: [UInt8]
+  public let counter: Int64
+  /// wire key: request_digest
+  public let requestDigest: [UInt8]
+  /// wire key: called_at
+  public let calledAt: String
+
+  public init(sessionId: [UInt8], counter: Int64, requestDigest: [UInt8], calledAt: String) {
+    self.sessionId = sessionId
+    self.counter = counter
+    self.requestDigest = requestDigest
+    self.calledAt = calledAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "sessionId": "session_id",
+    "counter": "counter",
+    "requestDigest": "request_digest",
+    "calledAt": "called_at",
+  ]
+}
+
+/// SignedApplicationCall is a generated CSIL record type.
+public struct SignedApplicationCall: Equatable, Sendable {
+  public let call: [UInt8]
+  public let signature: ApplicationKeySignature
+
+  public init(call: [UInt8], signature: ApplicationKeySignature) {
+    self.call = call
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "call": "call",
+    "signature": "signature",
+  ]
+}
+
+/// CreateDeviceEnrollmentTokenRequest is a generated CSIL record type.
+public struct CreateDeviceEnrollmentTokenRequest: Equatable, Sendable {
+  public let label: String?
+
+  public init(label: String? = nil) {
+    self.label = label
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "label": "label"
+  ]
+}
+
+/// CreateDeviceEnrollmentTokenResponse is a generated CSIL record type.
+public struct CreateDeviceEnrollmentTokenResponse: Equatable, Sendable {
+  public let token: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(token: String, expiresAt: String) {
+    self.token = token
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "token": "token",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// DeviceEnrollmentRequest is a generated CSIL record type.
+public struct DeviceEnrollmentRequest: Equatable, Sendable {
+  /// wire key: subject_domain
+  public let subjectDomain: String
+  public let algorithm: KeyAlgorithm
+  /// wire key: public_key
+  public let publicKey: [UInt8]
+  public let protection: DeviceKeyProtection
+  /// wire key: token_digest
+  public let tokenDigest: [UInt8]
+  /// wire key: requested_at
+  public let requestedAt: String
+
+  public init(
+    subjectDomain: String,
+    algorithm: KeyAlgorithm,
+    publicKey: [UInt8],
+    protection: DeviceKeyProtection,
+    tokenDigest: [UInt8],
+    requestedAt: String
+  ) {
+    self.subjectDomain = subjectDomain
+    self.algorithm = algorithm
+    self.publicKey = publicKey
+    self.protection = protection
+    self.tokenDigest = tokenDigest
+    self.requestedAt = requestedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectDomain": "subject_domain",
+    "algorithm": "algorithm",
+    "publicKey": "public_key",
+    "protection": "protection",
+    "tokenDigest": "token_digest",
+    "requestedAt": "requested_at",
+  ]
+}
+
+/// SignedDeviceEnrollmentRequest is a generated CSIL record type.
+public struct SignedDeviceEnrollmentRequest: Equatable, Sendable {
+  public let request: [UInt8]
+  public let signature: [UInt8]
+
+  public init(request: [UInt8], signature: [UInt8]) {
+    self.request = request
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "request": "request",
+    "signature": "signature",
+  ]
+}
+
+/// EnrollDeviceRequest is a generated CSIL record type.
+public struct EnrollDeviceRequest: Equatable, Sendable {
+  /// wire key: signed_request
+  public let signedRequest: SignedDeviceEnrollmentRequest
+  public let token: String
+
+  public init(signedRequest: SignedDeviceEnrollmentRequest, token: String) {
+    self.signedRequest = signedRequest
+    self.token = token
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "signedRequest": "signed_request",
+    "token": "token",
+  ]
+}
+
+/// DeviceEnrollment is a generated CSIL record type.
+public struct DeviceEnrollment: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: subject_domain
+  public let subjectDomain: String
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+  public let algorithm: KeyAlgorithm
+  /// wire key: public_key
+  public let publicKey: [UInt8]
+  public let protection: DeviceKeyProtection
+  /// wire key: evidence_verified
+  public let evidenceVerified: Bool
+  /// wire key: enrolled_at
+  public let enrolledAt: String
+
+  public init(
+    subjectUserId: String,
+    subjectDomain: String,
+    deviceKeyId: String,
+    algorithm: KeyAlgorithm,
+    publicKey: [UInt8],
+    protection: DeviceKeyProtection,
+    evidenceVerified: Bool,
+    enrolledAt: String
+  ) {
+    self.subjectUserId = subjectUserId
+    self.subjectDomain = subjectDomain
+    self.deviceKeyId = deviceKeyId
+    self.algorithm = algorithm
+    self.publicKey = publicKey
+    self.protection = protection
+    self.evidenceVerified = evidenceVerified
+    self.enrolledAt = enrolledAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "subjectDomain": "subject_domain",
+    "deviceKeyId": "device_key_id",
+    "algorithm": "algorithm",
+    "publicKey": "public_key",
+    "protection": "protection",
+    "evidenceVerified": "evidence_verified",
+    "enrolledAt": "enrolled_at",
+  ]
+}
+
+/// SignedDeviceEnrollment is a generated CSIL record type.
+public struct SignedDeviceEnrollment: Equatable, Sendable {
+  public let enrollment: [UInt8]
+  public let signatures: [ClaimSignature]
+
+  public init(enrollment: [UInt8], signatures: [ClaimSignature]) {
+    self.enrollment = enrollment
+    self.signatures = signatures
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "enrollment": "enrollment",
+    "signatures": "signatures",
+  ]
+}
+
+/// EnrollDeviceResponse is a generated CSIL record type.
+public struct EnrollDeviceResponse: Equatable, Sendable {
+  public let enrollment: SignedDeviceEnrollment
+
+  public init(enrollment: SignedDeviceEnrollment) {
+    self.enrollment = enrollment
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "enrollment": "enrollment"
+  ]
+}
+
+/// DeviceProof is a generated CSIL record type.
+public struct DeviceProof: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: subject_domain
+  public let subjectDomain: String
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+  public let audience: String
+  public let challenge: [UInt8]
+  /// wire key: issued_at
+  public let issuedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    subjectUserId: String,
+    subjectDomain: String,
+    deviceKeyId: String,
+    audience: String,
+    challenge: [UInt8],
+    issuedAt: String,
+    expiresAt: String
+  ) {
+    self.subjectUserId = subjectUserId
+    self.subjectDomain = subjectDomain
+    self.deviceKeyId = deviceKeyId
+    self.audience = audience
+    self.challenge = challenge
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "subjectDomain": "subject_domain",
+    "deviceKeyId": "device_key_id",
+    "audience": "audience",
+    "challenge": "challenge",
+    "issuedAt": "issued_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// SignedDeviceProof is a generated CSIL record type.
+public struct SignedDeviceProof: Equatable, Sendable {
+  public let proof: [UInt8]
+  public let signature: [UInt8]
+  public let enrollment: SignedDeviceEnrollment
+
+  public init(proof: [UInt8], signature: [UInt8], enrollment: SignedDeviceEnrollment) {
+    self.proof = proof
+    self.signature = signature
+    self.enrollment = enrollment
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "proof": "proof",
+    "signature": "signature",
+    "enrollment": "enrollment",
+  ]
+}
+
+/// DeviceCreateEnrollmentTokenRequest is a generated CSIL record type.
+public struct DeviceCreateEnrollmentTokenRequest: Equatable, Sendable {
+  public let proof: SignedDeviceProof
+  public let label: String?
+
+  public init(proof: SignedDeviceProof, label: String? = nil) {
+    self.proof = proof
+    self.label = label
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "proof": "proof",
+    "label": "label",
+  ]
+}
+
+/// DeviceAuthorizeRequest is a generated CSIL record type.
+public struct DeviceAuthorizeRequest: Equatable, Sendable {
+  /// wire key: signed_request
+  public let signedRequest: String
+  public let proof: SignedDeviceProof
+
+  public init(signedRequest: String, proof: SignedDeviceProof) {
+    self.signedRequest = signedRequest
+    self.proof = proof
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "signedRequest": "signed_request",
+    "proof": "proof",
+  ]
+}
+
+/// DeviceAuthorizeResponse is a generated CSIL record type.
+public struct DeviceAuthorizeResponse: Equatable, Sendable {
+  /// wire key: redirect_url
+  public let redirectUrl: String
+
+  public init(redirectUrl: String) {
+    self.redirectUrl = redirectUrl
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "redirectUrl": "redirect_url"
+  ]
+}
+
+/// DeviceAuthorizeRefusal is a generated CSIL record type.
+public struct DeviceAuthorizeRefusal: Equatable, Sendable {
+  public let code: DeviceAuthorizeRefusalCode
+  public let message: String
+
+  public init(code: DeviceAuthorizeRefusalCode, message: String) {
+    self.code = code
+    self.message = message
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "code": "code",
+    "message": "message",
+  ]
+}
+
+/// DeviceUnenrollRequest is a generated CSIL record type.
+public struct DeviceUnenrollRequest: Equatable, Sendable {
+  public let proof: SignedDeviceProof
+
+  public init(proof: SignedDeviceProof) {
+    self.proof = proof
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "proof": "proof"
+  ]
+}
+
+/// DeviceUnenrollResponse is a generated CSIL record type.
+public struct DeviceUnenrollResponse: Equatable, Sendable {
+  /// wire key: revoked_at
+  public let revokedAt: String
+
+  public init(revokedAt: String) {
+    self.revokedAt = revokedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "revokedAt": "revoked_at"
+  ]
+}
+
+/// GetDeviceEnrollmentStatusRequest is a generated CSIL record type.
+public struct GetDeviceEnrollmentStatusRequest: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+
+  public init(subjectUserId: String, deviceKeyId: String) {
+    self.subjectUserId = subjectUserId
+    self.deviceKeyId = deviceKeyId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "deviceKeyId": "device_key_id",
+  ]
+}
+
+/// DeviceEnrollmentStatus is a generated CSIL record type.
+public struct DeviceEnrollmentStatus: Equatable, Sendable {
+  /// wire key: subject_user_id
+  public let subjectUserId: String
+  /// wire key: subject_domain
+  public let subjectDomain: String
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+  public let state: DeviceEnrollmentState
+  /// wire key: revoked_at
+  public let revokedAt: String?
+  /// wire key: checked_at
+  public let checkedAt: String
+
+  public init(
+    subjectUserId: String,
+    subjectDomain: String,
+    deviceKeyId: String,
+    state: DeviceEnrollmentState,
+    revokedAt: String? = nil,
+    checkedAt: String
+  ) {
+    self.subjectUserId = subjectUserId
+    self.subjectDomain = subjectDomain
+    self.deviceKeyId = deviceKeyId
+    self.state = state
+    self.revokedAt = revokedAt
+    self.checkedAt = checkedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subjectUserId": "subject_user_id",
+    "subjectDomain": "subject_domain",
+    "deviceKeyId": "device_key_id",
+    "state": "state",
+    "revokedAt": "revoked_at",
+    "checkedAt": "checked_at",
+  ]
+}
+
+/// SignedDeviceEnrollmentStatus is a generated CSIL record type.
+public struct SignedDeviceEnrollmentStatus: Equatable, Sendable {
+  public let status: [UInt8]
+  public let signatures: [ClaimSignature]
+
+  public init(status: [UInt8], signatures: [ClaimSignature]) {
+    self.status = status
+    self.signatures = signatures
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "status": "status",
+    "signatures": "signatures",
+  ]
+}
+
+/// DeviceSummary is a generated CSIL record type.
+public struct DeviceSummary: Equatable, Sendable {
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+  public let label: String?
+  public let algorithm: KeyAlgorithm
+  public let protection: DeviceKeyProtection
+  /// wire key: evidence_verified
+  public let evidenceVerified: Bool
+  /// wire key: enrolled_at
+  public let enrolledAt: String
+  /// wire key: last_used_at
+  public let lastUsedAt: String?
+  /// wire key: revoked_at
+  public let revokedAt: String?
+
+  public init(
+    deviceKeyId: String,
+    label: String? = nil,
+    algorithm: KeyAlgorithm,
+    protection: DeviceKeyProtection,
+    evidenceVerified: Bool,
+    enrolledAt: String,
+    lastUsedAt: String? = nil,
+    revokedAt: String? = nil
+  ) {
+    self.deviceKeyId = deviceKeyId
+    self.label = label
+    self.algorithm = algorithm
+    self.protection = protection
+    self.evidenceVerified = evidenceVerified
+    self.enrolledAt = enrolledAt
+    self.lastUsedAt = lastUsedAt
+    self.revokedAt = revokedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "deviceKeyId": "device_key_id",
+    "label": "label",
+    "algorithm": "algorithm",
+    "protection": "protection",
+    "evidenceVerified": "evidence_verified",
+    "enrolledAt": "enrolled_at",
+    "lastUsedAt": "last_used_at",
+    "revokedAt": "revoked_at",
+  ]
+}
+
+/// ListDevicesResponse is a generated CSIL record type.
+public struct ListDevicesResponse: Equatable, Sendable {
+  public let devices: [DeviceSummary]
+
+  public init(devices: [DeviceSummary]) {
+    self.devices = devices
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "devices": "devices"
+  ]
+}
+
+/// RevokeDeviceRequest is a generated CSIL record type.
+public struct RevokeDeviceRequest: Equatable, Sendable {
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+
+  public init(deviceKeyId: String) {
+    self.deviceKeyId = deviceKeyId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "deviceKeyId": "device_key_id"
+  ]
+}
+
+/// RevokeDeviceResponse is a generated CSIL record type.
+public struct RevokeDeviceResponse: Equatable, Sendable {
+  /// wire key: revoked_at
+  public let revokedAt: String
+
+  public init(revokedAt: String) {
+    self.revokedAt = revokedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "revokedAt": "revoked_at"
+  ]
+}
+
+/// ListUserDevicesRequest is a generated CSIL record type.
+public struct ListUserDevicesRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+
+  public init(userId: String) {
+    self.userId = userId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id"
+  ]
+}
+
+/// RevokeUserDeviceRequest is a generated CSIL record type.
+public struct RevokeUserDeviceRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+  /// wire key: device_key_id
+  public let deviceKeyId: String
+
+  public init(userId: String, deviceKeyId: String) {
+    self.userId = userId
+    self.deviceKeyId = deviceKeyId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id",
+    "deviceKeyId": "device_key_id",
+  ]
+}
+
+/// SavedApproval is a generated CSIL record type.
+public struct SavedApproval: Equatable, Sendable {
+  /// wire key: approval_id
+  public let approvalId: String
+  public let audience: String
+  public let application: ApplicationRef?
+  /// wire key: claim_types
+  public let claimTypes: [String]
+  /// wire key: issued_at
+  public let issuedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    approvalId: String,
+    audience: String,
+    application: ApplicationRef? = nil,
+    claimTypes: [String],
+    issuedAt: String,
+    expiresAt: String
+  ) {
+    self.approvalId = approvalId
+    self.audience = audience
+    self.application = application
+    self.claimTypes = claimTypes
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvalId": "approval_id",
+    "audience": "audience",
+    "application": "application",
+    "claimTypes": "claim_types",
+    "issuedAt": "issued_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// ListSavedApprovalsResponse is a generated CSIL record type.
+public struct ListSavedApprovalsResponse: Equatable, Sendable {
+  public let approvals: [SavedApproval]
+
+  public init(approvals: [SavedApproval]) {
+    self.approvals = approvals
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvals": "approvals"
+  ]
+}
+
+/// RevokeSavedApprovalRequest is a generated CSIL record type.
+public struct RevokeSavedApprovalRequest: Equatable, Sendable {
+  /// wire key: approval_id
+  public let approvalId: String
+
+  public init(approvalId: String) {
+    self.approvalId = approvalId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "approvalId": "approval_id"
+  ]
+}
+
+/// RevokeSavedApprovalResponse is a generated CSIL record type.
+public struct RevokeSavedApprovalResponse: Equatable, Sendable {
+  /// wire key: revoked_at
+  public let revokedAt: String
+
+  public init(revokedAt: String) {
+    self.revokedAt = revokedAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "revokedAt": "revoked_at"
+  ]
+}
+
+/// ListUserSavedApprovalsRequest is a generated CSIL record type.
+public struct ListUserSavedApprovalsRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+
+  public init(userId: String) {
+    self.userId = userId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id"
+  ]
+}
+
+/// RevokeUserSavedApprovalRequest is a generated CSIL record type.
+public struct RevokeUserSavedApprovalRequest: Equatable, Sendable {
+  /// wire key: user_id
+  public let userId: String
+  /// wire key: approval_id
+  public let approvalId: String
+
+  public init(userId: String, approvalId: String) {
+    self.userId = userId
+    self.approvalId = approvalId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "userId": "user_id",
+    "approvalId": "approval_id",
   ]
 }
 

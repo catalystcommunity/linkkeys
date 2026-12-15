@@ -28,6 +28,24 @@ use crate::db::{models, DbPool};
 const DEFAULT_SIGNING_REQUEST_TTL_SECONDS: i64 = 2 * 24 * 60 * 60;
 const DEFAULT_ATTESTED_CLAIM_TTL_SECONDS: i64 = 365 * 24 * 60 * 60;
 
+/// Most distinct signing domains in one deposited claim.
+///
+/// `Attestation/deposit-claim` is anonymous, and to verify a claim this
+/// server fetches the keys of each other domain that signed it. Without a
+/// cap, one call could make this server fetch keys from an unlimited number
+/// of domains that the caller selects. A real attested claim has one issuer,
+/// sometimes a few co-signers. This is a constant, not a setting: an operator
+/// who increases it only increases the work an anonymous caller can cause.
+pub const MAX_DEPOSIT_SIGNER_DOMAINS: usize = 8;
+
+/// Most signatures in one deposited claim: four for each permitted domain,
+/// because an issuer signs with each active key and has more than one active
+/// key during a key rotation. Each signature costs one verification.
+pub const MAX_DEPOSIT_SIGNATURES: usize = 4 * MAX_DEPOSIT_SIGNER_DOMAINS;
+
+/// Longest DNS name (RFC 1035). A longer signing domain cannot be fetched.
+const MAX_SIGNER_DOMAIN_BYTES: usize = 253;
+
 fn signing_request_ttl_seconds() -> i64 {
     std::env::var("SIGNING_REQUEST_TTL_SECONDS")
         .ok()
@@ -344,28 +362,49 @@ pub fn verify_stored_claim(pool: &DbPool, claim: &Claim) -> ClaimVerification {
     }
 }
 
-/// Accept an externally-signed claim about `subject_id` (an account UUID) and
-/// store it verbatim (issuer signatures intact). Gated: at least one signing
-/// domain must be a trusted issuer for the claim type, the signatures must
-/// verify against keys already cached (caller resolves/caches them first for a
-/// new issuer), and the claim's subject must match `subject_id`.
-pub fn verify_and_store_attested(
-    pool: &DbPool,
-    subject_id: &str,
-    claim: &Claim,
-) -> Result<(), ServiceError> {
+/// The checks of a deposited claim that need no database and no network.
+/// The deposit dispatch runs them before any other work, so a claim that
+/// names too many signing domains is refused before any key fetch.
+pub fn check_deposit_shape(claim: &Claim) -> Result<(), ServiceError> {
     if claim.claim_value.is_empty() {
         return Err(svc_err(400, "claim value cannot be empty"));
-    }
-    if claim.user_id != subject_id {
-        return Err(svc_err(400, "claim subject does not match the account"));
     }
     if claim.signatures.is_empty() {
         return Err(svc_err(400, "an attested claim must carry a signature"));
     }
+    if claim.signatures.len() > MAX_DEPOSIT_SIGNATURES {
+        return Err(svc_err(
+            400,
+            &format!("an attested claim has at most {MAX_DEPOSIT_SIGNATURES} signatures"),
+        ));
+    }
+    if claim
+        .signatures
+        .iter()
+        .any(|s| s.domain.is_empty() || s.domain.len() > MAX_SIGNER_DOMAIN_BYTES)
+    {
+        return Err(svc_err(
+            400,
+            &format!("a signing domain has 1 to {MAX_SIGNER_DOMAIN_BYTES} bytes"),
+        ));
+    }
+    let domains: BTreeSet<&str> = claim.signatures.iter().map(|s| s.domain.as_str()).collect();
+    if domains.len() > MAX_DEPOSIT_SIGNER_DOMAINS {
+        return Err(svc_err(
+            400,
+            &format!(
+                "an attested claim has at most {MAX_DEPOSIT_SIGNER_DOMAINS} different signing domains"
+            ),
+        ));
+    }
+    Ok(())
+}
 
-    // Trust gate: we only admit an attestation from a domain the admin has
-    // marked as a trusted issuer for this claim type.
+/// Trust gate: we only admit an attestation when at least one signing domain
+/// is a trusted issuer for the claim type, as the admin set it. The deposit
+/// dispatch runs this before the key fetch, so a claim that no trusted
+/// issuer signed causes no outbound fetch.
+pub fn require_trusted_signer(pool: &DbPool, claim: &Claim) -> Result<(), ServiceError> {
     let trusted = pool
         .list_trusted_issuers_for(&claim.claim_type)
         .map_err(db_err)?;
@@ -379,6 +418,171 @@ pub fn verify_and_store_attested(
             &liblinkkeys::claim_policy::RejectionReason::SetterNotAuthorized.to_string(),
         ));
     }
+    Ok(())
+}
+
+/// The one refusal of `Attestation/deposit-claim` for each failure that a
+/// caller without a valid signing request of the subject can cause: a
+/// missing, malformed, unsigned, expired, or tampered request, a request for
+/// another subject, another issuer, or another claim type, and a subject
+/// account that does not exist (any more). The text and the status are the
+/// same for all of them, so the reply does not show whether an account
+/// exists.
+pub const DEPOSIT_REFUSED: &str =
+    "Deposit refused: the claim does not answer a valid signing request of its subject";
+
+/// The refusal of a deposit whose signing request already gave a stored claim
+/// of the same claim type. Only a caller with a valid request gets it.
+pub const DEPOSIT_REQUEST_USED: &str =
+    "Deposit refused: this signing request already gave a claim of this claim type";
+
+fn deposit_refused() -> ServiceError {
+    svc_err(403, DEPOSIT_REFUSED)
+}
+
+/// A signing request that this domain signed, checked against one deposited
+/// claim: it verifies with our own domain keys, it is not expired, its
+/// subject is the subject of the claim, it asks for the claim type, and its
+/// issuer domain signed the claim. Only [`verify_deposit_request`] makes one,
+/// so a stored attested claim always answers a checked request.
+#[derive(Debug, Clone)]
+pub struct VerifiedDepositRequest {
+    request_id: String,
+    subject_user_id: String,
+    issuer_domain: String,
+    claim_type: String,
+    expires_at: time::OffsetDateTime,
+}
+
+impl VerifiedDepositRequest {
+    pub fn request_id(&self) -> &str {
+        &self.request_id
+    }
+    pub fn subject_user_id(&self) -> &str {
+        &self.subject_user_id
+    }
+    pub fn issuer_domain(&self) -> &str {
+        &self.issuer_domain
+    }
+    pub fn claim_type(&self) -> &str {
+        &self.claim_type
+    }
+    pub fn expires_at(&self) -> time::OffsetDateTime {
+        self.expires_at
+    }
+}
+
+/// Check the signing request of a deposit before any account lookup.
+///
+/// The request must be one that this domain signed: it verifies against our
+/// active domain keys only, so a signature of another domain fails. The
+/// library check uses the current validity of each key (a revoked or expired
+/// key fails), because a request is a live credential. `list_active_domain_keys`
+/// keeps a rotated key while it is not expired, so a request signed before a
+/// rotation still verifies for its 2-day life.
+///
+/// Every refusal is [`DEPOSIT_REFUSED`] with code 403. No step reads account
+/// data, so the time and the reply do not depend on whether the account
+/// exists. A database error is code 500.
+pub fn verify_deposit_request(
+    pool: &DbPool,
+    claim: &Claim,
+    signed: &SignedSigningRequest,
+) -> Result<VerifiedDepositRequest, ServiceError> {
+    let our = get_domain_name();
+    // The issuer domain is input to the signature check, so read it first.
+    // The check binds it: a changed issuer domain does not verify.
+    let preview = liblinkkeys::generated::decode_signing_request(&signed.request[..])
+        .map_err(|_| deposit_refused())?;
+    if !claim
+        .signatures
+        .iter()
+        .any(|s| s.domain == preview.issuer_domain)
+    {
+        return Err(deposit_refused());
+    }
+    let keys = pool
+        .list_active_domain_keys()
+        .map_err(db_err)?
+        .iter()
+        .map(DomainPublicKey::from)
+        .collect();
+    let keysets = [DomainKeySet {
+        domain: our.clone(),
+        keys,
+    }];
+    let request = liblinkkeys::signing_request::verify_signing_request(
+        signed,
+        &our,
+        &preview.issuer_domain,
+        &keysets,
+    )
+    .map_err(|_| deposit_refused())?;
+    if request.subject_user_id != claim.user_id
+        || !request
+            .requested_claim_types
+            .iter()
+            .any(|t| t == &claim.claim_type)
+    {
+        return Err(deposit_refused());
+    }
+    Ok(VerifiedDepositRequest {
+        request_id: request.request_id,
+        subject_user_id: request.subject_user_id,
+        issuer_domain: request.issuer_domain,
+        claim_type: claim.claim_type.clone(),
+        expires_at: request.expires_at,
+    })
+}
+
+/// The issuer domain of the request must be a trusted issuer of the claim
+/// type. The user asked that domain for the claim, so that domain is the one
+/// whose trust counts; a trusted co-signer does not stand in for an
+/// untrusted issuer. This is stricter than [`require_trusted_signer`].
+pub fn require_trusted_request_issuer(
+    pool: &DbPool,
+    request: &VerifiedDepositRequest,
+) -> Result<(), ServiceError> {
+    let trusted = pool
+        .list_trusted_issuers_for(&request.claim_type)
+        .map_err(db_err)?;
+    if !trusted.iter().any(|d| d == &request.issuer_domain) {
+        return Err(svc_err(
+            403,
+            &liblinkkeys::claim_policy::RejectionReason::SetterNotAuthorized.to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// True when the request already gave a stored claim of its claim type. A
+/// peek before the key fetch; the store itself is the guard.
+pub fn deposit_request_used(
+    pool: &DbPool,
+    request: &VerifiedDepositRequest,
+) -> Result<bool, ServiceError> {
+    pool.signing_request_claim_type_used(&request.request_id, &request.claim_type)
+        .map_err(db_err)
+}
+
+/// Accept an externally-signed claim that answers `request` and store it
+/// verbatim (issuer signatures intact). Gated: the claim must match the
+/// checked request, the request issuer must be a trusted issuer for the claim
+/// type, the signatures must verify against keys already cached (the caller
+/// resolves/caches them first for a new issuer), and the request must not
+/// have given a claim of this type before. The used-id row and the claim go
+/// in one transaction.
+pub fn verify_and_store_attested(
+    pool: &DbPool,
+    claim: &Claim,
+    request: &VerifiedDepositRequest,
+) -> Result<(), ServiceError> {
+    check_deposit_shape(claim)?;
+    if claim.user_id != request.subject_user_id || claim.claim_type != request.claim_type {
+        return Err(deposit_refused());
+    }
+    require_trusted_signer(pool, claim)?;
+    require_trusted_request_issuer(pool, request)?;
 
     // Cryptographic verification against the resolved (cached) issuer keys.
     let our = get_domain_name();
@@ -386,20 +590,13 @@ pub fn verify_and_store_attested(
     liblinkkeys::claims::verify_claim(claim, &our, &sets)
         .map_err(|_| svc_err(400, "the issuer signature did not verify"))?;
 
-    let expires = claim.expires_at;
-    // Preserve the ISSUER'S signed attestation time — it's part of the signature
-    // and must be stored as it is so the claim keeps verifying.
-    let attested = claim.attested_at;
-
-    pool.create_claim(
-        &claim.claim_id,
-        subject_id,
-        &claim.claim_type,
-        &claim.claim_value,
-        &claim.signatures,
-        expires,
-        attested,
-    )
-    .map_err(db_err)?;
+    // The claim is stored as it is: the ISSUER'S signed attestation time and
+    // expiry are part of the signature.
+    let stored = pool
+        .store_claim_for_signing_request(&request.request_id, request.expires_at, claim)
+        .map_err(db_err)?;
+    if !stored {
+        return Err(svc_err(409, DEPOSIT_REQUEST_USED));
+    }
     Ok(())
 }

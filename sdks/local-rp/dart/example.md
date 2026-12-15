@@ -259,10 +259,10 @@ structured so that fact is obvious at the call site (see `rp_client.dart`'s
 ## The login flow, wire-level
 
 Everything below is TCP CSIL-RPC (`csil/linkkeys.csil`'s `Rp` service, sent
-to the sidecar, never HTTP — the old `POST /v1alpha/*.json` HTTP routes were
-removed when S2S moved to TCP, and the generic HTTP RPC carrier cannot
-complete `verify-assertion`/`userinfo-fetch` at all, per
-`docs/DEPLOYING-RP.md`'s "Web App Integration"):
+to the sidecar). The old `POST /v1alpha/*.json` HTTP routes were removed when
+S2S moved to TCP. The HTTPS carrier `POST /csil/v1/rpc` also completes
+`verify-assertion`/`userinfo-fetch` now; see `docs/DEPLOYING-RP.md`'s "Web App
+Integration":
 
 ```
 service Rp {
@@ -316,7 +316,7 @@ Wire types in these messages:
    decrypt-token result)") — not the original `encrypted_token` from the
    callback query string.
 
-## API-key envelope auth, and why it's TCP-only
+## API-key envelope auth, and the carrier
 
 All five `Rp` operations are authenticated the same way: the API key rides
 the CSIL-RPC envelope's `auth` field as a **raw key with no `Bearer `
@@ -326,13 +326,15 @@ reads exactly `envelope.auth`. There is no client certificate on this leg;
 your app presents no domain key of its own (the RP server holds one), which
 is why API-key auth is used instead of mutual TLS.
 
-The `Rp` service is TCP CSIL-RPC only: the old `POST /v1alpha/*.json` HTTP
-routes were removed when server-to-server traffic moved to TCP, and the
-generic HTTP RPC carrier cannot complete `verify-assertion` or
-`userinfo-fetch` at all (both need the outbound S2S context only the TCP
-carrier has). `docs/DEPLOYING-RP.md`'s "Web App Integration" section is
-current and accurate on this point — there is no HTTP fallback to reach for
-if the TLS caveat above feels like a reason to look for one.
+This example uses the `Rp` service over TCP CSIL-RPC. The old
+`POST /v1alpha/*.json` HTTP routes were removed when server-to-server traffic
+moved to TCP. The HTTPS carrier `POST /csil/v1/rpc` also completes
+`verify-assertion` and `userinfo-fetch` now. It gives them the same outbound
+context as TCP, and it uses the same raw API key in the envelope `auth`
+field. An application that cannot use the pinned TCP path (see the TLS caveat
+above) can use that carrier to reach its own RP server. The RP server still
+uses TCP to reach other domains. `docs/DEPLOYING-RP.md`'s "Web App
+Integration" section describes both carriers.
 
 ## Why there's no packaged Dart client, and what this reuses
 

@@ -967,7 +967,7 @@ to start a login.
 If your app is a LAN jukebox, a desktop tool, or anything without its own
 DNS zone, use this directory's SDK instead — see its `README.md`.
 
-## The HTTP path doesn't work for this
+## The JSON HTTP routes do not exist
 
 Older revisions of `docs/DEPLOYING-RP.md` documented
 `POST /v1alpha/sign-request.json`, `/v1alpha/decrypt-token.json`, and
@@ -981,22 +981,16 @@ What HTTP surface *does* exist is a generic CBOR-envelope carrier,
 `POST /csil/v1/rpc` (`rpc_cbor` in `web/mod.rs`), which runs the same
 `dispatch()` the TCP path uses and so can technically reach any CSIL-RPC
 op — including `Rp/sign-request` and `Rp/decrypt-token` — by POSTing a raw
-`RpcEnvelope.Request` as the body. But it cannot complete a login: **`Rp/
-verify-assertion`, `Rp/userinfo-fetch`, and `Rp/issue-attestation` all
-explicitly fail over this carrier** with `"operation unavailable on this
-carrier"` (`dispatch_rp` in `crates/linkkeys/src/tcp/mod.rs` — these ops make
-an onward server-to-server call to the issuing IDP, and only the TCP carrier
-provides the outbound network context they need to do that). Since
-verify-assertion is mandatory for every login, **TCP CSIL-RPC isn't just the
-recommended transport here, it's the only one that works end to end** — use
-it as shown above, not `/csil/v1/rpc`.
+`RpcEnvelope.Request` as the body. This carrier now gives the dispatcher the
+same outbound network context as TCP. So `Rp/verify-assertion`,
+`Rp/userinfo-fetch`, and `Rp/issue-attestation` also work over it, and a
+login completes end to end. The RP server still makes its onward call to the
+issuing IDP over TCP. This guide uses TCP CSIL-RPC, as shown above.
 
-Separately, `GET /v1alpha/domain-keys` (CBOR, unauthenticated) is real and
-still served — it's how peer IDPs fetch your RP's public keys for token
-encryption — but it's server-to-server, not something your app code calls,
-and it too carries a `// TODO: deprecated, remove later` comment pointing at
-the same eventual TCP-only future as the other legacy `/v1alpha/*`
-S2S routes (`domain-keys`, `users/<id>/keys`, `handshake`, `userinfo`).
+The server also removed the `/v1alpha/*` server-to-server routes
+(`domain-keys`, `users/<id>/keys`, `handshake`, `userinfo`). Peer IDPs get
+the public keys of your RP server with `DomainKeys/get-domain-keys` over TCP.
+Your application code does not call it.
 
 ## How this was verified
 

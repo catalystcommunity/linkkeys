@@ -4,6 +4,162 @@ This file collects the steps an operator must do when they upgrade across the
 named versions. Put the applicable entries in the release notes of each
 release.
 
+## Application claims, device sign-in, and the HTTPS carrier (the release after 0.16.14)
+
+This release adds three features:
+
+- Application claims: claims about an application, signed by its home
+  domain. See [Application claims](application-claims.md).
+- Application sessions: one application calls another as itself. The
+  applications do this; the server adds no operation for it. See
+  [Application sessions](application-sessions.md).
+- Device enrollment and sign-in without a browser. See
+  [Device enrollment](device-enrollment.md).
+
+Migrations add the tables `application_claim_types`, `application_claims`,
+`device_enrollment_tokens`, and `device_enrollments`. They run when the
+server starts. You do not have to do a manual step.
+
+At the first start, when `application_claim_types` is empty, the server adds
+four default types: `display_name`, `homepage_url`, `support_contact`, and
+`publisher`. It does this one time for a database. It does not change a
+registry that has entries, and the default types do not come back after an
+administrator removes them. The table `completed_seeds` records that the
+server did this step.
+
+A migration adds two columns to `user_authentication_activity`: the methods
+of the last authentication, and the time of the last authentication that a
+person did (a method other than `device`). Rows that exist get the method
+`password`.
+
+Sign-in consent changes:
+
+- The first sign-in to an application now always shows the consent page, also
+  when the application asks for no claims. The page asks the user to sign in
+  to the application. The server saves the answer as a saved approval with no
+  claims, and the next sign-in to that application is silent. A user who
+  signed in to such an application before this release sees the page one
+  time.
+- A device sign-in (`Device/authorize`) needs a saved approval for the
+  application in all cases. With no saved approval, the answer is a
+  `DeviceAuthorizeRefusal` with the code `consent_required`. A client reads
+  the code, not the message text.
+- A device sign-in of a person account works only in the renewal period
+  after a browser sign-in to the home domain
+  (`DEVICE_APPROVAL_RENEWAL_SECONDS`, default 30 days). Inside the period it
+  gives the saved approval a new expiry. Outside the period the answer is a
+  `DeviceAuthorizeRefusal` with the code `sign_in_required` (new), and the
+  user must sign in to the home domain in a browser. An application account
+  never gets this code. `0` turns the check off: no refusal and no renewal.
+  `linkkeys device authorize` exits with code 3 for this code too.
+- `Device/get-enrollment-status` answers `unknown` for an account that is not
+  active or was purged.
+
+New settings. The server refuses to start when one of the first five values
+is not valid. `HEADLESS_APPLICATION_RPC` is on only for the text `true`:
+
+| Variable | Default |
+| --- | --- |
+| `APPLICATION_CLAIM_LIFETIME_SECONDS` | `86400` |
+| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` |
+| `DEVICE_CLOCK_SKEW_SECONDS` | `300` |
+| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` |
+| `HEADLESS_APPLICATION_RPC` (Helm `server.headlessApplicationRpc`) | `false` |
+
+Changes on `POST /csil/v1/rpc`:
+
+- The route now gives the dispatcher the same outbound context as the TCP
+  carrier. The `Rp` operations (`decrypt-token`, `verify-assertion`,
+  `userinfo-fetch`, `resolve-*`, `verify-claims`, and the others),
+  `ActAs/refresh-grant`, and `Admin/recheck-pins` now work over HTTPS. Earlier
+  release notes in this file that say these operations need the TCP carrier
+  describe the earlier releases.
+- The authentication rules do not change. `Rp` operations still need an API
+  key with the `api_access` relation.
+- `Identity/get-user-info` still needs the TCP carrier with mutual TLS.
+- `Attestation/deposit-claim` is a server-to-server operation. Over HTTPS it
+  does not get the keys of the signing domains from the network, as before.
+  Use the TCP carrier.
+- `Attestation/deposit-claim` now needs the signing request of the subject.
+  This is a breaking change. `DepositClaimRequest` has a new required field
+  `signing_request` (`SignedSigningRequest`). An issuer must send the signed
+  request that the user gave it. An older issuer that sends only the claim
+  gets a decode error (status 2). Upgrade the issuer and the subject domain
+  together.
+  - The subject domain checks the request before it reads account data. The
+    request must have a valid signature of a current key of the subject
+    domain, and it must not be expired. Its subject must be the subject of
+    the claim. It must ask for the claim type. Its `issuer_domain` must have
+    signed the claim and must be a trusted issuer of the claim type. A
+    trusted co-signer does not stand in for an untrusted `issuer_domain`.
+  - Each failure of the request, and an account that does not exist, gets
+    one reply: status `Forbidden` (code 5) and the message `Deposit refused:
+    the claim does not answer a valid signing request of its subject`. Thus
+    a caller cannot use the deposit to find out whether an account exists.
+  - One request gives at most one stored claim of each claim type. A second
+    deposit for the same request and claim type gets status `Forbidden` and
+    the message `Deposit refused: this signing request already gave a claim
+    of this claim type`. A request that asks for more than one claim type
+    gives one claim of each.
+  - The new table `used_signing_requests` (migration
+    `2026-12-13-000002_used_signing_requests`) records the used pairs. The
+    server adds a row in the same transaction as the claim, and deletes rows
+    of expired requests when it adds a row. Backups include the table. A
+    backup from before this change restores with the table empty.
+  - `BrowserIssuer/issue-for-signing-request` and `Rp/issue-attestation` send
+    the request with the deposit. When a deposit is refused, the operator
+    gets a hand-off code, as before.
+- `Attestation/deposit-claim` has new limits. They are constants, not
+  settings:
+  - A deposited claim has at most 8 different signing domains and at most 32
+    signatures. Each signing domain has 1 to 253 bytes. The server refuses a
+    claim that is not in these limits before it fetches a key. The answer has
+    the status for a malformed request.
+  - The server fetches keys only when at least one signing domain is a
+    trusted issuer for the claim type. Before, it fetched the keys of each
+    signing domain first.
+  - The server gets the keys of a signing domain through the domain-key
+    cache of the RP. While the cache record of a domain is fresh, a deposit
+    causes no DNS lookup and no call to that domain. The `RP_CACHE_*`
+    settings control the cache. Before, each deposit fetched the keys again.
+  - Each peer address has a limit of 20 calls quickly, then 20 calls each
+    minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
+    prefix. All peers together have a limit of 200 calls quickly, then 20
+    calls each second. This limit is separate from the public-read limit.
+  - Each account has a limit of 20 stored deposited claims quickly, then 1
+    each minute. Only a stored claim counts. The limit is exact when
+    deposits arrive at the same time.
+  - A throttled call gets the status `Unavailable` (code 6) and the message
+    `Rate limited. ...`, as the other throttles do. The server checks the
+    peer limit before it decodes the request.
+- Server-to-server calls still use TCP. An RP server must still have outbound
+  TCP to other domains.
+- With `HEADLESS=true` and `HEADLESS_APPLICATION_RPC=true`, a headless server
+  serves `/csil/v1/rpc` for the services that applications call: `Ops`,
+  `Handshake`, `DomainKeys`, `UserKeys`, `Rp`, `ApplicationKeys`,
+  `ApplicationClaims`, and `ActAs`. It refuses each other service.
+
+New permissions for the new `Admin` operations: the application claim-type
+registry needs `admin`; application claim values need `manage_claims`;
+`list-user-devices` needs `manage_users`; `revoke-user-device` needs `admin`.
+
+- Saved approvals: new operations `Account/list-saved-approvals`,
+  `Account/revoke-saved-approval`, `Admin/list-user-saved-approvals`
+  (needs `manage_users`), and `Admin/revoke-user-saved-approval` (needs
+  `admin`). A revoke makes the next sign-in to that application ask the
+  person again, also a device sign-in. It does not end sessions and does not
+  revoke devices. No migration. See
+  [Saved approvals](claim-policy-and-consent.md#saved-approvals).
+
+A purge now also deletes the application claims of the account, deletes its
+device enrollment tokens, and revokes its devices. The portable backup
+includes `application_claim_types`, `application_claims`, and
+`device_enrollments`. It does not include `device_enrollment_tokens`.
+
+A client built on older bindings cannot call the new operations. Update the
+bindings before you use them.
+
 ## Verified claims (the release after 0.16.12)
 
 This release adds two ways for an application to require a claim that a

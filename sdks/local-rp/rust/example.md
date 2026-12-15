@@ -150,13 +150,12 @@ time by DNS lookup; you don't publish anything for it.
 
 ## The flow, over TCP CSIL-RPC
 
-The HTTP `/v1alpha/*.json` routes that `docs/DEPLOYING-RP.md`'s current "Web
-App Integration" section describes (`sign-request.json`, `decrypt-token.json`,
-`verify-assertion.json`) **no longer exist in this server** — they were
-removed when server-to-server traffic moved to the TCP CSIL-RPC transport
-(`git log -p` shows them deleted from `crates/linkkeys/src/web/rp.rs`, with no
-matching update to that doc section). Use the `Rp` service over TCP as below;
-it is the only carrier this server actually implements for these operations.
+The HTTP `/v1alpha/*.json` routes (`sign-request.json`, `decrypt-token.json`,
+`verify-assertion.json`) **no longer exist in this server**. They were
+removed when server-to-server traffic moved to the TCP CSIL-RPC transport.
+Use the `Rp` service over TCP as below. An application that can use only
+HTTPS sends the same calls to `POST /csil/v1/rpc`; see "An application that
+can use only HTTPS" in `docs/DEPLOYING-RP.md`.
 
 1. **`Rp/sign-request`** — `{callback_url, nonce, ?requested_claims,
    ?flow_context}` → `{signed_request}`. Redirect the user's browser to
@@ -517,19 +516,15 @@ different SDK surfaces: this crate's public API (`generate_local_rp_identity`,
 apps don't call into this crate at all — they deploy an RP server and use
 `linkkeys-rpc-client` directly, as shown above.
 
-## HTTP `/v1alpha` routes are deprecated
+## HTTP `/v1alpha` routes are removed
 
 Server-to-server LinkKeys traffic — domain-key fetch, userinfo redemption,
-attestation deposit, and (as used throughout this doc) an app delegating to
-its RP server — is TCP-first. The remaining HTTP surface under
+and attestation deposit — is TCP only. The server removed the HTTP routes
 `/v1alpha/domain-keys`, `/v1alpha/users/<id>/keys`, `/v1alpha/handshake`, and
-`/v1alpha/userinfo` in `crates/linkkeys/src/web/mod.rs` is marked
-`deprecated, remove later` in the source and kept only for
-backward-compatible peers that haven't migrated. The `Rp/sign-request`,
-`Rp/decrypt-token`, and `Rp/verify-assertion` HTTP JSON routes that an earlier
-version of `docs/DEPLOYING-RP.md` describes have already been removed
-entirely (not merely deprecated) — TCP CSIL-RPC, as shown in this document,
-is the only way to reach them now. The browser-facing surface
+`/v1alpha/userinfo`. It also removed the `Rp/sign-request`,
+`Rp/decrypt-token`, and `Rp/verify-assertion` HTTP JSON routes. An
+application reaches the `Rp` service with CSIL-RPC: on TCP, as in this
+document, or on `POST /csil/v1/rpc` over HTTPS. The browser-facing surface
 (`/csil/v1/rpc`, `/auth/authorize`, OAuth) is unaffected — browsers still use
 HTTPS, only peer-to-peer server traffic moved to TCP.
 

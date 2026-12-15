@@ -991,6 +991,76 @@ class AdminClient
         return Codec::decodeGetApplicationUsageResponse($reply);
     }
 
+    public function listApplicationClaimTypes($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('Admin', 'list-application-claim-types', $payload);
+        return Codec::decodeListApplicationClaimTypesResponse($reply);
+    }
+
+    public function setApplicationClaimType($request)
+    {
+        $payload = Codec::encodeSetApplicationClaimTypeRequest($request);
+        $reply = $this->transport->call('Admin', 'set-application-claim-type', $payload);
+        return Codec::decodeSetApplicationClaimTypeResponse($reply);
+    }
+
+    public function removeApplicationClaimType($request)
+    {
+        $payload = Codec::encodeRemoveApplicationClaimTypeRequest($request);
+        $reply = $this->transport->call('Admin', 'remove-application-claim-type', $payload);
+        return Codec::decodeRemoveApplicationClaimTypeResponse($reply);
+    }
+
+    public function listApplicationClaims($request)
+    {
+        $payload = Codec::encodeListApplicationClaimsRequest($request);
+        $reply = $this->transport->call('Admin', 'list-application-claims', $payload);
+        return Codec::decodeListApplicationClaimsResponse($reply);
+    }
+
+    public function setApplicationClaim($request)
+    {
+        $payload = Codec::encodeSetApplicationClaimRequest($request);
+        $reply = $this->transport->call('Admin', 'set-application-claim', $payload);
+        return Codec::decodeSetApplicationClaimResponse($reply);
+    }
+
+    public function removeApplicationClaim($request)
+    {
+        $payload = Codec::encodeRemoveApplicationClaimRequest($request);
+        $reply = $this->transport->call('Admin', 'remove-application-claim', $payload);
+        return Codec::decodeRemoveApplicationClaimResponse($reply);
+    }
+
+    public function listUserDevices($request)
+    {
+        $payload = Codec::encodeListUserDevicesRequest($request);
+        $reply = $this->transport->call('Admin', 'list-user-devices', $payload);
+        return Codec::decodeListDevicesResponse($reply);
+    }
+
+    public function revokeUserDevice($request)
+    {
+        $payload = Codec::encodeRevokeUserDeviceRequest($request);
+        $reply = $this->transport->call('Admin', 'revoke-user-device', $payload);
+        return Codec::decodeRevokeDeviceResponse($reply);
+    }
+
+    public function listUserSavedApprovals($request)
+    {
+        $payload = Codec::encodeListUserSavedApprovalsRequest($request);
+        $reply = $this->transport->call('Admin', 'list-user-saved-approvals', $payload);
+        return Codec::decodeListSavedApprovalsResponse($reply);
+    }
+
+    public function revokeUserSavedApproval($request)
+    {
+        $payload = Codec::encodeRevokeUserSavedApprovalRequest($request);
+        $reply = $this->transport->call('Admin', 'revoke-user-saved-approval', $payload);
+        return Codec::decodeRevokeSavedApprovalResponse($reply);
+    }
+
 }
 
 /**
@@ -1127,6 +1197,69 @@ class AccountClient
         return Codec::decodeRevokeActAsGrantResponse($reply);
     }
 
+    public function listApplicationClaimTypes($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('Account', 'list-application-claim-types', $payload);
+        return Codec::decodeListApplicationClaimTypesResponse($reply);
+    }
+
+    public function listMyApplicationClaims($request)
+    {
+        $payload = Codec::encodeListMyApplicationClaimsRequest($request);
+        $reply = $this->transport->call('Account', 'list-my-application-claims', $payload);
+        return Codec::decodeListApplicationClaimsResponse($reply);
+    }
+
+    public function setMyApplicationClaim($request)
+    {
+        $payload = Codec::encodeSetMyApplicationClaimRequest($request);
+        $reply = $this->transport->call('Account', 'set-my-application-claim', $payload);
+        return Codec::decodeSetApplicationClaimResponse($reply);
+    }
+
+    public function removeMyApplicationClaim($request)
+    {
+        $payload = Codec::encodeRemoveMyApplicationClaimRequest($request);
+        $reply = $this->transport->call('Account', 'remove-my-application-claim', $payload);
+        return Codec::decodeRemoveApplicationClaimResponse($reply);
+    }
+
+    public function createDeviceEnrollmentToken($request)
+    {
+        $payload = Codec::encodeCreateDeviceEnrollmentTokenRequest($request);
+        $reply = $this->transport->call('Account', 'create-device-enrollment-token', $payload);
+        return Codec::decodeCreateDeviceEnrollmentTokenResponse($reply);
+    }
+
+    public function listDevices($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('Account', 'list-devices', $payload);
+        return Codec::decodeListDevicesResponse($reply);
+    }
+
+    public function revokeDevice($request)
+    {
+        $payload = Codec::encodeRevokeDeviceRequest($request);
+        $reply = $this->transport->call('Account', 'revoke-device', $payload);
+        return Codec::decodeRevokeDeviceResponse($reply);
+    }
+
+    public function listSavedApprovals($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('Account', 'list-saved-approvals', $payload);
+        return Codec::decodeListSavedApprovalsResponse($reply);
+    }
+
+    public function revokeSavedApproval($request)
+    {
+        $payload = Codec::encodeRevokeSavedApprovalRequest($request);
+        $reply = $this->transport->call('Account', 'revoke-saved-approval', $payload);
+        return Codec::decodeRevokeSavedApprovalResponse($reply);
+    }
+
 }
 
 /**
@@ -1250,6 +1383,13 @@ class RpClient
         return Codec::decodeRpVerifyClaimsResponse($reply);
     }
 
+    public function verifyApplicationClaims($request)
+    {
+        $payload = Codec::encodeRpVerifyApplicationClaimsRequest($request);
+        $reply = $this->transport->call('Rp', 'verify-application-claims', $payload);
+        return Codec::decodeRpVerifyClaimsResponse($reply);
+    }
+
 }
 
 /**
@@ -1303,6 +1443,85 @@ class LocalRpClient
         $payload = Codec::encodeSignedLocalRpTicketRedemptionRequest($request);
         $reply = $this->transport->call('LocalRp', 'redeem-claim-ticket', $payload);
         return Codec::decodeLocalRpTicketRedemptionResponse($reply);
+    }
+
+}
+
+/**
+ * The injected transport must expose call($service, $op, $payload) and return
+ * the reply payload bytes. $service and $op are the CSIL names exactly as
+ * written in the source and map verbatim onto the CSIL-RPC v1 envelope's
+ * service/op fields.
+ */
+class ApplicationClaimsClient
+{
+    private $transport;
+
+    public function __construct($transport)
+    {
+        $this->transport = $transport;
+    }
+
+    public function getClaims($request)
+    {
+        $payload = Codec::encodeSignedApplicationClaimsRequest($request);
+        $reply = $this->transport->call('ApplicationClaims', 'get-claims', $payload);
+        return Codec::decodeApplicationClaimsResponse($reply);
+    }
+
+}
+
+/**
+ * The injected transport implements CsilReplyTransport: call() for single-arm
+ * operations and callReply() for operations with more than one reply arm.
+ * $service and $op are the CSIL names exactly as written in the source and map
+ * verbatim onto the CSIL-RPC v1 envelope's service/op fields.
+ */
+class DeviceClient
+{
+    private $transport;
+
+    public function __construct(CsilReplyTransport $transport)
+    {
+        $this->transport = $transport;
+    }
+
+    public function enroll($request)
+    {
+        $payload = Codec::encodeEnrollDeviceRequest($request);
+        $reply = $this->transport->call('Device', 'enroll', $payload);
+        return Codec::decodeEnrollDeviceResponse($reply);
+    }
+
+    public function createEnrollmentToken($request)
+    {
+        $payload = Codec::encodeDeviceCreateEnrollmentTokenRequest($request);
+        $reply = $this->transport->call('Device', 'create-enrollment-token', $payload);
+        return Codec::decodeCreateDeviceEnrollmentTokenResponse($reply);
+    }
+
+    public function authorize($request)
+    {
+        $payload = Codec::encodeDeviceAuthorizeRequest($request);
+        $reply = $this->transport->callReply('Device', 'authorize', $payload);
+        if (!is_array($reply) || !array_key_exists('variant', $reply) || !array_key_exists('payload', $reply)) {
+            throw new CodecException('callReply must return array(\'variant\' => ?string, \'payload\' => string)');
+        }
+        return Codec::decodeDeviceAuthorizeResponse(Codec::resolveRpcReply('Device', 'authorize', $reply['variant'], $reply['payload']));
+    }
+
+    public function unenroll($request)
+    {
+        $payload = Codec::encodeDeviceUnenrollRequest($request);
+        $reply = $this->transport->call('Device', 'unenroll', $payload);
+        return Codec::decodeDeviceUnenrollResponse($reply);
+    }
+
+    public function getEnrollmentStatus($request)
+    {
+        $payload = Codec::encodeGetDeviceEnrollmentStatusRequest($request);
+        $reply = $this->transport->call('Device', 'get-enrollment-status', $payload);
+        return Codec::decodeSignedDeviceEnrollmentStatus($reply);
     }
 
 }

@@ -1,3 +1,6 @@
+mod application_claims_dispatch;
+mod approval_dispatch;
+mod device_dispatch;
 pub mod dns_pin_cache;
 pub mod limits;
 pub mod tls;
@@ -50,20 +53,18 @@ struct CheckResultResponse {
 }
 
 /// Capabilities the dispatch needs for ops that make an onward server-to-server
-/// call (the `Rp` service's verify-assertion / userinfo-fetch reach the issuing
-/// IDP). Populated for both the TCP and (soon) any other carrier that has a
-/// database pool and a Tokio runtime handle available; the web `/csil/v1/rpc`
-/// carrier and the test harness pass `None` — those ops have dedicated
-/// routes/tests elsewhere.
+/// call (DNS, or CSIL-RPC over TCP to another LinkKeys server). Examples: the
+/// `Rp` ops, `ActAs/refresh-grant`, `Admin/recheck-pins`, and the signer-key
+/// cache of `Attestation/deposit-claim`. Both carriers supply it: the TCP
+/// listener (`dispatch_one_frame`) and the HTTPS route `POST /csil/v1/rpc`
+/// (`dispatch_web_envelope`). Only the plain test helpers pass `None`; then
+/// these ops refuse with "operation unavailable on this carrier".
 ///
-/// `rt` is a plain `Handle` to whatever runtime is currently driving the
-/// connection. Every dispatch call this carries is made from INSIDE a
-/// `tokio::task::spawn_blocking` closure (see `dispatch_one_frame` below), never
-/// from an async task's own poll — so `rt.block_on(...)` here is the
-/// officially-supported "call async code from a spawn_blocking closure"
-/// bridge, not a nested-runtime hazard. `dispatch`, `dispatch_rp`, and
-/// friends are unaware of any of this; they only ever see `&Handle`, exactly
-/// as before.
+/// `rt` is a plain `Handle` to the runtime that drives the request. Each
+/// carrier calls `dispatch` from INSIDE a `tokio::task::spawn_blocking`
+/// closure, never from the poll of an async task. Thus `rt.block_on(...)` is
+/// the supported bridge from a blocking thread to async code, not a nested
+/// runtime. (`block_on` panics only on an async worker thread.)
 pub struct OutboundCtx<'a> {
     pub net: &'a crate::net::Net,
     pub rt: &'a tokio::runtime::Handle,
@@ -876,6 +877,15 @@ fn db_error_message(e: impl std::fmt::Display) -> String {
     "internal database error".to_string()
 }
 
+/// Make the signing keys of each other domain that signed `claim` available
+/// in the peer-key cache, for the signature check that follows.
+///
+/// The keys come through the persistent domain-key cache
+/// ([`crate::services::rp_cache::resolve_domain_keys`]). A domain with a
+/// fresh cache record causes no DNS lookup, no outbound call, and no pin
+/// write. Concurrent deposits that name the same domain share one fetch.
+/// A deposit is anonymous, so without the cache each deposit could cause one
+/// fetch for each signing domain.
 fn cache_claim_signer_keys(
     db_pool: &DbPool,
     claim: &liblinkkeys::generated::types::Claim,
@@ -892,35 +902,14 @@ fn cache_claim_signer_keys(
         .filter(|d| d != &our)
         .collect();
     for domain in domains {
-        let keys = match ctx
-            .rt
-            .block_on(crate::web::rp::fetch_domain_keys(db_pool, ctx.net, &domain))
-        {
-            Ok(keys) => keys,
-            Err(e) => {
-                log::warn!("Could not fetch signer keys for {}: {}", domain, e);
-                continue;
-            }
+        let request = liblinkkeys::generated::types::RpResolveDomainKeysRequest {
+            domain: domain.clone(),
+            max_cache_age_seconds: None,
         };
-        for key in keys {
-            let peer = crate::db::models::PeerKey {
-                domain: domain.clone(),
-                key_id: key.key_id,
-                public_key: key.public_key,
-                algorithm: key.algorithm.as_str().to_string(),
-                fingerprint: key.fingerprint,
-                key_usage: key.key_usage.as_str().to_string(),
-                expires_at: key.expires_at,
-                revoked_at: key.revoked_at,
-            };
-            if let Err(e) = db_pool.cache_peer_key(&peer) {
-                log::warn!(
-                    "Could not cache signer key {} for {}: {}",
-                    peer.key_id,
-                    domain,
-                    e
-                );
-            }
+        if let Err(e) =
+            crate::services::rp_cache::resolve_domain_keys(db_pool, ctx.net, ctx.rt, request)
+        {
+            log::warn!("Could not get signer keys for {}: {}", domain, e.message);
         }
     }
 }
@@ -1119,11 +1108,11 @@ pub fn dispatch_for_test_with_net(
     }
 }
 
-/// Decode a CSIL-RPC request envelope and dispatch it, returning the response
-/// envelope bytes. This is the single entry the generic CBOR-RPC carrier (the
-/// web `POST /csil/v1/rpc`) shares with the TCP server, so the web carries the
-/// same RPC surface without per-op routes. `client_domain` is the mTLS-proven
-/// peer over TCP, `None` over the web.
+/// Test helper: decode a CSIL-RPC request envelope and dispatch it, returning
+/// the response envelope bytes. `client_domain` is the caller domain that
+/// mutual TLS would prove. This helper gives no outbound context, so ops that
+/// call another domain refuse with "operation unavailable on this carrier".
+/// The HTTPS route uses [`dispatch_web_envelope`].
 pub fn dispatch_envelope(
     envelope_bytes: &[u8],
     ready_flag: &Arc<AtomicBool>,
@@ -1134,9 +1123,6 @@ pub fn dispatch_envelope(
         Ok(r) => r,
         Err(e) => return error_response(1, &format!("Invalid envelope: {}", e)),
     };
-    // The web carrier runs inside tokio and cannot `block_on`, so it provides no
-    // outbound context; the `Rp` helper ops (which need it) have dedicated HTTP
-    // routes and are not served over `/csil/v1/rpc`.
     dispatch(
         &request,
         ready_flag,
@@ -1151,7 +1137,9 @@ pub fn dispatch_envelope(
     )
 }
 
-/// Dispatch an HTTP CSIL request with an optional browser-session identity.
+/// Test helper: dispatch an HTTPS CSIL request with an optional browser-session
+/// identity and no outbound context. The HTTPS route uses
+/// [`dispatch_web_envelope`], which also gives the outbound context.
 pub fn dispatch_envelope_with_browser(
     envelope_bytes: &[u8],
     ready_flag: &Arc<AtomicBool>,
@@ -1159,9 +1147,65 @@ pub fn dispatch_envelope_with_browser(
     browser_user: Option<&crate::db::models::User>,
     recovery_source_key: &str,
 ) -> Vec<u8> {
+    dispatch_http(
+        envelope_bytes,
+        ready_flag,
+        db_pool,
+        browser_user,
+        recovery_source_key,
+        None,
+    )
+}
+
+/// Dispatch a request of the HTTPS carrier (`POST /csil/v1/rpc`) with an
+/// optional browser-session identity and the outbound context. Thus an
+/// application that can use only HTTPS gets the same ops as on TCP, and its
+/// RP server makes the onward server-to-server calls.
+///
+/// Call this only from a `spawn_blocking` closure, as the TCP carrier does:
+/// the ops that call another domain use `outbound.rt.block_on`.
+///
+/// HTTPS has no mutual TLS peer, so `client_domain` is always `None`. Ops
+/// that need a proven caller domain (`Identity/get-user-info`) stay refused.
+pub fn dispatch_web_envelope(
+    envelope_bytes: &[u8],
+    ready_flag: &Arc<AtomicBool>,
+    db_pool: &DbPool,
+    browser_user: Option<&crate::db::models::User>,
+    recovery_source_key: &str,
+    outbound: &OutboundCtx<'_>,
+) -> Vec<u8> {
+    dispatch_http(
+        envelope_bytes,
+        ready_flag,
+        db_pool,
+        browser_user,
+        recovery_source_key,
+        Some(outbound),
+    )
+}
+
+fn dispatch_http(
+    envelope_bytes: &[u8],
+    ready_flag: &Arc<AtomicBool>,
+    db_pool: &DbPool,
+    browser_user: Option<&crate::db::models::User>,
+    recovery_source_key: &str,
+    outbound: Option<&OutboundCtx<'_>>,
+) -> Vec<u8> {
     let request = match RpcRequest::decode(envelope_bytes) {
         Ok(request) => request,
         Err(error) => return error_response(1, &format!("Invalid envelope: {error}")),
+    };
+    // `Attestation/deposit-claim` is a server-to-server operation with no
+    // caller authentication. With the outbound context it gets the keys of
+    // each signing domain that the claim names. Keep that step on the TCP
+    // carrier: on HTTPS an anonymous caller would make this server call
+    // domains of its choice.
+    let outbound = if request.service == "Attestation" {
+        None
+    } else {
+        outbound
     };
     dispatch(
         &request,
@@ -1170,7 +1214,7 @@ pub fn dispatch_envelope_with_browser(
         DispatchContext {
             client_domain: None,
             recovery_source_key,
-            outbound: None,
+            outbound,
             browser_user,
             ui_configuration: None,
         },
@@ -1578,6 +1622,31 @@ fn dispatch(
         ("LocalRp", "redeem-claim-ticket") => {
             dispatch_local_rp_redeem_claim_ticket(&envelope.payload, db_pool)
         }
+        // An application instance reads its own signed application claims.
+        // The signed request is the authentication. Anonymous at the transport
+        // layer, so it passes the public-read limiter first.
+        ("ApplicationClaims", op) => {
+            if let Err(response) = public_read_gate(recovery_source_key) {
+                return response;
+            }
+            application_claims_dispatch::public(op, &envelope.payload, db_pool)
+        }
+        // Device enrollment and sign-in without a browser. No operation takes
+        // an API key: the enrollment token, the signature of the new key, or a
+        // device proof is the authentication. Anonymous at the transport
+        // layer, so each one passes the public-read limiter first.
+        ("Device", op) => {
+            if let Err(response) = public_read_gate(recovery_source_key) {
+                return response;
+            }
+            device_dispatch::device(
+                op,
+                &envelope.payload,
+                db_pool,
+                outbound,
+                recovery_source_key,
+            )
+        }
         ("Admin", op) => {
             if op == "authenticate"
                 && !crate::services::ratelimit::LOGIN_SOURCE.check(recovery_source_key)
@@ -1613,8 +1682,8 @@ fn dispatch(
                     return error_response(5, "Forbidden: target is a protected admin account");
                 }
             }
-            // SEC-01: recheck-pins needs outbound DNS, so it runs on the TCP
-            // carrier and is handled here (dispatch_admin has no net context).
+            // SEC-01: recheck-pins needs outbound DNS, so it is handled here
+            // (dispatch_admin has no net context).
             if op == "recheck-pins" {
                 return dispatch_admin_recheck_pins(&envelope.payload, db_pool, outbound);
             }
@@ -1628,6 +1697,18 @@ fn dispatch(
             if op == "reject-claim" {
                 return dispatch_admin_reject_claim(&envelope.payload, db_pool, &user.id);
             }
+            if let Some(response) =
+                application_claims_dispatch::admin(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
+            if let Some(response) = device_dispatch::admin(op, &envelope.payload, db_pool, &user) {
+                return response;
+            }
+            if let Some(response) = approval_dispatch::admin(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
             dispatch_admin(op, &envelope.payload, db_pool, &user.id)
         }
         ("Account", op) => {
@@ -1640,12 +1721,27 @@ fn dispatch(
                 Ok(u) => u,
                 Err(resp) => return resp,
             };
+            if let Some(response) =
+                application_claims_dispatch::account(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
+            if let Some(response) = device_dispatch::account(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
+            if let Some(response) =
+                approval_dispatch::account(op, &envelope.payload, db_pool, &user)
+            {
+                return response;
+            }
             dispatch_account(op, &envelope.payload, db_pool, &user)
         }
         // Relying-party helpers a browser-facing RP (e.g. the demo site) delegates
-        // to its RP server over TCP. API-key authenticated. verify-assertion and
-        // userinfo-fetch make an onward server-to-server call to the issuing IDP,
-        // so they require the outbound context (TCP carrier only).
+        // to its RP server over TCP or HTTPS. API-key authenticated only: a
+        // browser session never satisfies this arm. Most ops make an onward
+        // server-to-server call, so they need the outbound context, which both
+        // carriers supply.
         ("Rp", op) => {
             let user = match authenticate_tcp_request(&envelope.auth, db_pool, recovery_source_key)
             {
@@ -1666,32 +1762,111 @@ fn dispatch(
                     return error_response(5, "Forbidden");
                 }
             }
+            if op == "verify-application-claims" {
+                return application_claims_dispatch::rp_verify(
+                    &envelope.payload,
+                    db_pool,
+                    outbound,
+                    &user,
+                );
+            }
             dispatch_rp(op, &envelope.payload, db_pool, outbound, &user)
         }
         // Server-to-server: an issuer deposits a claim it signed about one of our
         // accounts. The issuer's signature is the authority (verified against its
         // cached keys + our trusted-issuer policy), so no caller auth is required
         // beyond that — anyone may carry a valid trusted attestation to us.
+        //
+        // Because it is anonymous and can cause key fetches to other domains,
+        // the order is: the per-peer limit, then the checks that need no
+        // database (at most `MAX_DEPOSIT_SIGNER_DOMAINS` signing domains),
+        // then the signing request of the subject (signed by us, live, for
+        // this subject, claim type, and issuer), then the trust gate, the
+        // account, the used-id peek, and the per-account limit, and only then
+        // the key fetch (through the domain-key cache) and the signature
+        // check.
+        //
+        // No account lookup happens before the request is verified. Each
+        // failure that a caller without a valid request can cause, and a
+        // deleted account, gets the one reply `DEPOSIT_REFUSED`, so a reply
+        // does not show whether an account exists.
         ("Attestation", "deposit-claim") => {
+            use crate::services::{attestation, public_ratelimit, ratelimit};
+            if let PublicReadDecision::Limited {
+                retry_after_seconds,
+                ..
+            } = public_ratelimit::DEPOSIT_CLAIMS
+                .check(&public_ratelimit::source_key_from_str(recovery_source_key))
+            {
+                return error_response(
+                    6,
+                    &format!("Rate limited. Try again in {retry_after_seconds} seconds"),
+                );
+            }
             let request =
                 match liblinkkeys::generated::decode_deposit_claim_request(&envelope.payload) {
                     Ok(r) => r,
                     Err(e) => return error_response(2, &format!("Invalid payload: {}", e)),
                 };
             let claim = request.claim;
-            if db_pool.find_user_by_id(&claim.user_id).is_err() {
-                return error_response(4, "Unknown subject");
+            if let Err(e) = attestation::check_deposit_shape(&claim) {
+                return service_error_response(e);
+            }
+            let signing_request = match attestation::verify_deposit_request(
+                db_pool,
+                &claim,
+                &request.signing_request,
+            ) {
+                Ok(r) => r,
+                Err(e) => return service_error_response(e),
+            };
+            if let Err(e) = attestation::require_trusted_signer(db_pool, &claim).and_then(|()| {
+                attestation::require_trusted_request_issuer(db_pool, &signing_request)
+            }) {
+                return service_error_response(e);
+            }
+            // We signed the request, so the account existed. A missing or
+            // purged account now was deleted; it gets the general refusal.
+            match db_pool.find_user_by_id(&claim.user_id) {
+                Ok(user) if user.purged_at.is_none() => {}
+                Ok(_) | Err(diesel::result::Error::NotFound) => {
+                    return error_response(5, attestation::DEPOSIT_REFUSED);
+                }
+                Err(e) => return error_response(4, &db_error_message(e)),
+            }
+            // A used request causes no key fetch and takes no token.
+            match attestation::deposit_request_used(db_pool, &signing_request) {
+                Ok(false) => {}
+                Ok(true) => return error_response(5, attestation::DEPOSIT_REQUEST_USED),
+                Err(e) => return service_error_response(e),
+            }
+            const ACCOUNT_LIMITED: &str =
+                "Rate limited. Too many claims for this account. Try again later";
+            // Look at the account budget without a charge, so a full account
+            // causes no key fetch.
+            if !ratelimit::DEPOSIT_CLAIM_SUBJECT.allows(&claim.user_id) {
+                return error_response(6, ACCOUNT_LIMITED);
             }
             cache_claim_signer_keys(db_pool, &claim, outbound);
-            match crate::services::attestation::verify_and_store_attested(
-                db_pool,
-                &claim.user_id,
-                &claim,
-            ) {
+            // Take one token before the claim is stored and give it back if
+            // the claim is refused. Concurrent deposits thus cannot store
+            // more claims than the budget, and a refused deposit holds the
+            // token only for the signature check, not for the key fetch.
+            if !ratelimit::DEPOSIT_CLAIM_SUBJECT.check(&claim.user_id) {
+                return error_response(6, ACCOUNT_LIMITED);
+            }
+            match attestation::verify_and_store_attested(db_pool, &claim, &signing_request) {
                 Ok(()) => ok_response(liblinkkeys::generated::encode_deposit_claim_response(
                     &DepositClaimResponse { stored: true },
                 )),
-                Err(e) => error_response(5, &e.message),
+                Err(e) => {
+                    ratelimit::DEPOSIT_CLAIM_SUBJECT.refund(&claim.user_id);
+                    if e.code >= 500 {
+                        error_response(4, &e.message)
+                    } else {
+                        error_response(5, &e.message)
+                    }
+                }
             }
         }
         _ => error_response(
@@ -1741,8 +1916,8 @@ fn admin_op_protected_target(op: &str, payload: &[u8], db_pool: &DbPool) -> Opti
     }
 }
 
-/// SEC-01: admin-gated pin recheck. Runs on the TCP carrier because it makes
-/// outbound DNS lookups. With no `domain` it rechecks every pinned domain.
+/// SEC-01: admin-gated pin recheck. It makes outbound DNS lookups, so it needs
+/// the outbound context. With no `domain` it rechecks every pinned domain.
 fn dispatch_admin_recheck_pins(
     payload: &[u8],
     db_pool: &DbPool,
@@ -2559,7 +2734,7 @@ fn dispatch_account(
 
 /// Dispatch an `ActAs` op. refresh-grant resolves the grantee's attested keys,
 /// which may need an onward call to the grantee's home domain, so it needs the
-/// outbound context that only the TCP carrier has.
+/// outbound context (both carriers supply it).
 fn dispatch_act_as(
     op: &str,
     payload: &[u8],
@@ -2619,10 +2794,9 @@ fn rp_status_to_error(e: crate::web::rp::CoreError) -> Vec<u8> {
 }
 
 /// Dispatch a `Rp` helper op, reusing the same core functions the web JSON routes
-/// call. `sign-request` and `decrypt-token` are local; `verify-assertion` and
-/// `userinfo-fetch` make an onward call to the issuing IDP and so require the
-/// outbound context (present on the TCP carrier, absent on the web carrier and in
-/// the test harness, where they return an error).
+/// call. `sign-request` is local; the other ops may make an onward call to
+/// another domain and so require the outbound context. Both carriers supply it;
+/// the plain test helpers do not, and there these ops return an error.
 fn dispatch_rp(
     op: &str,
     payload: &[u8],
@@ -2829,8 +3003,7 @@ fn dispatch_rp_untyped(
                 Err(e) => return error_response(2, &format!("Invalid payload: {}", e)),
             };
             // Resolving a remote domain needs an onward server-to-server call
-            // on a cache miss, so it needs the outbound context the web
-            // carrier does not have.
+            // on a cache miss, so it needs the outbound context.
             let ctx = match outbound {
                 Some(ctx) => ctx,
                 None => return error_response(4, "operation unavailable on this carrier"),
@@ -2924,6 +3097,24 @@ fn ok_response(payload: Result<Vec<u8>, CsilCborError>) -> Vec<u8> {
         variant: None,
         error: None,
         payload: payload_bytes,
+    }
+    .encode()
+    .expect("encode RPC response")
+}
+
+/// A success reply of an operation with more than one output arm. `variant`
+/// is the CSIL type name of the arm in `payload`.
+fn variant_response(variant: &str, payload: Result<Vec<u8>, CsilCborError>) -> Vec<u8> {
+    let payload = match payload {
+        Ok(bytes) => bytes,
+        Err(e) => return encode_failure_response(&e),
+    };
+    RpcResponse {
+        id: None,
+        status: Status::Ok,
+        variant: Some(variant.to_string()),
+        error: None,
+        payload,
     }
     .encode()
     .expect("encode RPC response")

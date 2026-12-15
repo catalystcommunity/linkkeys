@@ -6,8 +6,9 @@
 mod common;
 
 use common::data_factory::{create_domain_key, create_relation, create_user, DataMap};
+use liblinkkeys::generated::types::{Claim, SignedSigningRequest};
 use linkkeys::db::models::PeerKey;
-use linkkeys::services::attestation;
+use linkkeys::services::attestation::{self, VerifiedDepositRequest};
 use std::sync::{Mutex, MutexGuard};
 
 const OUR_DOMAIN: &str = "test.com";
@@ -30,7 +31,7 @@ fn issuer_signed_claim(
 ) -> (liblinkkeys::generated::types::Claim, PeerKey) {
     let (vk, sk) = liblinkkeys::crypto::generate_ed25519_keypair();
     let pk_bytes = vk.as_bytes().to_vec();
-    let key_id = format!("issuer-key-{}", &uuid::Uuid::now_v7().to_string()[..8]);
+    let key_id = format!("issuer-key-{}", uuid::Uuid::now_v7());
     let claim_id = uuid::Uuid::now_v7().to_string();
 
     let claim = liblinkkeys::claims::sign_claim(
@@ -66,10 +67,64 @@ fn issuer_signed_claim(
     (claim, peer)
 }
 
+/// A signing request that our domain signed: `subject` asks ISSUER for
+/// `types`. It expires `expires_in` from now.
+fn signed_request(
+    pool: &linkkeys::db::DbPool,
+    subject: &str,
+    types: &[&str],
+    expires_in: time::Duration,
+) -> SignedSigningRequest {
+    let key = pool
+        .list_active_domain_keys()
+        .unwrap()
+        .into_iter()
+        .find(|k| k.key_usage == "sign")
+        .expect("a domain signing key");
+    let private_key =
+        liblinkkeys::crypto::decrypt_private_key(&key.private_key_encrypted, b"test-passphrase")
+            .unwrap();
+    let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
+    let now = liblinkkeys::timestamp::now_whole_seconds();
+    liblinkkeys::signing_request::sign_signing_request(
+        &liblinkkeys::signing_request::SigningRequestSpec {
+            request_id: &uuid::Uuid::now_v7().to_string(),
+            subject_user_id: subject,
+            subject_domain: OUR_DOMAIN,
+            issuer_domain: ISSUER,
+            requested_claim_types: &types,
+            nonce: &uuid::Uuid::now_v7().to_string(),
+            issued_at: now - time::Duration::minutes(1),
+            expires_at: now + expires_in,
+            callback: None,
+        },
+        &[liblinkkeys::claims::ClaimSigner {
+            domain: OUR_DOMAIN,
+            key_id: &key.id,
+            algorithm: liblinkkeys::crypto::SigningAlgorithm::Ed25519,
+            private_key_bytes: &private_key,
+        }],
+    )
+    .unwrap()
+}
+
+/// The checked request for `claim`, from a live request of its subject for
+/// its claim type.
+fn verified_request(pool: &linkkeys::db::DbPool, claim: &Claim) -> VerifiedDepositRequest {
+    let signed = signed_request(
+        pool,
+        &claim.user_id,
+        &[&claim.claim_type],
+        time::Duration::hours(1),
+    );
+    attestation::verify_deposit_request(pool, claim, &signed).expect("request verifies")
+}
+
 fn setup() -> (MutexGuard<'static, ()>, linkkeys::db::DbPool, String) {
     let env_guard = lock_env();
     std::env::set_var("DOMAIN_NAME", OUR_DOMAIN);
     let pool = common::create_test_pool();
+    create_domain_key(&pool);
     let user = create_user(&pool, &DataMap::new());
     (env_guard, pool, user.id)
 }
@@ -83,7 +138,8 @@ fn trusted_issuer_claim_is_stored_and_verifies() {
     pool.add_trusted_issuer("age_over_21", ISSUER)
         .expect("trust issuer");
 
-    attestation::verify_and_store_attested(&pool, &uid, &claim).expect("accept attested claim");
+    let request = verified_request(&pool, &claim);
+    attestation::verify_and_store_attested(&pool, &claim, &request).expect("accept attested claim");
 
     // Stored verbatim, with the EXTERNAL signature (issuer domain + key id) intact.
     let stored = pool.list_active_claims(&uid).unwrap();
@@ -110,7 +166,11 @@ fn deposit_via_rpc_dispatch_stores_claim() {
 
     // Deposit over the CBOR-RPC dispatch (the server-to-server API), not a REST
     // route — issuer's server -> subject's domain.
-    let req = liblinkkeys::generated::types::DepositClaimRequest { claim };
+    let signing_request = signed_request(&pool, &uid, &["age_over_21"], time::Duration::hours(1));
+    let req = liblinkkeys::generated::types::DepositClaimRequest {
+        claim,
+        signing_request,
+    };
     let payload = liblinkkeys::generated::encode_deposit_claim_request(&req).unwrap();
     let (status, resp) =
         linkkeys::tcp::dispatch_for_test("Attestation", "deposit-claim", payload, &pool, None);
@@ -130,7 +190,8 @@ fn untrusted_issuer_is_rejected() {
     let (claim, peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
     pool.cache_peer_key(&peer).unwrap();
     // No add_trusted_issuer → the signature is valid but the issuer isn't trusted.
-    let err = attestation::verify_and_store_attested(&pool, &uid, &claim).unwrap_err();
+    let request = verified_request(&pool, &claim);
+    let err = attestation::verify_and_store_attested(&pool, &claim, &request).unwrap_err();
     assert_eq!(err.code, 403);
 }
 
@@ -143,7 +204,8 @@ fn tampered_value_fails_verification() {
     // Flip the value after signing — signature no longer matches.
     claim.claim_value = b"false".to_vec();
 
-    let err = attestation::verify_and_store_attested(&pool, &uid, &claim).unwrap_err();
+    let request = verified_request(&pool, &claim);
+    let err = attestation::verify_and_store_attested(&pool, &claim, &request).unwrap_err();
     assert_eq!(err.code, 400);
     assert!(!attestation::verify_stored_claim(&pool, &claim).verified);
 }
@@ -272,4 +334,141 @@ fn per_claim_issue_relation_authorizes_without_manage_claims() {
         &user.id,
         "age_over_21"
     ));
+}
+
+#[test]
+fn a_checked_request_stores_one_claim_of_its_claim_type() {
+    let (_env_guard, pool, uid) = setup();
+    pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
+    let (claim, peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    pool.cache_peer_key(&peer).unwrap();
+    let request = verified_request(&pool, &claim);
+    assert!(!attestation::deposit_request_used(&pool, &request).unwrap());
+
+    attestation::verify_and_store_attested(&pool, &claim, &request).expect("first claim");
+    assert!(attestation::deposit_request_used(&pool, &request).unwrap());
+
+    // The store itself refuses a second claim for the same request and type,
+    // also when the caller skips the peek.
+    let (second, second_peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    pool.cache_peer_key(&second_peer).unwrap();
+    let err = attestation::verify_and_store_attested(&pool, &second, &request).unwrap_err();
+    assert_eq!(err.code, 409);
+    assert_eq!(err.message, attestation::DEPOSIT_REQUEST_USED);
+    let stored = pool.list_active_claims(&uid).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].id, claim.claim_id);
+}
+
+#[test]
+fn a_checked_request_is_bound_to_its_claim() {
+    let (_env_guard, pool, uid) = setup();
+    pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
+    pool.add_trusted_issuer("email_verified", ISSUER).unwrap();
+    let other = create_user(&pool, &DataMap::new()).id;
+    let (claim, peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    pool.cache_peer_key(&peer).unwrap();
+    let request = verified_request(&pool, &claim);
+
+    // The same checked request with a claim of another subject or type.
+    for (subject, claim_type) in [(other.as_str(), "age_over_21"), (&uid, "email_verified")] {
+        let (wrong, wrong_peer) = issuer_signed_claim(subject, claim_type, b"true");
+        pool.cache_peer_key(&wrong_peer).unwrap();
+        let err = attestation::verify_and_store_attested(&pool, &wrong, &request).unwrap_err();
+        assert_eq!(err.message, attestation::DEPOSIT_REFUSED);
+    }
+    assert!(pool.list_active_claims(&other).unwrap().is_empty());
+    assert!(pool.list_active_claims(&uid).unwrap().is_empty());
+}
+
+#[test]
+fn a_used_row_of_an_expired_request_is_deleted_on_the_next_store() {
+    let (_env_guard, pool, uid) = setup();
+    let (old_claim, _) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    let expired = liblinkkeys::timestamp::now_whole_seconds() - time::Duration::hours(1);
+    assert!(pool
+        .store_claim_for_signing_request("old-request", expired, &old_claim)
+        .unwrap());
+    assert!(pool
+        .signing_request_claim_type_used("old-request", "age_over_21")
+        .unwrap());
+
+    let (new_claim, _) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    let live = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::hours(1);
+    assert!(pool
+        .store_claim_for_signing_request("new-request", live, &new_claim)
+        .unwrap());
+
+    assert!(!pool
+        .signing_request_claim_type_used("old-request", "age_over_21")
+        .unwrap());
+    assert!(pool
+        .signing_request_claim_type_used("new-request", "age_over_21")
+        .unwrap());
+    // Only the used row goes; the claim stays.
+    assert_eq!(pool.list_active_claims(&uid).unwrap().len(), 2);
+}
+
+#[test]
+fn a_failed_claim_store_leaves_no_used_row() {
+    let (_env_guard, pool, uid) = setup();
+    let (claim, _) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    let live = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::hours(1);
+    assert!(pool
+        .store_claim_for_signing_request("request-a", live, &claim)
+        .unwrap());
+    // The same claim id again: the claim insert fails, so the used row of
+    // the second request rolls back with it.
+    assert!(pool
+        .store_claim_for_signing_request("request-b", live, &claim)
+        .is_err());
+    assert!(!pool
+        .signing_request_claim_type_used("request-b", "age_over_21")
+        .unwrap());
+}
+
+/// The used rows survive a backup and restore, so a restore does not let a
+/// live request give a second claim of the same type. Restore supports the
+/// SQLite backend only.
+#[test]
+fn used_signing_requests_survive_backup_and_restore() {
+    let (_env_guard, pool, uid) = setup();
+    if !matches!(pool, linkkeys::db::DbPool::Sqlite(_)) {
+        return;
+    }
+    let live = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::hours(1);
+    let (kept, _) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    assert!(pool
+        .store_claim_for_signing_request("kept-request", live, &kept)
+        .unwrap());
+
+    let backup = linkkeys::backup::create_backup(
+        &pool,
+        "test-passphrase",
+        linkkeys::backup::BackupOptions {
+            rotate: false,
+            include_passphrase: false,
+        },
+    )
+    .expect("backup");
+    let key = backup.new_key.expect("first backup generates a key");
+
+    let (later, _) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    assert!(pool
+        .store_claim_for_signing_request("later-request", live, &later)
+        .unwrap());
+
+    linkkeys::backup::restore_backup(
+        &pool,
+        &backup.ciphertext,
+        linkkeys::backup::RestoreOptions { key, force: true },
+    )
+    .expect("restore");
+
+    assert!(pool
+        .signing_request_claim_type_used("kept-request", "age_over_21")
+        .unwrap());
+    assert!(!pool
+        .signing_request_claim_type_used("later-request", "age_over_21")
+        .unwrap());
 }

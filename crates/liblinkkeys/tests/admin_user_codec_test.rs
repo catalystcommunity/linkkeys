@@ -105,6 +105,7 @@ fn decode_admin_user_round_trips_through_encode() {
         purged_at: Some(at("2026-01-02T00:00:00Z")),
         purge_reason: Some("requested".to_string()),
         password_locked: Some(true),
+        is_admin_account: None,
     };
     let encoded = generated::encode_admin_user(&with_purge).unwrap();
     let decoded = generated::decode_admin_user(&encoded).expect("round-trip decode");

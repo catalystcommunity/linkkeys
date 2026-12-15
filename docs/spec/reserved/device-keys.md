@@ -1,8 +1,19 @@
 # Device Keys and Application-Key Coupling
 
-> **Status: Reserved.** Designed, not implemented. No code, no conformance
-> vectors. This WILL change. An implementation MUST NOT rely on anything here for
-> interoperability, and no conformance level includes it.
+> **Status: Reserved.** Not normative. This WILL change. An implementation
+> MUST NOT rely on anything here for interoperability, and no conformance level
+> includes it.
+>
+> The reference implementation has a first part of device keys: Ed25519
+> software keys, enrollment with a one-time token, device proofs, sign-in at
+> an application without a browser, unenrollment, and a signed status lookup.
+> Conformance vectors for those structures are in
+> `sdks/regular-rp/conformance/device_*.json`. Application-key coupling,
+> cascade revocation, hardware key stores, and evidence checks are not
+> implemented. The settled design and the built status are in
+> [`../../device-enrollment-and-attestation.md`](../../device-enrollment-and-attestation.md).
+> The operator and user guide is
+> [`../../device-enrollment.md`](../../device-enrollment.md).
 >
 > Recorded so that Normative mechanisms are not designed in ways that would
 > foreclose it. Invariant I-6 is already Normative for exactly this reason.
@@ -88,8 +99,9 @@ it acquires a page of its own.
 
 ## Open questions
 
-- Wire format for enrollment, and whether it is a new service or an extension of
-  an existing one.
+- Wire format for enrollment. The reference implementation uses a new `Device`
+  service with a one-time enrollment token. This page does not specify it
+  yet.
 - How cascade revocation is expressed and verified — whether it reuses the
   two-of-N revocation certificate from `keys.md` §5 or needs its own shape.
 - Whether application-key coupling is visible to a relying party, and if so how a

@@ -1,3 +1,4 @@
+pub(crate) mod device_login;
 mod guard;
 mod issuer;
 mod local_rp_browser;
@@ -201,6 +202,9 @@ pub enum FinalizeError {
     Storage(String),
     /// An app access policy blocks this account from the relying party.
     AppAccessDenied(liblinkkeys::generated::types::AppAccessDenial),
+    /// The sign-in used the saved approval, and the approval was revoked or
+    /// expired before the sign-in ended.
+    SavedApprovalLost,
 }
 
 impl FinalizeError {
@@ -215,6 +219,7 @@ impl FinalizeError {
             FinalizeError::Signing(_) => ApiErrorCode::SigningFailed,
             FinalizeError::Storage(_) => ApiErrorCode::StorageFailed,
             FinalizeError::AppAccessDenied(_) => ApiErrorCode::Forbidden,
+            FinalizeError::SavedApprovalLost => ApiErrorCode::Forbidden,
         }
     }
 
@@ -224,6 +229,7 @@ impl FinalizeError {
             FinalizeError::AuthenticationLost => Status::Forbidden,
             FinalizeError::ApiAuthorizationLost => Status::Forbidden,
             FinalizeError::AppAccessDenied(_) => Status::Forbidden,
+            FinalizeError::SavedApprovalLost => Status::Forbidden,
             // The RP side is unreachable/untrustworthy, not this server.
             FinalizeError::RpKeyFetch(_) | FinalizeError::RpEncryptKeyUntrusted => {
                 Status::BadGateway
@@ -263,6 +269,11 @@ impl FinalizeError {
             FinalizeError::AppAccessDenied(denial) => {
                 crate::services::app_access::denial_error(denial).message
             }
+            FinalizeError::SavedApprovalLost => {
+                "The saved approval for this application is no longer valid. Sign in to this \
+                 application in a browser and approve it again."
+                    .to_string()
+            }
         }
     }
 
@@ -295,6 +306,10 @@ impl FinalizeError {
             FinalizeError::AppAccessDenied(_) => {
                 log::warn!("finalize for {relying_party}: blocked by an app access policy")
             }
+            FinalizeError::SavedApprovalLost => log::warn!(
+                "finalize for {relying_party}: the saved approval was revoked or expired \
+                 during the sign-in"
+            ),
         }
     }
 }
@@ -523,20 +538,22 @@ pub(super) fn filter_authorized_to_active_values(
 /// drift.
 ///
 /// Returns `Some(authorized_claims)` when a silent finalize would succeed:
-/// the request is not a `claims_update`, the RP requests no claim type the
-/// user has not seen for this audience (required or optional), a prior grant
-/// covers every required claim, no newly forced claim would be released, and
-/// every authorized required claim has a concrete active value (never a
-/// value-less release, which would just push the failure to the RP). Returns
-/// `None` when nothing is requested, no standing coverage exists, or any of
-/// the above checks fail — the caller must fall back to showing consent.
+/// the request is not a `claims_update`, the user has an active grant for the
+/// application, the RP requests no claim type the user has not seen for this
+/// audience (required or optional), the grant covers every required claim, no
+/// newly forced claim would be released, and every authorized required claim
+/// has a concrete active value (never a value-less release, which would just
+/// push the failure to the RP). A request for no claims needs the grant too:
+/// the first sign-in to an application always asks the user, and the answer
+/// is `Some` with no claims after that. Returns `None` when no standing
+/// coverage exists or any of the above checks fail — the caller must fall
+/// back to showing consent.
 pub(crate) fn silent_authorization(
     pool: &DbPool,
     policy: &DomainPolicy,
     user_id: &str,
     request: &AuthRequest,
 ) -> Option<Vec<String>> {
-    let req = request.requested_claims.as_ref()?;
     if is_claims_update(request) {
         return None;
     }
@@ -544,6 +561,11 @@ pub(crate) fn silent_authorization(
         .find_active_consent_grant(user_id, &request.relying_party, request_app(request))
         .ok()
         .flatten()?;
+    let Some(req) = request.requested_claims.as_ref() else {
+        // Sign-in only. The grant is the user's earlier "yes" to this
+        // application; it releases nothing.
+        return Some(Vec::new());
+    };
     // A claim the user has never been shown reopens consent once, even when
     // optional. Without this, an optional claim added after the first consent
     // is silently dropped forever.
@@ -1097,15 +1119,17 @@ async fn inspect_browser_authorization(
 
     let mut already_consented = None;
     let mut authorized_claims = None;
+    let policy = domain_policy_for(pool, &request.relying_party).map_err(|_| ServiceError {
+        code: 500,
+        message: "Could not load the release policy".to_string(),
+    })?;
+    // Also for a request with no claims: the first sign-in to an application
+    // shows the consent page, and a saved approval makes the next ones silent.
+    if let Some(authorized) = silent_authorization(pool, &policy, &user.id, &request) {
+        already_consented = Some(true);
+        authorized_claims = Some(authorized);
+    }
     let claims = if let Some(claim_request) = &request.requested_claims {
-        let policy = domain_policy_for(pool, &request.relying_party).map_err(|_| ServiceError {
-            code: 500,
-            message: "Could not load the release policy".to_string(),
-        })?;
-        if let Some(authorized) = silent_authorization(pool, &policy, &user.id, &request) {
-            already_consented = Some(true);
-            authorized_claims = Some(authorized);
-        }
         consent_claims(
             pool,
             &user.id,
@@ -1204,42 +1228,45 @@ async fn complete_browser_authorization(
         });
     }
 
-    let (authorized, requested) = if let Some(claim_request) = &request.requested_claims {
-        let policy = domain_policy_for(pool, &request.relying_party).map_err(|_| ServiceError {
-            code: 500,
-            message: "Could not load the release policy".to_string(),
-        })?;
-        let stored = if request_value.use_standing_grant == Some(true) {
-            if !request_value.claim_types_to_set.is_empty()
-                || !request_value.claim_values_to_set.is_empty()
-            {
-                return Err(ServiceError {
-                    code: 400,
-                    message: "A standing grant cannot set claim values".to_string(),
-                });
+    let policy = domain_policy_for(pool, &request.relying_party).map_err(|_| ServiceError {
+        code: 500,
+        message: "Could not load the release policy".to_string(),
+    })?;
+    let requested = request
+        .requested_claims
+        .as_ref()
+        .map(requested_types)
+        .unwrap_or_default();
+    let authorized = if request_value.use_standing_grant == Some(true) {
+        // Also for a request with no claims: the saved approval must exist.
+        if !request_value.claim_types_to_set.is_empty()
+            || !request_value.claim_values_to_set.is_empty()
+        {
+            return Err(ServiceError {
+                code: 400,
+                message: "A standing grant cannot set claim values".to_string(),
+            });
+        }
+        silent_authorization(pool, &policy, &fresh_user.id, &request).ok_or_else(|| {
+            ServiceError {
+                code: 400,
+                message: "The saved approval no longer covers this request".to_string(),
             }
-            silent_authorization(pool, &policy, &fresh_user.id, &request).ok_or_else(|| {
-                ServiceError {
-                    code: 400,
-                    message: "The saved approval no longer covers this request".to_string(),
-                }
-            })?
-        } else {
-            let policy_authorized =
-                compute_authorized_claims(claim_request, &request_value.authorized_claims, &policy);
-            store_inline_claim_values(
-                pool,
-                &fresh_user.id,
-                claim_request,
-                &policy_authorized,
-                &request_value.claim_types_to_set,
-                &request_value.claim_values_to_set,
-            )
-            .map_err(|message| ServiceError { code: 400, message })?
-        };
-        (stored, requested_types(claim_request))
+        })?
+    } else if let Some(claim_request) = &request.requested_claims {
+        let policy_authorized =
+            compute_authorized_claims(claim_request, &request_value.authorized_claims, &policy);
+        store_inline_claim_values(
+            pool,
+            &fresh_user.id,
+            claim_request,
+            &policy_authorized,
+            &request_value.claim_types_to_set,
+            &request_value.claim_values_to_set,
+        )
+        .map_err(|message| ServiceError { code: 400, message })?
     } else {
-        (Vec::new(), Vec::new())
+        Vec::new()
     };
     let redirect_url = finalize_login_url(LoginFinalization {
         pool,
@@ -1252,6 +1279,8 @@ async fn complete_browser_authorization(
         request: &request,
         authorized_claims: authorized,
         requested,
+        renew_saved_approval: true,
+        from_saved_approval: request_value.use_standing_grant == Some(true),
     })
     .await
     .map_err(|error| ServiceError {
@@ -1277,6 +1306,16 @@ struct LoginFinalization<'a> {
     request: &'a AuthRequest,
     authorized_claims: Vec<String>,
     requested: Vec<String>,
+    /// Store the decision as the saved approval (standing grant) of the user
+    /// for this application, with a new expiry. `false` only for a device
+    /// sign-in outside the renewal period: it uses the saved approval and
+    /// leaves the expiry as it is.
+    renew_saved_approval: bool,
+    /// The sign-in uses the saved approval and no new decision of the user:
+    /// a device sign-in, or a browser sign-in with `use_standing_grant`. The
+    /// approval must still be valid when the sign-in ends, so a revocation
+    /// made during the sign-in is not lost and not written over.
+    from_saved_approval: bool,
 }
 
 /// Same as `finalize_login` but returns the callback redirect URL instead of a
@@ -1305,6 +1344,8 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         request,
         authorized_claims,
         requested,
+        renew_saved_approval,
+        from_saved_approval,
     } = input;
     // Fetch + trust-check the RP's encryption key FIRST: it is the only
     // network-fallible step, so it runs before any single-use state is burned.
@@ -1380,10 +1421,12 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         _ => None,
     };
 
-    // Persist a standing grant whenever the RP requested anything (even an empty
-    // authorized set records "asked, granted nothing") OR asserted claims about
-    // itself (so the offered terms are recorded even on an auth-only login).
-    if !requested.is_empty() || offered_cbor.is_some() {
+    // Persist a standing grant on every sign-in, also when the RP requested
+    // nothing: the grant is the user's "yes" to this application, and the
+    // next sign-in (browser or device) needs it to be silent. An empty
+    // authorized set records "asked, granted nothing". The offered terms of
+    // the RP are recorded with it.
+    if renew_saved_approval {
         // Both times are signed, so whole seconds.
         let issued_at = liblinkkeys::timestamp::now_whole_seconds();
         let expires_at = issued_at + time::Duration::seconds(consent_ttl_seconds());
@@ -1401,20 +1444,49 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         .map_err(|status| FinalizeError::Signing(format!("consent grant signing ({status})")))?;
         let grant_bytes = liblinkkeys::generated::encode_signed_consent_grant(&signed)
             .map_err(|e| FinalizeError::Signing(format!("encoding consent grant: {e}")))?;
-        pool.upsert_consent_grant(
-            &grant_id,
-            &fresh_user.id,
-            &get_domain_name(),
-            &request.relying_party,
-            request_app(request),
-            &authorized_claims,
-            &requested,
-            &grant_bytes,
-            offered_cbor.as_deref(),
-            issued_at,
-            expires_at,
-        )
-        .map_err(|e| FinalizeError::Storage(format!("consent grant upsert: {e}")))?;
+        if from_saved_approval {
+            let renewed = pool
+                .renew_consent_grant(
+                    &grant_id,
+                    &fresh_user.id,
+                    &get_domain_name(),
+                    &request.relying_party,
+                    request_app(request),
+                    &authorized_claims,
+                    &requested,
+                    &grant_bytes,
+                    offered_cbor.as_deref(),
+                    issued_at,
+                    expires_at,
+                )
+                .map_err(|e| FinalizeError::Storage(format!("consent grant renewal: {e}")))?;
+            if !renewed {
+                return Err(FinalizeError::SavedApprovalLost);
+            }
+        } else {
+            pool.upsert_consent_grant(
+                &grant_id,
+                &fresh_user.id,
+                &get_domain_name(),
+                &request.relying_party,
+                request_app(request),
+                &authorized_claims,
+                &requested,
+                &grant_bytes,
+                offered_cbor.as_deref(),
+                issued_at,
+                expires_at,
+            )
+            .map_err(|e| FinalizeError::Storage(format!("consent grant upsert: {e}")))?;
+        }
+    } else if from_saved_approval
+        && pool
+            .find_active_consent_grant(&fresh_user.id, &request.relying_party, request_app(request))
+            .map_err(|e| FinalizeError::Storage(format!("consent grant read: {e}")))?
+            .is_none()
+    {
+        // No renewal: the approval is not written, but it must still be there.
+        return Err(FinalizeError::SavedApprovalLost);
     }
 
     let token = sign_assertion_for_user(
@@ -1646,6 +1718,8 @@ async fn rp_authorize_finalize(
         request: &request,
         authorized_claims: authorized,
         requested,
+        renew_saved_approval: true,
+        from_saved_approval: false,
     })
     .await
     {
@@ -2039,7 +2113,10 @@ pub async fn build_userinfo_signed(
 
 /// Canonical CSIL-RPC HTTP carrier for browsers, API clients, and peer servers.
 /// Browser session identity is added to the shared dispatcher. API-key calls
-/// continue to use the envelope's auth field.
+/// continue to use the envelope's auth field. The dispatcher also gets the
+/// outbound context, as on TCP, so ops that call another domain (the `Rp` ops,
+/// `ActAs/refresh-grant`) work here too. There is no mutual TLS peer, so ops
+/// that need a proven caller domain stay refused.
 #[rocket::post("/csil/v1/rpc", format = "application/cbor", data = "<body>")]
 #[allow(clippy::too_many_arguments)]
 async fn rpc_cbor(
@@ -2068,6 +2145,14 @@ async fn rpc_cbor(
             ))
         }
     };
+    // A headless server serves no person. With the application carrier on,
+    // it serves only the services that an application calls.
+    if crate::config::headless() && !crate::config::headless_rpc_service(&request.service) {
+        return cbor_response(rpc_error(
+            csilgen_transport::Status::Forbidden,
+            "This service is not available on a headless server",
+        ));
+    }
     let needs_browser = request.auth.is_none()
         && (matches!(
             request.service.as_str(),
@@ -2176,10 +2261,13 @@ async fn rpc_cbor(
             "introspect" => {
                 let pool = pool.inner().clone();
                 let ready = ready.inner().clone();
+                let net = net.inner().clone();
+                let rt = rocket::tokio::runtime::Handle::current();
                 let body = body.clone();
                 rocket::tokio::task::spawn_blocking(move || {
-                    crate::tcp::dispatch_envelope_with_browser(
-                        &body, &ready, &pool, None, &source.0,
+                    let outbound = crate::tcp::OutboundCtx { net: &net, rt: &rt };
+                    crate::tcp::dispatch_web_envelope(
+                        &body, &ready, &pool, None, &source.0, &outbound,
                     )
                 })
                 .await
@@ -2484,16 +2572,24 @@ async fn rpc_cbor(
 
     let browser_user = browser_identity.map(|value| value.0);
 
+    // The shared dispatcher gets the same outbound context as on TCP, so an
+    // application that can use only HTTPS can use every op of its RP server.
+    // The handle is taken here, on the async task. The dispatch runs on a
+    // blocking thread, where `rt.block_on` is the supported bridge.
     let pool = pool.inner().clone();
     let ready = ready.inner().clone();
+    let net = net.inner().clone();
+    let rt = rocket::tokio::runtime::Handle::current();
     let source_key = source.0;
     let resp = rocket::tokio::task::spawn_blocking(move || {
-        crate::tcp::dispatch_envelope_with_browser(
+        let outbound = crate::tcp::OutboundCtx { net: &net, rt: &rt };
+        crate::tcp::dispatch_web_envelope(
             &body,
             &ready,
             &pool,
             browser_user.as_ref(),
             &source_key,
+            &outbound,
         )
     })
     .await
@@ -2927,7 +3023,15 @@ fn build_rocket_with_ui(
         // A headless relying party serves no person: health checks only. The
         // browser carrier is off, so Admin is reachable over TCP only.
         log::info!("Headless: browser UI, browser carrier, and password auth are off");
-        rocket::routes![healthcheck, readiness, hello_get, hello_post]
+        if crate::config::headless_application_rpc() {
+            // An application that can use only HTTPS reaches its relying
+            // party here. `rpc_cbor` refuses each service that is not for
+            // applications, so Admin stays on TCP only.
+            log::info!("Headless: the application carrier (/csil/v1/rpc) is on");
+            rocket::routes![healthcheck, readiness, hello_get, hello_post, rpc_cbor]
+        } else {
+            rocket::routes![healthcheck, readiness, hello_get, hello_post]
+        }
     } else {
         rocket::routes![
             index,

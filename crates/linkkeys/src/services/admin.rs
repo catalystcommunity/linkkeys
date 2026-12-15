@@ -82,6 +82,7 @@ pub(crate) fn user_to_admin_user(user: &models::User) -> AdminUser {
         purged_at: user.purged_at,
         purge_reason: user.purge_reason.clone(),
         password_locked: user.password_locked.then_some(true),
+        is_admin_account: user.is_admin_account.then_some(true),
     }
 }
 
@@ -164,6 +165,19 @@ pub fn get_user_authentication_activity(
                 .as_ref()
                 .map_or(0, |value| value.successful_authentication_count),
             active_browser_session_count,
+            last_authentication_methods: stored.as_ref().map(|value| {
+                // A label that the CSIL enum does not name is not shown.
+                value
+                    .last_authentication_methods
+                    .iter()
+                    .filter_map(|label| {
+                        liblinkkeys::generated::types::AuthenticationMethod::from_label(label)
+                    })
+                    .collect()
+            }),
+            last_interactive_authenticated_at: stored
+                .as_ref()
+                .and_then(|value| value.last_interactive_authenticated_at),
         },
     })
 }
@@ -510,6 +524,7 @@ pub fn authenticate(
             pool.record_user_authentication(
                 &authentication.user.id,
                 authentication.evidence.authenticated_at,
+                &[auth::METHOD_TYPE_PASSWORD],
             )
             .map_err(db_err)?;
             Ok(AuthenticateResponse {
@@ -1607,8 +1622,9 @@ pub fn remove_release_rule(
 /// we ARE the subject's home domain and the caller already holds full domain
 /// `admin` authority — the same authority `set_claim` already exercises with
 /// no request/consent gate — so the signed claim is stored directly with
-/// `DbPool::create_claim`, the same low-level primitive the deposit path
-/// itself uses to persist a verified attestation.
+/// `DbPool::create_claim`. The signing-request gate and the used-id record of
+/// `Attestation/deposit-claim` do not apply here: they stop an anonymous
+/// caller, and this caller is an authenticated domain admin.
 pub fn admin_issue_attestation(
     pool: &DbPool,
     req: AdminIssueAttestationRequest,

@@ -3,12 +3,27 @@ import { api } from "../../transport";
 import { claimTypeLabel, t } from "../../i18n";
 import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
-import type { AdminUser, Claim, ClaimTypePolicy, Relation, UserAuthenticationActivity } from "../../generated/types.gen";
-import { serviceMessage as message } from "../../ui-logic";
-import { AdminPage, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
+import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
+import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccount, savedApprovalName, serviceMessage as message } from "../../ui-logic";
+import { ClaimValueInput, encodeClaimValue } from "../../claim-value";
+import { applicationClaimTables, deviceName, deviceTable } from "../devices";
+import { savedApprovalTable } from "../saved-approvals";
+import { AdminPage, Messages, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
 
 const RELATIONS = ["admin", "manage_users", "manage_claims", "api_access", "issue_claims", "ui_extension"];
 const OBJECT_TYPES = ["domain", "claim_type"];
+
+/** The name of each sign-in method. */
+const METHOD_LABELS: Record<AuthenticationMethod, () => string> = {
+  [AuthenticationMethod.PASSWORD]: () => t("app.admin_user.method_password"),
+  [AuthenticationMethod.DEVICE]: () => t("app.admin_user.method_device"),
+};
+
+/** The methods of one sign-in, in words, or "Never" when there is none. */
+function methodText(methods: AuthenticationMethod[] | undefined): string {
+  if (!methods?.length) return t("app.admin_user.never");
+  return methods.map((method) => METHOD_LABELS[method]()).join(", ");
+}
 
 /** The form that gives a disabled account a new password and turns it on. */
 function reactivateForm(props: { userId: string; username: string; configuration: PageProps["configuration"]; complete(): Promise<void>; fail(text: string): void }): HTMLFormElement {
@@ -211,6 +226,33 @@ export class AdminUserPage extends AdminPage {
   private readonly claimTable = new Slot();
   private readonly relationTable = new Slot();
 
+  // Devices and application details. Each block loads on its own and shows
+  // its own messages, so a failure in one block does not stop the page.
+  private devices: DeviceSummary[] = [];
+  private readonly devicesSlot = new Slot();
+  private readonly deviceTableSlot = new Slot();
+  private readonly deviceMessages = new Messages();
+  private devicesCard?: HTMLElement;
+  private deviceLoads = 0;
+  private appClaims: ApplicationClaim[] = [];
+  private appTypes: ApplicationClaimTypePolicy[] = [];
+  private appType = "";
+  private readonly appSlot = new Slot();
+  private readonly appTableSlot = new Slot();
+  private readonly appMessages = new Messages();
+  private appCard?: HTMLElement;
+  private appLoads = 0;
+  private approvals: SavedApproval[] = [];
+  private readonly approvalsSlot = new Slot();
+  private readonly approvalTableSlot = new Slot();
+  private readonly approvalMessages = new Messages();
+  private readonly approvalsHeading = h("h2", { tabindex: "-1" }, t("app.saved_approvals.title"));
+  private approvalsCard?: HTMLElement;
+  private approvalLoads = 0;
+  private appApplication?: ZestTextField | ZestComboBox;
+  private readonly appTypeSelect = comboBox(t("app.account.field_detail"), [], { required: true, on: { change: () => this.chooseAppType(this.appTypeSelect.value, true) } });
+  private readonly appValue = new ClaimValueInput(t("app.account.field_value"), "application-claim-value");
+
   private readonly displayName = textField(t("app.admin.display_name"), { maxlength: 254, required: true });
   private readonly claimType = suggestField(t("app.account.field_detail"), [], { required: true });
   private readonly claimValue = textField(t("app.account.field_value"), { required: true });
@@ -277,6 +319,9 @@ export class AdminUserPage extends AdminPage {
     this.renderPassword(user);
     this.renderClaims();
     this.renderRelations();
+    this.renderDeviceBlock(user);
+    this.renderApplicationBlock(user);
+    this.renderApprovalBlock();
   }
 
   private buildSections(): void {
@@ -293,7 +338,7 @@ export class AdminUserPage extends AdminPage {
       this.relation, this.objectType, this.objectId,
       this.busy.control(button(t("app.admin_user.grant"), { type: "submit" }))));
     const relations = h("section", { class: "card" }, h("h2", null, t("app.admin_user.relations_title")), h("p", null, t("app.admin_user.relations_intro")), this.relationTable.anchor, grantForm);
-    this.body.set(summary, this.passwordSlot.anchor, claims, relations);
+    this.body.set(summary, this.passwordSlot.anchor, claims, this.devicesSlot.anchor, this.appSlot.anchor, this.approvalsSlot.anchor, relations);
   }
 
   private renderFacts(user: AdminUser): void {
@@ -305,6 +350,8 @@ export class AdminUserPage extends AdminPage {
       fact(t("app.admin.col_status"), user.isActive ? t("app.admin.status_active") : t("app.admin.status_disabled")),
       fact(t("app.admin.col_created"), when(user.createdAt)),
       fact(t("app.admin_user.last_sign_in"), when(activity?.lastAuthenticatedAt)),
+      fact(t("app.admin_user.last_sign_in_methods"), methodText(activity?.lastAuthenticationMethods)),
+      fact(t("app.admin_user.last_browser_sign_in"), when(activity?.lastInteractiveAuthenticatedAt)),
       fact(t("app.admin_user.last_seen"), when(activity?.lastSeenAt)),
       fact(t("app.admin_user.sign_in_count"), activity?.successfulAuthenticationCount ?? 0),
       fact(t("app.admin_user.active_sessions"), activity?.activeBrowserSessionCount ?? 0));
@@ -386,6 +433,213 @@ export class AdminUserPage extends AdminPage {
 
   private objectTypeOptions(): void {
     setOptions(this.objectId, this.objectType.value === "claim_type" ? claimTypeOptions(this.claimTypes) : []);
+  }
+
+  // -- Devices ---------------------------------------------------------------
+
+  /** Show the block only for an account that can enroll devices. */
+  private renderDeviceBlock(user: AdminUser): void {
+    if (!personalAccount(user)) {
+      if (this.devicesCard) { this.devicesSlot.set(); this.devicesCard = undefined; this.busy.region("devices"); }
+      return;
+    }
+    if (!this.devicesCard) {
+      this.devicesCard = h("section", { class: "card", id: "account-devices" },
+        h("h2", null, t("app.devices.admin_title")),
+        h("p", null, t("app.devices.admin_intro")),
+        this.deviceTableSlot.anchor,
+        this.deviceMessages.element);
+      this.devicesSlot.set(this.devicesCard);
+      this.deviceTableSlot.set(h("p", { role: "status" }, t("app.devices.loading")));
+    }
+    void this.loadDevices();
+  }
+
+  private async loadDevices(): Promise<void> {
+    const count = ++this.deviceLoads;
+    try {
+      const { devices } = await api.admin.listUserDevices({ userId: this.userId });
+      if (!this.isActive() || count !== this.deviceLoads) return;
+      this.devices = devices;
+      this.deviceMessages.fail("");
+      this.renderDevices();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.deviceLoads) return;
+      this.deviceTableSlot.set();
+      this.deviceMessages.fail(message(cause, t("app.devices.load_failed")));
+    }
+  }
+
+  private renderDevices(): void {
+    const control = this.busy.region("devices");
+    if (!this.devices.length) { this.deviceTableSlot.set(h("p", { class: "muted" }, t("app.devices.admin_empty"))); return; }
+    this.deviceTableSlot.set(deviceTable(this.devices, (device) => control(textButton(t("app.devices.revoke"), () => this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name: deviceName(device) }) }))));
+  }
+
+  private revokeDevice(device: DeviceSummary): void {
+    const name = deviceName(device);
+    if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
+    void this.blockAct(this.deviceMessages, () => api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId }), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+  }
+
+  // -- Saved approvals -------------------------------------------------------
+
+  /** Every account can hold saved approvals, so the block always shows. */
+  private renderApprovalBlock(): void {
+    if (!this.approvalsCard) {
+      this.approvalsCard = h("section", { class: "card", id: "account-saved-approvals" },
+        this.approvalsHeading,
+        h("p", null, t("app.saved_approvals.admin_intro")),
+        this.approvalTableSlot.anchor,
+        this.approvalMessages.element);
+      this.approvalsSlot.set(this.approvalsCard);
+      this.approvalTableSlot.set(h("p", { role: "status" }, t("app.saved_approvals.loading")));
+    }
+    void this.loadApprovals();
+  }
+
+  private async loadApprovals(): Promise<void> {
+    const count = ++this.approvalLoads;
+    try {
+      const { approvals } = await api.admin.listUserSavedApprovals({ userId: this.userId });
+      if (!this.isActive() || count !== this.approvalLoads) return;
+      this.approvals = approvals;
+      this.approvalMessages.fail("");
+      this.renderApprovals();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.approvalLoads) return;
+      this.busy.region("approvals");
+      this.approvalTableSlot.set();
+      this.approvalMessages.fail(message(cause, t("app.saved_approvals.admin_load_failed")));
+    }
+  }
+
+  private renderApprovals(): void {
+    const control = this.busy.region("approvals");
+    if (!this.approvals.length) { this.approvalTableSlot.set(h("p", { class: "muted" }, t("app.saved_approvals.admin_empty"))); return; }
+    this.approvalTableSlot.set(savedApprovalTable(this.approvals, (approval) => control(textButton(t("app.saved_approvals.revoke"), () => this.revokeApproval(approval), { "aria-label": t("app.saved_approvals.revoke_label", { name: savedApprovalName(approval) }) }))));
+  }
+
+  private async revokeApproval(approval: SavedApproval): Promise<void> {
+    const name = savedApprovalName(approval);
+    if (!window.confirm(t("app.saved_approvals.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
+    const done = await this.blockAct(this.approvalMessages, () => this.revokeApprovalById(approval.approvalId), () => this.loadApprovals(), t("app.saved_approvals.revoked", { name }), (cause) => message(cause, t("app.saved_approvals.revoke_failed")));
+    // The row and its button are gone. Keep the keyboard focus in this block.
+    if (done && this.approvalsCard && !this.approvalsCard.contains(document.activeElement)) this.approvalsHeading.focus();
+  }
+
+  /** The id of an approval changes at each sign-in. After a failure, read the list again, so the next try uses the current id. */
+  private async revokeApprovalById(approvalId: string): Promise<void> {
+    try {
+      await api.admin.revokeUserSavedApproval({ userId: this.userId, approvalId });
+    } catch (cause) {
+      if (this.isActive()) await this.loadApprovals();
+      throw cause;
+    }
+  }
+
+  // -- Application details ---------------------------------------------------
+
+  /** Show the block only for an account that can have application claims. */
+  private renderApplicationBlock(user: AdminUser): void {
+    if (!holdsApplicationClaims(user)) {
+      if (this.appCard) { this.appSlot.set(); this.appCard = undefined; this.busy.region("applications"); }
+      return;
+    }
+    if (!this.appCard) {
+      // An application account has claims only for its own application id.
+      this.appApplication = user.kind === AccountKind.APPLICATION
+        ? textField(t("app.app_claims.field_application"), { value: user.applicationId, readonly: true, autocomplete: "off" })
+        : suggestField(t("app.app_claims.field_application"), [], { required: true });
+      const setForm = this.busy.form(form({ id: "admin-application-claim-form", class: "account-form", onSubmit: () => void this.saveAppClaim() },
+        this.appApplication, this.appTypeSelect, this.appValue.anchor,
+        this.busy.control(button(t("app.app_claims.save"), { type: "submit" }))));
+      this.appCard = h("section", { class: "card", id: "account-application-details" },
+        h("h2", null, t("app.app_claims.admin_title")),
+        h("p", null, user.kind === AccountKind.APPLICATION ? t("app.app_claims.admin_intro_application") : t("app.app_claims.admin_intro_person")),
+        this.appTableSlot.anchor,
+        h("h3", null, t("app.app_claims.form_title")),
+        setForm,
+        this.appMessages.element);
+      this.appSlot.set(this.appCard);
+      this.appTableSlot.set(h("p", { role: "status" }, t("app.app_claims.loading")));
+      this.appValue.setType(undefined, undefined, true);
+    }
+    void this.loadAppClaims();
+  }
+
+  private async loadAppClaims(): Promise<void> {
+    const count = ++this.appLoads;
+    try {
+      const [registry, held] = await Promise.all([api.admin.listApplicationClaimTypes({}), api.admin.listApplicationClaims({ subjectUserId: this.userId })]);
+      if (!this.isActive() || count !== this.appLoads) return;
+      this.appTypes = registry.claimTypes;
+      this.appClaims = held.claims;
+      this.appMessages.fail("");
+      this.renderAppClaims();
+    } catch (cause) {
+      if (!this.isActive() || count !== this.appLoads) return;
+      this.appTableSlot.set();
+      this.appMessages.fail(message(cause, t("app.app_claims.load_failed")));
+    }
+  }
+
+  private renderAppClaims(): void {
+    const control = this.busy.region("applications");
+    this.appTableSlot.set(this.appClaims.length
+      ? applicationClaimTables(this.appClaims, this.appTypes, (claim, type) => control(textButton(t("app.common.remove"), () => this.removeAppClaim(claim, type?.label ?? claim.claimType), { "aria-label": t("app.app_claims.remove_label", { label: type?.label ?? claim.claimType, application: claim.application.applicationId }) })))
+      : h("p", { class: "muted" }, t("app.app_claims.admin_empty")));
+    if (this.appApplication && this.appApplication.tagName === "COMBO-BOX") {
+      setOptions(this.appApplication as ZestComboBox, [...new Set(this.appClaims.map((claim) => claim.application.applicationId))].sort().map((id) => ({ value: id, label: id })));
+    }
+    this.appTypeSelect.options = this.appTypes.map((type) => ({ value: type.claimType, label: type.label }));
+    const keep = this.appTypes.some((type) => type.claimType === this.appType);
+    this.chooseAppType(keep ? this.appType : this.appTypes[0]?.claimType ?? "", false);
+  }
+
+  private chooseAppType(claimType: string, clear: boolean): void {
+    this.appType = claimType;
+    this.appTypeSelect.value = claimType;
+    const type = this.appTypes.find((entry) => entry.claimType === claimType);
+    this.appValue.setType(type?.valueType, type?.maxBytes, clear);
+  }
+
+  private async saveAppClaim(): Promise<void> {
+    this.appMessages.clear();
+    const type = this.appTypes.find((entry) => entry.claimType === this.appType);
+    const applicationId = this.appApplication?.value.trim() ?? "";
+    const value = this.appValue.value;
+    if (!type) return this.appMessages.fail(t("app.app_claims.choose_detail"));
+    if (!applicationId) return this.appMessages.fail(t("app.app_claims.application_missing"));
+    if (claimValueTooLong(value, type.maxBytes)) return this.appMessages.fail(t("app.claim.too_long", { label: type.label, max: type.maxBytes }));
+    const request = { subjectUserId: this.userId, applicationId, claimType: type.claimType, claimValue: encodeClaimValue(value) };
+    if (await this.blockAct(this.appMessages, () => api.admin.setApplicationClaim(request), () => this.loadAppClaims(), t("app.app_claims.saved", { label: type.label, application: applicationId }), (cause) => applicationClaimFailure(cause, t("app.app_claims.save_failed")))) this.appValue.clear();
+  }
+
+  private removeAppClaim(claim: ApplicationClaim, label: string): void {
+    const application = claim.application.applicationId;
+    if (!window.confirm(t("app.app_claims.admin_remove_confirm", { label, application }))) return;
+    void this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+  }
+
+  /** Run one change of a block, load that block again, and tell the result
+   * in the block. The load shows its own problem, so it does not throw. */
+  private async blockAct(messages: Messages, work: () => Promise<unknown>, reload: () => Promise<void>, done: string, failed: (cause: unknown) => string): Promise<boolean> {
+    this.busy.set(true);
+    messages.clear();
+    try {
+      await work();
+      if (!this.isActive()) return false;
+      await reload();
+      if (!this.isActive()) return false;
+      messages.status(done);
+      return true;
+    } catch (cause) {
+      if (this.isActive()) messages.fail(failed(cause));
+      return false;
+    } finally {
+      if (this.isActive()) this.busy.set(false);
+    }
   }
 
   private saveName(): void {

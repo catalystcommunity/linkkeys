@@ -285,3 +285,40 @@ describe("refusal reasons", () => {
     expect(localRpFailureMessage(new Error("network"))).toBe(reasonText("connection"));
   });
 });
+
+describe("saved approvals", () => {
+  const at = (iso: string) => new Date(iso);
+  const site = { approvalId: "a1", audience: "shop.example", claimTypes: [], issuedAt: at("2026-12-01T00:00:00Z"), expiresAt: at("2027-12-01T00:00:00Z") };
+  const notes = { ...site, approvalId: "a2", audience: "drive.example", application: { subjectUserId: "u9", subjectDomain: "drive.example", applicationId: "notes" } };
+  const sync = { ...notes, approvalId: "a3", application: { ...notes.application, applicationId: "sync" } };
+  const drive = { ...site, approvalId: "a4", audience: "drive.example" };
+  const newerSync = { ...sync, approvalId: "a5", issuedAt: at("2026-12-05T00:00:00Z") };
+
+  it("sorts by site, the whole site first, then by application, then the newest first", async () => {
+    const { sortSavedApprovals } = await import("./ui-logic");
+    const input = [site, sync, notes, drive, newerSync];
+    expect(sortSavedApprovals(input).map((approval) => approval.approvalId)).toEqual(["a4", "a2", "a5", "a3", "a1"]);
+    expect(input.map((approval) => approval.approvalId)).toEqual(["a1", "a3", "a2", "a4", "a5"]);
+  });
+
+  it("names the application at the site, or the site alone", async () => {
+    const { savedApprovalName } = await import("./ui-logic");
+    expect(savedApprovalName(notes)).toBe("notes at drive.example");
+    expect(savedApprovalName(site)).toBe("shop.example");
+  });
+
+  it("names a local application by a short form of its key fingerprint", async () => {
+    const { isLocalApplicationAudience, savedApprovalName } = await import("./ui-logic");
+    const fingerprint = "f9e4f0d16347014f519b6169451ade1ab07da948d15452587025d6d59ff1df26";
+    expect(isLocalApplicationAudience(fingerprint)).toBe(true);
+    expect(isLocalApplicationAudience("shop.example")).toBe(false);
+    expect(isLocalApplicationAudience(fingerprint.slice(0, 63))).toBe(false);
+    expect(savedApprovalName({ audience: fingerprint })).toBe("Local application f9e4f0d16347014f");
+  });
+
+  it("lists the claim labels, and says sign-in only for an empty list", async () => {
+    const { savedApprovalDetails } = await import("./ui-logic");
+    expect(savedApprovalDetails(["email", "favorite_color"])).toBe("Email address, Favorite Color");
+    expect(savedApprovalDetails([])).toBe("Sign-in only. This site sends no details.");
+  });
+});

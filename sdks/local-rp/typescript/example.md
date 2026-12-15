@@ -1371,14 +1371,14 @@ for the local-RP case:
   key — that stays inside the RP server (`docs/DEPLOYING-RP.md`: "the web app
   NEVER touches private keys").
 
-## The deprecated HTTP API
+## The removed HTTP API
 
-`docs/DEPLOYING-RP.md`'s "Web App Integration" section documents
-`POST /v1alpha/sign-request.json` etc. — bearer-token-authed HTTP endpoints
-on the RP server. Those routes still exist but are **deprecated**; new
-integrations should use the TCP CSIL-RPC `Rp` service shown in this document.
-The request/response field shapes are the same either way (same underlying
-`RpSignRequest`/etc. types); only the transport differs.
+Earlier versions of `docs/DEPLOYING-RP.md` documented
+`POST /v1alpha/sign-request.json` and similar bearer-token HTTP routes on the
+RP server. The server removed those routes. Use the CSIL-RPC `Rp` service: on
+TCP, as in this document, or on `POST /csil/v1/rpc` over HTTPS with the API
+key in the envelope `auth` field. The request and response types are the same
+on both carriers.
 
 ## Node only — the browser is out of the question
 

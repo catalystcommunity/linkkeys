@@ -162,6 +162,27 @@ pub fn required_relation_for_op(service: &str, op: &str) -> Option<&'static str>
             // the same explicit-arm treatment (full `admin`, not merely
             // `manage_users`) as the surfaces above.
             "activate-user" | "purge-user" | "revoke-domain-key" => RELATION_ADMIN,
+            // The application claim-type registry decides what this domain
+            // signs about applications, the same as the user claim-type
+            // registry above.
+            "list-application-claim-types"
+            | "set-application-claim-type"
+            | "remove-application-claim-type" => RELATION_ADMIN,
+            // Application claim values are claim management.
+            "list-application-claims" | "set-application-claim" | "remove-application-claim" => {
+                RELATION_MANAGE_CLAIMS
+            }
+            // Enrolled devices are sign-in methods of an account. To list
+            // them is account management. To revoke one can lock a person
+            // out, so it needs full admin authority.
+            "list-user-devices" => RELATION_MANAGE_USERS,
+            "revoke-user-device" => RELATION_ADMIN,
+            // Saved approvals (consent grants) show which applications a
+            // person uses. To list them is account management, the same as
+            // the device list. A revoke changes what a person consented to,
+            // so it needs full admin authority, the same as a device revoke.
+            "list-user-saved-approvals" => RELATION_MANAGE_USERS,
+            "revoke-user-saved-approval" => RELATION_ADMIN,
             _ => RELATION_ADMIN,
         }),
         // The Rp service exposes the domain signing/decryption keys as oracles
