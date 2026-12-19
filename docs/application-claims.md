@@ -50,7 +50,21 @@ The server refuses these subjects:
 - An inactive account.
 - A purged account.
 - An application ID that the account does not have. The answer is "no such
-  application for this account". The answer is the same for an unknown account.
+  application for this account", with the wire status `MalformedEnvelope`
+  (1). The answer is the same for an unknown account.
+
+These are CSIL-RPC operations. A client sees the wire status of the reply,
+not an HTTP status. The server maps each refusal to a wire status:
+
+| Refusal | Wire status |
+| --- | --- |
+| Not permitted (401 or 403 in the server) | `Forbidden` (4) |
+| Rate limited (429 in the server) | `Unavailable` (7) |
+| A server error (500 or more in the server) | `Internal` (6) |
+| Each other refusal (400, 404, and the other 4xx codes in the server) | `MalformedEnvelope` (1) |
+
+The web UI finds the "no such application" case by the text `no such
+application` in the message. Do not change that text.
 
 ## Who sets a claim
 
@@ -64,7 +78,7 @@ Each claim type has a `set_by` value:
 More rules:
 
 - An application account cannot change its own application claims. The server
-  refuses the change with 403.
+  refuses the change with the wire status `Forbidden` (4).
 - Only a human account uses the self-service operations
   (`Account/set-my-application-claim` and `Account/remove-my-application-claim`).
 - An administrator can set a claim of any type for any valid subject.
@@ -161,8 +175,11 @@ A copy that the application already holds stays valid until its `expires_at`.
 ### When the application ID changes
 
 `Admin/set-application-id` changes the application ID of an application
-account. The server deletes the claims of the old application ID at the next
-read or set for that account.
+account. The claims of the old application ID stay in storage, but the server
+does not serve them and does not let anyone set them. A read does not delete
+them. When an administrator changes the application ID back, the server
+serves the claims again. To delete them, use `Admin/remove-application-claim`
+with the old application ID.
 
 A copy that the application already holds stays valid until its `expires_at`.
 
@@ -221,7 +238,7 @@ true:
   for two times the clock skew plus 60 seconds.
 
 Each refusal gets the same answer: "the application claims request was
-refused" (403). Thus a caller cannot find which applications and instances
+refused", with the wire status `Forbidden` (4). Thus a caller cannot find which applications and instances
 exist. The public-read rate limit applies.
 
 The Go SDK has `SignApplicationClaimsRequest`. Send the request with the

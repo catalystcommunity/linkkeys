@@ -25057,7 +25057,8 @@ defmodule Csilgen.Generated.DeviceSummary do
     :evidence_verified,
     :enrolled_at,
     :last_used_at,
-    :revoked_at
+    :revoked_at,
+    :enrolled_by_device_key_id
   ]
 
   @type t :: %__MODULE__{
@@ -25068,7 +25069,8 @@ defmodule Csilgen.Generated.DeviceSummary do
           evidence_verified: boolean(),
           enrolled_at: DateTime.t(),
           last_used_at: DateTime.t() | nil,
-          revoked_at: DateTime.t() | nil
+          revoked_at: DateTime.t() | nil,
+          enrolled_by_device_key_id: String.t() | nil
         }
 
   @wire_keys [
@@ -25079,7 +25081,8 @@ defmodule Csilgen.Generated.DeviceSummary do
     evidence_verified: "evidence_verified",
     enrolled_at: "enrolled_at",
     last_used_at: "last_used_at",
-    revoked_at: "revoked_at"
+    revoked_at: "revoked_at",
+    enrolled_by_device_key_id: "enrolled_by_device_key_id"
   ]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
@@ -25105,7 +25108,11 @@ defmodule Csilgen.Generated.DeviceSummary do
            else: {{:text, "last_used_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.last_used_at)}
          ),
          {{:text, "device_key_id"}, {:text, v.device_key_id}},
-         {{:text, "evidence_verified"}, {:bool, v.evidence_verified}}
+         {{:text, "evidence_verified"}, {:bool, v.evidence_verified}},
+         if(is_nil(v.enrolled_by_device_key_id),
+           do: nil,
+           else: {{:text, "enrolled_by_device_key_id"}, {:text, v.enrolled_by_device_key_id}}
+         )
        ],
        &is_nil/1
      )}
@@ -25147,7 +25154,12 @@ defmodule Csilgen.Generated.DeviceSummary do
       device_key_id:
         Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "device_key_id"})),
       evidence_verified:
-        Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "evidence_verified"}))
+        Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "evidence_verified"})),
+      enrolled_by_device_key_id:
+        case Map.get(csil_fields, {:text, "enrolled_by_device_key_id"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.to_text(csil_v)
+        end
     }
   end
 
@@ -25222,13 +25234,14 @@ defmodule Csilgen.Generated.RevokeDeviceRequest do
   @moduledoc "Generated struct for the RevokeDeviceRequest type."
 
   @enforce_keys [:device_key_id]
-  defstruct [:device_key_id]
+  defstruct [:device_key_id, :compromised_since]
 
   @type t :: %__MODULE__{
-          device_key_id: String.t()
+          device_key_id: String.t(),
+          compromised_since: DateTime.t() | nil
         }
 
-  @wire_keys [device_key_id: "device_key_id"]
+  @wire_keys [device_key_id: "device_key_id", compromised_since: "compromised_since"]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -25239,7 +25252,13 @@ defmodule Csilgen.Generated.RevokeDeviceRequest do
     {:map,
      Enum.reject(
        [
-         {{:text, "device_key_id"}, {:text, v.device_key_id}}
+         {{:text, "device_key_id"}, {:text, v.device_key_id}},
+         if(is_nil(v.compromised_since),
+           do: nil,
+           else:
+             {{:text, "compromised_since"},
+              Csilgen.Generated.Cbor.enc_timestamp(v.compromised_since)}
+         )
        ],
        &is_nil/1
      )}
@@ -25254,7 +25273,12 @@ defmodule Csilgen.Generated.RevokeDeviceRequest do
 
     %__MODULE__{
       device_key_id:
-        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "device_key_id"}))
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "device_key_id"})),
+      compromised_since:
+        case Map.get(csil_fields, {:text, "compromised_since"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.as_timestamp(csil_v)
+        end
     }
   end
 
@@ -25270,14 +25294,15 @@ end
 defmodule Csilgen.Generated.RevokeDeviceResponse do
   @moduledoc "Generated struct for the RevokeDeviceResponse type."
 
-  @enforce_keys [:revoked_at]
-  defstruct [:revoked_at]
+  @enforce_keys [:revoked_at, :also_revoked]
+  defstruct [:revoked_at, :also_revoked]
 
   @type t :: %__MODULE__{
-          revoked_at: DateTime.t()
+          revoked_at: DateTime.t(),
+          also_revoked: [String.t()]
         }
 
-  @wire_keys [revoked_at: "revoked_at"]
+  @wire_keys [revoked_at: "revoked_at", also_revoked: "also_revoked"]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -25288,7 +25313,9 @@ defmodule Csilgen.Generated.RevokeDeviceResponse do
     {:map,
      Enum.reject(
        [
-         {{:text, "revoked_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.revoked_at)}
+         {{:text, "revoked_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.revoked_at)},
+         {{:text, "also_revoked"},
+          {:array, Enum.map(v.also_revoked, fn csil_e -> {:text, csil_e} end)}}
        ],
        &is_nil/1
      )}
@@ -25303,7 +25330,12 @@ defmodule Csilgen.Generated.RevokeDeviceResponse do
 
     %__MODULE__{
       revoked_at:
-        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "revoked_at"}))
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "revoked_at"})),
+      also_revoked:
+        case Map.fetch!(csil_fields, {:text, "also_revoked"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end
     }
   end
 
@@ -25368,14 +25400,19 @@ defmodule Csilgen.Generated.RevokeUserDeviceRequest do
   @moduledoc "Generated struct for the RevokeUserDeviceRequest type."
 
   @enforce_keys [:user_id, :device_key_id]
-  defstruct [:user_id, :device_key_id]
+  defstruct [:user_id, :device_key_id, :compromised_since]
 
   @type t :: %__MODULE__{
           user_id: String.t(),
-          device_key_id: String.t()
+          device_key_id: String.t(),
+          compromised_since: DateTime.t() | nil
         }
 
-  @wire_keys [user_id: "user_id", device_key_id: "device_key_id"]
+  @wire_keys [
+    user_id: "user_id",
+    device_key_id: "device_key_id",
+    compromised_since: "compromised_since"
+  ]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -25387,7 +25424,13 @@ defmodule Csilgen.Generated.RevokeUserDeviceRequest do
      Enum.reject(
        [
          {{:text, "user_id"}, {:text, v.user_id}},
-         {{:text, "device_key_id"}, {:text, v.device_key_id}}
+         {{:text, "device_key_id"}, {:text, v.device_key_id}},
+         if(is_nil(v.compromised_since),
+           do: nil,
+           else:
+             {{:text, "compromised_since"},
+              Csilgen.Generated.Cbor.enc_timestamp(v.compromised_since)}
+         )
        ],
        &is_nil/1
      )}
@@ -25403,7 +25446,12 @@ defmodule Csilgen.Generated.RevokeUserDeviceRequest do
     %__MODULE__{
       user_id: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "user_id"})),
       device_key_id:
-        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "device_key_id"}))
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "device_key_id"})),
+      compromised_since:
+        case Map.get(csil_fields, {:text, "compromised_since"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.as_timestamp(csil_v)
+        end
     }
   end
 

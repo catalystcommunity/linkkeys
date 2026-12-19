@@ -11808,6 +11808,9 @@ class DeviceSummary
     /** @var mixed */
     public $revokedAt;
 
+    /** @var mixed */
+    public $enrolledByDeviceKeyId;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
@@ -11819,6 +11822,7 @@ class DeviceSummary
         $this->enrolledAt = array_key_exists('enrolled_at', $values) ? $values['enrolled_at'] : null;
         $this->lastUsedAt = array_key_exists('last_used_at', $values) ? $values['last_used_at'] : null;
         $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+        $this->enrolledByDeviceKeyId = array_key_exists('enrolled_by_device_key_id', $values) ? $values['enrolled_by_device_key_id'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -11833,6 +11837,7 @@ class DeviceSummary
             'enrolled_at' => $this->enrolledAt,
             'last_used_at' => $this->lastUsedAt,
             'revoked_at' => $this->revokedAt,
+            'enrolled_by_device_key_id' => $this->enrolledByDeviceKeyId,
         );
     }
 }
@@ -11862,10 +11867,14 @@ class RevokeDeviceRequest
     /** @var mixed */
     public $deviceKeyId;
 
+    /** @var mixed */
+    public $compromisedSince;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
         $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->compromisedSince = array_key_exists('compromised_since', $values) ? $values['compromised_since'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -11873,6 +11882,7 @@ class RevokeDeviceRequest
     {
         return array(
             'device_key_id' => $this->deviceKeyId,
+            'compromised_since' => $this->compromisedSince,
         );
     }
 }
@@ -11882,10 +11892,14 @@ class RevokeDeviceResponse
     /** @var mixed */
     public $revokedAt;
 
+    /** @var mixed */
+    public $alsoRevoked;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
         $this->revokedAt = array_key_exists('revoked_at', $values) ? $values['revoked_at'] : null;
+        $this->alsoRevoked = array_key_exists('also_revoked', $values) ? $values['also_revoked'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -11893,6 +11907,7 @@ class RevokeDeviceResponse
     {
         return array(
             'revoked_at' => $this->revokedAt,
+            'also_revoked' => $this->alsoRevoked,
         );
     }
 }
@@ -11925,11 +11940,15 @@ class RevokeUserDeviceRequest
     /** @var mixed */
     public $deviceKeyId;
 
+    /** @var mixed */
+    public $compromisedSince;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
         $this->userId = array_key_exists('user_id', $values) ? $values['user_id'] : null;
         $this->deviceKeyId = array_key_exists('device_key_id', $values) ? $values['device_key_id'] : null;
+        $this->compromisedSince = array_key_exists('compromised_since', $values) ? $values['compromised_since'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -11938,6 +11957,7 @@ class RevokeUserDeviceRequest
         return array(
             'user_id' => $this->userId,
             'device_key_id' => $this->deviceKeyId,
+            'compromised_since' => $this->compromisedSince,
         );
     }
 }

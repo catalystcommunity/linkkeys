@@ -4782,7 +4782,9 @@ data class DeviceSummary(
     // wire key: last_used_at
     val lastUsedAt: java.time.Instant? = null,
     // wire key: revoked_at
-    val revokedAt: java.time.Instant? = null
+    val revokedAt: java.time.Instant? = null,
+    // wire key: enrolled_by_device_key_id
+    val enrolledByDeviceKeyId: String? = null
 )
 
 /** ListDevicesResponse record. */
@@ -4793,13 +4795,17 @@ data class ListDevicesResponse(
 /** RevokeDeviceRequest record. */
 data class RevokeDeviceRequest(
     // wire key: device_key_id
-    val deviceKeyId: String
+    val deviceKeyId: String,
+    // wire key: compromised_since
+    val compromisedSince: java.time.Instant? = null
 )
 
 /** RevokeDeviceResponse record. */
 data class RevokeDeviceResponse(
     // wire key: revoked_at
-    val revokedAt: java.time.Instant
+    val revokedAt: java.time.Instant,
+    // wire key: also_revoked
+    val alsoRevoked: List<String>
 )
 
 /** ListUserDevicesRequest record. */
@@ -4813,7 +4819,9 @@ data class RevokeUserDeviceRequest(
     // wire key: user_id
     val userId: String,
     // wire key: device_key_id
-    val deviceKeyId: String
+    val deviceKeyId: String,
+    // wire key: compromised_since
+    val compromisedSince: java.time.Instant? = null
 )
 
 /** SavedApproval record. */

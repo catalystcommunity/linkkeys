@@ -25264,7 +25264,7 @@ func csilEncDeviceSummary(csilV DeviceSummary, csilDepth int) (cborValue, error)
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 8)
+	csilEntries := make(cborMap, 0, 9)
 	if csilV.Label != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText((*csilV.Label))})
 	}
@@ -25279,6 +25279,9 @@ func csilEncDeviceSummary(csilV DeviceSummary, csilDepth int) (cborValue, error)
 	}
 	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
 	csilEntries = append(csilEntries, cborEntry{cborText("evidence_verified"), cborBool(csilV.EvidenceVerified)})
+	if csilV.EnrolledByDeviceKeyId != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("enrolled_by_device_key_id"), cborText((*csilV.EnrolledByDeviceKeyId))})
+	}
 	return csilE.result(csilEntries)
 }
 
@@ -25373,6 +25376,13 @@ func csilDecDeviceSummary(csilRoot cborValue) (DeviceSummary, error) {
 		}
 		csilOut.RevokedAt = &csilVal
 	}
+	if csilField, csilOk := cborMapGet(csilRoot, "enrolled_by_device_key_id"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EnrolledByDeviceKeyId = &csilVal
+	}
 	return csilOut, nil
 }
 
@@ -25439,9 +25449,13 @@ func csilEncRevokeDeviceRequest(csilV RevokeDeviceRequest, csilDepth int) (cborV
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 1)
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
 	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
-	return csilEntries, nil
+	if csilV.CompromisedSince != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("compromised_since"), csilE.val(csilRtEncTimestamp((*csilV.CompromisedSince)))})
+	}
+	return csilE.result(csilEntries)
 }
 
 // csilDecRevokeDeviceRequest reconstructs a RevokeDeviceRequest from a decoded CBOR value tree.
@@ -25457,6 +25471,13 @@ func csilDecRevokeDeviceRequest(csilRoot cborValue) (RevokeDeviceRequest, error)
 			return csilOut, csilErr
 		}
 		csilOut.DeviceKeyId = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "compromised_since"); csilOk {
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CompromisedSince = &csilVal
 	}
 	return csilOut, nil
 }
@@ -25482,8 +25503,9 @@ func csilEncRevokeDeviceResponse(csilV RevokeDeviceResponse, csilDepth int) (cbo
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 1)
+	csilEntries := make(cborMap, 0, 2)
 	csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp(csilV.RevokedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("also_revoked"), csilE.val(cborEncArray(csilV.AlsoRevoked, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
 	return csilE.result(csilEntries)
 }
 
@@ -25500,6 +25522,17 @@ func csilDecRevokeDeviceResponse(csilRoot cborValue) (RevokeDeviceResponse, erro
 			return csilOut, csilErr
 		}
 		csilOut.RevokedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "also_revoked")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.AlsoRevoked = csilVal
 	}
 	return csilOut, nil
 }
@@ -25566,10 +25599,14 @@ func csilEncRevokeUserDeviceRequest(csilV RevokeUserDeviceRequest, csilDepth int
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 2)
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
 	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
 	csilEntries = append(csilEntries, cborEntry{cborText("device_key_id"), cborText(csilV.DeviceKeyId)})
-	return csilEntries, nil
+	if csilV.CompromisedSince != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("compromised_since"), csilE.val(csilRtEncTimestamp((*csilV.CompromisedSince)))})
+	}
+	return csilE.result(csilEntries)
 }
 
 // csilDecRevokeUserDeviceRequest reconstructs a RevokeUserDeviceRequest from a decoded CBOR value tree.
@@ -25596,6 +25633,13 @@ func csilDecRevokeUserDeviceRequest(csilRoot cborValue) (RevokeUserDeviceRequest
 			return csilOut, csilErr
 		}
 		csilOut.DeviceKeyId = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "compromised_since"); csilOk {
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CompromisedSince = &csilVal
 	}
 	return csilOut, nil
 }

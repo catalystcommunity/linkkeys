@@ -18,6 +18,7 @@ use liblinkkeys::generated::types::{Claim, DomainPublicKey, SignedSigningRequest
 use liblinkkeys::signing_request::{sign_signing_request, SigningRequestSpec};
 
 use crate::conversions::get_domain_name;
+use crate::db::used_signing_requests::DepositStore;
 use crate::db::{models, DbPool};
 
 /// Default max validity for a minted signing request: 2 days. Generous on
@@ -45,6 +46,12 @@ pub const MAX_DEPOSIT_SIGNATURES: usize = 4 * MAX_DEPOSIT_SIGNER_DOMAINS;
 
 /// Longest DNS name (RFC 1035). A longer signing domain cannot be fetched.
 const MAX_SIGNER_DOMAIN_BYTES: usize = 253;
+
+/// Permitted clock difference between the issuer and this domain when a
+/// deposit compares the claim's `attested_at` (issuer clock) with the window
+/// of the signing request (our clock). The same 5 minutes as the other
+/// cross-domain time checks of this crate.
+pub const DEPOSIT_CLOCK_SKEW_SECONDS: i64 = 300;
 
 fn signing_request_ttl_seconds() -> i64 {
     std::env::var("SIGNING_REQUEST_TTL_SECONDS")
@@ -366,6 +373,16 @@ pub fn verify_stored_claim(pool: &DbPool, claim: &Claim) -> ClaimVerification {
 /// The deposit dispatch runs them before any other work, so a claim that
 /// names too many signing domains is refused before any key fetch.
 pub fn check_deposit_shape(claim: &Claim) -> Result<(), ServiceError> {
+    // The claim id is signed, so it is stored as it is. PostgreSQL keeps it
+    // in a uuid column and reads it back in the lowercase hyphenated form;
+    // any other text would give a different id on the two backends, and a
+    // signature that no longer verifies after a read on PostgreSQL.
+    if !is_canonical_uuid(&claim.claim_id) {
+        return Err(svc_err(
+            400,
+            "claim_id must be a UUID in lowercase hyphenated form",
+        ));
+    }
     if claim.claim_value.is_empty() {
         return Err(svc_err(400, "claim value cannot be empty"));
     }
@@ -400,6 +417,10 @@ pub fn check_deposit_shape(claim: &Claim) -> Result<(), ServiceError> {
     Ok(())
 }
 
+fn is_canonical_uuid(text: &str) -> bool {
+    uuid::Uuid::try_parse(text).is_ok_and(|id| id.hyphenated().to_string() == text)
+}
+
 /// Trust gate: we only admit an attestation when at least one signing domain
 /// is a trusted issuer for the claim type, as the admin set it. The deposit
 /// dispatch runs this before the key fetch, so a claim that no trusted
@@ -424,7 +445,8 @@ pub fn require_trusted_signer(pool: &DbPool, claim: &Claim) -> Result<(), Servic
 /// The one refusal of `Attestation/deposit-claim` for each failure that a
 /// caller without a valid signing request of the subject can cause: a
 /// missing, malformed, unsigned, expired, or tampered request, a request for
-/// another subject, another issuer, or another claim type, and a subject
+/// another subject, another issuer, or another claim type, a claim attested
+/// outside the time window of the request, and a subject
 /// account that does not exist (any more). The text and the status are the
 /// same for all of them, so the reply does not show whether an account
 /// exists.
@@ -442,15 +464,17 @@ fn deposit_refused() -> ServiceError {
 
 /// A signing request that this domain signed, checked against one deposited
 /// claim: it verifies with our own domain keys, it is not expired, its
-/// subject is the subject of the claim, it asks for the claim type, and its
-/// issuer domain signed the claim. Only [`verify_deposit_request`] makes one,
-/// so a stored attested claim always answers a checked request.
+/// subject is the subject of the claim, it asks for the claim type, its
+/// issuer domain signed the claim, and the claim was attested inside the
+/// window of the request. Only [`verify_deposit_request`] makes one, so a
+/// stored attested claim always answers a checked request.
 #[derive(Debug, Clone)]
 pub struct VerifiedDepositRequest {
     request_id: String,
     subject_user_id: String,
     issuer_domain: String,
     claim_type: String,
+    issued_at: time::OffsetDateTime,
     expires_at: time::OffsetDateTime,
 }
 
@@ -467,9 +491,30 @@ impl VerifiedDepositRequest {
     pub fn claim_type(&self) -> &str {
         &self.claim_type
     }
+    pub fn issued_at(&self) -> time::OffsetDateTime {
+        self.issued_at
+    }
     pub fn expires_at(&self) -> time::OffsetDateTime {
         self.expires_at
     }
+}
+
+/// True when `claim` answers `request`: same subject, same claim type, and
+/// attested inside the window of the request, with
+/// [`DEPOSIT_CLOCK_SKEW_SECONDS`] on each side.
+///
+/// The window binds a claim to the request. The issuer signs the claim
+/// after it gets the request and checks that the request is not expired
+/// (`web/issuer.rs`), so a real deposit is inside the window. Without the
+/// window, a holder of the request and of an OLDER claim of the same type
+/// from the same issuer could use the request first, and the real deposit
+/// would then be refused as used.
+fn claim_answers_request(claim: &Claim, request: &VerifiedDepositRequest) -> bool {
+    let skew = time::Duration::seconds(DEPOSIT_CLOCK_SKEW_SECONDS);
+    claim.user_id == request.subject_user_id
+        && claim.claim_type == request.claim_type
+        && claim.attested_at >= request.issued_at - skew
+        && claim.attested_at <= request.expires_at + skew
 }
 
 /// Check the signing request of a deposit before any account lookup.
@@ -518,21 +563,25 @@ pub fn verify_deposit_request(
         &keysets,
     )
     .map_err(|_| deposit_refused())?;
-    if request.subject_user_id != claim.user_id
-        || !request
-            .requested_claim_types
-            .iter()
-            .any(|t| t == &claim.claim_type)
+    if !request
+        .requested_claim_types
+        .iter()
+        .any(|t| t == &claim.claim_type)
     {
         return Err(deposit_refused());
     }
-    Ok(VerifiedDepositRequest {
+    let checked = VerifiedDepositRequest {
         request_id: request.request_id,
         subject_user_id: request.subject_user_id,
         issuer_domain: request.issuer_domain,
         claim_type: claim.claim_type.clone(),
+        issued_at: request.issued_at,
         expires_at: request.expires_at,
-    })
+    };
+    if !claim_answers_request(claim, &checked) {
+        return Err(deposit_refused());
+    }
+    Ok(checked)
 }
 
 /// The issuer domain of the request must be a trusted issuer of the claim
@@ -569,16 +618,18 @@ pub fn deposit_request_used(
 /// verbatim (issuer signatures intact). Gated: the claim must match the
 /// checked request, the request issuer must be a trusted issuer for the claim
 /// type, the signatures must verify against keys already cached (the caller
-/// resolves/caches them first for a new issuer), and the request must not
-/// have given a claim of this type before. The used-id row and the claim go
-/// in one transaction.
+/// resolves/caches them first for a new issuer), the request must not have
+/// given a claim of this type before, and the request must still be live
+/// when the claim is stored. The used-id row and the claim go in one
+/// transaction, and that transaction does the expiry check again: the key
+/// fetch before this call can take a long time.
 pub fn verify_and_store_attested(
     pool: &DbPool,
     claim: &Claim,
     request: &VerifiedDepositRequest,
 ) -> Result<(), ServiceError> {
     check_deposit_shape(claim)?;
-    if claim.user_id != request.subject_user_id || claim.claim_type != request.claim_type {
+    if !claim_answers_request(claim, request) {
         return Err(deposit_refused());
     }
     require_trusted_signer(pool, claim)?;
@@ -592,11 +643,12 @@ pub fn verify_and_store_attested(
 
     // The claim is stored as it is: the ISSUER'S signed attestation time and
     // expiry are part of the signature.
-    let stored = pool
+    match pool
         .store_claim_for_signing_request(&request.request_id, request.expires_at, claim)
-        .map_err(db_err)?;
-    if !stored {
-        return Err(svc_err(409, DEPOSIT_REQUEST_USED));
+        .map_err(db_err)?
+    {
+        DepositStore::Stored => Ok(()),
+        DepositStore::Used => Err(svc_err(409, DEPOSIT_REQUEST_USED)),
+        DepositStore::RequestExpired => Err(deposit_refused()),
     }
-    Ok(())
 }

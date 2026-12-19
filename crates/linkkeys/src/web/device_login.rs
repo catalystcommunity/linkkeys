@@ -17,17 +17,19 @@
 //!   [`crate::services::device::device_sign_in_standing`]): when no person
 //!   signed in to the home domain for the account in the period, the device
 //!   sign-in is refused with `sign_in_required`. Inside the period the saved
-//!   approval gets a new expiry. A device key alone cannot keep access
-//!   without end. An application account is exempt.
+//!   approval gets a new expiry in place: the same id and the same approved
+//!   claims. A device key alone cannot keep access without end. An
+//!   application account is exempt.
 //! - A refusal that the user can correct in a browser is a typed
 //!   `DeviceAuthorizeRefusal`, so a client does not read message text.
 //!
 //! Order of checks: device proof (in the dispatcher), signed request, device
 //! and account again, app access policies, factor count
 //! (`more_factors_required`), renewal period (`sign_in_required`), saved
-//! approval (`consent_required`), then finalize. A device that is revoked or
-//! not enrolled stops at the first or third step and never gets a typed
-//! refusal.
+//! approval (`consent_required`), then finalize. When the approval is revoked
+//! or expires while finalize runs, the answer is also `consent_required`. A
+//! device that is revoked or not enrolled stops at the first or third step
+//! and never gets a typed refusal.
 //!
 //! The rest is the same code as the browser path: the signed request check,
 //! the app access policies, and `finalize_login_url` (nonce burn, assertion,
@@ -40,7 +42,7 @@ use liblinkkeys::generated::types::{
 
 use super::{
     domain_policy_for, finalize_login_url, nonce_store, requested_types, silent_authorization,
-    validate_signed_request, LoginFinalization,
+    validate_signed_request, FinalizeError, LoginFinalization, RenewedClaims, SavedApprovalUse,
 };
 use crate::db::DbPool;
 use crate::net::Net;
@@ -61,6 +63,16 @@ fn refusal(code: DeviceAuthorizeRefusalCode, message: impl Into<String>) -> Devi
         code,
         message: message.into(),
     }
+}
+
+/// The refusal when the account has no saved approval that covers the
+/// request, at the start of the sign-in or at its end.
+fn consent_required() -> DeviceAuthorizeRefusal {
+    refusal(
+        DeviceAuthorizeRefusalCode::ConsentRequired,
+        "This account has no saved approval that covers this request. Sign in to this \
+         application one time in a browser, then try the device again.",
+    )
 }
 
 /// Finish a sign-in at the application of `signed_request` for the account of
@@ -134,20 +146,21 @@ pub(crate) async fn authorize(
     let policy = domain_policy_for(pool, &request.relying_party)
         .map_err(|_| error(500, "Could not load the release policy"))?;
     let Some(authorized) = silent_authorization(pool, &policy, &fresh_user.id, &request) else {
-        return Ok(Err(refusal(
-            DeviceAuthorizeRefusalCode::ConsentRequired,
-            "This account has no saved approval that covers this request. Sign in to this \
-             application one time in a browser, then try the device again.",
-        )));
+        return Ok(Err(consent_required()));
     };
     let requested = request
         .requested_claims
         .as_ref()
         .map(requested_types)
         .unwrap_or_default();
-    let renew_saved_approval = standing == DeviceSignInStanding::Renew;
+    // A device sign-in never changes the claims of the approval.
+    let approval = if standing == DeviceSignInStanding::Renew {
+        SavedApprovalUse::Renew(RenewedClaims::KeepStored)
+    } else {
+        SavedApprovalUse::UseOnly
+    };
 
-    let redirect_url = finalize_login_url(LoginFinalization {
+    let finalized = finalize_login_url(LoginFinalization {
         pool,
         net,
         nonces,
@@ -158,16 +171,24 @@ pub(crate) async fn authorize(
         request: &request,
         authorized_claims: authorized,
         requested,
-        renew_saved_approval,
-        from_saved_approval: true,
+        approval,
     })
-    .await
-    .map_err(|e| {
-        error(
-            e.http_status().code as i32,
-            e.user_message(&request.relying_party),
-        )
-    })?;
+    .await;
+    let redirect_url = match finalized {
+        Ok(url) => url,
+        // The approval was revoked or expired while the sign-in ran. The
+        // user corrects this in a browser, so it is the typed refusal, the
+        // same as when no approval was there at the start.
+        Err(FinalizeError::SavedApprovalLost) => {
+            return Ok(Err(consent_required()));
+        }
+        Err(e) => {
+            return Err(error(
+                e.http_status().code as i32,
+                e.user_message(&request.relying_party),
+            ))
+        }
+    };
 
     // A device sign-in is a successful authentication of the account, the
     // same as a browser sign-in. The activity record keeps `device` as its

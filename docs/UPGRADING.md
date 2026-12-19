@@ -16,21 +16,34 @@ This release adds three features:
 - Device enrollment and sign-in without a browser. See
   [Device enrollment](device-enrollment.md).
 
-Migrations add the tables `application_claim_types`, `application_claims`,
-`device_enrollment_tokens`, and `device_enrollments`. They run when the
-server starts. You do not have to do a manual step.
+These migrations run when the server starts. You do not have to do a manual
+step:
+
+| Migration | Change |
+| --- | --- |
+| `2026-12-06-000001_application_claims` | Adds the tables `application_claim_types` and `application_claims`. |
+| `2026-12-06-000002_device_enrollments` | Adds the tables `device_enrollment_tokens` and `device_enrollments`. |
+| `2026-12-13-000001_authentication_methods` | Adds two columns to `user_authentication_activity`. Adds the table `completed_seeds`. |
+| `2026-12-13-000002_used_signing_requests` | Adds the table `used_signing_requests`. |
+| `2026-12-19-000001_device_enrolled_by` | Adds the nullable column `device_enrollments.enrolled_by_device_key_id`. |
 
 At the first start, when `application_claim_types` is empty, the server adds
 four default types: `display_name`, `homepage_url`, `support_contact`, and
 `publisher`. It does this one time for a database. It does not change a
 registry that has entries, and the default types do not come back after an
 administrator removes them. The table `completed_seeds` records that the
-server did this step.
+server did this step. When the registry already has entries, the migration
+adds this record.
 
-A migration adds two columns to `user_authentication_activity`: the methods
-of the last authentication, and the time of the last authentication that a
-person did (a method other than `device`). Rows that exist get the method
-`password`.
+The two new columns of `user_authentication_activity` are the methods of the
+last authentication, and the time of the last authentication that a person
+did (a method other than `device`). Rows that exist get the method
+`password`. Their person time is their last authentication time.
+
+The column `enrolled_by_device_key_id` records the device that made the
+enrollment token of a device. The server records it for new enrollments
+only. Devices that exist get NULL. A device that the account enrolled in a
+browser session or with an API key also gets NULL.
 
 Sign-in consent changes:
 
@@ -85,54 +98,77 @@ Changes on `POST /csil/v1/rpc`:
   This is a breaking change. `DepositClaimRequest` has a new required field
   `signing_request` (`SignedSigningRequest`). An issuer must send the signed
   request that the user gave it. An older issuer that sends only the claim
-  gets a decode error (status 2). Upgrade the issuer and the subject domain
-  together.
-  - The subject domain checks the request before it reads account data. The
-    request must have a valid signature of a current key of the subject
-    domain, and it must not be expired. Its subject must be the subject of
-    the claim. It must ask for the claim type. Its `issuer_domain` must have
-    signed the claim and must be a trusted issuer of the claim type. A
-    trusted co-signer does not stand in for an untrusted `issuer_domain`.
-  - Each failure of the request, and an account that does not exist, gets
-    one reply: status `Forbidden` (code 5) and the message `Deposit refused:
-    the claim does not answer a valid signing request of its subject`. Thus
-    a caller cannot use the deposit to find out whether an account exists.
-  - One request gives at most one stored claim of each claim type. A second
-    deposit for the same request and claim type gets status `Forbidden` and
-    the message `Deposit refused: this signing request already gave a claim
-    of this claim type`. A request that asks for more than one claim type
-    gives one claim of each.
-  - The new table `used_signing_requests` (migration
-    `2026-12-13-000002_used_signing_requests`) records the used pairs. The
-    server adds a row in the same transaction as the claim, and deletes rows
-    of expired requests when it adds a row. Backups include the table. A
-    backup from before this change restores with the table empty.
+  gets a decode error (status `MalformedEnvelope`, code 1). Upgrade the
+  issuer and the subject domain together.
+  - The subject domain checks the request before it reads account data.
+  - The request must have a valid signature of a current key of the subject
+    domain. It must not be expired.
+  - The subject of the request must be the subject of the claim. The request
+    must ask for the claim type.
+  - The `issuer_domain` of the request must have signed the claim. It must be
+    a trusted issuer of the claim type. A trusted co-signer does not stand in
+    for an untrusted `issuer_domain`.
+  - The `attested_at` of the claim must be in the time window of the request.
+    The window starts at `issued_at` and ends at `expires_at`, with 5 minutes
+    more on each side for clock differences. The issuer signs the claim after
+    it gets the request, so a real deposit is in the window. This rule stops
+    a caller that deposits an older claim of the same issuer to use the
+    request first.
+  - Each failure of the request, and an account that does not exist, gets one
+    reply. The status is `Forbidden` (code 4). The message is `Deposit
+    refused: the claim does not answer a valid signing request of its
+    subject`. Thus a caller cannot use the deposit to find out whether an
+    account exists.
+  - One request gives at most one stored claim of each claim type. A request
+    that asks for more than one claim type gives one claim of each.
+  - A second deposit for the same request and claim type gets the status
+    `Forbidden` (code 4). The message is `Deposit refused: this signing request
+    already gave a claim of this claim type`.
+  - The server checks the expiry of the request again when it stores the
+    claim, in the same transaction. A request that expired during the key
+    fetch gets the general refusal and stores nothing.
+  - The `claim_id` of a deposited claim must be a UUID in lowercase hyphenated
+    form. The server refuses other text before it does other work. The status
+    is `MalformedEnvelope` (code 1).
+  - The new table `used_signing_requests` records the used pairs. The server
+    adds a row in the same transaction as the claim.
+  - When the server adds a row, it deletes the rows of requests that expired
+    more than one day before. A row of a request that expired less than one
+    day before stays.
+  - Backups include the table. A backup from before this change restores
+    with the table empty.
   - `BrowserIssuer/issue-for-signing-request` and `Rp/issue-attestation` send
-    the request with the deposit. When a deposit is refused, the operator
-    gets a hand-off code, as before.
+    the request with the deposit. When a deposit is refused, the operator gets
+    a hand-off code, as before.
 - `Attestation/deposit-claim` has new limits. They are constants, not
   settings:
   - A deposited claim has at most 8 different signing domains and at most 32
-    signatures. Each signing domain has 1 to 253 bytes. The server refuses a
-    claim that is not in these limits before it fetches a key. The answer has
-    the status for a malformed request.
+    signatures. Each signing domain has 1 to 253 bytes.
+  - The server refuses a claim that is not in these limits before it fetches
+    a key. The status is `MalformedEnvelope` (code 1).
   - The server fetches keys only when at least one signing domain is a
     trusted issuer for the claim type. Before, it fetched the keys of each
     signing domain first.
-  - The server gets the keys of a signing domain through the domain-key
-    cache of the RP. While the cache record of a domain is fresh, a deposit
-    causes no DNS lookup and no call to that domain. The `RP_CACHE_*`
-    settings control the cache. Before, each deposit fetched the keys again.
+  - The server gets the keys of a signing domain through the domain-key cache
+    of the RP. While the cache record of a domain is fresh, a deposit causes
+    no DNS lookup and no call to that domain.
+  - The `RP_CACHE_*` settings control the cache. Before, each deposit fetched
+    the keys again.
   - Each peer address has a limit of 20 calls quickly, then 20 calls each
     minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
-    prefix. All peers together have a limit of 200 calls quickly, then 20
-    calls each second. This limit is separate from the public-read limit.
+    prefix.
+  - All peers together have a limit of 200 calls quickly, then 20 calls each
+    second. This limit is separate from the public-read limit.
+  - When more than 10,000 different peer addresses call in one minute, a new
+    peer address does not get its own limit.
+    All new peer addresses share one overflow limit: 20 calls quickly, then
+    2 calls each second.
   - Each account has a limit of 20 stored deposited claims quickly, then 1
-    each minute. Only a stored claim counts. The limit is exact when
-    deposits arrive at the same time.
-  - A throttled call gets the status `Unavailable` (code 6) and the message
-    `Rate limited. ...`, as the other throttles do. The server checks the
-    peer limit before it decodes the request.
+    each minute. Only a stored claim counts. The limit is exact when deposits
+    arrive at the same time.
+  - A throttled call gets the status `Unavailable` (code 7) and the message
+    `Rate limited. ...`, as the other throttles do.
+  - The server checks the peer limit before it decodes the request.
 - Server-to-server calls still use TCP. An RP server must still have outbound
   TCP to other domains.
 - With `HEADLESS=true` and `HEADLESS_APPLICATION_RPC=true`, a headless server
@@ -153,9 +189,21 @@ registry needs `admin`; application claim values need `manage_claims`;
   [Saved approvals](claim-policy-and-consent.md#saved-approvals).
 
 A purge now also deletes the application claims of the account, deletes its
-device enrollment tokens, and revokes its devices. The portable backup
-includes `application_claim_types`, `application_claims`, and
-`device_enrollments`. It does not include `device_enrollment_tokens`.
+device enrollment tokens, and revokes its devices.
+
+The portable backup includes the new tables `application_claim_types`,
+`application_claims`, `device_enrollments`, `used_signing_requests`, and
+`completed_seeds`, and the new columns. It does not include
+`device_enrollment_tokens`. A backup from before this release restores as
+the migrations change an upgraded database:
+
+- The tables that the backup does not have are empty.
+- `last_authentication_methods` is `password`.
+- `last_interactive_authenticated_at` is the last authentication time.
+- `enrolled_by_device_key_id` is NULL.
+
+A backup without `completed_seeds` lets the server add the default
+application claim types again at the next start if the registry is empty.
 
 A client built on older bindings cannot call the new operations. Update the
 bindings before you use them.

@@ -15,13 +15,14 @@ use liblinkkeys::device as dev;
 use liblinkkeys::generated::codec;
 use liblinkkeys::generated::types::{
     ApplicationRef, BrowserAuthorizationCompleteRequest, BrowserAuthorizationInspectRequest,
-    CreateDeviceEnrollmentTokenRequest, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest,
-    DeviceEnrollmentRequest, DeviceKeyProtection, DeviceProof, EmptyRequest, EnrollDeviceRequest,
-    KeyAlgorithm, ListSavedApprovalsResponse, ListUserSavedApprovalsRequest,
-    RelyingPartyApplication, RevokeSavedApprovalRequest, RevokeUserSavedApprovalRequest,
-    SavedApproval, SessionPasswordLoginRequest, SignedDeviceEnrollment, SignedDeviceProof,
+    ClaimRequest, ClaimValueType, CreateDeviceEnrollmentTokenRequest, DeviceAuthorizeRefusalCode,
+    DeviceAuthorizeRequest, DeviceEnrollmentRequest, DeviceKeyProtection, DeviceProof,
+    EmptyRequest, EnrollDeviceRequest, KeyAlgorithm, ListSavedApprovalsResponse,
+    ListUserSavedApprovalsRequest, RelyingPartyApplication, RequestedClaim,
+    RevokeSavedApprovalRequest, RevokeUserSavedApprovalRequest, SavedApproval,
+    SessionPasswordLoginRequest, SignedDeviceEnrollment, SignedDeviceProof,
 };
-use linkkeys::db::models::{DomainKey, User};
+use linkkeys::db::models::{ConsentGrantRow, DomainKey, User};
 use linkkeys::db::DbPool;
 use linkkeys::services::auth;
 use linkkeys::services::device as device_svc;
@@ -397,86 +398,79 @@ fn a_new_consent_after_a_revoke_is_a_new_approval() {
     assert_ne!(status, 0);
 }
 
-/// A sign-in that uses the saved approval renews it with
+/// The active saved approval of `user` for the application of
+/// [`rp_application`], if any.
+fn stored_app_approval(pool: &DbPool, user: &User) -> Option<ConsentGrantRow> {
+    pool.find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+        .unwrap()
+}
+
+/// A sign-in that uses the saved approval renews it in place with
 /// `renew_consent_grant`. A revocation made while that sign-in runs must
-/// stay: the renewal must not write a new approval over it.
+/// stay: the renewal must not write over it or bring it back.
 #[test]
 fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
     let env = setup();
     let alice = create_user(&env.pool, &DataMap::new());
     let alice_key = api_key_for(&env.pool, &alice.id);
-    let application = rp_application().application;
-    let renew = |pool: &DbPool| {
+    let renew = |pool: &DbPool, user: &User, id: &str| {
         pool.renew_consent_grant(
-            &uuid::Uuid::now_v7().to_string(),
-            &alice.id,
-            DOMAIN,
-            DOMAIN,
-            Some(&application),
+            id,
+            &user.id,
             &[],
             &[],
-            b"grant",
+            b"renewed",
             None,
             now(),
-            now() + Duration::days(30),
+            now() + Duration::days(60),
         )
         .unwrap()
     };
 
     // No approval: nothing to renew, and no approval appears.
-    assert!(!renew(&env.pool));
+    assert!(!renew(&env.pool, &alice, &uuid::Uuid::now_v7().to_string()));
+    assert!(!renew(&env.pool, &alice, "not-a-uuid"));
     assert!(list_own(&env.pool, &alice_key).is_empty());
 
-    // A valid approval is renewed, with a new id.
+    // A valid approval is renewed in place: the same id, a new expiry and a
+    // new signed grant.
     let first = save_app_approval(&env.pool, &alice);
-    assert!(renew(&env.pool));
-    let approvals = list_own(&env.pool, &alice_key);
-    assert_eq!(approvals.len(), 1);
-    assert_ne!(approvals[0].approval_id, first);
+    let before = stored_app_approval(&env.pool, &alice).unwrap();
+    assert!(renew(&env.pool, &alice, &first));
+    let after = stored_app_approval(&env.pool, &alice).unwrap();
+    assert_eq!(after.id, first);
+    assert!(after.expires_at > before.expires_at);
+    assert_eq!(after.signed_grant, b"renewed".to_vec());
+
+    // The id of another account does not renew it.
+    let mallory = create_user(&env.pool, &DataMap::new());
+    assert!(!renew(&env.pool, &mallory, &first));
 
     // Revoked: the renewal changes nothing and the revocation stays.
-    let current = approvals[0].approval_id.clone();
-    let (status, body) = revoke_own(&env.pool, &alice_key, &current);
+    let (status, body) = revoke_own(&env.pool, &alice_key, &first);
     assert_eq!(status, 0, "{}", error_text(&body));
-    assert!(!renew(&env.pool));
+    let revoked = revoked_at(&body);
+    assert!(!renew(&env.pool, &alice, &first));
     assert!(list_own(&env.pool, &alice_key).is_empty());
-    assert!(env
-        .pool
-        .find_active_consent_grant(&alice.id, DOMAIN, Some(&application))
-        .unwrap()
-        .is_none());
+    assert!(stored_app_approval(&env.pool, &alice).is_none());
     // The revoked row is still there: a second revoke gives the same time.
-    let (status, _) = revoke_own(&env.pool, &alice_key, &current);
-    assert_eq!(status, 0);
+    let (status, body) = revoke_own(&env.pool, &alice_key, &first);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert_eq!(revoked_at(&body), revoked);
 
     // Expired: the renewal does not bring it back.
     let bob = create_user(&env.pool, &DataMap::new());
-    save_approval(
+    let expired = save_approval(
         &env.pool,
         &bob,
         DOMAIN,
-        Some(&application),
+        Some(&rp_application().application),
         &[],
         now() - Duration::days(40),
         now() - Duration::days(1),
     );
-    let renewed = env
-        .pool
-        .renew_consent_grant(
-            &uuid::Uuid::now_v7().to_string(),
-            &bob.id,
-            DOMAIN,
-            DOMAIN,
-            Some(&application),
-            &[],
-            &[],
-            b"grant",
-            None,
-            now(),
-            now() + Duration::days(30),
-        )
-        .unwrap();
-    assert!(!renewed);
+    assert!(!renew(&env.pool, &bob, &expired));
+    assert!(stored_app_approval(&env.pool, &bob).is_none());
 }
 
 #[test]
@@ -719,14 +713,31 @@ fn enrolled(pool: &DbPool, user: &User) -> (Device, SignedDeviceEnrollment) {
 
 /// A login request of [`rp_application`] that asks for no claims.
 fn signed_request(env: &Env, nonce: &str) -> String {
+    signed_request_for(env, nonce, &[])
+}
+
+/// A login request of [`rp_application`] that requires `claims` (none: the
+/// request has no claim request).
+fn signed_request_for(env: &Env, nonce: &str, claims: &[&str]) -> String {
     let sk =
         crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
+    let claim_request = (!claims.is_empty()).then(|| ClaimRequest {
+        required: claims
+            .iter()
+            .map(|claim_type| RequestedClaim {
+                claim_type: claim_type.to_string(),
+                datatype: ClaimValueType::Text,
+                verified_by: None,
+            })
+            .collect(),
+        optional: Vec::new(),
+    });
     let mut request = build_auth_request(
         DOMAIN,
         &format!("https://{DOMAIN}/cb"),
         nonce,
         &env.domain_key.id,
-        None,
+        claim_request,
         None,
         rp_application(),
     );
@@ -742,7 +753,15 @@ fn device_authorize(
     enrollment: &SignedDeviceEnrollment,
     nonce: &str,
 ) -> Reply {
-    let signed_request = signed_request(env, nonce);
+    device_authorize_request(env, device, enrollment, signed_request(env, nonce))
+}
+
+fn device_authorize_request(
+    env: &Env,
+    device: &Device,
+    enrollment: &SignedDeviceEnrollment,
+    signed_request: String,
+) -> Reply {
     let request = DeviceAuthorizeRequest {
         proof: device.proof(enrollment, signed_request.as_bytes()),
         signed_request,
@@ -800,15 +819,18 @@ fn a_revoked_approval_makes_device_authorize_ask_for_consent() {
         .unwrap();
     let approval = save_app_approval(&env.pool, &user);
 
+    // The list is read before the device sign-in renews the approval.
+    let listed = list_own(&env.pool, &key);
+    assert_eq!(ids(&listed), vec![approval.clone()]);
+    let expiry_before = stored_app_approval(&env.pool, &user).unwrap().expires_at;
+
     assert_device_signed_in(&device_authorize(&env, &device, &enrollment, "dev-1"));
 
-    // A sign-in that renews the approval stores it again with a new id, so
-    // the old id is not found now. Read the current id from the list.
-    let (status, _) = revoke_own(&env.pool, &key, &approval);
-    assert_ne!(status, 0, "the renewal replaced the approval");
-    let current = list_own(&env.pool, &key);
-    assert_eq!(current.len(), 1);
-    let (status, body) = revoke_own(&env.pool, &key, &current[0].approval_id);
+    // The renewal kept the id, so the id from the earlier list revokes it.
+    let renewed = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(renewed.id, approval);
+    assert!(renewed.expires_at > expiry_before, "the sign-in renewed it");
+    let (status, body) = revoke_own(&env.pool, &key, &listed[0].approval_id);
     assert_eq!(status, 0, "{}", error_text(&body));
 
     assert_eq!(
@@ -902,9 +924,9 @@ async fn browser_list(client: &Client) -> Vec<SavedApproval> {
         .approvals
 }
 
-#[rocket::async_test]
-async fn a_revoked_approval_makes_the_browser_show_consent_again() {
-    let env = setup();
+/// A web server on the test pool and a browser client that signed in to it
+/// with a password, as the user `approver`.
+async fn signed_in_browser(env: &Env) -> (Client, User) {
     env.pool.seed_default_policies().expect("seed policies");
     let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
     let mut overrides = DataMap::new();
@@ -939,6 +961,13 @@ async fn a_revoked_approval_makes_the_browser_show_consent_again() {
     )
     .await;
     assert_eq!(login.status, RpcStatus::Ok, "{:?}", login.error);
+    (client, user)
+}
+
+#[rocket::async_test]
+async fn a_revoked_approval_makes_the_browser_show_consent_again() {
+    let env = setup();
+    let (client, _user) = signed_in_browser(&env).await;
 
     // First sign-in: the consent page shows. The answer is saved.
     let first = signed_request(&env, "browser-1");
@@ -986,4 +1015,161 @@ async fn a_revoked_approval_makes_the_browser_show_consent_again() {
         inspect_already_consented(&client, &fourth).await,
         Some(true)
     );
+}
+
+// ---------------------------------------------------------------------------
+// A sign-in from the saved approval keeps the approved claims and the id
+// ---------------------------------------------------------------------------
+
+/// Give `user` an active value for each claim type in `claim_types`.
+fn give_claims(pool: &DbPool, user: &User, claim_types: &[&str]) {
+    for claim_type in claim_types {
+        pool.create_claim(
+            &uuid::Uuid::now_v7().to_string(),
+            &user.id,
+            claim_type,
+            b"a value",
+            &[],
+            None,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+        )
+        .unwrap();
+    }
+}
+
+/// Assert that the saved approval of `user` for the application is active,
+/// has the id `id`, and has `claims` as its approved and requested claims.
+fn assert_approval_unchanged(pool: &DbPool, user: &User, id: &str, claims: &[&str]) {
+    let stored = stored_app_approval(pool, user).expect("an active saved approval");
+    let claims: Vec<String> = claims.iter().map(|c| c.to_string()).collect();
+    assert_eq!(stored.id, id, "a renewal keeps the id");
+    assert_eq!(
+        stored.claim_types, claims,
+        "a renewal keeps the approved claims"
+    );
+    assert_eq!(
+        stored.requested_types, claims,
+        "a renewal keeps the requested claims"
+    );
+}
+
+#[test]
+fn a_device_sign_in_from_the_saved_approval_keeps_the_approved_claims() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = create_user(&env.pool, &DataMap::new());
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    // A recent browser sign-in, so each device sign-in renews the approval.
+    env.pool
+        .record_user_authentication(&user.id, now() - Duration::hours(1), &["password"])
+        .unwrap();
+    let approved = ["email", "nickname"];
+    let approval = save_approval(
+        &env.pool,
+        &user,
+        DOMAIN,
+        Some(&rp_application().application),
+        &approved,
+        now(),
+        now() + Duration::days(30),
+    );
+    let expiry = stored_app_approval(&env.pool, &user).unwrap().expires_at;
+
+    // A sign-in that asks for no claims, then one that asks for a subset.
+    for (nonce, claims) in [("keep-1", &[][..]), ("keep-2", &["email"][..])] {
+        let reply = device_authorize_request(
+            &env,
+            &device,
+            &enrollment,
+            signed_request_for(&env, nonce, claims),
+        );
+        assert_device_signed_in(&reply);
+        assert_approval_unchanged(&env.pool, &user, &approval, &approved);
+    }
+    assert!(stored_app_approval(&env.pool, &user).unwrap().expires_at > expiry);
+
+    // A sign-in that asks for every approved claim needs no new consent.
+    let reply = device_authorize_request(
+        &env,
+        &device,
+        &enrollment,
+        signed_request_for(&env, "keep-3", &approved),
+    );
+    assert_device_signed_in(&reply);
+    assert_approval_unchanged(&env.pool, &user, &approval, &approved);
+}
+
+/// A browser sign-in from the saved approval keeps the id. With no claims
+/// it keeps the approved claims; with claims it records the smaller set of
+/// the request, so a dropped claim that comes back is new again.
+#[rocket::async_test]
+async fn a_browser_sign_in_from_the_saved_approval_keeps_the_id() {
+    let env = setup();
+    let (client, user) = signed_in_browser(&env).await;
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    let approved = ["email", "nickname"];
+    let approval = save_approval(
+        &env.pool,
+        &user,
+        DOMAIN,
+        Some(&rp_application().application),
+        &approved,
+        now(),
+        now() + Duration::days(30),
+    );
+    // The list is read before the sign-ins renew the approval.
+    let listed = browser_list(&client).await;
+    assert_eq!(ids(&listed), vec![approval.clone()]);
+    let expiry = stored_app_approval(&env.pool, &user).unwrap().expires_at;
+
+    // No claims: the approved claims stay.
+    let request = signed_request_for(&env, "browser-keep-1", &[]);
+    assert_eq!(complete(&client, &request, true).await, RpcStatus::Ok);
+    assert_approval_unchanged(&env.pool, &user, &approval, &approved);
+    assert!(stored_app_approval(&env.pool, &user).unwrap().expires_at > expiry);
+
+    // All approved claims: silent, and nothing changes.
+    let request = signed_request_for(&env, "browser-keep-2", &approved);
+    assert_eq!(
+        inspect_already_consented(&client, &request).await,
+        Some(true)
+    );
+    assert_eq!(complete(&client, &request, true).await, RpcStatus::Ok);
+    assert_approval_unchanged(&env.pool, &user, &approval, &approved);
+
+    // A subset: the approval narrows to it, with the same id.
+    let request = signed_request_for(&env, "browser-keep-3", &["email"]);
+    assert_eq!(complete(&client, &request, true).await, RpcStatus::Ok);
+    assert_approval_unchanged(&env.pool, &user, &approval, &["email"]);
+    let narrowed = stored_app_approval(&env.pool, &user).unwrap();
+    let signed = liblinkkeys::generated::decode_signed_consent_grant(&narrowed.signed_grant)
+        .expect("a signed grant");
+    let grant = liblinkkeys::generated::decode_consent_grant(&signed.grant).unwrap();
+    assert_eq!(grant.grant_id, approval, "signed over the same id");
+    assert_eq!(
+        grant.claim_types,
+        vec!["email".to_string()],
+        "and the stored claims"
+    );
+
+    // The dropped claim is new again: the consent page shows.
+    let request = signed_request_for(&env, "browser-keep-4", &approved);
+    assert_eq!(inspect_already_consented(&client, &request).await, None);
+
+    // The id from the list read before the renewals still revokes it.
+    let response = rpc(
+        &client,
+        "Account",
+        "revoke-saved-approval",
+        codec::encode_revoke_saved_approval_request(&RevokeSavedApprovalRequest {
+            approval_id: listed[0].approval_id.clone(),
+        })
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status, RpcStatus::Ok, "{:?}", response.error);
+    assert!(stored_app_approval(&env.pool, &user).is_none());
+    let request = signed_request_for(&env, "browser-keep-5", &[]);
+    assert_ne!(complete(&client, &request, true).await, RpcStatus::Ok);
 }

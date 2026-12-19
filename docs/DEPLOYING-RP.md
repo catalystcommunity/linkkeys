@@ -144,8 +144,12 @@ Application ──HTTPS /csil/v1/rpc──► RP server ──TCP CSIL-RPC──
 ```
 
 - The application sends each `Rp` call to `POST /csil/v1/rpc` of its RP
-  server. The `Rp` operations, `ActAs/refresh-grant`, and
-  `Admin/recheck-pins` work there, as on TCP.
+  server. The `Rp` operations and `ActAs/refresh-grant` work there, as on
+  TCP.
+- `Admin/recheck-pins` works on `/csil/v1/rpc` only when the RP server is not
+  headless. A headless RP server refuses the `Admin` service on
+  `/csil/v1/rpc`, also with `server.headlessApplicationRpc: true`. On a
+  headless RP server, send `Admin/recheck-pins` over TCP.
 - The RP server makes the server-to-server calls. Server-to-server traffic
   stays on TCP. The RP server itself must have outbound TCP to other domains.
 - `Identity/get-user-info` still needs the TCP carrier with mutual TLS,

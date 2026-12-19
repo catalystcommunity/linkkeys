@@ -2781,11 +2781,13 @@ pub const ListDevicesResponse = struct {
 /// RevokeDeviceRequest is a structured data type.
 pub const RevokeDeviceRequest = struct {
     device_key_id: []const u8,
+    compromised_since: ?CsilTimestamp = null,
 };
 
 /// RevokeDeviceResponse is a structured data type.
 pub const RevokeDeviceResponse = struct {
     revoked_at: CsilTimestamp,
+    also_revoked: [][]const u8,
 };
 
 /// ListUserDevicesRequest is a structured data type.
@@ -2797,6 +2799,7 @@ pub const ListUserDevicesRequest = struct {
 pub const RevokeUserDeviceRequest = struct {
     user_id: []const u8,
     device_key_id: []const u8,
+    compromised_since: ?CsilTimestamp = null,
 };
 
 /// SavedApproval is a structured data type.
@@ -3530,6 +3533,7 @@ pub const DeviceSummary = struct {
     enrolled_at: CsilTimestamp,
     last_used_at: ?CsilTimestamp = null,
     revoked_at: ?CsilTimestamp = null,
+    enrolled_by_device_key_id: ?[]const u8 = null,
 };
 
 /// PreviewReleaseRow is a structured data type.

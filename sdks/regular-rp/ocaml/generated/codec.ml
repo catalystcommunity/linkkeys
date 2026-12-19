@@ -3727,6 +3727,7 @@ and encode_device_summary (v : device_summary) : Cbor.t =
          (match v.last_used_at with Some csil_x -> Some (Cbor.Text "last_used_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
          Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
          Some (Cbor.Text "evidence_verified", (Cbor.Bool v.evidence_verified));
+         (match v.enrolled_by_device_key_id with Some csil_x -> Some (Cbor.Text "enrolled_by_device_key_id", (Cbor.Text csil_x)) | None -> None);
        ])
 
 and encode_list_devices_response (v : list_devices_response) : Cbor.t =
@@ -3743,6 +3744,7 @@ and encode_revoke_device_request (v : revoke_device_request) : Cbor.t =
        (fun x -> x)
        [
          Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         (match v.compromised_since with Some csil_x -> Some (Cbor.Text "compromised_since", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
        ])
 
 and encode_revoke_device_response (v : revoke_device_response) : Cbor.t =
@@ -3751,6 +3753,7 @@ and encode_revoke_device_response (v : revoke_device_response) : Cbor.t =
        (fun x -> x)
        [
          Some (Cbor.Text "revoked_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.revoked_at))));
+         Some (Cbor.Text "also_revoked", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.also_revoked)));
        ])
 
 and encode_list_user_devices_request (v : list_user_devices_request) : Cbor.t =
@@ -3768,6 +3771,7 @@ and encode_revoke_user_device_request (v : revoke_user_device_request) : Cbor.t 
        [
          Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
          Some (Cbor.Text "device_key_id", (Cbor.Text v.device_key_id));
+         (match v.compromised_since with Some csil_x -> Some (Cbor.Text "compromised_since", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
        ])
 
 and encode_saved_approval (v : saved_approval) : Cbor.t =
@@ -9528,6 +9532,7 @@ and decode_device_summary (csil_c : Cbor.t) : device_summary =
         last_used_at = (match csil_field "last_used_at" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
         device_key_id = (Cbor.to_text (csil_req "device_key_id"));
         evidence_verified = (Cbor.to_bool (csil_req "evidence_verified"));
+        enrolled_by_device_key_id = (match csil_field "enrolled_by_device_key_id" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
       }
   | _ -> failwith "csilgen: expected map for device_summary"
 
@@ -9554,6 +9559,7 @@ and decode_revoke_device_request (csil_c : Cbor.t) : revoke_device_request =
       ignore csil_req;
       {
         device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        compromised_since = (match csil_field "compromised_since" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
       }
   | _ -> failwith "csilgen: expected map for revoke_device_request"
 
@@ -9567,6 +9573,7 @@ and decode_revoke_device_response (csil_c : Cbor.t) : revoke_device_response =
       ignore csil_req;
       {
         revoked_at = (match (csil_req "revoked_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        also_revoked = (match (csil_req "also_revoked") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
       }
   | _ -> failwith "csilgen: expected map for revoke_device_response"
 
@@ -9594,6 +9601,7 @@ and decode_revoke_user_device_request (csil_c : Cbor.t) : revoke_user_device_req
       {
         user_id = (Cbor.to_text (csil_req "user_id"));
         device_key_id = (Cbor.to_text (csil_req "device_key_id"));
+        compromised_since = (match csil_field "compromised_since" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
       }
   | _ -> failwith "csilgen: expected map for revoke_user_device_request"
 

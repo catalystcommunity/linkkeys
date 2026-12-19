@@ -47,7 +47,8 @@ label is at most 64 characters. Only the account sees it. The home domain
 copies it to the enrollment.
 
 An account can have at most 5 tokens that are not used and not expired. A
-sixth request gets status 429. Use a token, or wait until one expires.
+sixth request gets the wire status `Unavailable` (7). Use a token, or wait
+until one expires.
 
 ### What enrollment does
 
@@ -58,31 +59,57 @@ The device:
    public key, the key protection, the SHA-256 of the token text, and the
    current time.
 3. Signs `CBOR([tag, request_bytes])` with the new key. The tag is
-   `linkkeys-device-enrollment-request-v1alpha`. This proves that the device
-   holds the private key.
+   `linkkeys-device-enrollment-request-v1alpha`. The signature proves that
+   the device holds the private key.
 4. Sends the signed request and the token to `Device/enroll`.
 
 The home domain:
 
 1. Finds the token by its SHA-256. The token must be unused and not expired.
 2. Checks that the account can use devices.
-3. Checks the request: the algorithm is `ed25519`, the public key is well
-   formed, the signature verifies, the domain is this domain, the token digest
-   matches, and the request time is within `DEVICE_CLOCK_SKEW_SECONDS`.
+3. Checks the request. All of these must be true:
+   - The algorithm is `ed25519`.
+   - The public key is well formed.
+   - The signature verifies.
+   - The domain is this domain.
+   - The token digest matches.
+   - The request time is within `DEVICE_CLOCK_SKEW_SECONDS`.
 4. Signs the enrollment record with its signing keys under
    `linkkeys-device-enrollment-v1alpha`.
-5. In one transaction, marks the token used and stores the enrollment.
+5. In one transaction, marks the token used and stores the enrollment. When
+   an enrolled device made the token, the transaction also checks that this
+   device is not revoked. The enrollment records which device made the token.
 6. Sends the signed record to the device. The device keeps it.
 
-A wrong token, an expired token, and a used token get the same answer (403).
-A device key that is already enrolled gets 409, and the token stays unused.
-Make a new key to enroll again.
+A wrong token, an expired token, and a used token get the same answer: wire
+status `Forbidden` (4). A token whose maker device is revoked gets the same
+answer. A valid token for an account that cannot use devices now (for
+example, a disabled account) also gets `Forbidden`. Its message tells that
+the account cannot use devices. Only a holder of a valid token sees this
+message, and the account gave the token to that holder. The token stays
+unused.
+
+A device key that is already enrolled gets the wire status
+`MalformedEnvelope` (1), and the token stays unused. Make a new key to enroll
+again. `linkkeys device enroll` makes a new key each time, so it does not get
+this answer. Another client can see only the status and the message text. No
+special status tells this case.
 
 ## Enroll another device from an enrolled device
 
 An enrolled device can make an enrollment token for a new device of the same
 account. It calls `Device/create-enrollment-token` with a device proof. The
 same token rules apply. The token records which device made it.
+
+A device of a person account can make a token only in the renewal period
+(see "Renewal period"). Outside the period, the home domain refuses with
+wire status `Forbidden` (4). The message tells the user to sign in to the
+home domain in a browser. Thus a copied device key cannot enroll new devices
+without end.
+
+The device list shows `enrolled_by_device_key_id` for each device that an
+enrolled device enrolled. The field is not present when the account made the
+token in a browser session or with an API key.
 
 ## Sign in at an application from a command-line tool
 
@@ -175,15 +202,16 @@ for each code.
 ### Renewal period
 
 The renewal period starts at the last interactive authentication of the
-account: a sign-in that a person did at the home domain, with a method other
-than `device` (for example a browser sign-in with a password). A device
-sign-in does not start a renewal period and does not change this time. The
-default renewal period is 30 days (`DEVICE_APPROVAL_RENEWAL_SECONDS`).
+account. An interactive authentication is a sign-in that a person did at the
+home domain. Its method is not `device`. An example is a browser sign-in
+with a password. A device sign-in does not start a renewal period and does
+not change this time. The default renewal period is 30 days
+(`DEVICE_APPROVAL_RENEWAL_SECONDS`).
 
 For a person account (every account that is not an application account):
 
 - Inside the renewal period, the device sign-in works and gives the saved
-  approval a new expiry.
+  approval a new expiry. The approval keeps its id and its approved claims.
 - Outside the renewal period, the home domain refuses the device sign-in with
   `sign_in_required` and issues nothing. The saved approval keeps its expiry.
   After the person signs in to the home domain in a browser, the device works
@@ -198,13 +226,14 @@ Thus a device key alone cannot keep access without end. This is the same idea
 as the renewable ticket of Kerberos: a person must authenticate again before
 the renewal limit.
 
-An application account (an account with an `application_id`) is exempt,
-because no person signs in for it. It never gets `sign_in_required`. A device
+The rule does not apply to an application account (an account with an
+`application_id`), because no person signs in for it. It never gets
+`sign_in_required`. A device
 sign-in gives its saved approval a new expiry only inside a renewal period,
 the same as for a person account. Outside the period the approval keeps its
 expiry, and the device works until the approval expires or an administrator
 revokes the device. Note: this version does not let an application account
-enroll or use a device (see "Who can use devices"), so the exemption has no
+enroll or use a device (see "Who can use devices"), so this exception has no
 effect yet.
 
 When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, the renewal period check is
@@ -280,7 +309,7 @@ a new key and enroll it as a new device.
 | --- | --- |
 | The account | The account page, or `Account/revoke-device`. |
 | An administrator | `Admin/revoke-user-device`. It needs the `admin` relation. |
-| The device | `Device/unenroll`, with a device proof. A thief with the device can only remove trust, so this is safe. |
+| The device | `Device/unenroll`, with a device proof. A thief with the device can only remove trust, so this is safe. There is no cascade. |
 | A purge | A purge revokes each enrollment of the account, deletes its tokens, and removes the device labels. |
 
 Revocation is permanent. A second revocation returns the first `revoked_at`.
@@ -289,13 +318,49 @@ After revocation, the home domain refuses each proof of the device.
 Revocation also deletes each unused enrollment token that the device made.
 Thus a person who copied the device key cannot make tokens before the
 revocation and enroll a new device after it. A token that the account made in
-a browser or with an API key stays usable.
+a browser or with an API key stays usable. Enrollment also refuses a token of
+a revoked device, and a revoked device cannot store a new token. These
+checks occur in the same transaction as the write.
+
+### Revoke a stolen device
+
+A person with a copy of the device key can make tokens and enroll more
+devices. To remove these devices too, give a "compromised since" time with
+the revoke (`compromised_since` in `Account/revoke-device` and
+`Admin/revoke-user-device`). Use the earliest time when another person
+possibly had the key.
+
+With a "compromised since" time, the home domain revokes these devices in one
+transaction:
+
+1. The device of the request.
+2. Each device that this device enrolled at or after the time. A device
+   enrolled exactly at the time is included.
+3. Each device that a device of step 2 or step 3 enrolled, at any time. Nobody
+   trusted these devices.
+
+The cascade stays in the account of the device. It goes through devices that
+are already revoked. It deletes the unused tokens of each revoked device.
+
+Without a time, the home domain revokes only the device of the request. Use
+this for a healthy device that you retire. Its devices stay.
+
+The response has `also_revoked`: the `device_key_id` of each other device
+that the request revoked. A device that was revoked before is not in it.
+
+A time later than now plus 5 minutes is refused. The wire status is
+`MalformedEnvelope` (1).
+
+You can revoke a device that is already revoked again, with a time. The
+cascade then runs. The first `revoked_at` does not change. Thus, if you
+revoked a device and learn of the theft later, you can still remove the
+devices that the thief enrolled.
 
 To see the devices of an account, use the account page or
 `Account/list-devices`. An administrator with the `manage_users` relation
 uses `Admin/list-user-devices`. The list shows the label, the algorithm, the
-stated protection, `evidence_verified`, `enrolled_at`, `last_used_at`, and
-`revoked_at`.
+stated protection, `evidence_verified`, `enrolled_at`, `last_used_at`,
+`revoked_at`, and `enrolled_by_device_key_id`.
 
 ## Status lookup
 
@@ -402,7 +467,8 @@ Not built:
   device made the sign-in.
 - A check of a device proof by a relying party.
 - Request signing for high-value actions.
-- Application-key coupling and cascade revocation.
+- Application-key coupling, and the revocation of application keys with
+  their device.
 - Act-as device binding.
 - WebAuthn.
 
@@ -424,6 +490,22 @@ takes an API key. Each `Device` operation passes the public-read rate limit.
 | `Device/authorize` | A device proof |
 | `Device/unenroll` | A device proof |
 | `Device/get-enrollment-status` | None. Rate limited. |
+
+### Wire status of an error
+
+These operations use CSIL-RPC. An error has a wire status and a message. The
+message is for people and can change. Use the status in code.
+
+| Wire status | Number | When |
+| --- | --- | --- |
+| `Forbidden` | 4 | Authentication or permission is refused. Examples: a token that is not valid, a proof that is not valid or was used, a device that is not enrolled, an account that cannot use devices, a token request outside the renewal period, a caller without the relation. |
+| `Unavailable` | 7 | Wait and try again. Examples: the public-read rate limit, an account with 5 unused tokens. |
+| `Internal` | 6 | A server error. |
+| `MalformedEnvelope` | 1 | Each other request error. Examples: a payload that does not decode, a label that is too long, a `compromised_since` time in the future, a device or account that does not exist, a device key that is already enrolled. |
+
+`MalformedEnvelope` is the same status for a bad request and for "not
+found". The status does not tell these cases apart. Only the message tells
+them apart.
 
 ## Configuration
 
@@ -535,7 +617,7 @@ backend.
 | --- | --- |
 | 0 | The command succeeded. |
 | 1 | An error. The message is on stderr. |
-| 2 | The store has more than one enrollment for the domain. Give `--account`. |
+| 2 | A usage error (for example an unknown flag or a bad value), or the store has more than one enrollment for the domain. For more than one enrollment, give `--account`. |
 | 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal`. A browser sign-in is necessary. The `reason:` on stderr tells where: `consent_required` or `more_factors_required`, sign in to this application; `sign_in_required`, sign in to your home domain. Then try again. See "Typed refusals". |
 
 For exit code 3, the command writes the message of the server to stderr, then
@@ -552,8 +634,18 @@ An account with an API key can also manage its devices over TCP, with
 ```sh
 linkkeys account create-device-token [--label <text>]
 linkkeys account list-devices
-linkkeys account revoke-device <device key id>
+linkkeys account revoke-device <device key id> [--compromised-since <time> | --compromised-for <duration>]
 ```
+
+`--compromised-since` takes an RFC 3339 time, for example
+`2026-12-12T09:00:00Z`. `--compromised-for` takes a time before now: a number
+and a unit, `m` (minutes), `h` (hours), `d` (days), or `w` (weeks). For
+example, `7d` is 7 days before now. Do not give the two flags together. Each
+`revoke-device` command takes these flags. See "Revoke a stolen device". The
+command writes the other devices that it revoked.
+
+`list-devices` writes `enrolled_by=<device key id>` below each device that an
+enrolled device enrolled.
 
 ### Administrator commands
 
@@ -562,7 +654,7 @@ with `LINKKEYS_API_KEY`:
 
 ```sh
 linkkeys user list-devices <account uuid>
-linkkeys user revoke-device <account uuid> <device key id>
+linkkeys user revoke-device <account uuid> <device key id> [--compromised-since <time> | --compromised-for <duration>]
 ```
 
 `list-devices` uses `Admin/list-user-devices` and needs the `manage_users`
@@ -573,11 +665,13 @@ On the server, with the database (no API key and no running server):
 
 ```sh
 linkkeys user list-devices <username or uuid> --local
-linkkeys user revoke-device-local <username or uuid> <device key id>
+linkkeys user revoke-device-local <username or uuid> <device key id> [--compromised-since <time> | --compromised-for <duration>]
 ```
 
 The local commands use the same rules as the `Admin` operations.
-`revoke-device-local` also writes an audit record.
+`revoke-device-local` also writes an audit record. With a "compromised
+since" time, the record also has the time and the other revoked devices (IDs
+only).
 
 Example: revoke a lost laptop of the account `alice` on a server with no
 browser:
@@ -585,6 +679,13 @@ browser:
 ```sh
 linkkeys user list-devices alice --local
 linkkeys user revoke-device-local alice 7f3a...e1
+```
+
+Example: the laptop was possibly stolen one week ago. Revoke it and each
+device that it enrolled in that week:
+
+```sh
+linkkeys user revoke-device-local alice 7f3a...e1 --compromised-for 7d
 ```
 
 ### Enroll the same account two times
@@ -600,6 +701,6 @@ enrollment at the home domain and stops with an error. To enroll again, use
 | Page | What you can do |
 | --- | --- |
 | Account page (`/app/account`), "Devices" | List your devices, make an enrollment token, and revoke a device. The page shows the token one time. |
-| Administrator account page (`/app/admin/users/<id>`), "Devices" | List the devices of a human account and revoke one. |
+| Administrator account page (`/app/admin/users/<id>`), "Devices" | List the devices of a human account and revoke one. The page also shows the devices of a human account that is disabled. |
 
 There is no rename. Revocation is permanent.

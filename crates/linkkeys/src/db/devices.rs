@@ -40,10 +40,75 @@ pub struct DeviceEnrollmentRecord {
     pub enrolled_at: OffsetDateTime,
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
+    /// The device that made the enrollment token for this device. `None`
+    /// when the account made the token in a browser session or with an API
+    /// key.
+    pub enrolled_by_device_key_id: Option<String>,
 }
 
-/// The values of a new enrollment row. The token supplies the account and the
-/// label.
+/// The result of [`DbPool::insert_device_enrollment_token`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum TokenInsertOutcome {
+    Stored(DeviceEnrollmentToken),
+    /// The account already holds the most unused, unexpired tokens.
+    AtLimit,
+    /// The device named as the maker of the token is not enrolled now for
+    /// the account (revoked, or no such row). Nothing changed.
+    CreatorNotEnrolled,
+}
+
+/// The result of [`DbPool::revoke_device_enrollment`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevokeOutcome {
+    /// The `revoked_at` of the device of the request. A device that was
+    /// already revoked keeps its first time.
+    pub revoked_at: OffsetDateTime,
+    /// The `device_key_id` of each other device that this call revoked. A
+    /// device that was already revoked is not in the list.
+    pub also_revoked: Vec<String>,
+}
+
+/// One row as the revoke cascade sees it.
+struct CascadeRow {
+    device_key_id: String,
+    enrolled_by_device_key_id: Option<String>,
+    enrolled_at: OffsetDateTime,
+}
+
+/// The devices that a revoke of `target` with `compromised_since` also
+/// revokes: each device that `target` enrolled at or after
+/// `compromised_since`, and each device that those devices enrolled, at any
+/// time. `rows` are the enrollments of one account, revoked ones too, so the
+/// cascade goes through a device that is already revoked. Never contains
+/// `target`. The order is the order of discovery.
+fn cascade(rows: &[CascadeRow], target: &str, compromised_since: OffsetDateTime) -> Vec<String> {
+    let mut found: Vec<String> = rows
+        .iter()
+        .filter(|r| {
+            r.enrolled_by_device_key_id.as_deref() == Some(target)
+                && r.enrolled_at >= compromised_since
+                && r.device_key_id != target
+        })
+        .map(|r| r.device_key_id.clone())
+        .collect();
+    let mut next = 0;
+    while next < found.len() {
+        let parent = found[next].clone();
+        next += 1;
+        for row in rows {
+            if row.enrolled_by_device_key_id.as_deref() == Some(parent.as_str())
+                && row.device_key_id != target
+                && !found.contains(&row.device_key_id)
+            {
+                found.push(row.device_key_id.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The values of a new enrollment row. The token supplies the account, the
+/// label, and `enrolled_by_device_key_id`.
 #[derive(Debug, Clone)]
 pub struct NewDeviceEnrollment<'a> {
     pub device_key_id: &'a str,
@@ -60,7 +125,8 @@ pub struct NewDeviceEnrollment<'a> {
 pub enum EnrollmentOutcome {
     /// The token is now used and the row is stored.
     Enrolled(Box<DeviceEnrollmentRecord>),
-    /// The token does not exist, is expired, or is used. Nothing changed.
+    /// The token does not exist, is expired, or is used, or the device that
+    /// made it is not enrolled now. Nothing changed.
     TokenUnusable,
     /// An enrollment with this `device_key_id` exists. Nothing changed: the
     /// token is not used.
@@ -96,8 +162,8 @@ fn finish(result: Result<EnrollmentOutcome, TxAbort>) -> QueryResult<EnrollmentO
 #[cfg(feature = "postgres")]
 pub mod pg {
     use super::{
-        finish, DeviceEnrollmentRecord, DeviceEnrollmentToken, EnrollmentOutcome,
-        NewDeviceEnrollment, TxAbort,
+        cascade, finish, CascadeRow, DeviceEnrollmentRecord, DeviceEnrollmentToken,
+        EnrollmentOutcome, NewDeviceEnrollment, RevokeOutcome, TokenInsertOutcome, TxAbort,
     };
     use crate::schema::pg::{device_enrollment_tokens, device_enrollments};
     use diesel::prelude::*;
@@ -146,6 +212,7 @@ pub mod pg {
         enrolled_at: OffsetDateTime,
         last_used_at: Option<OffsetDateTime>,
         revoked_at: Option<OffsetDateTime>,
+        enrolled_by_device_key_id: Option<String>,
     }
 
     impl From<EnrollmentRow> for DeviceEnrollmentRecord {
@@ -163,6 +230,7 @@ pub mod pg {
                 enrolled_at: r.enrolled_at,
                 last_used_at: r.last_used_at,
                 revoked_at: r.revoked_at,
+                enrolled_by_device_key_id: r.enrolled_by_device_key_id,
             }
         }
     }
@@ -171,8 +239,38 @@ pub mod pg {
         s.parse().map_err(|_| diesel::result::Error::NotFound)
     }
 
+    /// Lock the account row. Each write that must see a revoke takes this
+    /// lock first: token insert, enrollment, and revoke. Thus they run one at
+    /// a time for one account, and always take the locks in the same order.
+    /// `None` when the account does not exist.
+    fn lock_account(conn: &mut PgConnection, user_uuid: uuid::Uuid) -> QueryResult<Option<()>> {
+        crate::schema::pg::users::table
+            .find(user_uuid)
+            .select(crate::schema::pg::users::id)
+            .for_update()
+            .first::<uuid::Uuid>(conn)
+            .optional()
+            .map(|row| row.map(|_| ()))
+    }
+
+    /// True when `device_key_id` is enrolled for `user_uuid` and not revoked.
+    fn is_live(
+        conn: &mut PgConnection,
+        user_uuid: uuid::Uuid,
+        device_key_id: &str,
+    ) -> QueryResult<bool> {
+        let live: i64 = device_enrollments::table
+            .filter(device_enrollments::user_id.eq(user_uuid))
+            .filter(device_enrollments::device_key_id.eq(device_key_id))
+            .filter(device_enrollments::revoked_at.is_null())
+            .count()
+            .get_result(conn)?;
+        Ok(live > 0)
+    }
+
     /// Insert a token when the account holds fewer than `max_unused` unused,
-    /// unexpired tokens. `Ok(None)` when the account is at the limit.
+    /// unexpired tokens, and, for a token that a device makes, when that
+    /// device is enrolled now.
     #[allow(clippy::too_many_arguments)]
     pub fn insert_token_within_limit(
         conn: &mut PgConnection,
@@ -183,16 +281,18 @@ pub mod pg {
         created_at: OffsetDateTime,
         expires_at: OffsetDateTime,
         max_unused: i64,
-    ) -> QueryResult<Option<DeviceEnrollmentToken>> {
+    ) -> QueryResult<TokenInsertOutcome> {
         let user_uuid = uuid(user_id)?;
         conn.transaction(|conn| {
-            // Lock the account row, so concurrent calls count one at a time
-            // and cannot go past the limit together.
-            crate::schema::pg::users::table
-                .find(user_uuid)
-                .select(crate::schema::pg::users::id)
-                .for_update()
-                .first::<uuid::Uuid>(conn)?;
+            // Concurrent calls count one at a time and cannot go past the
+            // limit together. A revoke of the maker waits for this, or this
+            // waits for the revoke and then sees it.
+            lock_account(conn, user_uuid)?.ok_or(diesel::result::Error::NotFound)?;
+            if let Some(maker) = created_by_device_key_id {
+                if !is_live(conn, user_uuid, maker)? {
+                    return Ok(TokenInsertOutcome::CreatorNotEnrolled);
+                }
+            }
             let unused: i64 = device_enrollment_tokens::table
                 .filter(device_enrollment_tokens::user_id.eq(user_uuid))
                 .filter(device_enrollment_tokens::used_at.is_null())
@@ -200,7 +300,7 @@ pub mod pg {
                 .count()
                 .get_result(conn)?;
             if unused >= max_unused {
-                return Ok(None);
+                return Ok(TokenInsertOutcome::AtLimit);
             }
             diesel::insert_into(device_enrollment_tokens::table)
                 .values((
@@ -214,7 +314,7 @@ pub mod pg {
                 ))
                 .returning(TokenRow::as_returning())
                 .get_result(conn)
-                .map(|row| Some(row.into()))
+                .map(|row| TokenInsertOutcome::Stored(row.into()))
         })
     }
 
@@ -250,6 +350,20 @@ pub mod pg {
             return Ok(EnrollmentOutcome::TokenUnusable);
         };
         finish(conn.transaction::<_, TxAbort, _>(|conn| {
+            // Lock the account before the token row, in the same order as a
+            // revoke, so the two cannot deadlock. The account of a token
+            // never changes, so this read needs no lock.
+            let owner = device_enrollment_tokens::table
+                .find(token_uuid)
+                .select(device_enrollment_tokens::user_id)
+                .first::<uuid::Uuid>(conn)
+                .optional()?;
+            let Some(owner) = owner else {
+                return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
+            };
+            if lock_account(conn, owner)?.is_none() {
+                return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
+            }
             // The conditional update is the single-use check. Of two
             // concurrent calls, one updates the row and the other gets 0.
             let marked = diesel::update(
@@ -262,11 +376,20 @@ pub mod pg {
             .returning((
                 device_enrollment_tokens::user_id,
                 device_enrollment_tokens::label,
+                device_enrollment_tokens::created_by_device_key_id,
             ))
-            .get_results::<(uuid::Uuid, Option<String>)>(conn)?;
-            let [(user_id, label)] = marked.as_slice() else {
+            .get_results::<(uuid::Uuid, Option<String>, Option<String>)>(conn)?;
+            let [(user_id, label, maker)] = marked.as_slice() else {
                 return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
             };
+            // A token of a device that is revoked now is not usable. The
+            // revoke deletes such tokens; this check covers a token that was
+            // stored while the revoke ran.
+            if let Some(maker) = maker {
+                if !is_live(conn, *user_id, maker)? {
+                    return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
+                }
+            }
             let exists: i64 = device_enrollments::table
                 .filter(device_enrollments::device_key_id.eq(new.device_key_id))
                 .count()
@@ -286,6 +409,7 @@ pub mod pg {
                     device_enrollments::label.eq(label.as_deref()),
                     device_enrollments::signed_enrollment.eq(new.signed_enrollment),
                     device_enrollments::enrolled_at.eq(new.enrolled_at),
+                    device_enrollments::enrolled_by_device_key_id.eq(maker.as_deref()),
                 ))
                 .returning(EnrollmentRow::as_returning())
                 .get_result(conn)?;
@@ -323,41 +447,90 @@ pub mod pg {
             .map(|rows| rows.into_iter().map(Into::into).collect())
     }
 
+    /// See [`crate::db::DbPool::revoke_device_enrollment`].
     pub fn revoke(
         conn: &mut PgConnection,
         user_id: &str,
         device_key_id: &str,
         now: OffsetDateTime,
-    ) -> QueryResult<Option<OffsetDateTime>> {
+        compromised_since: Option<OffsetDateTime>,
+    ) -> QueryResult<Option<RevokeOutcome>> {
         let Ok(user_uuid) = user_id.parse::<uuid::Uuid>() else {
             return Ok(None);
         };
         conn.transaction(|conn| {
-            diesel::update(
-                device_enrollments::table
+            // With the account locked, no token insert and no enrollment of
+            // this account runs at the same time. Thus the cascade sees every
+            // device, and no token of a revoked device is stored after the
+            // delete below.
+            if lock_account(conn, user_uuid)?.is_none() {
+                return Ok(None);
+            }
+            let target = device_enrollments::table
+                .filter(device_enrollments::user_id.eq(user_uuid))
+                .filter(device_enrollments::device_key_id.eq(device_key_id))
+                .select(device_enrollments::id)
+                .first::<uuid::Uuid>(conn)
+                .optional()?;
+            if target.is_none() {
+                return Ok(None);
+            }
+            let set_revoked = |conn: &mut PgConnection, key: &str| {
+                diesel::update(
+                    device_enrollments::table
+                        .filter(device_enrollments::user_id.eq(user_uuid))
+                        .filter(device_enrollments::device_key_id.eq(key))
+                        .filter(device_enrollments::revoked_at.is_null()),
+                )
+                .set(device_enrollments::revoked_at.eq(Some(now)))
+                .execute(conn)
+            };
+            set_revoked(conn, device_key_id)?;
+            let mut revoked = vec![device_key_id.to_string()];
+            let mut also_revoked = Vec::new();
+            if let Some(since) = compromised_since {
+                let rows: Vec<CascadeRow> = device_enrollments::table
                     .filter(device_enrollments::user_id.eq(user_uuid))
-                    .filter(device_enrollments::device_key_id.eq(device_key_id))
-                    .filter(device_enrollments::revoked_at.is_null()),
-            )
-            .set(device_enrollments::revoked_at.eq(Some(now)))
-            .execute(conn)?;
-            // A token that the device made must not outlive the device. If
-            // it did, a person with a stolen device key could make tokens,
+                    .select((
+                        device_enrollments::device_key_id,
+                        device_enrollments::enrolled_by_device_key_id,
+                        device_enrollments::enrolled_at,
+                    ))
+                    .load::<(String, Option<String>, OffsetDateTime)>(conn)?
+                    .into_iter()
+                    .map(|(key, by, at)| CascadeRow {
+                        device_key_id: key,
+                        enrolled_by_device_key_id: by,
+                        enrolled_at: at,
+                    })
+                    .collect();
+                for key in cascade(&rows, device_key_id, since) {
+                    if set_revoked(conn, &key)? > 0 {
+                        also_revoked.push(key.clone());
+                    }
+                    revoked.push(key);
+                }
+            }
+            // A token that a revoked device made must not outlive the device.
+            // If it did, a person with a stolen device key could make tokens,
             // wait for the revocation, and then enroll a new device.
             diesel::delete(
                 device_enrollment_tokens::table
                     .filter(device_enrollment_tokens::user_id.eq(user_uuid))
-                    .filter(device_enrollment_tokens::created_by_device_key_id.eq(device_key_id))
+                    .filter(device_enrollment_tokens::created_by_device_key_id.eq_any(&revoked))
                     .filter(device_enrollment_tokens::used_at.is_null()),
             )
             .execute(conn)?;
-            device_enrollments::table
+            let revoked_at = device_enrollments::table
                 .filter(device_enrollments::user_id.eq(user_uuid))
                 .filter(device_enrollments::device_key_id.eq(device_key_id))
                 .select(device_enrollments::revoked_at)
-                .first::<Option<OffsetDateTime>>(conn)
-                .optional()
-                .map(Option::flatten)
+                .first::<Option<OffsetDateTime>>(conn)?
+                .ok_or(diesel::result::Error::NotFound)?;
+            Ok(Some(RevokeOutcome {
+                revoked_at,
+                also_revoked,
+            }))
         })
     }
 
@@ -371,8 +544,8 @@ pub mod pg {
 #[cfg(feature = "sqlite")]
 pub mod sqlite {
     use super::{
-        finish, DeviceEnrollmentRecord, DeviceEnrollmentToken, EnrollmentOutcome,
-        NewDeviceEnrollment, TxAbort,
+        cascade, finish, CascadeRow, DeviceEnrollmentRecord, DeviceEnrollmentToken,
+        EnrollmentOutcome, NewDeviceEnrollment, RevokeOutcome, TokenInsertOutcome, TxAbort,
     };
     use crate::db::db_time::{self, DbText as _};
     use crate::schema::sqlite::{device_enrollment_tokens, device_enrollments};
@@ -422,6 +595,7 @@ pub mod sqlite {
         enrolled_at: String,
         last_used_at: Option<String>,
         revoked_at: Option<String>,
+        enrolled_by_device_key_id: Option<String>,
     }
 
     impl From<EnrollmentRow> for DeviceEnrollmentRecord {
@@ -439,11 +613,29 @@ pub mod sqlite {
                 enrolled_at: db_time::load(&r.enrolled_at),
                 last_used_at: db_time::load_opt(r.last_used_at.as_deref()),
                 revoked_at: db_time::load_opt(r.revoked_at.as_deref()),
+                enrolled_by_device_key_id: r.enrolled_by_device_key_id,
             }
         }
     }
 
-    /// See the Postgres function.
+    /// True when `device_key_id` is enrolled for `user_id` and not revoked.
+    fn is_live(
+        conn: &mut SqliteConnection,
+        user_id: &str,
+        device_key_id: &str,
+    ) -> QueryResult<bool> {
+        let live: i64 = device_enrollments::table
+            .filter(device_enrollments::user_id.eq(user_id))
+            .filter(device_enrollments::device_key_id.eq(device_key_id))
+            .filter(device_enrollments::revoked_at.is_null())
+            .count()
+            .get_result(conn)?;
+        Ok(live > 0)
+    }
+
+    /// See the Postgres function. SQLite runs one writing transaction at a
+    /// time, so a revoke cannot commit between the check and the insert: the
+    /// insert waits, or fails when its read is stale.
     #[allow(clippy::too_many_arguments)]
     pub fn insert_token_within_limit(
         conn: &mut SqliteConnection,
@@ -454,9 +646,14 @@ pub mod sqlite {
         created_at: OffsetDateTime,
         expires_at: OffsetDateTime,
         max_unused: i64,
-    ) -> QueryResult<Option<DeviceEnrollmentToken>> {
+    ) -> QueryResult<TokenInsertOutcome> {
         let created = created_at.to_db_text();
         conn.transaction(|conn| {
+            if let Some(maker) = created_by_device_key_id {
+                if !is_live(conn, user_id, maker)? {
+                    return Ok(TokenInsertOutcome::CreatorNotEnrolled);
+                }
+            }
             let unused: i64 = device_enrollment_tokens::table
                 .filter(device_enrollment_tokens::user_id.eq(user_id))
                 .filter(device_enrollment_tokens::used_at.is_null())
@@ -464,7 +661,7 @@ pub mod sqlite {
                 .count()
                 .get_result(conn)?;
             if unused >= max_unused {
-                return Ok(None);
+                return Ok(TokenInsertOutcome::AtLimit);
             }
             let id = uuid::Uuid::now_v7().to_string();
             diesel::insert_into(device_enrollment_tokens::table)
@@ -482,7 +679,7 @@ pub mod sqlite {
                 .find(&id)
                 .select(TokenRow::as_select())
                 .first(conn)
-                .map(|row| Some(row.into()))
+                .map(|row| TokenInsertOutcome::Stored(row.into()))
         })
     }
 
@@ -529,13 +726,21 @@ pub mod sqlite {
             if marked != 1 {
                 return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
             }
-            let (user_id, label) = device_enrollment_tokens::table
+            let (user_id, label, maker) = device_enrollment_tokens::table
                 .find(token_id)
                 .select((
                     device_enrollment_tokens::user_id,
                     device_enrollment_tokens::label,
+                    device_enrollment_tokens::created_by_device_key_id,
                 ))
-                .first::<(String, Option<String>)>(conn)?;
+                .first::<(String, Option<String>, Option<String>)>(conn)?;
+            // See the Postgres function. The update above made this the
+            // writing transaction, so no revoke commits while it runs.
+            if let Some(maker) = &maker {
+                if !is_live(conn, &user_id, maker)? {
+                    return Err(TxAbort::Outcome(EnrollmentOutcome::TokenUnusable));
+                }
+            }
             let exists: i64 = device_enrollments::table
                 .filter(device_enrollments::device_key_id.eq(new.device_key_id))
                 .count()
@@ -556,6 +761,7 @@ pub mod sqlite {
                     device_enrollments::label.eq(label.as_deref()),
                     device_enrollments::signed_enrollment.eq(new.signed_enrollment),
                     device_enrollments::enrolled_at.eq(new.enrolled_at.to_db_text()),
+                    device_enrollments::enrolled_by_device_key_id.eq(maker.as_deref()),
                 ))
                 .execute(conn)?;
             let row = device_enrollments::table
@@ -593,38 +799,75 @@ pub mod sqlite {
             .map(|rows| rows.into_iter().map(Into::into).collect())
     }
 
+    /// See the Postgres function. The first statement writes, so this is the
+    /// writing transaction from the start, and no token insert or enrollment
+    /// commits while it runs.
     pub fn revoke(
         conn: &mut SqliteConnection,
         user_id: &str,
         device_key_id: &str,
         now: OffsetDateTime,
-    ) -> QueryResult<Option<OffsetDateTime>> {
+        compromised_since: Option<OffsetDateTime>,
+    ) -> QueryResult<Option<RevokeOutcome>> {
+        let now_text = now.to_db_text();
         conn.transaction(|conn| {
-            diesel::update(
-                device_enrollments::table
-                    .filter(device_enrollments::user_id.eq(user_id))
-                    .filter(device_enrollments::device_key_id.eq(device_key_id))
-                    .filter(device_enrollments::revoked_at.is_null()),
-            )
-            .set(device_enrollments::revoked_at.eq(Some(now.to_db_text())))
-            .execute(conn)?;
-            // A token that the device made must not outlive the device. If
-            // it did, a person with a stolen device key could make tokens,
-            // wait for the revocation, and then enroll a new device.
-            diesel::delete(
-                device_enrollment_tokens::table
-                    .filter(device_enrollment_tokens::user_id.eq(user_id))
-                    .filter(device_enrollment_tokens::created_by_device_key_id.eq(device_key_id))
-                    .filter(device_enrollment_tokens::used_at.is_null()),
-            )
-            .execute(conn)?;
-            device_enrollments::table
+            let set_revoked = |conn: &mut SqliteConnection, key: &str| {
+                diesel::update(
+                    device_enrollments::table
+                        .filter(device_enrollments::user_id.eq(user_id))
+                        .filter(device_enrollments::device_key_id.eq(key))
+                        .filter(device_enrollments::revoked_at.is_null()),
+                )
+                .set(device_enrollments::revoked_at.eq(Some(&now_text)))
+                .execute(conn)
+            };
+            set_revoked(conn, device_key_id)?;
+            let target = device_enrollments::table
                 .filter(device_enrollments::user_id.eq(user_id))
                 .filter(device_enrollments::device_key_id.eq(device_key_id))
                 .select(device_enrollments::revoked_at)
                 .first::<Option<String>>(conn)
-                .optional()
-                .map(|r| db_time::load_opt(r.flatten().as_deref()))
+                .optional()?;
+            let Some(Some(revoked_at)) = target else {
+                return Ok(None);
+            };
+            let mut revoked = vec![device_key_id.to_string()];
+            let mut also_revoked = Vec::new();
+            if let Some(since) = compromised_since {
+                let rows: Vec<CascadeRow> = device_enrollments::table
+                    .filter(device_enrollments::user_id.eq(user_id))
+                    .select((
+                        device_enrollments::device_key_id,
+                        device_enrollments::enrolled_by_device_key_id,
+                        device_enrollments::enrolled_at,
+                    ))
+                    .load::<(String, Option<String>, String)>(conn)?
+                    .into_iter()
+                    .map(|(key, by, at)| CascadeRow {
+                        device_key_id: key,
+                        enrolled_by_device_key_id: by,
+                        enrolled_at: db_time::load(&at),
+                    })
+                    .collect();
+                for key in cascade(&rows, device_key_id, since) {
+                    if set_revoked(conn, &key)? > 0 {
+                        also_revoked.push(key.clone());
+                    }
+                    revoked.push(key);
+                }
+            }
+            // See the Postgres function.
+            diesel::delete(
+                device_enrollment_tokens::table
+                    .filter(device_enrollment_tokens::user_id.eq(user_id))
+                    .filter(device_enrollment_tokens::created_by_device_key_id.eq_any(&revoked))
+                    .filter(device_enrollment_tokens::used_at.is_null()),
+            )
+            .execute(conn)?;
+            Ok(Some(RevokeOutcome {
+                revoked_at: db_time::load(&revoked_at),
+                also_revoked,
+            }))
         })
     }
 
@@ -637,7 +880,8 @@ pub mod sqlite {
 
 impl DbPool {
     /// Store a new enrollment token for `user_id`, unless the account already
-    /// holds `max_unused` unused, unexpired tokens. `Ok(None)` at the limit.
+    /// holds `max_unused` unused, unexpired tokens, or the device in
+    /// `created_by_device_key_id` is not enrolled for the account now.
     #[allow(clippy::too_many_arguments)]
     pub fn insert_device_enrollment_token(
         &self,
@@ -648,7 +892,7 @@ impl DbPool {
         created_at: OffsetDateTime,
         expires_at: OffsetDateTime,
         max_unused: i64,
-    ) -> QueryResult<Option<DeviceEnrollmentToken>> {
+    ) -> QueryResult<TokenInsertOutcome> {
         match self {
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => pg::insert_token_within_limit(
@@ -703,8 +947,9 @@ impl DbPool {
     }
 
     /// In one transaction: mark the token used (only when it is unused and
-    /// unexpired), refuse a `device_key_id` that exists, and store the row
-    /// for the account of the token, with the label of the token.
+    /// unexpired), refuse a token whose maker device is not enrolled now,
+    /// refuse a `device_key_id` that exists, and store the row for the
+    /// account of the token, with the label and the maker of the token.
     pub fn complete_device_enrollment(
         &self,
         token_id: &str,
@@ -750,24 +995,40 @@ impl DbPool {
         }
     }
 
-    /// Revoke the device `device_key_id` of `user_id`. Revocation is
-    /// permanent: a revoked row keeps its first `revoked_at`. Returns the
-    /// `revoked_at` of the row, or `None` when `user_id` has no such device.
+    /// Revoke the device `device_key_id` of `user_id`, in one transaction.
+    /// Revocation is permanent: a revoked row keeps its first `revoked_at`.
+    ///
+    /// With `compromised_since`, also revoke each device of the same account
+    /// that this device enrolled at or after that time, and each device that
+    /// those devices enrolled, at any time. The cascade goes through devices
+    /// that are already revoked. It never leaves the account.
+    ///
+    /// Deletes each unused token that a revoked device made. `None` when
+    /// `user_id` has no such device.
     pub fn revoke_device_enrollment(
         &self,
         user_id: &str,
         device_key_id: &str,
         now: OffsetDateTime,
-    ) -> QueryResult<Option<OffsetDateTime>> {
+        compromised_since: Option<OffsetDateTime>,
+    ) -> QueryResult<Option<RevokeOutcome>> {
         match self {
             #[cfg(feature = "postgres")]
-            DbPool::Postgres(p) => {
-                pg::revoke(&mut *super::pg_conn(p)?, user_id, device_key_id, now)
-            }
+            DbPool::Postgres(p) => pg::revoke(
+                &mut *super::pg_conn(p)?,
+                user_id,
+                device_key_id,
+                now,
+                compromised_since,
+            ),
             #[cfg(feature = "sqlite")]
-            DbPool::Sqlite(p) => {
-                sqlite::revoke(&mut *super::sqlite_conn(p)?, user_id, device_key_id, now)
-            }
+            DbPool::Sqlite(p) => sqlite::revoke(
+                &mut *super::sqlite_conn(p)?,
+                user_id,
+                device_key_id,
+                now,
+                compromised_since,
+            ),
         }
     }
 
@@ -779,5 +1040,48 @@ impl DbPool {
             #[cfg(feature = "sqlite")]
             DbPool::Sqlite(p) => sqlite::touch(&mut *super::sqlite_conn(p)?, id, now),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cascade, CascadeRow};
+    use time::macros::datetime;
+    use time::OffsetDateTime;
+
+    fn row(key: &str, by: Option<&str>, at: OffsetDateTime) -> CascadeRow {
+        CascadeRow {
+            device_key_id: key.to_string(),
+            enrolled_by_device_key_id: by.map(str::to_string),
+            enrolled_at: at,
+        }
+    }
+
+    #[test]
+    fn cascade_takes_the_time_only_for_the_first_level() {
+        let t = datetime!(2026-12-10 00:00 UTC);
+        let rows = [
+            row("a", None, t - time::Duration::days(9)),
+            row("b", Some("a"), t - time::Duration::days(1)),
+            row("c", Some("a"), t),
+            // Enrolled by C before the time: C was never trusted.
+            row("d", Some("c"), t - time::Duration::days(2)),
+            row("e", Some("d"), t + time::Duration::days(1)),
+            row("f", Some("b"), t + time::Duration::days(1)),
+        ];
+        assert_eq!(cascade(&rows, "a", t), vec!["c", "d", "e"]);
+        assert!(cascade(&rows, "a", t + time::Duration::days(5)).is_empty());
+    }
+
+    #[test]
+    fn cascade_ends_on_a_loop_and_never_returns_the_target() {
+        let t = datetime!(2026-12-10 00:00 UTC);
+        // No service makes a loop, but bad data must not hang the revoke.
+        let rows = [
+            row("a", Some("c"), t),
+            row("b", Some("a"), t),
+            row("c", Some("b"), t),
+        ];
+        assert_eq!(cascade(&rows, "a", t), vec!["b", "c"]);
     }
 }

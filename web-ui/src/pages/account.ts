@@ -11,7 +11,7 @@ import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSu
 import { fromSigningRequestCbor, toSignedSigningRequestCbor } from "../generated/codec.gen";
 import { actAsGrantState, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, personalAccount, savedApprovalName, serviceMessage as message, siteDomain } from "../ui-logic";
 import { applyTextRules, ClaimValueInput, encodeClaimValue, valueKind, type ValueControl, type ValueKind } from "../claim-value";
-import { applicationClaimTables, deviceName, deviceTable } from "./devices";
+import { applicationClaimTables, CompromisePanel, compromiseDoneText, deviceName, deviceTable } from "./devices";
 import { savedApprovalTable } from "./saved-approvals";
 import { setOptions } from "./admin/common";
 
@@ -388,15 +388,22 @@ class DeviceList extends Section {
   private tokenArea?: ZestTextArea;
   private list = h("div", null, h("p", { role: "status" }, t("app.devices.loading")));
   private revokeButtons: ZestPushButton[] = [];
+  private compromiseButtons = new Map<string, ZestPushButton>();
+  private compromise = new CompromisePanel({
+    submit: (device, since) => this.reportCompromised(device, since),
+    cancelled: (device) => this.focusAfterPanel(device),
+  });
   private labelField = textField(t("app.devices.label"), { name: "device-label", maxlength: 64, autocomplete: "off", helper: t("app.devices.label_hint") });
   private createButton = button(t("app.devices.create"), { type: "submit" });
   private createForm = form({ id: "device-token-form", class: "inline-form", onSubmit: () => void this.createToken() }, this.labelField, this.createButton);
   private tokenSlot = new Slot();
   private feedback = new Feedback();
+  private heading = h("h2", { tabindex: "-1" }, t("app.devices.title"));
   private element = h("section", { class: "card", id: "devices" },
-    h("h2", null, t("app.devices.title")),
+    this.heading,
     h("p", null, t("app.devices.intro")),
     this.list,
+    this.compromise.slot.anchor,
     h("h3", null, t("app.devices.add_title")),
     h("p", null, t("app.devices.add_intro")),
     this.createForm,
@@ -416,18 +423,71 @@ class DeviceList extends Section {
       this.renderList();
     } catch (cause) {
       if (!this.active() || count !== this.loadCount) return;
+      // The old rows and their buttons are gone. Do not keep them for the busy state.
+      this.revokeButtons = [];
+      this.compromiseButtons.clear();
+      this.compromise.close();
       if (!this.signedOut(cause)) fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.devices.load_failed")));
     }
   }
 
   private renderList(): void {
     this.revokeButtons = [];
+    this.compromiseButtons.clear();
+    const open = this.compromise.deviceKeyId;
+    if (open && !this.devices.some((device) => device.deviceKeyId === open)) this.compromise.close();
     if (!this.devices.length) return fill(this.list, h("p", { class: "muted" }, t("app.devices.empty")));
     fill(this.list, deviceTable(this.devices, (device) => {
-      const revoke = textButton(t("app.devices.revoke"), () => void this.revoke(device), { "aria-label": t("app.devices.revoke_label", { name: deviceName(device) }), disabled: this.busy });
+      const name = deviceName(device);
+      const report = textButton(t("app.devices.compromise"), () => this.openCompromise(device), { "aria-label": t("app.devices.compromise_label", { name }), disabled: this.busy });
+      this.compromiseButtons.set(device.deviceKeyId, report);
+      this.revokeButtons.push(report);
+      if (device.revokedAt) return report;
+      const revoke = textButton(t("app.devices.revoke"), () => void this.revoke(device), { "aria-label": t("app.devices.revoke_label", { name }), disabled: this.busy });
       this.revokeButtons.push(revoke);
-      return revoke;
+      return [revoke, " ", report];
     }));
+  }
+
+  private openCompromise(device: DeviceSummary): void {
+    if (this.busy) return;
+    this.feedback.clear();
+    this.compromise.open(device);
+  }
+
+  /** After the panel closes, put the focus on the report button of the
+   * device, or on the section heading when the row is gone. */
+  private focusAfterPanel(device: DeviceSummary): void {
+    const report = this.compromiseButtons.get(device.deviceKeyId);
+    if (report?.isConnected) report.focus();
+    else this.heading.focus();
+  }
+
+  /** Revoke a lost or stolen device and the devices that it enrolled since
+   * `since`. Returns null when it worked, or the problem for the panel. */
+  private async reportCompromised(device: DeviceSummary, since: Date): Promise<string | null> {
+    this.setBusyState(true);
+    this.feedback.clear();
+    const before = this.devices;
+    try {
+      const { alsoRevoked } = await api.account.revokeDevice({ deviceKeyId: device.deviceKeyId, compromisedSince: since });
+      if (!this.active()) return null;
+      await this.load();
+      if (!this.active()) return null;
+      this.feedback.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
+      this.heading.focus();
+      return null;
+    } catch (cause) {
+      if (!this.active() || this.signedOut(cause)) return null;
+      // Read the list again, so that it shows the state on the server.
+      await this.load();
+      const problem = message(cause, t("app.devices.revoke_failed"));
+      // A failed load closes the panel. Then show the problem in the section.
+      if (this.active() && this.compromise.deviceKeyId !== device.deviceKeyId) this.feedback.error(problem);
+      return problem;
+    } finally {
+      if (this.active()) this.setBusyState(false);
+    }
   }
 
   private setBusyState(busy: boolean): void {
@@ -502,8 +562,14 @@ class DeviceList extends Section {
       await this.load();
       if (!this.active()) return;
       this.feedback.status(t("app.devices.revoked", { name }));
+      // The revoke button of the row is gone. Keep the keyboard focus in this section.
+      if (!this.element.contains(document.activeElement)) this.heading.focus();
     } catch (cause) {
-      if (this.active() && !this.signedOut(cause)) this.feedback.error(message(cause, t("app.devices.revoke_failed")));
+      if (this.active() && !this.signedOut(cause)) {
+        // Read the list again, so that it shows the state on the server.
+        await this.load();
+        if (this.active()) this.feedback.error(message(cause, t("app.devices.revoke_failed")));
+      }
     } finally {
       if (this.active()) this.setBusyState(false);
     }
@@ -622,8 +688,9 @@ class ApplicationDetails extends Section {
     return [this.slot.anchor];
   }
 
+  /** The card shows only after the data says that it has content, or to
+   * show a load problem. */
   async load(): Promise<void> {
-    if (this.slot.anchor.parentNode && !this.element.isConnected) this.slot.set(this.element);
     const count = ++this.loadCount;
     try {
       const [registry, mine] = await Promise.all([api.account.listApplicationClaimTypes({}), api.account.listMyApplicationClaims({})]);
@@ -633,8 +700,17 @@ class ApplicationDetails extends Section {
       this.render();
     } catch (cause) {
       if (!this.active() || count !== this.loadCount) return;
-      if (!this.signedOut(cause)) fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.app_claims.load_failed")));
+      if (this.signedOut(cause)) return;
+      this.removeButtons = [];
+      fill(this.list, h("p", { class: "notice bad", role: "alert" }, t("app.app_claims.load_failed")));
+      this.show(true);
     }
+  }
+
+  /** Add or remove the card. A card that stays keeps its place, so the
+   * focus in it stays. */
+  private show(shown: boolean): void {
+    if (shown !== (this.element.parentNode !== null)) this.slot.set(shown && this.element);
   }
 
   private settable(): ApplicationClaimTypePolicy[] {
@@ -643,7 +719,7 @@ class ApplicationDetails extends Section {
 
   /** With no claim types, the section has nothing to show. */
   private render(): void {
-    this.slot.set(this.types.length > 0 && this.element);
+    this.show(this.types.length > 0);
     this.removeButtons = [];
     fill(this.list, this.claims.length
       ? applicationClaimTables(this.claims, this.types, (claim, type) => this.action(claim, type))

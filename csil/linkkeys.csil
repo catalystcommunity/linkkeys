@@ -249,10 +249,6 @@ IssuedClaimOutcome = &(
     failed: 4
 )
 
-;; ============================================================
-;; Hello
-;; ============================================================
-
 ;; Who can set an application claim of one type.
 ;; - administrator: only an administrator of the home domain sets the claim.
 ;; - account_owner: an administrator sets the claim, and a human account also
@@ -283,16 +279,16 @@ DeviceEnrollmentState = &(
 )
 
 ;; Why `Device/authorize` refused a sign-in that the user can make possible.
-;; - sign_in_required: no person signed in to the home domain for this account
-;;   in the renewal period. A device key alone does not keep access. The user
-;;   must sign in to the home domain in a browser. Not used for a service or
-;;   application account.
 ;; - consent_required: the account has no saved approval for the application,
 ;;   or the saved approval does not cover the request. The user must sign in
 ;;   to the application one time in a browser.
 ;; - more_factors_required: the application asks for more sign-in factors
 ;;   than one. A device sign-in is one factor. The user must sign in to the
 ;;   application in a browser.
+;; - sign_in_required: no person signed in to the home domain for this account
+;;   in the renewal period. A device key alone does not keep access. The user
+;;   must sign in to the home domain in a browser. Not used for a service or
+;;   application account.
 DeviceAuthorizeRefusalCode = &(
     consent_required: 1,
     more_factors_required: 2,
@@ -306,6 +302,10 @@ AuthenticationMethod = &(
     password: 1,
     device: 2
 )
+
+;; ============================================================
+;; Hello
+;; ============================================================
 
 HelloRequest = {
     ? name: text
@@ -3468,6 +3468,9 @@ DeviceEnrollmentRequest = {
     requested_at: timestamp
 }
 
+;; `signature` is a bare signature, not a `ClaimSignature`: a device key is
+;; not a domain key, and the signed bytes identify the key (`public_key`
+;; here, `device_key_id` in a `DeviceProof`).
 SignedDeviceEnrollmentRequest = {
     request: bytes,                   ;; CBOR(DeviceEnrollmentRequest)
     signature: bytes
@@ -3597,6 +3600,9 @@ SignedDeviceEnrollmentStatus = {
 }
 
 ;; One enrolled device, as the account or an administrator sees it.
+;; `enrolled_by_device_key_id` is present when an enrolled device made the
+;; enrollment token for this device. It is absent when the account made the
+;; token in a browser session or with an API key.
 DeviceSummary = {
     device_key_id: text,
     ? label: text,
@@ -3605,28 +3611,40 @@ DeviceSummary = {
     evidence_verified: bool,
     enrolled_at: timestamp,
     ? last_used_at: timestamp,
-    ? revoked_at: timestamp
+    ? revoked_at: timestamp,
+    ? enrolled_by_device_key_id: text
 }
 
 ListDevicesResponse = {
     devices: [* DeviceSummary]
 }
 
+;; Revoke one device. `compromised_since` is for a device whose key a third
+;; party possibly had: the home domain also revokes each device that this
+;; device enrolled at or after that time, and each device that those devices
+;; enrolled, at any time. Without `compromised_since` the home domain revokes
+;; only this device. `compromised_since` cannot be in the future.
 RevokeDeviceRequest = {
-    device_key_id: text
+    device_key_id: text,
+    ? compromised_since: timestamp
 }
 
+;; `also_revoked` has the `device_key_id` of each other device that this
+;; request revoked. It is empty when there is none.
 RevokeDeviceResponse = {
-    revoked_at: timestamp
+    revoked_at: timestamp,
+    also_revoked: [* text]
 }
 
 ListUserDevicesRequest = {
     user_id: text
 }
 
+;; `compromised_since` has the same effect as in `RevokeDeviceRequest`.
 RevokeUserDeviceRequest = {
     user_id: text,
-    device_key_id: text
+    device_key_id: text,
+    ? compromised_since: timestamp
 }
 
 ;; ============================================================

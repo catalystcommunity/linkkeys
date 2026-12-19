@@ -346,19 +346,6 @@ pub mod pg {
         .execute(conn)
     }
 
-    pub fn delete_claims_of_other_applications(
-        conn: &mut PgConnection,
-        subject_user_id: &str,
-        keep_application_id: &str,
-    ) -> QueryResult<usize> {
-        diesel::delete(
-            application_claims::table
-                .filter(application_claims::subject_user_id.eq(parse_uuid(subject_user_id)?))
-                .filter(application_claims::application_id.ne(keep_application_id)),
-        )
-        .execute(conn)
-    }
-
     pub fn enrolled_application_ids(
         conn: &mut PgConnection,
         subject_user_id: &str,
@@ -644,19 +631,6 @@ pub mod sqlite {
         .execute(conn)
     }
 
-    pub fn delete_claims_of_other_applications(
-        conn: &mut SqliteConnection,
-        subject_user_id: &str,
-        keep_application_id: &str,
-    ) -> QueryResult<usize> {
-        diesel::delete(
-            application_claims::table
-                .filter(application_claims::subject_user_id.eq(subject_user_id))
-                .filter(application_claims::application_id.ne(keep_application_id)),
-        )
-        .execute(conn)
-    }
-
     pub fn enrolled_application_ids(
         conn: &mut SqliteConnection,
         subject_user_id: &str,
@@ -765,19 +739,6 @@ impl DbPool {
         dispatch!(
             self,
             delete_claim(subject_user_id, application_id, claim_type)
-        )
-    }
-
-    /// Remove the claims of an account for each application id other than
-    /// `keep_application_id`.
-    pub fn delete_application_claims_of_other_applications(
-        &self,
-        subject_user_id: &str,
-        keep_application_id: &str,
-    ) -> QueryResult<usize> {
-        dispatch!(
-            self,
-            delete_claims_of_other_applications(subject_user_id, keep_application_id)
         )
     }
 

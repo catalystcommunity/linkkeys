@@ -29,7 +29,12 @@ import {
   transportFailed,
   verificationFailureMessage,
   withLoginContext,
+  NO_SUCH_APPLICATION_TEXT,
+  applicationClaimFailure,
+  compromisedSince,
+  wallClock,
 } from "./ui-logic";
+import { t } from "./i18n";
 
 const claim = (values: Partial<BrowserConsentClaim>): BrowserConsentClaim => ({
   claimType: "display_name",
@@ -320,5 +325,44 @@ describe("saved approvals", () => {
     const { savedApprovalDetails } = await import("./ui-logic");
     expect(savedApprovalDetails(["email", "favorite_color"])).toBe("Email address, Favorite Color");
     expect(savedApprovalDetails([])).toBe("Sign-in only. This site sends no details.");
+  });
+});
+
+describe("application claim failures", () => {
+  it("matches the server text for an application that the account did not enroll", () => {
+    // The same text as NO_SUCH_APPLICATION in crates/linkkeys/src/services/application_claims.rs.
+    expect(NO_SUCH_APPLICATION_TEXT).toBe("no such application for this account");
+    expect(applicationClaimFailure(new CsilTransportError(2, NO_SUCH_APPLICATION_TEXT), "fallback")).toBe(t("app.app_claims.not_enrolled"));
+    expect(applicationClaimFailure(new CsilTransportError(2, "No such application for this account"), "fallback")).toBe(t("app.app_claims.not_enrolled"));
+  });
+
+  it("uses the fallback for other problems, and the permission text for a refusal", () => {
+    expect(applicationClaimFailure(new CsilTransportError(2, "no such claim type"), "fallback")).toBe("fallback");
+    expect(applicationClaimFailure(new Error(NO_SUCH_APPLICATION_TEXT), "fallback")).toBe("fallback");
+    expect(applicationClaimFailure(new CsilTransportError(CsilStatus.forbidden, "no"), "fallback")).toBe(t("app.error.no_permission"));
+  });
+});
+
+describe("compromised device time", () => {
+  const now = new Date(2026, 11, 19, 12, 0);
+
+  it("writes a time as local wall clock text", () => {
+    expect(wallClock(new Date(2026, 0, 2, 3, 4, 59))).toBe("2026-01-02T03:04");
+  });
+
+  it("reads a wall clock time in local time", () => {
+    expect(compromisedSince("2026-12-12T09:30", now)).toEqual({ since: new Date(2026, 11, 12, 9, 30) });
+    expect(compromisedSince("2026-12-19T12:00", now)).toEqual({ since: now });
+    expect(compromisedSince("2026-12-12T09:30:15", now)).toEqual({ since: new Date(2026, 11, 12, 9, 30, 15) });
+  });
+
+  it("refuses a time in the future", () => {
+    expect(compromisedSince("2026-12-19T12:01", now)).toEqual({ problem: "future" });
+  });
+
+  it("refuses an empty or unreadable value", () => {
+    for (const text of ["", "2026-12-12", "yesterday", "2026-02-30T10:00", "2026-13-01T10:00"]) {
+      expect(compromisedSince(text, now)).toEqual({ problem: "missing" });
+    }
   });
 });

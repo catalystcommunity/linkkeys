@@ -9161,6 +9161,7 @@ fun DeviceSummary.toCborValue(): CborValue {
     this.lastUsedAt?.let { csilV -> csilEntries.add(CborValue.CText("last_used_at") to CsilCbor.encTimestamp(csilV)) }
     csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
     csilEntries.add(CborValue.CText("evidence_verified") to CborValue.CBool(this.evidenceVerified))
+    this.enrolledByDeviceKeyId?.let { csilV -> csilEntries.add(CborValue.CText("enrolled_by_device_key_id") to CborValue.CText(csilV)) }
     return CborValue.CMap(csilEntries)
 }
 
@@ -9177,7 +9178,8 @@ fun deviceSummaryFromCborValue(cbor: CborValue): DeviceSummary {
     val enrolledAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "enrolled_at"))
     val lastUsedAt = CsilCbor.mapGet(cbor, "last_used_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
     val revokedAt = CsilCbor.mapGet(cbor, "revoked_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
-    return DeviceSummary(deviceKeyId = deviceKeyId, label = label, algorithm = algorithm, protection = protection, evidenceVerified = evidenceVerified, enrolledAt = enrolledAt, lastUsedAt = lastUsedAt, revokedAt = revokedAt)
+    val enrolledByDeviceKeyId = CsilCbor.mapGet(cbor, "enrolled_by_device_key_id")?.let { csilV -> CsilCbor.asText(csilV) }
+    return DeviceSummary(deviceKeyId = deviceKeyId, label = label, algorithm = algorithm, protection = protection, evidenceVerified = evidenceVerified, enrolledAt = enrolledAt, lastUsedAt = lastUsedAt, revokedAt = revokedAt, enrolledByDeviceKeyId = enrolledByDeviceKeyId)
 }
 
 /** Decode CSIL CBOR bytes into a DeviceSummary. */
@@ -9206,6 +9208,7 @@ fun listDevicesResponseFromCbor(bytes: ByteArray): ListDevicesResponse = listDev
 fun RevokeDeviceRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    this.compromisedSince?.let { csilV -> csilEntries.add(CborValue.CText("compromised_since") to CsilCbor.encTimestamp(csilV)) }
     return CborValue.CMap(csilEntries)
 }
 
@@ -9215,7 +9218,8 @@ fun RevokeDeviceRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue()
 /** Reconstruct a RevokeDeviceRequest from a decoded CBOR value tree. */
 fun revokeDeviceRequestFromCborValue(cbor: CborValue): RevokeDeviceRequest {
     val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
-    return RevokeDeviceRequest(deviceKeyId = deviceKeyId)
+    val compromisedSince = CsilCbor.mapGet(cbor, "compromised_since")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
+    return RevokeDeviceRequest(deviceKeyId = deviceKeyId, compromisedSince = compromisedSince)
 }
 
 /** Decode CSIL CBOR bytes into a RevokeDeviceRequest. */
@@ -9225,6 +9229,7 @@ fun revokeDeviceRequestFromCbor(bytes: ByteArray): RevokeDeviceRequest = revokeD
 fun RevokeDeviceResponse.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("revoked_at") to CsilCbor.encTimestamp(this.revokedAt))
+    csilEntries.add(CborValue.CText("also_revoked") to CborValue.CArray((this.alsoRevoked).map { csilE -> CborValue.CText(csilE) }))
     return CborValue.CMap(csilEntries)
 }
 
@@ -9234,7 +9239,8 @@ fun RevokeDeviceResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue(
 /** Reconstruct a RevokeDeviceResponse from a decoded CBOR value tree. */
 fun revokeDeviceResponseFromCborValue(cbor: CborValue): RevokeDeviceResponse {
     val revokedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "revoked_at"))
-    return RevokeDeviceResponse(revokedAt = revokedAt)
+    val alsoRevoked = CsilCbor.asArray(CsilCbor.require(cbor, "also_revoked")).map { csilE -> CsilCbor.asText(csilE) }
+    return RevokeDeviceResponse(revokedAt = revokedAt, alsoRevoked = alsoRevoked)
 }
 
 /** Decode CSIL CBOR bytes into a RevokeDeviceResponse. */
@@ -9264,6 +9270,7 @@ fun RevokeUserDeviceRequest.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
     csilEntries.add(CborValue.CText("device_key_id") to CborValue.CText(this.deviceKeyId))
+    this.compromisedSince?.let { csilV -> csilEntries.add(CborValue.CText("compromised_since") to CsilCbor.encTimestamp(csilV)) }
     return CborValue.CMap(csilEntries)
 }
 
@@ -9274,7 +9281,8 @@ fun RevokeUserDeviceRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborVal
 fun revokeUserDeviceRequestFromCborValue(cbor: CborValue): RevokeUserDeviceRequest {
     val userId = CsilCbor.asText(CsilCbor.require(cbor, "user_id"))
     val deviceKeyId = CsilCbor.asText(CsilCbor.require(cbor, "device_key_id"))
-    return RevokeUserDeviceRequest(userId = userId, deviceKeyId = deviceKeyId)
+    val compromisedSince = CsilCbor.mapGet(cbor, "compromised_since")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
+    return RevokeUserDeviceRequest(userId = userId, deviceKeyId = deviceKeyId, compromisedSince = compromisedSince)
 }
 
 /** Decode CSIL CBOR bytes into a RevokeUserDeviceRequest. */

@@ -4263,6 +4263,7 @@ pub struct DeviceSummary {
     pub enrolled_at: time::OffsetDateTime,
     pub last_used_at: Option<time::OffsetDateTime>,
     pub revoked_at: Option<time::OffsetDateTime>,
+    pub enrolled_by_device_key_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4273,11 +4274,13 @@ pub struct ListDevicesResponse {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RevokeDeviceRequest {
     pub device_key_id: String,
+    pub compromised_since: Option<time::OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RevokeDeviceResponse {
     pub revoked_at: time::OffsetDateTime,
+    pub also_revoked: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4289,6 +4292,7 @@ pub struct ListUserDevicesRequest {
 pub struct RevokeUserDeviceRequest {
     pub user_id: String,
     pub device_key_id: String,
+    pub compromised_since: Option<time::OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

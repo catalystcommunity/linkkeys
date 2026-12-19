@@ -9822,6 +9822,7 @@ export function toDeviceSummaryCborValue(v: DeviceSummary): CborValue {
   if (v.lastUsedAt !== undefined) csilMap.set("last_used_at", { tag: 0, value: csilTsToText(v.lastUsedAt) });
   csilMap.set("device_key_id", v.deviceKeyId);
   csilMap.set("evidence_verified", v.evidenceVerified);
+  if (v.enrolledByDeviceKeyId !== undefined) csilMap.set("enrolled_by_device_key_id", v.enrolledByDeviceKeyId);
   return csilMap;
 }
 
@@ -9836,6 +9837,7 @@ export function fromDeviceSummaryCborValue(value: CborValue): DeviceSummary {
     enrolledAt: asTimestamp(requireKey(value, "enrolled_at")),
     lastUsedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "last_used_at")),
     revokedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "revoked_at")),
+    enrolledByDeviceKeyId: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "enrolled_by_device_key_id")),
   };
 }
 
@@ -9871,6 +9873,7 @@ export function fromListDevicesResponseCbor(bytes: Uint8Array): ListDevicesRespo
 export function toRevokeDeviceRequestCborValue(v: RevokeDeviceRequest): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
   csilMap.set("device_key_id", v.deviceKeyId);
+  if (v.compromisedSince !== undefined) csilMap.set("compromised_since", { tag: 0, value: csilTsToText(v.compromisedSince) });
   return csilMap;
 }
 
@@ -9878,6 +9881,7 @@ export function fromRevokeDeviceRequestCborValue(value: CborValue): RevokeDevice
   asMap(value);
   return {
     deviceKeyId: asString(requireKey(value, "device_key_id")),
+    compromisedSince: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "compromised_since")),
   };
 }
 
@@ -9892,6 +9896,7 @@ export function fromRevokeDeviceRequestCbor(bytes: Uint8Array): RevokeDeviceRequ
 export function toRevokeDeviceResponseCborValue(v: RevokeDeviceResponse): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
   csilMap.set("revoked_at", { tag: 0, value: csilTsToText(v.revokedAt) });
+  csilMap.set("also_revoked", v.alsoRevoked);
   return csilMap;
 }
 
@@ -9899,6 +9904,7 @@ export function fromRevokeDeviceResponseCborValue(value: CborValue): RevokeDevic
   asMap(value);
   return {
     revokedAt: asTimestamp(requireKey(value, "revoked_at")),
+    alsoRevoked: asArray(requireKey(value, "also_revoked")).map((csilE) => asString(csilE)),
   };
 }
 
@@ -9935,6 +9941,7 @@ export function toRevokeUserDeviceRequestCborValue(v: RevokeUserDeviceRequest): 
   const csilMap = new Map<CborValue, CborValue>();
   csilMap.set("user_id", v.userId);
   csilMap.set("device_key_id", v.deviceKeyId);
+  if (v.compromisedSince !== undefined) csilMap.set("compromised_since", { tag: 0, value: csilTsToText(v.compromisedSince) });
   return csilMap;
 }
 
@@ -9943,6 +9950,7 @@ export function fromRevokeUserDeviceRequestCborValue(value: CborValue): RevokeUs
   return {
     userId: asString(requireKey(value, "user_id")),
     deviceKeyId: asString(requireKey(value, "device_key_id")),
+    compromisedSince: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asTimestamp(csilV))(mapGet(value, "compromised_since")),
   };
 }
 

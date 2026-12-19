@@ -10837,6 +10837,9 @@ def _encode_device_summary_value(v: "DeviceSummary") -> Dict[Any, Any]:
         csil_m["last_used_at"] = CborTag(0, _csil_ts_to_text(csil_x))
     csil_m["device_key_id"] = v.device_key_id
     csil_m["evidence_verified"] = v.evidence_verified
+    csil_x = v.enrolled_by_device_key_id
+    if csil_x is not None:
+        csil_m["enrolled_by_device_key_id"] = csil_x
     return csil_m
 
 def _decode_device_summary_value(tree: Any) -> "DeviceSummary":
@@ -10850,6 +10853,7 @@ def _decode_device_summary_value(tree: Any) -> "DeviceSummary":
         enrolled_at=_csil_ts_from_tree(tree["enrolled_at"]),
         last_used_at=(None if tree.get("last_used_at") is None else _csil_ts_from_tree(tree["last_used_at"])),
         revoked_at=(None if tree.get("revoked_at") is None else _csil_ts_from_tree(tree["revoked_at"])),
+        enrolled_by_device_key_id=(None if tree.get("enrolled_by_device_key_id") is None else _csil_expect_text(tree["enrolled_by_device_key_id"])),
     )
 
 
@@ -10890,12 +10894,16 @@ ListDevicesResponse.from_cbor = staticmethod(_list_devices_response_from_cbor)
 def _encode_revoke_device_request_value(v: "RevokeDeviceRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
     csil_m["device_key_id"] = v.device_key_id
+    csil_x = v.compromised_since
+    if csil_x is not None:
+        csil_m["compromised_since"] = CborTag(0, _csil_ts_to_text(csil_x))
     return csil_m
 
 def _decode_revoke_device_request_value(tree: Any) -> "RevokeDeviceRequest":
     tree = _CsilMap(_csil_expect_map(tree))
     return RevokeDeviceRequest(
         device_key_id=_csil_expect_text(tree["device_key_id"]),
+        compromised_since=(None if tree.get("compromised_since") is None else _csil_ts_from_tree(tree["compromised_since"])),
     )
 
 
@@ -10913,12 +10921,14 @@ RevokeDeviceRequest.from_cbor = staticmethod(_revoke_device_request_from_cbor)
 def _encode_revoke_device_response_value(v: "RevokeDeviceResponse") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
     csil_m["revoked_at"] = CborTag(0, _csil_ts_to_text(v.revoked_at))
+    csil_m["also_revoked"] = v.also_revoked
     return csil_m
 
 def _decode_revoke_device_response_value(tree: Any) -> "RevokeDeviceResponse":
     tree = _CsilMap(_csil_expect_map(tree))
     return RevokeDeviceResponse(
         revoked_at=_csil_ts_from_tree(tree["revoked_at"]),
+        also_revoked=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["also_revoked"])],
     )
 
 
@@ -10960,6 +10970,9 @@ def _encode_revoke_user_device_request_value(v: "RevokeUserDeviceRequest") -> Di
     csil_m: Dict[Any, Any] = {}
     csil_m["user_id"] = v.user_id
     csil_m["device_key_id"] = v.device_key_id
+    csil_x = v.compromised_since
+    if csil_x is not None:
+        csil_m["compromised_since"] = CborTag(0, _csil_ts_to_text(csil_x))
     return csil_m
 
 def _decode_revoke_user_device_request_value(tree: Any) -> "RevokeUserDeviceRequest":
@@ -10967,6 +10980,7 @@ def _decode_revoke_user_device_request_value(tree: Any) -> "RevokeUserDeviceRequ
     return RevokeUserDeviceRequest(
         user_id=_csil_expect_text(tree["user_id"]),
         device_key_id=_csil_expect_text(tree["device_key_id"]),
+        compromised_since=(None if tree.get("compromised_since") is None else _csil_ts_from_tree(tree["compromised_since"])),
     )
 
 

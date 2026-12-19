@@ -248,7 +248,25 @@ domain does not call Alice's.
   The table `used_signing_requests` keeps one row for each (`request_id`,
   claim type), so one request gives at most one stored claim of each type:
   `max_responses` is fixed at 1 for each claim type. The row and the claim
-  go in one transaction. Rows of expired requests are deleted.
+  go in one transaction.
+
+  Added 2026-12-19:
+
+  - The claim's `attested_at` must be in the window of the request: from
+    `issued_at` to `expires_at`, with 5 minutes more on each side for clock
+    differences. The issuer signs after it gets the request, so a real
+    deposit is in the window. Without this rule, a holder of the request
+    and of an older claim of the same type from the same issuer could use
+    the request first. The real deposit would then be refused as used.
+  - The store transaction checks the expiry of the request again. The key
+    fetch before the store can take a long time, and the first expiry check
+    comes before it.
+  - The store deletes a used row only when its request expired more than one
+    day before. A deposit that read its clock just before the expiry thus
+    still finds the row of an earlier deposit.
+  - The `claim_id` must be a UUID in lowercase hyphenated form. The claim id
+    is signed, and PostgreSQL stores it in a `uuid` column, so other text
+    would give a different stored id on the two backends.
 
   Still planned: a `signing_requests` table at the requester (status,
   withdraw), `responder_policy`, a `max_responses` value from the request,

@@ -23,7 +23,9 @@
 //!
 //! - The application id must still be one of the account's applications. When
 //!   an administrator changes the application id of an application account,
-//!   the claims of the old id are deleted on the next read or set.
+//!   the claims of the old id stay in storage but are not served or changed.
+//!   They are served again if the administrator changes the id back. An
+//!   administrator can remove them with `Admin/remove-application-claim`.
 //! - The stored value must pass the CURRENT rule of its claim type. When an
 //!   administrator changes a type so that a stored value is not valid (for
 //!   example a smaller `max_bytes`), the value stays in storage but is not
@@ -141,8 +143,12 @@ pub fn config() -> &'static ApplicationClaimConfig {
 }
 
 /// Startup gate. The server refuses to start on an error.
+///
+/// The clock skew comes from the application key configuration, the same
+/// source as [`config`]. The startup gate of that configuration refuses a
+/// bad skew value first.
 pub fn validate_configuration() -> Result<(), String> {
-    let clock_skew = crate::config::nonneg_i64_env("APPLICATION_KEY_CLOCK_SKEW_SECONDS", 300)?;
+    let clock_skew = crate::services::application_keys::config().clock_skew_seconds;
     ApplicationClaimConfig::from_env()?.validate(clock_skew)
 }
 
@@ -152,6 +158,11 @@ pub fn validate_configuration() -> Result<(), String> {
 
 /// The one answer for an unknown account and for an application id that the
 /// account does not have.
+///
+/// Keep the lowercase text `no such application` in this message. The web UI
+/// (`web-ui/src/ui-logic.ts`, `applicationClaimFailure`) finds this case by
+/// that text, because its wire status (`MalformedEnvelope`, 1) is the same
+/// as for other bad requests. A test in `application_claims_service_test.rs` pins it.
 const NO_SUCH_APPLICATION: &str = "no such application for this account";
 
 /// The one answer of `ApplicationClaims/get-claims` for each refusal.
@@ -405,26 +416,18 @@ fn load_account(pool: &DbPool, user_id: &str) -> Result<User, ServiceError> {
     }
 }
 
-/// The application ids for which `user` can have claims now. For an
-/// application account, this also deletes the claims of each other
-/// application id (they are left from an earlier application id).
+/// The application ids for which `user` can have claims now.
+///
+/// This only reads. The callers filter on the result; they never delete the
+/// claims of another application id. An administrator can change the
+/// application id of an application account and later change it back, and
+/// the claims of the first id must then be there again.
 fn subject_application_ids(pool: &DbPool, user: &User) -> Result<Vec<String>, ServiceError> {
     if user.is_admin_account || !is_live(user) {
         return Ok(Vec::new());
     }
     if user.kind == "application" {
-        let Some(application_id) = user.application_id.clone() else {
-            return Ok(Vec::new());
-        };
-        match pool.delete_application_claims_of_other_applications(&user.id, &application_id) {
-            Ok(n) if n > 0 => log::info!(
-                "application claims: removed {n} claim(s) of an earlier application id of account {}",
-                user.id
-            ),
-            Ok(_) => {}
-            Err(e) => return Err(internal("removing claims of an earlier application id", e)),
-        }
-        return Ok(vec![application_id]);
+        return Ok(user.application_id.clone().into_iter().collect());
     }
     if user.kind == "human" {
         return pool

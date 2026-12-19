@@ -2974,8 +2974,9 @@ SignedDeviceEnrollmentStatus = Data.define(:status, :signatures)
 # enrolled_at [Time]
 # last_used_at [Time]
 # revoked_at [Time]
-DeviceSummary = Data.define(:device_key_id, :label, :algorithm, :protection, :evidence_verified, :enrolled_at, :last_used_at, :revoked_at) do
-  def initialize(device_key_id:, algorithm:, protection:, evidence_verified:, enrolled_at:, label: nil, last_used_at: nil, revoked_at: nil)
+# enrolled_by_device_key_id [String]
+DeviceSummary = Data.define(:device_key_id, :label, :algorithm, :protection, :evidence_verified, :enrolled_at, :last_used_at, :revoked_at, :enrolled_by_device_key_id) do
+  def initialize(device_key_id:, algorithm:, protection:, evidence_verified:, enrolled_at:, label: nil, last_used_at: nil, revoked_at: nil, enrolled_by_device_key_id: nil)
     super
   end
 end
@@ -2984,17 +2985,28 @@ end
 ListDevicesResponse = Data.define(:devices)
 
 # device_key_id [String]
-RevokeDeviceRequest = Data.define(:device_key_id)
+# compromised_since [Time]
+RevokeDeviceRequest = Data.define(:device_key_id, :compromised_since) do
+  def initialize(device_key_id:, compromised_since: nil)
+    super
+  end
+end
 
 # revoked_at [Time]
-RevokeDeviceResponse = Data.define(:revoked_at)
+# also_revoked [Array<String>]
+RevokeDeviceResponse = Data.define(:revoked_at, :also_revoked)
 
 # user_id [String]
 ListUserDevicesRequest = Data.define(:user_id)
 
 # user_id [String]
 # device_key_id [String]
-RevokeUserDeviceRequest = Data.define(:user_id, :device_key_id)
+# compromised_since [Time]
+RevokeUserDeviceRequest = Data.define(:user_id, :device_key_id, :compromised_since) do
+  def initialize(user_id:, device_key_id:, compromised_since: nil)
+    super
+  end
+end
 
 # approval_id [String]
 # audience [String]

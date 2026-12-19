@@ -165,12 +165,14 @@ async fn main() {
         Commands::User(UserCommands::RevokeDevice {
             user_id,
             device_key_id,
+            compromise,
             server,
-        }) => user_revoke_device(&user_id, &device_key_id, server.as_deref()),
+        }) => user_revoke_device(&user_id, &device_key_id, &compromise, server.as_deref()),
         Commands::User(UserCommands::RevokeDeviceLocal {
             user,
             device_key_id,
-        }) => user_revoke_device_local(&user, &device_key_id),
+            compromise,
+        }) => user_revoke_device_local(&user, &device_key_id, &compromise),
         Commands::User(UserCommands::ListApprovals {
             user,
             local,
@@ -2789,11 +2791,15 @@ fn handle_account_command(cmd: AccountCommands) {
         }
         AccountCommands::RevokeDevice {
             device_key_id,
+            compromise,
             server,
         } => {
             let addr = cli::tcp_client::get_server_addr(server.as_deref());
             let key = cli::tcp_client::get_api_key();
-            let req = liblinkkeys::generated::types::RevokeDeviceRequest { device_key_id };
+            let req = liblinkkeys::generated::types::RevokeDeviceRequest {
+                device_key_id,
+                compromised_since: compromise.since(liblinkkeys::timestamp::now_whole_seconds()),
+            };
 
             let resp = tcp_call(
                 &addr,
@@ -2805,7 +2811,7 @@ fn handle_account_command(cmd: AccountCommands) {
                 liblinkkeys::generated::decode_revoke_device_response,
             );
 
-            println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+            print_revoked(&resp);
         }
         AccountCommands::ListApprovals { server } => {
             let addr = cli::tcp_client::get_server_addr(server.as_deref());
@@ -2962,8 +2968,28 @@ fn print_devices(resp: &liblinkkeys::generated::types::ListDevicesResponse) {
                 .map(|t| format!(" revoked_at={}", t.to_rfc3339()))
                 .unwrap_or_default()
         );
+        // The device that made the enrollment token for this device. Not
+        // shown for a token from a browser session or an API key.
+        if let Some(by) = &d.enrolled_by_device_key_id {
+            println!("    enrolled_by={by}");
+        }
     }
     println!("{} device(s)", resp.devices.len());
+}
+
+/// Human-readable rendering of a device revoke (`Account/revoke-device` and
+/// `Admin/revoke-user-device`).
+fn print_revoked(resp: &liblinkkeys::generated::types::RevokeDeviceResponse) {
+    println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+    if !resp.also_revoked.is_empty() {
+        println!(
+            "Also revoked {} device(s) that it enrolled, directly or through other devices:",
+            resp.also_revoked.len()
+        );
+        for key in &resp.also_revoked {
+            println!("  {key}");
+        }
+    }
 }
 
 /// `user list-devices` (via TCP, `Admin/list-user-devices`).
@@ -3004,12 +3030,18 @@ fn user_list_devices_local(user_ident: &str, server: Option<&str>) {
 }
 
 /// `user revoke-device` (via TCP, `Admin/revoke-user-device`).
-fn user_revoke_device(user_id: &str, device_key_id: &str, server: Option<&str>) {
+fn user_revoke_device(
+    user_id: &str,
+    device_key_id: &str,
+    compromise: &cli::CompromiseArgs,
+    server: Option<&str>,
+) {
     let addr = cli::tcp_client::get_server_addr(server);
     let key = cli::tcp_client::get_api_key();
     let req = liblinkkeys::generated::types::RevokeUserDeviceRequest {
         user_id: user_id.to_string(),
         device_key_id: device_key_id.to_string(),
+        compromised_since: compromise.since(liblinkkeys::timestamp::now_whole_seconds()),
     };
     let resp = tcp_call(
         &addr,
@@ -3020,34 +3052,46 @@ fn user_revoke_device(user_id: &str, device_key_id: &str, server: Option<&str>) 
         liblinkkeys::generated::encode_revoke_user_device_request,
         liblinkkeys::generated::decode_revoke_device_response,
     );
-    println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+    print_revoked(&resp);
 }
 
 /// `user revoke-device-local`: the same service function as
 /// `Admin/revoke-user-device`, on the local database.
-fn user_revoke_device_local(user_ident: &str, device_key_id: &str) {
+fn user_revoke_device_local(
+    user_ident: &str,
+    device_key_id: &str,
+    compromise: &cli::CompromiseArgs,
+) {
     let db_pool = pool_with_migrations();
     let user_id = resolve_local_user_id(&db_pool, user_ident);
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let compromised_since = compromise.since(liblinkkeys::timestamp::whole_seconds(now));
     let req = liblinkkeys::generated::types::RevokeUserDeviceRequest {
         user_id: user_id.clone(),
         device_key_id: device_key_id.to_string(),
+        compromised_since,
     };
-    let resp = linkkeys::services::device::admin_revoke_user_device(
-        &db_pool,
-        req,
-        liblinkkeys::timestamp::now_whole_milliseconds(),
-    )
-    .unwrap_or_else(|e| {
-        eprintln!("Failed to revoke device: {}", e.message);
-        std::process::exit(1);
-    });
+    let resp = linkkeys::services::device::admin_revoke_user_device(&db_pool, req, now)
+        .unwrap_or_else(|e| {
+            eprintln!("Failed to revoke device: {}", e.message);
+            std::process::exit(1);
+        });
+    // Ids and times only: a device key id is a public key fingerprint.
+    let detail = match compromised_since {
+        Some(since) => format!(
+            "{device_key_id} compromised_since={} also_revoked=[{}]",
+            since.to_rfc3339(),
+            resp.also_revoked.join(",")
+        ),
+        None => device_key_id.to_string(),
+    };
     let _ = db_pool.write_audit(
         "device.revoked.local",
         Some(&user_id),
         Some("local-cli"),
-        Some(device_key_id),
+        Some(&detail),
     );
-    println!("Device revoked at {}.", resp.revoked_at.to_rfc3339());
+    print_revoked(&resp);
 }
 
 /// Human-readable rendering of a saved-approval list

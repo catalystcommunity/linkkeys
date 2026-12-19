@@ -162,6 +162,28 @@ fn enrolled(pool: &DbPool, user: &User) -> (Device, SignedDeviceEnrollment) {
     (device, response.enrollment)
 }
 
+/// `Account/revoke-device` through the service, with no
+/// `compromised_since`: only the one device.
+fn revoke_plain(
+    pool: &DbPool,
+    user: &User,
+    device_key_id: &str,
+    at: OffsetDateTime,
+) -> Result<
+    liblinkkeys::generated::types::RevokeDeviceResponse,
+    liblinkkeys::generated::services::ServiceError,
+> {
+    svc::revoke_device(
+        pool,
+        user,
+        &RevokeDeviceRequest {
+            device_key_id: device_key_id.to_string(),
+            compromised_since: None,
+        },
+        at,
+    )
+}
+
 /// The transport status for a refusal (`Forbidden`).
 const FORBIDDEN: i32 = 4;
 
@@ -595,7 +617,7 @@ fn a_revoked_device_is_refused() {
     let user = create_user(&env.pool, &DataMap::new());
     let (device, enrollment) = enrolled(&env.pool, &user);
     let at = now();
-    svc::revoke_device(&env.pool, &user, &device.key_id(), at).unwrap();
+    revoke_plain(&env.pool, &user, &device.key_id(), at).unwrap();
     let proof = device.proof(&enrollment, svc::OP_UNENROLL, &[], at);
     let err = svc::authenticate_device(&env.pool, &proof, svc::OP_UNENROLL, &[], at).unwrap_err();
     assert_eq!(err.code, 403);
@@ -678,7 +700,8 @@ fn a_key_that_is_not_enrolled_is_refused() {
 #[test]
 fn device_makes_a_token_for_a_new_device_and_unenrolls_itself() {
     let env = setup();
-    let user = create_user(&env.pool, &DataMap::new());
+    // A device makes tokens only in the renewal period.
+    let user = signed_in_person(&env);
     let (device, enrollment) = enrolled(&env.pool, &user);
 
     let label = "tablet";
@@ -815,7 +838,7 @@ fn status_for_enrolled_revoked_and_unknown() {
         assert_eq!(shape(bytes), shape(&unknown_device.0));
     }
 
-    let revoked_at = svc::revoke_device(&env.pool, &alice, &device.key_id(), now())
+    let revoked_at = revoke_plain(&env.pool, &alice, &device.key_id(), now())
         .unwrap()
         .revoked_at;
     let (bytes, state) = status_of(&env, &alice.id, &device.key_id());
@@ -853,7 +876,7 @@ fn status_is_unknown_for_an_inactive_or_purged_account() {
     let inactive = create_user(&env.pool, &DataMap::new());
     let (inactive_enrolled, _) = enrolled(&env.pool, &inactive);
     let (inactive_revoked, _) = enrolled(&env.pool, &inactive);
-    svc::revoke_device(&env.pool, &inactive, &inactive_revoked.key_id(), now()).unwrap();
+    revoke_plain(&env.pool, &inactive, &inactive_revoked.key_id(), now()).unwrap();
     env.pool.deactivate_user(&inactive.id).unwrap();
 
     // Purged account: the purge revokes the device.
@@ -932,7 +955,11 @@ fn account_lists_and_revokes_only_its_own_devices() {
         call_authed(
             "Account",
             "revoke-device",
-            codec::encode_revoke_device_request(&RevokeDeviceRequest { device_key_id }).unwrap(),
+            codec::encode_revoke_device_request(&RevokeDeviceRequest {
+                device_key_id,
+                compromised_since: None,
+            })
+            .unwrap(),
             Some(&alice_key),
             &env.pool,
             None,
@@ -1013,6 +1040,7 @@ fn administrator_lists_and_revokes_devices_of_a_user() {
             codec::encode_revoke_user_device_request(&RevokeUserDeviceRequest {
                 user_id: user.id.clone(),
                 device_key_id: device.key_id(),
+                compromised_since: None,
             })
             .unwrap(),
             Some(&admin_key),
@@ -1425,7 +1453,7 @@ fn a_revoked_device_gets_no_period_refusal() {
     let _rp = rp_keys(&env);
     let user = create_user(&env.pool, &DataMap::new());
     let (device, enrollment) = enrolled(&env.pool, &user);
-    svc::revoke_device(&env.pool, &user, &device.key_id(), now()).unwrap();
+    revoke_plain(&env.pool, &user, &device.key_id(), now()).unwrap();
 
     // Outside the period too, but the device is not enrolled: a plain
     // refusal, no typed code.
@@ -1680,7 +1708,8 @@ fn a_purge_revokes_devices_and_removes_tokens_and_labels() {
 #[test]
 fn revoking_a_device_ends_the_unused_tokens_it_made() {
     let env = setup();
-    let user = create_user(&env.pool, &DataMap::new());
+    // A device makes tokens only in the renewal period.
+    let user = signed_in_person(&env);
     let (device, enrollment) = enrolled(&env.pool, &user);
     let at = now();
 
@@ -1693,7 +1722,7 @@ fn revoking_a_device_ends_the_unused_tokens_it_made() {
         .token;
     let from_account = token_for(&env.pool, &user, None, at);
 
-    svc::revoke_device(&env.pool, &user, &device.key_id(), at).unwrap();
+    revoke_plain(&env.pool, &user, &device.key_id(), at).unwrap();
 
     let attacker = Device::new();
     assert!(svc::enroll(&env.pool, attacker.enroll_request(&from_device, at), at).is_err());
@@ -1706,4 +1735,457 @@ fn revoking_a_device_ends_the_unused_tokens_it_made() {
     let owner = Device::new();
     svc::enroll(&env.pool, owner.enroll_request(&from_account, at), at)
         .expect("the token of the account still works");
+}
+
+// ---------------------------------------------------------------------------
+// Revoke with "compromised since", the enrolled-by field, and the token rules
+// ---------------------------------------------------------------------------
+
+/// Run one SQL statement on the test connection. `?` marks each bind (all
+/// text). Only for a state that no service function makes, for example a
+/// revoke that commits while an enrollment runs.
+fn exec_sql(pool: &DbPool, sql: &str, binds: &[&str]) {
+    use diesel::prelude::*;
+    use diesel::sql_types::Text;
+    match pool {
+        DbPool::Postgres(p) => {
+            let mut numbered = String::new();
+            let mut n = 0;
+            for c in sql.chars() {
+                if c == '?' {
+                    n += 1;
+                    numbered.push_str(&format!("${n}"));
+                } else {
+                    numbered.push(c);
+                }
+            }
+            let mut query = diesel::sql_query(numbered).into_boxed();
+            for b in binds {
+                query = query.bind::<Text, _>(b.to_string());
+            }
+            query.execute(&mut *p.get().unwrap()).unwrap();
+        }
+        DbPool::Sqlite(p) => {
+            let mut query = diesel::sql_query(sql).into_boxed();
+            for b in binds {
+                query = query.bind::<Text, _>(b.to_string());
+            }
+            query.execute(&mut *p.get().unwrap()).unwrap();
+        }
+    }
+}
+
+/// A token that `device` makes at `at` (`Device/create-enrollment-token`).
+fn device_token(
+    env: &Env,
+    device: &Device,
+    enrollment: &SignedDeviceEnrollment,
+    at: OffsetDateTime,
+) -> String {
+    // A proof is used one time. A new millisecond makes each proof new.
+    static PROOFS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let issued = at
+        + Duration::milliseconds(PROOFS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 1000);
+    let proof = device.proof(enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], issued);
+    let auth =
+        svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at)
+            .expect("device authenticated");
+    svc::device_create_enrollment_token(&env.pool, &auth, None, at)
+        .expect("token made by the device")
+        .token
+}
+
+/// Enroll a new device with `token` at `at`.
+fn enroll_at(env: &Env, token: &str, at: OffsetDateTime) -> (Device, SignedDeviceEnrollment) {
+    let device = Device::new();
+    let response = svc::enroll(&env.pool, device.enroll_request(token, at), at).expect("enrolled");
+    (device, response.enrollment)
+}
+
+fn is_revoked(env: &Env, device: &Device) -> bool {
+    env.pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .unwrap()
+        .revoked_at
+        .is_some()
+}
+
+fn token_exists(env: &Env, token: &str) -> bool {
+    env.pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(token))
+        .unwrap()
+        .is_some()
+}
+
+/// A device A (token of the account). A enrolled B at `base - 200s` and C at
+/// `base`. C enrolled D at `base`. C and B each have one unused token.
+struct Family {
+    user: User,
+    a: Device,
+    b: Device,
+    c: Device,
+    d: Device,
+    base: OffsetDateTime,
+    unused_of_b: String,
+    unused_of_c: String,
+}
+
+fn family(env: &Env) -> Family {
+    let user = signed_in_person(env);
+    let base = now();
+    let early = base - Duration::seconds(200);
+    let (a, a_enr) = enroll_at(env, &token_for(&env.pool, &user, None, early), early);
+    let (b, b_enr) = enroll_at(env, &device_token(env, &a, &a_enr, early), early);
+    let (c, c_enr) = enroll_at(env, &device_token(env, &a, &a_enr, base), base);
+    let (d, _) = enroll_at(env, &device_token(env, &c, &c_enr, base), base);
+    let unused_of_b = device_token(env, &b, &b_enr, base);
+    let unused_of_c = device_token(env, &c, &c_enr, base);
+    Family {
+        user,
+        a,
+        b,
+        c,
+        d,
+        base,
+        unused_of_b,
+        unused_of_c,
+    }
+}
+
+fn revoke_since(
+    env: &Env,
+    user: &User,
+    device: &Device,
+    since: Option<OffsetDateTime>,
+) -> Result<
+    liblinkkeys::generated::types::RevokeDeviceResponse,
+    liblinkkeys::generated::services::ServiceError,
+> {
+    svc::revoke_device(
+        &env.pool,
+        user,
+        &RevokeDeviceRequest {
+            device_key_id: device.key_id(),
+            compromised_since: since,
+        },
+        now(),
+    )
+}
+
+fn key_set(keys: &[String]) -> std::collections::BTreeSet<String> {
+    keys.iter().cloned().collect()
+}
+
+#[test]
+fn a_compromised_revoke_also_revokes_the_devices_enrolled_since_then() {
+    let env = setup();
+    let f = family(&env);
+
+    let resp = revoke_since(&env, &f.user, &f.a, Some(f.base - Duration::seconds(100))).unwrap();
+
+    assert_eq!(
+        key_set(&resp.also_revoked),
+        key_set(&[f.c.key_id(), f.d.key_id()]),
+        "C (enrolled after the time) and D (enrolled by C), not B"
+    );
+    assert_eq!(resp.also_revoked.len(), 2);
+    assert!(is_revoked(&env, &f.a));
+    assert!(is_revoked(&env, &f.c));
+    assert!(is_revoked(&env, &f.d));
+    assert!(!is_revoked(&env, &f.b), "B was enrolled before the time");
+    // Each revoked device loses its unused tokens. B keeps its token.
+    assert!(!token_exists(&env, &f.unused_of_c));
+    assert!(token_exists(&env, &f.unused_of_b));
+}
+
+#[test]
+fn a_revoke_without_a_time_revokes_only_that_device() {
+    let env = setup();
+    let f = family(&env);
+
+    let resp = revoke_since(&env, &f.user, &f.a, None).unwrap();
+
+    assert!(resp.also_revoked.is_empty());
+    assert!(is_revoked(&env, &f.a));
+    for device in [&f.b, &f.c, &f.d] {
+        assert!(!is_revoked(&env, device));
+    }
+    assert!(token_exists(&env, &f.unused_of_c));
+}
+
+#[test]
+fn a_device_enrolled_exactly_at_the_time_is_revoked() {
+    let env = setup();
+    let f = family(&env);
+
+    // C is enrolled at `base` (whole seconds).
+    let resp = revoke_since(&env, &f.user, &f.a, Some(f.base)).unwrap();
+
+    assert_eq!(
+        key_set(&resp.also_revoked),
+        key_set(&[f.c.key_id(), f.d.key_id()])
+    );
+    assert!(!is_revoked(&env, &f.b));
+}
+
+#[test]
+fn compromised_since_cannot_be_in_the_future() {
+    let env = setup();
+    let f = family(&env);
+
+    let err = revoke_since(&env, &f.user, &f.a, Some(now() + Duration::hours(1))).unwrap_err();
+    assert_eq!(err.code, 400, "{}", err.message);
+    assert!(!is_revoked(&env, &f.a), "a refused request changes nothing");
+
+    // A small clock difference is accepted.
+    let resp = revoke_since(&env, &f.user, &f.a, Some(now() + Duration::minutes(1))).unwrap();
+    assert!(resp.also_revoked.is_empty(), "no device is that new");
+    assert!(is_revoked(&env, &f.a));
+}
+
+#[test]
+fn a_second_revoke_with_a_time_runs_the_cascade_and_keeps_the_first_time() {
+    let env = setup();
+    let f = family(&env);
+
+    let first = revoke_since(&env, &f.user, &f.a, None).unwrap();
+    assert!(first.also_revoked.is_empty());
+    assert!(!is_revoked(&env, &f.c));
+
+    let second = revoke_since(&env, &f.user, &f.a, Some(f.base - Duration::seconds(100))).unwrap();
+    assert_eq!(second.revoked_at, first.revoked_at);
+    assert_eq!(
+        key_set(&second.also_revoked),
+        key_set(&[f.c.key_id(), f.d.key_id()])
+    );
+
+    // A third call revokes nothing new, so `also_revoked` is empty.
+    let third = revoke_since(&env, &f.user, &f.a, Some(f.base - Duration::seconds(100))).unwrap();
+    assert!(third.also_revoked.is_empty());
+}
+
+#[test]
+fn the_cascade_goes_through_a_device_that_is_already_revoked() {
+    let env = setup();
+    let f = family(&env);
+    revoke_since(&env, &f.user, &f.c, None).unwrap();
+
+    let resp = revoke_since(&env, &f.user, &f.a, Some(f.base - Duration::seconds(100))).unwrap();
+
+    // C was revoked before, so only D is new.
+    assert_eq!(resp.also_revoked, vec![f.d.key_id()]);
+    assert!(is_revoked(&env, &f.d));
+}
+
+#[test]
+fn the_administrator_cascade_stays_in_the_account() {
+    let env = setup();
+    let admin = env
+        .pool
+        .create_admin_account("cascade-admin", "Admin", "fakehash")
+        .unwrap();
+    let admin_key = api_key_for(&env.pool, &admin.id);
+    let f = family(&env);
+    let other = signed_in_person(&env);
+    let (other_device, _) = enrolled(&env.pool, &other);
+    // A row of another account that names A as its maker. No service makes
+    // this, but the cascade must not follow it.
+    exec_sql(
+        &env.pool,
+        "UPDATE device_enrollments SET enrolled_by_device_key_id = ? WHERE device_key_id = ?",
+        &[&f.a.key_id(), &other_device.key_id()],
+    );
+
+    let revoke = |since: Option<OffsetDateTime>| {
+        call_authed(
+            "Admin",
+            "revoke-user-device",
+            codec::encode_revoke_user_device_request(&RevokeUserDeviceRequest {
+                user_id: f.user.id.clone(),
+                device_key_id: f.a.key_id(),
+                compromised_since: since,
+            })
+            .unwrap(),
+            Some(&admin_key),
+            &env.pool,
+            None,
+        )
+    };
+    // A time in the future is refused (a request error on the wire).
+    let (status, body) = revoke(Some(now() + Duration::days(1)));
+    assert_eq!(status, 1, "{}", error_text(&body));
+    assert!(!is_revoked(&env, &f.a));
+
+    let (status, body) = revoke(Some(f.base - Duration::days(1)));
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let resp = codec::decode_revoke_device_response(&body).unwrap();
+    assert_eq!(
+        key_set(&resp.also_revoked),
+        key_set(&[f.b.key_id(), f.c.key_id(), f.d.key_id()])
+    );
+    assert!(
+        !is_revoked(&env, &other_device),
+        "the device of the other account stays"
+    );
+}
+
+#[test]
+fn the_device_list_shows_which_device_enrolled_each_device() {
+    let env = setup();
+    let f = family(&env);
+    let api_key = api_key_for(&env.pool, &f.user.id);
+
+    let (status, body) = call_authed(
+        "Account",
+        "list-devices",
+        codec::encode_empty_request(&liblinkkeys::generated::types::EmptyRequest {}).unwrap(),
+        Some(&api_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let devices = codec::decode_list_devices_response(&body).unwrap().devices;
+    let by = |device: &Device| {
+        devices
+            .iter()
+            .find(|d| d.device_key_id == device.key_id())
+            .expect("listed")
+            .enrolled_by_device_key_id
+            .clone()
+    };
+    assert_eq!(by(&f.a), None, "A enrolled with a token of the account");
+    assert_eq!(by(&f.b), Some(f.a.key_id()));
+    assert_eq!(by(&f.c), Some(f.a.key_id()));
+    assert_eq!(by(&f.d), Some(f.c.key_id()));
+}
+
+/// The revoke deletes the unused tokens of the device. A token that was
+/// stored while the revoke ran is still refused at enrollment.
+#[test]
+fn a_token_of_a_revoked_device_cannot_enroll() {
+    let env = setup();
+    let user = signed_in_person(&env);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let token = device_token(&env, &device, &enrollment, at);
+    // The revoke commits after the token insert and does not see the token.
+    exec_sql(
+        &env.pool,
+        "UPDATE device_enrollments SET revoked_at = enrolled_at WHERE device_key_id = ?",
+        &[&device.key_id()],
+    );
+
+    let attacker = Device::new();
+    let err = svc::enroll(&env.pool, attacker.enroll_request(&token, at), at).unwrap_err();
+    let invalid =
+        svc::enroll(&env.pool, attacker.enroll_request("no-such-token", at), at).unwrap_err();
+    assert_eq!(
+        (err.code, err.message),
+        (invalid.code, invalid.message),
+        "the same answer as a token that is not valid"
+    );
+    assert!(env
+        .pool
+        .find_device_enrollment(&attacker.key_id())
+        .unwrap()
+        .is_none());
+}
+
+/// A device proof checked before the revoke does not let the device store a
+/// token after it.
+#[test]
+fn a_device_revoked_after_its_proof_was_checked_cannot_make_a_token() {
+    let env = setup();
+    let user = signed_in_person(&env);
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let at = now();
+    let proof = device.proof(&enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at);
+    let auth =
+        svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at)
+            .unwrap();
+    revoke_plain(&env.pool, &user, &device.key_id(), at).unwrap();
+
+    let err = svc::device_create_enrollment_token(&env.pool, &auth, None, at).unwrap_err();
+    assert_eq!(err.code, 403, "{}", err.message);
+    assert!(err.message.contains("not enrolled"), "{}", err.message);
+}
+
+#[test]
+fn a_device_needs_a_recent_browser_sign_in_to_make_a_token() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    let make = |at: OffsetDateTime| {
+        let request = DeviceCreateEnrollmentTokenRequest {
+            proof: device.proof(&enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at),
+            label: None,
+        };
+        device_call(
+            &env.pool,
+            "create-enrollment-token",
+            codec::encode_device_create_enrollment_token_request(&request).unwrap(),
+        )
+    };
+
+    // No browser sign-in on record: the standing is `SignInRequired`.
+    let (status, body) = make(now());
+    assert_eq!(status, FORBIDDEN, "{}", error_text(&body));
+    assert!(
+        error_text(&body).contains(&format!("Sign in to {DOMAIN}")),
+        "{}",
+        error_text(&body)
+    );
+
+    // A browser sign-in older than the renewal period: still refused.
+    browser_sign_in(&env, &user, now() - renewal_period() - Duration::minutes(1));
+    let (status, _) = make(now() + Duration::milliseconds(1));
+    assert_eq!(status, FORBIDDEN);
+
+    // A browser sign-in in the period (standing `Renew`): allowed.
+    browser_sign_in(&env, &user, now());
+    let (status, body) = make(now() + Duration::milliseconds(2));
+    assert_eq!(status, 0, "{}", error_text(&body));
+}
+
+/// A valid token of an account that is not active now: refused with the
+/// wire status of an invalid token (`Forbidden`), and the token stays unused.
+/// The message differs. Only a holder of a valid token sees it, and the
+/// account gave that token to the holder.
+#[test]
+fn enroll_through_dispatch_with_a_token_of_an_inactive_account_is_refused() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let token = token_for(&env.pool, &user, None, at);
+    env.pool.deactivate_user(&user.id).unwrap();
+
+    let device = Device::new();
+    let enroll = |token: &str| {
+        device_call(
+            &env.pool,
+            "enroll",
+            codec::encode_enroll_device_request(&device.enroll_request(token, at)).unwrap(),
+        )
+    };
+    let (status, body) = enroll(&token);
+    let (invalid_status, invalid_body) = enroll("no-such-token");
+    assert_eq!(status, FORBIDDEN, "{}", error_text(&body));
+    assert_eq!(invalid_status, FORBIDDEN, "{}", error_text(&invalid_body));
+    assert!(
+        error_text(&body).contains("cannot use devices"),
+        "{}",
+        error_text(&body)
+    );
+    assert!(env
+        .pool
+        .find_device_enrollment(&device.key_id())
+        .unwrap()
+        .is_none());
+    let stored = env
+        .pool
+        .find_device_enrollment_token_by_hash(&dev::token_digest(&token))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.used_at, None);
 }

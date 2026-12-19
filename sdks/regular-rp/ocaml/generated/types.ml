@@ -1926,18 +1926,31 @@ and device_summary = {
   last_used_at : string option;
   (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
   revoked_at : string option;
+  enrolled_by_device_key_id : string option;
 }
 
 and list_devices_response = { devices : device_summary list }
-and revoke_device_request = { device_key_id : string }
+
+and revoke_device_request = {
+  device_key_id : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  compromised_since : string option;
+}
 
 and revoke_device_response = {
   (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
   revoked_at : string;
+  also_revoked : string list;
 }
 
 and list_user_devices_request = { user_id : string }
-and revoke_user_device_request = { user_id : string; device_key_id : string }
+
+and revoke_user_device_request = {
+  user_id : string;
+  device_key_id : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  compromised_since : string option;
+}
 
 and saved_approval = {
   approval_id : string;

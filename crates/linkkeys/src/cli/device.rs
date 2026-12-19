@@ -712,10 +712,12 @@ mod tests {
             Commands::User(U::RevokeDevice {
                 user_id,
                 device_key_id,
+                compromise,
                 server,
             }) => {
                 assert_eq!(user_id, "u-1");
                 assert_eq!(device_key_id, "dk-1");
+                assert_eq!(compromise, Default::default());
                 assert_eq!(server.as_deref(), Some("idp.example:4987"));
             }
             _ => panic!("user revoke-device"),
@@ -796,5 +798,116 @@ mod tests {
             "x"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn revoke_compromise_flags_parse_on_each_revoke_command() {
+        use super::super::{AccountCommands as A, CompromiseArgs, UserCommands as U};
+        let now = time::macros::datetime!(2026-12-19 12:00 UTC);
+        let compromise = |args: &[&str]| -> CompromiseArgs {
+            match parses(args) {
+                Commands::Account(A::RevokeDevice { compromise, .. })
+                | Commands::User(U::RevokeDevice { compromise, .. })
+                | Commands::User(U::RevokeDeviceLocal { compromise, .. }) => compromise,
+                _ => panic!("{args:?}"),
+            }
+        };
+
+        let since = compromise(&[
+            "linkkeys",
+            "account",
+            "revoke-device",
+            "dk-1",
+            "--compromised-since",
+            "2026-12-12T09:00:00Z",
+        ]);
+        assert_eq!(
+            since.since(now),
+            Some(time::macros::datetime!(2026-12-12 09:00 UTC))
+        );
+        let week = compromise(&[
+            "linkkeys",
+            "user",
+            "revoke-device",
+            "u-1",
+            "dk-1",
+            "--compromised-for",
+            "7d",
+        ]);
+        assert_eq!(week.since(now), Some(now - time::Duration::days(7)));
+        let hours = compromise(&[
+            "linkkeys",
+            "user",
+            "revoke-device-local",
+            "alice",
+            "dk-1",
+            "--compromised-for",
+            "36h",
+        ]);
+        assert_eq!(hours.since(now), Some(now - time::Duration::hours(36)));
+        for (text, expected) in [
+            ("90m", time::Duration::minutes(90)),
+            ("2w", time::Duration::weeks(2)),
+        ] {
+            let parsed = compromise(&[
+                "linkkeys",
+                "account",
+                "revoke-device",
+                "dk-1",
+                "--compromised-for",
+                text,
+            ]);
+            assert_eq!(parsed.since(now), Some(now - expected), "{text}");
+        }
+        // No flag: no cascade.
+        let none = compromise(&["linkkeys", "account", "revoke-device", "dk-1"]);
+        assert_eq!(none.since(now), None);
+
+        let refused = |args: &[&str]| {
+            let err = match Cli::try_parse_from(args) {
+                Ok(_) => panic!("accepted: {args:?}"),
+                Err(e) => e,
+            };
+            // A usage error exits with code 2.
+            assert_eq!(err.exit_code(), 2, "{args:?}");
+        };
+        // The two flags conflict.
+        refused(&[
+            "linkkeys",
+            "account",
+            "revoke-device",
+            "dk-1",
+            "--compromised-since",
+            "2026-12-12T09:00:00Z",
+            "--compromised-for",
+            "7d",
+        ]);
+        for bad in [
+            "7",
+            "d",
+            "7y",
+            "-7d",
+            "0d",
+            "7 d",
+            "99999999999999999999d",
+            "3661d",
+        ] {
+            refused(&[
+                "linkkeys",
+                "account",
+                "revoke-device",
+                "dk-1",
+                "--compromised-for",
+                bad,
+            ]);
+        }
+        refused(&[
+            "linkkeys",
+            "account",
+            "revoke-device",
+            "dk-1",
+            "--compromised-since",
+            "last tuesday",
+        ]);
     }
 }

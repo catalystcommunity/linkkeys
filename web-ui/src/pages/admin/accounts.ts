@@ -4,9 +4,9 @@ import { claimTypeLabel, t } from "../../i18n";
 import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
 import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
-import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccount, savedApprovalName, serviceMessage as message } from "../../ui-logic";
+import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
 import { ClaimValueInput, encodeClaimValue } from "../../claim-value";
-import { applicationClaimTables, deviceName, deviceTable } from "../devices";
+import { applicationClaimTables, CompromisePanel, compromiseDoneText, deviceName, deviceTable } from "../devices";
 import { savedApprovalTable } from "../saved-approvals";
 import { AdminPage, Messages, Slot, adminHeader, choices, claimTypeOptions, setOptions, suggestField, when } from "./common";
 
@@ -234,6 +234,12 @@ export class AdminUserPage extends AdminPage {
   private readonly deviceMessages = new Messages();
   private devicesCard?: HTMLElement;
   private deviceLoads = 0;
+  private readonly devicesHeading = h("h2", { tabindex: "-1" }, t("app.devices.admin_title"));
+  private readonly compromiseButtons = new Map<string, ZestPushButton>();
+  private readonly compromise = new CompromisePanel({
+    submit: (device, since) => this.reportCompromised(device, since),
+    cancelled: (device) => this.focusAfterPanel(device),
+  });
   private appClaims: ApplicationClaim[] = [];
   private appTypes: ApplicationClaimTypePolicy[] = [];
   private appType = "";
@@ -437,17 +443,20 @@ export class AdminUserPage extends AdminPage {
 
   // -- Devices ---------------------------------------------------------------
 
-  /** Show the block only for an account that can enroll devices. */
+  /** Show the block only for an account kind that can enroll devices. A
+   * disabled account keeps the block: an administrator who disables a
+   * compromised account must still see and revoke its devices. */
   private renderDeviceBlock(user: AdminUser): void {
-    if (!personalAccount(user)) {
-      if (this.devicesCard) { this.devicesSlot.set(); this.devicesCard = undefined; this.busy.region("devices"); }
+    if (!personalAccountKind(user)) {
+      if (this.devicesCard) { this.compromise.close(); this.devicesSlot.set(); this.devicesCard = undefined; this.busy.region("devices"); }
       return;
     }
     if (!this.devicesCard) {
       this.devicesCard = h("section", { class: "card", id: "account-devices" },
-        h("h2", null, t("app.devices.admin_title")),
+        this.devicesHeading,
         h("p", null, t("app.devices.admin_intro")),
         this.deviceTableSlot.anchor,
+        this.compromise.slot.anchor,
         this.deviceMessages.element);
       this.devicesSlot.set(this.devicesCard);
       this.deviceTableSlot.set(h("p", { role: "status" }, t("app.devices.loading")));
@@ -465,6 +474,9 @@ export class AdminUserPage extends AdminPage {
       this.renderDevices();
     } catch (cause) {
       if (!this.isActive() || count !== this.deviceLoads) return;
+      this.busy.region("devices");
+      this.compromiseButtons.clear();
+      this.compromise.close();
       this.deviceTableSlot.set();
       this.deviceMessages.fail(message(cause, t("app.devices.load_failed")));
     }
@@ -472,14 +484,65 @@ export class AdminUserPage extends AdminPage {
 
   private renderDevices(): void {
     const control = this.busy.region("devices");
+    this.compromiseButtons.clear();
+    const open = this.compromise.deviceKeyId;
+    if (open && !this.devices.some((device) => device.deviceKeyId === open)) this.compromise.close();
     if (!this.devices.length) { this.deviceTableSlot.set(h("p", { class: "muted" }, t("app.devices.admin_empty"))); return; }
-    this.deviceTableSlot.set(deviceTable(this.devices, (device) => control(textButton(t("app.devices.revoke"), () => this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name: deviceName(device) }) }))));
+    this.deviceTableSlot.set(deviceTable(this.devices, (device) => {
+      const name = deviceName(device);
+      const report = control(textButton(t("app.devices.compromise"), () => this.openCompromise(device), { "aria-label": t("app.devices.compromise_label", { name }) }));
+      this.compromiseButtons.set(device.deviceKeyId, report);
+      if (device.revokedAt) return report;
+      return [control(textButton(t("app.devices.revoke"), () => this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name }) })), " ", report];
+    }));
   }
 
   private revokeDevice(device: DeviceSummary): void {
     const name = deviceName(device);
     if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
     void this.blockAct(this.deviceMessages, () => api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId }), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+  }
+
+  private openCompromise(device: DeviceSummary): void {
+    if (this.busy.active) return;
+    this.deviceMessages.clear();
+    this.compromise.open(device);
+  }
+
+  /** After the panel closes, put the focus on the report button of the
+   * device, or on the block heading when the row is gone. */
+  private focusAfterPanel(device: DeviceSummary): void {
+    const report = this.compromiseButtons.get(device.deviceKeyId);
+    if (report?.isConnected) report.focus();
+    else this.devicesHeading.focus();
+  }
+
+  /** Revoke a lost or stolen device and the devices that it enrolled since
+   * `since`. Returns null when it worked, or the problem for the panel. The
+   * server asks for the same permission as a plain device revoke. */
+  private async reportCompromised(device: DeviceSummary, since: Date): Promise<string | null> {
+    this.busy.set(true);
+    this.deviceMessages.clear();
+    const before = this.devices;
+    try {
+      const { alsoRevoked } = await api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId, compromisedSince: since });
+      if (!this.isActive()) return null;
+      await this.loadDevices();
+      if (!this.isActive()) return null;
+      this.deviceMessages.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
+      this.devicesHeading.focus();
+      return null;
+    } catch (cause) {
+      if (!this.isActive()) return null;
+      // Read the list again, so that it shows the state on the server.
+      await this.loadDevices();
+      const problem = message(cause, t("app.devices.revoke_failed"));
+      // A failed load closes the panel. Then show the problem in the section.
+      if (this.isActive() && this.compromise.deviceKeyId !== device.deviceKeyId) this.deviceMessages.fail(problem);
+      return problem;
+    } finally {
+      if (this.isActive()) this.busy.set(false);
+    }
   }
 
   // -- Saved approvals -------------------------------------------------------
@@ -571,7 +634,9 @@ export class AdminUserPage extends AdminPage {
   private async loadAppClaims(): Promise<void> {
     const count = ++this.appLoads;
     try {
-      const [registry, held] = await Promise.all([api.admin.listApplicationClaimTypes({}), api.admin.listApplicationClaims({ subjectUserId: this.userId })]);
+      // The Account registry call needs no relation, so an operator with only
+      // `manage_claims` can read the types. `Admin/list-application-claim-types` needs `admin`.
+      const [registry, held] = await Promise.all([api.account.listApplicationClaimTypes({}), api.admin.listApplicationClaims({ subjectUserId: this.userId })]);
       if (!this.isActive() || count !== this.appLoads) return;
       this.appTypes = registry.claimTypes;
       this.appClaims = held.claims;

@@ -11065,6 +11065,7 @@ class DeviceSummary
     csil_map["last_used_at"] = CsilCbor.enc_timestamp(last_used_at) unless last_used_at.nil?
     csil_map["device_key_id"] = device_key_id
     csil_map["evidence_verified"] = evidence_verified
+    csil_map["enrolled_by_device_key_id"] = enrolled_by_device_key_id unless enrolled_by_device_key_id.nil?
     csil_map
   end
 
@@ -11082,7 +11083,8 @@ class DeviceSummary
       evidence_verified: CsilCbor.dec_bool(CsilCbor.required(node, "evidence_verified")),
       enrolled_at: CsilCbor.as_timestamp(CsilCbor.required(node, "enrolled_at")),
       last_used_at: (node.key?("last_used_at") ? CsilCbor.as_timestamp(node["last_used_at"]) : nil),
-      revoked_at: (node.key?("revoked_at") ? CsilCbor.as_timestamp(node["revoked_at"]) : nil)
+      revoked_at: (node.key?("revoked_at") ? CsilCbor.as_timestamp(node["revoked_at"]) : nil),
+      enrolled_by_device_key_id: (node.key?("enrolled_by_device_key_id") ? CsilCbor.dec_text(node["enrolled_by_device_key_id"]) : nil)
     )
   end
 end
@@ -11122,6 +11124,7 @@ class RevokeDeviceRequest
   def csil_to_tree
     csil_map = {}
     csil_map["device_key_id"] = device_key_id
+    csil_map["compromised_since"] = CsilCbor.enc_timestamp(compromised_since) unless compromised_since.nil?
     csil_map
   end
 
@@ -11132,7 +11135,8 @@ class RevokeDeviceRequest
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "RevokeDeviceRequest")
     new(
-      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      compromised_since: (node.key?("compromised_since") ? CsilCbor.as_timestamp(node["compromised_since"]) : nil)
     )
   end
 end
@@ -11147,6 +11151,7 @@ class RevokeDeviceResponse
   def csil_to_tree
     csil_map = {}
     csil_map["revoked_at"] = CsilCbor.enc_timestamp(revoked_at)
+    csil_map["also_revoked"] = (also_revoked).map { |csil_e| csil_e }
     csil_map
   end
 
@@ -11157,7 +11162,8 @@ class RevokeDeviceResponse
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "RevokeDeviceResponse")
     new(
-      revoked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "revoked_at"))
+      revoked_at: CsilCbor.as_timestamp(CsilCbor.required(node, "revoked_at")),
+      also_revoked: (CsilCbor.required(node, "also_revoked")).map { |csil_e| CsilCbor.dec_text(csil_e) }
     )
   end
 end
@@ -11198,6 +11204,7 @@ class RevokeUserDeviceRequest
     csil_map = {}
     csil_map["user_id"] = user_id
     csil_map["device_key_id"] = device_key_id
+    csil_map["compromised_since"] = CsilCbor.enc_timestamp(compromised_since) unless compromised_since.nil?
     csil_map
   end
 
@@ -11209,7 +11216,8 @@ class RevokeUserDeviceRequest
     CsilCbor.record_map(node, "RevokeUserDeviceRequest")
     new(
       user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id")),
-      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id"))
+      device_key_id: CsilCbor.dec_text(CsilCbor.required(node, "device_key_id")),
+      compromised_since: (node.key?("compromised_since") ? CsilCbor.as_timestamp(node["compromised_since"]) : nil)
     )
   end
 end

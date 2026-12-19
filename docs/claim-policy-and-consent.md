@@ -165,14 +165,32 @@ Rules:
   first `revoked_at`. A revoke of an expired approval sets a revocation time.
 - An `approval_id` of a different account gets the same "not found" answer
   as an id that does not exist.
-- The `approval_id` changes when a sign-in saves the approval again (each
-  browser sign-in, and a device sign-in in the renewal period). Read the list
-  before you revoke.
-- The next consent replaces the revoked approval with a new one.
+- A decision of the person on the consent page replaces the approval with a
+  new one. The new approval has a new `approval_id`. The next consent after
+  a revoke also makes a new approval.
 - A sign-in that uses the saved approval (a device sign-in, or a browser
-  sign-in with no consent page) checks the approval again when it ends. If
-  the approval was revoked or expired during the sign-in, the sign-in fails
-  and the revocation stays.
+  sign-in with no consent page) renews the approval in place. The approval
+  gets a new expiry and a new signature. The `approval_id` does not change.
+  An `approval_id` from a list that you read before the renewal revokes the
+  approval after it.
+- A sign-in that uses the saved approval releases only the claims that its
+  request asks for.
+- A device sign-in never changes the approved claims, the requested claims,
+  or the recorded offered terms. A browser sign-in that asks for no claims
+  also keeps them.
+- A browser sign-in that asks for claims records the claims of its request
+  and the offered terms of its request. If the application asks for fewer
+  claims, the approval keeps only those claims. When the application asks
+  for a dropped claim again, the consent page shows again.
+- Some device sign-ins use the saved approval and do not change its expiry:
+  when `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, and for an application
+  account outside its renewal period. See
+  [device-enrollment.md](device-enrollment.md).
+- A sign-in that uses the saved approval checks the approval again when it
+  ends. If the approval was revoked or expired during the sign-in, the
+  sign-in fails and the revocation stays. A device gets `consent_required`.
+  If a new decision of the person replaced the approval during the sign-in,
+  the sign-in renews the new approval.
 - A purge deletes all approvals of the account.
 
 CLI (TCP commands read the API key from `LINKKEYS_API_KEY`):

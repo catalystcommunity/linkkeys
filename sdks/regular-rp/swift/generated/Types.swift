@@ -9500,6 +9500,8 @@ public struct DeviceSummary: Equatable, Sendable {
   public let lastUsedAt: String?
   /// wire key: revoked_at
   public let revokedAt: String?
+  /// wire key: enrolled_by_device_key_id
+  public let enrolledByDeviceKeyId: String?
 
   public init(
     deviceKeyId: String,
@@ -9509,7 +9511,8 @@ public struct DeviceSummary: Equatable, Sendable {
     evidenceVerified: Bool,
     enrolledAt: String,
     lastUsedAt: String? = nil,
-    revokedAt: String? = nil
+    revokedAt: String? = nil,
+    enrolledByDeviceKeyId: String? = nil
   ) {
     self.deviceKeyId = deviceKeyId
     self.label = label
@@ -9519,6 +9522,7 @@ public struct DeviceSummary: Equatable, Sendable {
     self.enrolledAt = enrolledAt
     self.lastUsedAt = lastUsedAt
     self.revokedAt = revokedAt
+    self.enrolledByDeviceKeyId = enrolledByDeviceKeyId
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -9531,6 +9535,7 @@ public struct DeviceSummary: Equatable, Sendable {
     "enrolledAt": "enrolled_at",
     "lastUsedAt": "last_used_at",
     "revokedAt": "revoked_at",
+    "enrolledByDeviceKeyId": "enrolled_by_device_key_id",
   ]
 }
 
@@ -9552,14 +9557,18 @@ public struct ListDevicesResponse: Equatable, Sendable {
 public struct RevokeDeviceRequest: Equatable, Sendable {
   /// wire key: device_key_id
   public let deviceKeyId: String
+  /// wire key: compromised_since
+  public let compromisedSince: String?
 
-  public init(deviceKeyId: String) {
+  public init(deviceKeyId: String, compromisedSince: String? = nil) {
     self.deviceKeyId = deviceKeyId
+    self.compromisedSince = compromisedSince
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "deviceKeyId": "device_key_id"
+    "deviceKeyId": "device_key_id",
+    "compromisedSince": "compromised_since",
   ]
 }
 
@@ -9567,14 +9576,18 @@ public struct RevokeDeviceRequest: Equatable, Sendable {
 public struct RevokeDeviceResponse: Equatable, Sendable {
   /// wire key: revoked_at
   public let revokedAt: String
+  /// wire key: also_revoked
+  public let alsoRevoked: [String]
 
-  public init(revokedAt: String) {
+  public init(revokedAt: String, alsoRevoked: [String]) {
     self.revokedAt = revokedAt
+    self.alsoRevoked = alsoRevoked
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "revokedAt": "revoked_at"
+    "revokedAt": "revoked_at",
+    "alsoRevoked": "also_revoked",
   ]
 }
 
@@ -9599,16 +9612,20 @@ public struct RevokeUserDeviceRequest: Equatable, Sendable {
   public let userId: String
   /// wire key: device_key_id
   public let deviceKeyId: String
+  /// wire key: compromised_since
+  public let compromisedSince: String?
 
-  public init(userId: String, deviceKeyId: String) {
+  public init(userId: String, deviceKeyId: String, compromisedSince: String? = nil) {
     self.userId = userId
     self.deviceKeyId = deviceKeyId
+    self.compromisedSince = compromisedSince
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
     "userId": "user_id",
     "deviceKeyId": "device_key_id",
+    "compromisedSince": "compromised_since",
   ]
 }
 

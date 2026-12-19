@@ -12220,6 +12220,7 @@ class DeviceSummary:
     label: Optional[str] = None
     last_used_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
+    enrolled_by_device_key_id: Optional[str] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
@@ -12239,12 +12240,14 @@ class DeviceSummary:
             result['last_used_at'] = _csil_json_timestamp_out(self.last_used_at)
         if hasattr(self, 'revoked_at') and self.revoked_at is not None:
             result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        if hasattr(self, 'enrolled_by_device_key_id') and self.enrolled_by_device_key_id is not None:
+            result['enrolled_by_device_key_id'] = self.enrolled_by_device_key_id
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'DeviceSummary':
         """Create instance from dictionary."""
-        return cls(device_key_id=data.get('device_key_id'), label=data.get('label'), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), protection=(None if data.get('protection') is None else DeviceKeyProtection(data['protection'])), evidence_verified=data.get('evidence_verified'), enrolled_at=(None if data.get('enrolled_at') is None else _csil_json_timestamp_in(data['enrolled_at'])), last_used_at=(None if data.get('last_used_at') is None else _csil_json_timestamp_in(data['last_used_at'])), revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+        return cls(device_key_id=data.get('device_key_id'), label=data.get('label'), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), protection=(None if data.get('protection') is None else DeviceKeyProtection(data['protection'])), evidence_verified=data.get('evidence_verified'), enrolled_at=(None if data.get('enrolled_at') is None else _csil_json_timestamp_in(data['enrolled_at'])), last_used_at=(None if data.get('last_used_at') is None else _csil_json_timestamp_in(data['last_used_at'])), revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])), enrolled_by_device_key_id=data.get('enrolled_by_device_key_id'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -12284,17 +12287,20 @@ class ListDevicesResponse:
 @dataclass
 class RevokeDeviceRequest:
     device_key_id: str
+    compromised_since: Optional[datetime] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
         if hasattr(self, 'device_key_id') and self.device_key_id is not None:
             result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'compromised_since') and self.compromised_since is not None:
+            result['compromised_since'] = _csil_json_timestamp_out(self.compromised_since)
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'RevokeDeviceRequest':
         """Create instance from dictionary."""
-        return cls(device_key_id=data.get('device_key_id'))
+        return cls(device_key_id=data.get('device_key_id'), compromised_since=(None if data.get('compromised_since') is None else _csil_json_timestamp_in(data['compromised_since'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -12309,17 +12315,20 @@ class RevokeDeviceRequest:
 @dataclass
 class RevokeDeviceResponse:
     revoked_at: datetime
+    also_revoked: List[str]
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
         if hasattr(self, 'revoked_at') and self.revoked_at is not None:
             result['revoked_at'] = _csil_json_timestamp_out(self.revoked_at)
+        if hasattr(self, 'also_revoked') and self.also_revoked is not None:
+            result['also_revoked'] = self.also_revoked
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'RevokeDeviceResponse':
         """Create instance from dictionary."""
-        return cls(revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])))
+        return cls(revoked_at=(None if data.get('revoked_at') is None else _csil_json_timestamp_in(data['revoked_at'])), also_revoked=data.get('also_revoked'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -12360,6 +12369,7 @@ class ListUserDevicesRequest:
 class RevokeUserDeviceRequest:
     user_id: str
     device_key_id: str
+    compromised_since: Optional[datetime] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
@@ -12367,12 +12377,14 @@ class RevokeUserDeviceRequest:
             result['user_id'] = self.user_id
         if hasattr(self, 'device_key_id') and self.device_key_id is not None:
             result['device_key_id'] = self.device_key_id
+        if hasattr(self, 'compromised_since') and self.compromised_since is not None:
+            result['compromised_since'] = _csil_json_timestamp_out(self.compromised_since)
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'RevokeUserDeviceRequest':
         """Create instance from dictionary."""
-        return cls(user_id=data.get('user_id'), device_key_id=data.get('device_key_id'))
+        return cls(user_id=data.get('user_id'), device_key_id=data.get('device_key_id'), compromised_since=(None if data.get('compromised_since') is None else _csil_json_timestamp_in(data['compromised_since'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""

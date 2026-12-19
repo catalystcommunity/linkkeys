@@ -12802,6 +12802,7 @@ fn enc_DeviceSummary(out: *std.ArrayList(u8), v: *const types.DeviceSummary) Cod
     if (v.label != null) csil_n += 1;
     if (v.revoked_at != null) csil_n += 1;
     if (v.last_used_at != null) csil_n += 1;
+    if (v.enrolled_by_device_key_id != null) csil_n += 1;
     try w_map_head(out, csil_n);
     if (v.label) |csil_x| {
         try w_text(out, "label");
@@ -12825,6 +12826,10 @@ fn enc_DeviceSummary(out: *std.ArrayList(u8), v: *const types.DeviceSummary) Cod
     try w_text(out, v.device_key_id);
     try w_text(out, "evidence_verified");
     try w_bool(out, v.evidence_verified);
+    if (v.enrolled_by_device_key_id) |csil_x| {
+        try w_text(out, "enrolled_by_device_key_id");
+        try w_text(out, csil_x);
+    }
 }
 
 fn dec_DeviceSummary(alloc: std.mem.Allocator, m: Value, out: *types.DeviceSummary) CodecError!void {
@@ -12879,6 +12884,13 @@ fn dec_DeviceSummary(alloc: std.mem.Allocator, m: Value, out: *types.DeviceSumma
         const csil_fv = try csil_required_field(m, "evidence_verified");
         out.evidence_verified = try as_bool(csil_fv);
     }
+    {
+        if (mget(m, "enrolled_by_device_key_id")) |csil_fv| {
+            out.enrolled_by_device_key_id = try as_text(csil_fv);
+        } else {
+            out.enrolled_by_device_key_id = null;
+        }
+    }
 }
 
 fn enc_ListDevicesResponse(out: *std.ArrayList(u8), v: *const types.ListDevicesResponse) CodecError!void {
@@ -12903,24 +12915,44 @@ fn dec_ListDevicesResponse(alloc: std.mem.Allocator, m: Value, out: *types.ListD
 }
 
 fn enc_RevokeDeviceRequest(out: *std.ArrayList(u8), v: *const types.RevokeDeviceRequest) CodecError!void {
-    try w_map_head(out, 1);
+    var csil_n: usize = 1;
+    if (v.compromised_since != null) csil_n += 1;
+    try w_map_head(out, csil_n);
     try w_text(out, "device_key_id");
     try w_text(out, v.device_key_id);
+    if (v.compromised_since) |csil_x| {
+        try w_text(out, "compromised_since");
+        try csil_w_timestamp(out, (csil_x).rfc3339);
+    }
 }
 
 fn dec_RevokeDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeDeviceRequest) CodecError!void {
-    _ = alloc;
     if (m != .map) return error.WrongType;
     {
         const csil_fv = try csil_required_field(m, "device_key_id");
         out.device_key_id = try as_text(csil_fv);
     }
+    {
+        if (mget(m, "compromised_since")) |csil_fv| {
+            {
+                const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+                out.compromised_since = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+            }
+        } else {
+            out.compromised_since = null;
+        }
+    }
 }
 
 fn enc_RevokeDeviceResponse(out: *std.ArrayList(u8), v: *const types.RevokeDeviceResponse) CodecError!void {
-    try w_map_head(out, 1);
+    try w_map_head(out, 2);
     try w_text(out, "revoked_at");
     try csil_w_timestamp(out, (v.revoked_at).rfc3339);
+    try w_text(out, "also_revoked");
+    try w_array_head(out, v.also_revoked.len);
+    for (v.also_revoked) |csil_it| {
+        try w_text(out, csil_it);
+    }
 }
 
 fn dec_RevokeDeviceResponse(alloc: std.mem.Allocator, m: Value, out: *types.RevokeDeviceResponse) CodecError!void {
@@ -12930,6 +12962,14 @@ fn dec_RevokeDeviceResponse(alloc: std.mem.Allocator, m: Value, out: *types.Revo
         {
             const csil_ts = try csil_as_timestamp(alloc, csil_fv);
             out.revoked_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "also_revoked");
+        if (csil_fv != .array) return error.WrongType;
+        out.also_revoked = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.also_revoked[csil_i] = try as_text(csil_it);
         }
     }
 }
@@ -12950,15 +12990,20 @@ fn dec_ListUserDevicesRequest(alloc: std.mem.Allocator, m: Value, out: *types.Li
 }
 
 fn enc_RevokeUserDeviceRequest(out: *std.ArrayList(u8), v: *const types.RevokeUserDeviceRequest) CodecError!void {
-    try w_map_head(out, 2);
+    var csil_n: usize = 2;
+    if (v.compromised_since != null) csil_n += 1;
+    try w_map_head(out, csil_n);
     try w_text(out, "user_id");
     try w_text(out, v.user_id);
     try w_text(out, "device_key_id");
     try w_text(out, v.device_key_id);
+    if (v.compromised_since) |csil_x| {
+        try w_text(out, "compromised_since");
+        try csil_w_timestamp(out, (csil_x).rfc3339);
+    }
 }
 
 fn dec_RevokeUserDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.RevokeUserDeviceRequest) CodecError!void {
-    _ = alloc;
     if (m != .map) return error.WrongType;
     {
         const csil_fv = try csil_required_field(m, "user_id");
@@ -12967,6 +13012,16 @@ fn dec_RevokeUserDeviceRequest(alloc: std.mem.Allocator, m: Value, out: *types.R
     {
         const csil_fv = try csil_required_field(m, "device_key_id");
         out.device_key_id = try as_text(csil_fv);
+    }
+    {
+        if (mget(m, "compromised_since")) |csil_fv| {
+            {
+                const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+                out.compromised_since = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+            }
+        } else {
+            out.compromised_since = null;
+        }
     }
 }
 

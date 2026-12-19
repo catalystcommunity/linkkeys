@@ -4268,14 +4268,15 @@ type SignedDeviceEnrollmentStatus struct {
 
 // DeviceSummary represents a structured data type
 type DeviceSummary struct {
-	DeviceKeyId      string              `json:"device_key_id" yaml:"device_key_id"`
-	Label            *string             `json:"label,omitempty" yaml:"label,omitempty"`
-	Algorithm        KeyAlgorithm        `json:"algorithm" yaml:"algorithm"`
-	Protection       DeviceKeyProtection `json:"protection" yaml:"protection"`
-	EvidenceVerified bool                `json:"evidence_verified" yaml:"evidence_verified"`
-	EnrolledAt       time.Time           `json:"enrolled_at" yaml:"enrolled_at"`
-	LastUsedAt       *time.Time          `json:"last_used_at,omitempty" yaml:"last_used_at,omitempty"`
-	RevokedAt        *time.Time          `json:"revoked_at,omitempty" yaml:"revoked_at,omitempty"`
+	DeviceKeyId           string              `json:"device_key_id" yaml:"device_key_id"`
+	Label                 *string             `json:"label,omitempty" yaml:"label,omitempty"`
+	Algorithm             KeyAlgorithm        `json:"algorithm" yaml:"algorithm"`
+	Protection            DeviceKeyProtection `json:"protection" yaml:"protection"`
+	EvidenceVerified      bool                `json:"evidence_verified" yaml:"evidence_verified"`
+	EnrolledAt            time.Time           `json:"enrolled_at" yaml:"enrolled_at"`
+	LastUsedAt            *time.Time          `json:"last_used_at,omitempty" yaml:"last_used_at,omitempty"`
+	RevokedAt             *time.Time          `json:"revoked_at,omitempty" yaml:"revoked_at,omitempty"`
+	EnrolledByDeviceKeyId *string             `json:"enrolled_by_device_key_id,omitempty" yaml:"enrolled_by_device_key_id,omitempty"`
 }
 
 // ListDevicesResponse represents a structured data type
@@ -4285,12 +4286,14 @@ type ListDevicesResponse struct {
 
 // RevokeDeviceRequest represents a structured data type
 type RevokeDeviceRequest struct {
-	DeviceKeyId string `json:"device_key_id" yaml:"device_key_id"`
+	DeviceKeyId      string     `json:"device_key_id" yaml:"device_key_id"`
+	CompromisedSince *time.Time `json:"compromised_since,omitempty" yaml:"compromised_since,omitempty"`
 }
 
 // RevokeDeviceResponse represents a structured data type
 type RevokeDeviceResponse struct {
-	RevokedAt time.Time `json:"revoked_at" yaml:"revoked_at"`
+	RevokedAt   time.Time `json:"revoked_at" yaml:"revoked_at"`
+	AlsoRevoked []string  `json:"also_revoked" yaml:"also_revoked"`
 }
 
 // ListUserDevicesRequest represents a structured data type
@@ -4300,8 +4303,9 @@ type ListUserDevicesRequest struct {
 
 // RevokeUserDeviceRequest represents a structured data type
 type RevokeUserDeviceRequest struct {
-	UserId      string `json:"user_id" yaml:"user_id"`
-	DeviceKeyId string `json:"device_key_id" yaml:"device_key_id"`
+	UserId           string     `json:"user_id" yaml:"user_id"`
+	DeviceKeyId      string     `json:"device_key_id" yaml:"device_key_id"`
+	CompromisedSince *time.Time `json:"compromised_since,omitempty" yaml:"compromised_since,omitempty"`
 }
 
 // SavedApproval represents a structured data type

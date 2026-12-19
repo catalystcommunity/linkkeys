@@ -430,15 +430,27 @@ use liblinkkeys::generated::types::{
     RpUserInfoRequest, UserInfo, VerifyingParty,
 };
 
+/// Serializes the sign-in tests. Each one signs claims with its own random
+/// key of `RP_DOMAIN`, in its own database transaction, but the single-flight
+/// of domain-key fetches (`DOMAIN_FLIGHTS` in `services/rp_cache.rs`) is
+/// process-wide and keyed by the domain name. Two concurrent sign-in tests
+/// could share one fetch, and one test would then check its claims against
+/// the keys of the other test (`RequiredClaimUnverified`). The sign-in path
+/// needs `RP_DOMAIN` to be this server's own domain, so the tests cannot use
+/// different names.
+static SIGN_IN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Login {
     pool: linkkeys::db::DbPool,
     api_key: String,
     app: ApplicationRef,
     domain_key: linkkeys::db::models::DomainKey,
     user_id: String,
+    _sign_in: std::sync::MutexGuard<'static, ()>,
 }
 
 fn local_login() -> Login {
+    let sign_in = SIGN_IN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (pool, api_key) = rp_app();
     std::env::set_var("API_HOSTNAME", RP_DOMAIN);
     let domain_key = create_domain_key(&pool);
@@ -456,6 +468,7 @@ fn local_login() -> Login {
         api_key,
         domain_key,
         user_id: user.id,
+        _sign_in: sign_in,
     }
 }
 
