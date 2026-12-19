@@ -1,0 +1,2 @@
+DROP INDEX idx_device_enrollments_enrolled_by;
+ALTER TABLE device_enrollments DROP COLUMN enrolled_by_device_key_id;

@@ -21498,7 +21498,7 @@ pub fn decode_signed_device_enrollment_status(
 
 /// Build the canonical CBOR value tree for a DeviceSummary.
 fn csil_enc_device_summary(csil_v: &DeviceSummary) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(9);
     if let Some(csil_inner) = &csil_v.label {
         csil_entries.push((cbor_text("label"), cbor_text(csil_inner)));
     }
@@ -21528,6 +21528,12 @@ fn csil_enc_device_summary(csil_v: &DeviceSummary) -> Result<CsilCborValue, Csil
         cbor_text("evidence_verified"),
         cbor_bool(csil_v.evidence_verified),
     ));
+    if let Some(csil_inner) = &csil_v.enrolled_by_device_key_id {
+        csil_entries.push((
+            cbor_text("enrolled_by_device_key_id"),
+            cbor_text(csil_inner),
+        ));
+    }
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -21580,6 +21586,13 @@ fn csil_dec_device_summary(csil_root: &CsilCborValue) -> Result<DeviceSummary, C
         }
         None => None,
     };
+    let enrolled_by_device_key_id = match cbor_map_get(csil_root, "enrolled_by_device_key_id") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
     Ok(DeviceSummary {
         device_key_id,
         label,
@@ -21589,6 +21602,7 @@ fn csil_dec_device_summary(csil_root: &CsilCborValue) -> Result<DeviceSummary, C
         enrolled_at,
         last_used_at,
         revoked_at,
+        enrolled_by_device_key_id,
     })
 }
 
@@ -21649,8 +21663,14 @@ pub fn decode_list_devices_response(
 fn csil_enc_revoke_device_request(
     csil_v: &RevokeDeviceRequest,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
     csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    if let Some(csil_inner) = &csil_v.compromised_since {
+        csil_entries.push((
+            cbor_text("compromised_since"),
+            csil_rt_enc_timestamp(csil_inner)?,
+        ));
+    }
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -21664,7 +21684,17 @@ fn csil_dec_revoke_device_request(
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
-    Ok(RevokeDeviceRequest { device_key_id })
+    let compromised_since = match cbor_map_get(csil_root, "compromised_since") {
+        Some(csil_field) => {
+            let csil_decode = csil_as_timestamp;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(RevokeDeviceRequest {
+        device_key_id,
+        compromised_since,
+    })
 }
 
 /// Encode a RevokeDeviceRequest to canonical CSIL CBOR bytes.
@@ -21687,10 +21717,14 @@ pub fn decode_revoke_device_request(
 fn csil_enc_revoke_device_response(
     csil_v: &RevokeDeviceResponse,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
     csil_entries.push((
         cbor_text("revoked_at"),
         csil_rt_enc_timestamp(&csil_v.revoked_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("also_revoked"),
+        cbor_enc_array(&csil_v.also_revoked, |csil_elem| Ok(cbor_text(csil_elem)))?,
     ));
     Ok(CsilCborValue::Map(csil_entries))
 }
@@ -21705,7 +21739,15 @@ fn csil_dec_revoke_device_response(
         let csil_decode = csil_as_timestamp;
         csil_decode(csil_field)?
     };
-    Ok(RevokeDeviceResponse { revoked_at })
+    let also_revoked = {
+        let csil_field = cbor_require(csil_root, "also_revoked")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, cbor_as_text);
+        csil_decode(csil_field)?
+    };
+    Ok(RevokeDeviceResponse {
+        revoked_at,
+        also_revoked,
+    })
 }
 
 /// Encode a RevokeDeviceResponse to canonical CSIL CBOR bytes.
@@ -21766,9 +21808,15 @@ pub fn decode_list_user_devices_request(
 fn csil_enc_revoke_user_device_request(
     csil_v: &RevokeUserDeviceRequest,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
     csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
     csil_entries.push((cbor_text("device_key_id"), cbor_text(&csil_v.device_key_id)));
+    if let Some(csil_inner) = &csil_v.compromised_since {
+        csil_entries.push((
+            cbor_text("compromised_since"),
+            csil_rt_enc_timestamp(csil_inner)?,
+        ));
+    }
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -21787,9 +21835,17 @@ fn csil_dec_revoke_user_device_request(
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
+    let compromised_since = match cbor_map_get(csil_root, "compromised_since") {
+        Some(csil_field) => {
+            let csil_decode = csil_as_timestamp;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
     Ok(RevokeUserDeviceRequest {
         user_id,
         device_key_id,
+        compromised_since,
     })
 }
 

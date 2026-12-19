@@ -305,7 +305,115 @@ describe("devices", () => {
     expect(rows[0].querySelector("code")?.getAttribute("title")).toBe(laptop.deviceKeyId);
     expect(rows[1].textContent).toContain(t("app.devices.unnamed"));
     expect(rows[1].textContent).toContain(t("app.devices.state_revoked", { when: oldPhone.revokedAt.toLocaleString() }));
-    expect(rows[1].querySelector("push-button")).toBeNull();
+    const buttons = [...rows[1].querySelectorAll("push-button")].map((element) => element.textContent?.trim());
+    expect(buttons).toEqual([t("app.devices.compromise")]);
+    expect(rows[1].querySelector("td.cell-action")).not.toBeNull();
+  });
+
+  it("names the device that enrolled each device", async () => {
+    asPerson();
+    const phone = { ...laptop, deviceKeyId: "1111111111111111aaaa", label: "Phone", enrolledByDeviceKeyId: laptop.deviceKeyId };
+    const server = { ...laptop, deviceKeyId: "2222222222222222bbbb", label: "Server", enrolledByDeviceKeyId: "9999999999999999ffffffff" };
+    account.listDevices.mockResolvedValue({ devices: [laptop, phone, server] });
+    const page = await mount();
+    const row = (id: string) => page.querySelector(`#devices tr[data-device="${id}"]`)!;
+    expect(row(laptop.deviceKeyId).querySelector(".enrolled-by")).toBeNull();
+    expect(row(phone.deviceKeyId).querySelector(".enrolled-by")?.textContent?.trim()).toBe(t("app.devices.enrolled_by", { device: "Laptop" }));
+    const unknown = row(server.deviceKeyId).querySelector(".enrolled-by code")!;
+    expect(unknown.textContent).toBe("9999999999999999…");
+    expect(unknown.getAttribute("title")).toBe("9999999999999999ffffffff");
+  });
+
+  it("reads the list again after a failed revoke", async () => {
+    asPerson();
+    const revokedAt = new Date("2026-12-01T00:00:00Z");
+    account.listDevices.mockResolvedValueOnce({ devices: [laptop] }).mockResolvedValue({ devices: [{ ...laptop, revokedAt }] });
+    account.revokeDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const page = await mount();
+    buttonNamed(page.querySelector("#devices tbody")!, t("app.devices.revoke")).click();
+    await settle();
+    expect(account.listDevices).toHaveBeenCalledTimes(2);
+    expect(page.querySelector('#devices [role="alert"]')?.textContent).toBe(t("app.devices.revoke_failed"));
+    expect(page.querySelector("#devices tbody")!.textContent).toContain(t("app.devices.state_revoked", { when: revokedAt.toLocaleString() }));
+    vi.unstubAllGlobals();
+  });
+
+  it("removes the old buttons when the list does not load again", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValueOnce({ devices: [laptop] }).mockRejectedValue(new CsilTransportError(2, "boom"));
+    account.revokeDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const page = await mount();
+    buttonNamed(page.querySelector("#devices tbody")!, t("app.devices.revoke")).click();
+    await settle();
+    const section = page.querySelector("#devices")!;
+    expect(section.querySelector("table")).toBeNull();
+    expect([...section.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual([t("app.devices.load_failed"), t("app.devices.revoke_failed")]);
+    expect(section.querySelector<ZestPushButton>('#device-token-form push-button')!.disabled).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("reports a lost device with a time, refuses a future time, and names the other revoked devices", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 19, 12, 0) });
+    try {
+      asPerson();
+      const phone = { ...laptop, deviceKeyId: "1111111111111111aaaa", label: "Phone", enrolledByDeviceKeyId: laptop.deviceKeyId };
+      const tablet = { ...laptop, deviceKeyId: "3333333333333333cccc", label: undefined, enrolledByDeviceKeyId: phone.deviceKeyId };
+      const revokedAt = new Date(2026, 11, 19, 12, 0);
+      account.listDevices.mockResolvedValueOnce({ devices: [{ ...laptop, revokedAt: new Date(2026, 11, 18) }, phone, tablet] })
+        .mockResolvedValue({ devices: [laptop, phone, tablet].map((device) => ({ ...device, revokedAt })) });
+      account.revokeDevice.mockResolvedValue({ revokedAt, alsoRevoked: [phone.deviceKeyId, tablet.deviceKeyId] });
+      const page = await mount();
+      const section = page.querySelector<HTMLElement>("#devices")!;
+      // The laptop is already revoked. The owner can still report it.
+      const report = buttonNamed(section.querySelector(`tr[data-device="${laptop.deviceKeyId}"]`)!, t("app.devices.compromise"));
+      expect(report.getAttribute("aria-label")).toBe(t("app.devices.compromise_label", { name: "Laptop" }));
+      report.click();
+      const panel = section.querySelector<HTMLElement>("[data-device-compromise]")!;
+      expect(panel.getAttribute("role")).toBe("group");
+      expect(document.getElementById(panel.getAttribute("aria-labelledby")!)).toBe(panel.querySelector("h3"));
+      expect(document.activeElement).toBe(panel.querySelector("h3"));
+      expect(panel.textContent).toContain(t("app.devices.compromise_effect", { name: "Laptop" }));
+      const picker = panel.querySelector<ZestDateTimePicker>('date-time-picker[mode="datetime"]')!;
+      expect(picker.closest("label")?.textContent).toContain(t("app.devices.compromise_since"));
+      expect(picker.value).toBe("2026-12-12T12:00");
+
+      picker.value = "2026-12-19T12:01";
+      submit(panel.querySelector("form")!);
+      await settle();
+      expect(account.revokeDevice).not.toHaveBeenCalled();
+      expect(panel.querySelector('[role="alert"]')?.textContent).toBe(t("app.devices.compromise_future"));
+
+      picker.value = "2026-12-05T07:15";
+      submit(panel.querySelector("form")!);
+      await settle();
+      expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId, compromisedSince: new Date(2026, 11, 5, 7, 15) });
+      expect(section.querySelector("[data-device-compromise]")).toBeNull();
+      expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.devices.compromise_done.other", { name: "Laptop", count: 2, names: "Phone, 3333333333333333…" }));
+      expect(document.activeElement).toBe(section.querySelector("h2"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when no other device was revoked, and Cancel puts the focus back", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValue({ devices: [laptop] });
+    account.revokeDevice.mockResolvedValue({ revokedAt: new Date(), alsoRevoked: [] });
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#devices")!;
+    buttonNamed(section, t("app.devices.compromise")).click();
+    buttonNamed(section.querySelector("[data-device-compromise]")!, t("app.common.cancel")).click();
+    expect(section.querySelector("[data-device-compromise]")).toBeNull();
+    expect(buttonNamed(section, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
+    expect(account.revokeDevice).not.toHaveBeenCalled();
+
+    buttonNamed(section, t("app.devices.compromise")).click();
+    submit(section.querySelector<HTMLFormElement>("[data-device-compromise] form")!);
+    await settle();
+    expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId, compromisedSince: expect.any(Date) });
+    expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.devices.compromise_none", { name: "Laptop" }));
   });
 
   it("asks before it revokes a device, and does nothing when the person says no", async () => {
@@ -325,7 +433,7 @@ describe("devices", () => {
     revoke.click();
     await settle();
     expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId });
-    expect(page.querySelector("#devices tbody push-button")).toBeNull();
+    expect([...page.querySelectorAll("#devices tbody push-button")].map((element) => element.textContent?.trim())).toEqual([t("app.devices.compromise")]);
     expect(page.querySelector('#devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Laptop" }));
     vi.unstubAllGlobals();
   });
@@ -473,6 +581,25 @@ describe("application details", () => {
     expect(types.options.map((option) => (option as { value: string }).value)).toEqual(["homepage_url", "open_source"]);
     const applications = section.querySelector<ZestComboBox>('combo-box[name="application-id"]')!;
     expect(applications.options.map((option) => (option as { value: string }).value)).toEqual(["chat", "weather"]);
+  });
+
+  it("does not show the card before the data, nor when the registry is empty", async () => {
+    asPerson();
+    let finish = (_value: unknown) => {};
+    account.listApplicationClaimTypes.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const page = await mount();
+    expect(page.querySelector("#devices")).not.toBeNull();
+    expect(page.querySelector("#application-details")).toBeNull();
+    finish({ claimTypes: [] });
+    await settle();
+    expect(page.querySelector("#application-details")).toBeNull();
+  });
+
+  it("shows the card with the problem when the data does not load", async () => {
+    asPerson();
+    account.listApplicationClaimTypes.mockRejectedValue(new CsilTransportError(2, "boom"));
+    const page = await mount();
+    expect(page.querySelector('#application-details [role="alert"]')?.textContent).toBe(t("app.app_claims.load_failed"));
   });
 
   it("shows only a note when no type is for the account to set", async () => {

@@ -26,22 +26,10 @@ use time::OffsetDateTime;
 
 use crate::db::models::{ConsentGrantRow, User};
 use crate::db::DbPool;
+use crate::services::device::{error, internal, require_user};
 
 /// Longest `approval_id` accepted, in bytes. A real id is a 36-byte UUID.
 const MAX_APPROVAL_ID_BYTES: usize = 256;
-
-fn error(code: i32, message: impl Into<String>) -> ServiceError {
-    ServiceError {
-        code,
-        message: message.into(),
-    }
-}
-
-/// Log the cause, answer with a flat message.
-fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
-    log::error!("saved approvals: {context}: {cause}");
-    error(500, "internal error")
-}
 
 fn summary(row: &ConsentGrantRow) -> SavedApproval {
     // The application of a grant is a principal of the audience domain, so
@@ -111,14 +99,6 @@ pub fn revoke_saved_approval(
     now: OffsetDateTime,
 ) -> Result<RevokeSavedApprovalResponse, ServiceError> {
     revoke(pool, &user.id, approval_id, now)
-}
-
-fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
-    match pool.find_user_by_id(user_id) {
-        Ok(_) => Ok(()),
-        Err(diesel::result::Error::NotFound) => Err(error(404, "No such user.")),
-        Err(e) => Err(internal("reading the account", e)),
-    }
 }
 
 /// `Admin/list-user-saved-approvals`. The dispatcher checks the permission.

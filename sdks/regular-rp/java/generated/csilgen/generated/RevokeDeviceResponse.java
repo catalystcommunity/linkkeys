@@ -3,8 +3,10 @@
 package csilgen.generated;
 
 import java.time.Instant;
+import java.util.List;
 
 public record RevokeDeviceResponse(
-    Instant revokedAt /* wire: "revoked_at" */
+    Instant revokedAt /* wire: "revoked_at" */,
+    List<String> alsoRevoked /* wire: "also_revoked" */
 ) {
 }

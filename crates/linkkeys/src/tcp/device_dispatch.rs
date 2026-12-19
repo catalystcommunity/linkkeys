@@ -56,7 +56,7 @@ pub(super) fn account(op: &str, payload: &[u8], db_pool: &DbPool, user: &User) -
             Err(e) => service_error_response(e),
         },
         "revoke-device" => match codec::decode_revoke_device_request(payload) {
-            Ok(request) => match svc::revoke_device(db_pool, user, &request.device_key_id, now) {
+            Ok(request) => match svc::revoke_device(db_pool, user, &request, now) {
                 Ok(resp) => ok_response(codec::encode_revoke_device_response(&resp)),
                 Err(e) => service_error_response(e),
             },
@@ -67,16 +67,14 @@ pub(super) fn account(op: &str, payload: &[u8], db_pool: &DbPool, user: &User) -
     Some(response)
 }
 
-/// The `Device` service. `source_key` identifies the network source for rate
-/// limits; the caller already applied the public-read limit. `outbound` is
-/// needed by `authorize`, which checks the application's signed request
-/// against the application's domain.
+/// The `Device` service. The caller already applied the public-read limit.
+/// `outbound` is needed by `authorize`, which checks the application's
+/// signed request against the application's domain.
 pub(super) fn device(
     op: &str,
     payload: &[u8],
     db_pool: &DbPool,
     outbound: Option<&OutboundCtx>,
-    _source_key: &str,
 ) -> Vec<u8> {
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
     match op {

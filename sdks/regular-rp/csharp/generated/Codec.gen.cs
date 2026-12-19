@@ -11059,6 +11059,10 @@ public static class Codec
         }
         csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
         csilEntries.Add((new CborValue.Text("evidence_verified"), new CborValue.Bool(value.EvidenceVerified)));
+        if (value.EnrolledByDeviceKeyId is { } csilV8)
+        {
+            csilEntries.Add((new CborValue.Text("enrolled_by_device_key_id"), new CborValue.Text(csilV8)));
+        }
         return new CborValue.Map(csilEntries);
     }
 
@@ -11073,6 +11077,7 @@ public static class Codec
         var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "enrolled_at"));
         System.DateTimeOffset? csilField6 = Cbor.MapGet(value, "last_used_at") is { } csilRaw6 ? Cbor.AsTimestamp(csilRaw6) : null;
         System.DateTimeOffset? csilField7 = Cbor.MapGet(value, "revoked_at") is { } csilRaw7 ? Cbor.AsTimestamp(csilRaw7) : null;
+        string? csilField8 = Cbor.MapGet(value, "enrolled_by_device_key_id") is { } csilRaw8 ? Cbor.AsText(csilRaw8) : null;
         return new DeviceSummary
         {
             DeviceKeyId = csilField0,
@@ -11083,6 +11088,7 @@ public static class Codec
             EnrolledAt = csilField5,
             LastUsedAt = csilField6,
             RevokedAt = csilField7,
+            EnrolledByDeviceKeyId = csilField8,
         };
     }
 
@@ -11109,6 +11115,10 @@ public static class Codec
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        if (value.CompromisedSince is { } csilV1)
+        {
+            csilEntries.Add((new CborValue.Text("compromised_since"), Cbor.EncTimestamp(csilV1)));
+        }
         return new CborValue.Map(csilEntries);
     }
 
@@ -11116,9 +11126,11 @@ public static class Codec
     public static RevokeDeviceRequest RevokeDeviceRequestFromCborValue(CborValue value)
     {
         var csilField0 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        System.DateTimeOffset? csilField1 = Cbor.MapGet(value, "compromised_since") is { } csilRaw1 ? Cbor.AsTimestamp(csilRaw1) : null;
         return new RevokeDeviceRequest
         {
             DeviceKeyId = csilField0,
+            CompromisedSince = csilField1,
         };
     }
 
@@ -11127,6 +11139,7 @@ public static class Codec
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("revoked_at"), Cbor.EncTimestamp(value.RevokedAt)));
+        csilEntries.Add((new CborValue.Text("also_revoked"), new CborValue.Array(value.AlsoRevoked.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
         return new CborValue.Map(csilEntries);
     }
 
@@ -11134,9 +11147,11 @@ public static class Codec
     public static RevokeDeviceResponse RevokeDeviceResponseFromCborValue(CborValue value)
     {
         var csilField0 = Cbor.AsTimestamp(Cbor.Require(value, "revoked_at"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "also_revoked")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
         return new RevokeDeviceResponse
         {
             RevokedAt = csilField0,
+            AlsoRevoked = csilField1,
         };
     }
 
@@ -11164,6 +11179,10 @@ public static class Codec
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
         csilEntries.Add((new CborValue.Text("device_key_id"), new CborValue.Text(value.DeviceKeyId)));
+        if (value.CompromisedSince is { } csilV2)
+        {
+            csilEntries.Add((new CborValue.Text("compromised_since"), Cbor.EncTimestamp(csilV2)));
+        }
         return new CborValue.Map(csilEntries);
     }
 
@@ -11172,10 +11191,12 @@ public static class Codec
     {
         var csilField0 = Cbor.AsText(Cbor.Require(value, "user_id"));
         var csilField1 = Cbor.AsText(Cbor.Require(value, "device_key_id"));
+        System.DateTimeOffset? csilField2 = Cbor.MapGet(value, "compromised_since") is { } csilRaw2 ? Cbor.AsTimestamp(csilRaw2) : null;
         return new RevokeUserDeviceRequest
         {
             UserId = csilField0,
             DeviceKeyId = csilField1,
+            CompromisedSince = csilField2,
         };
     }
 

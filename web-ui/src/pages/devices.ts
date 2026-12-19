@@ -1,11 +1,11 @@
 // Tables that the account page and the admin account page share: the
 // enrolled devices of an account, and the application claims of an account.
-import { t } from "../i18n";
-import { h, type Child } from "../dom";
+import { plural, t } from "../i18n";
+import { button, Feedback, form, formatted, h, setBusy, type Child } from "../dom";
 import { claimValueText } from "../claim-value";
 import { ApplicationClaimSetter, DeviceKeyProtection, type ApplicationClaim, type ApplicationClaimTypePolicy, type DeviceSummary } from "../generated/types.gen";
-import { groupApplicationClaims, shortKeyId } from "../ui-logic";
-import { when } from "./admin/common";
+import { compromisedSince, groupApplicationClaims, shortKeyId, wallClock } from "../ui-logic";
+import { Slot, when } from "./admin/common";
 
 function table(headings: string[], rows: HTMLTableRowElement[]): HTMLElement {
   return h("div", { class: "table-wrap" }, h("table", null,
@@ -29,11 +29,20 @@ export function protectionText(device: DeviceSummary): string {
   return device.evidenceVerified ? t("app.devices.protection_checked", { kind }) : t("app.devices.protection_stated", { kind });
 }
 
-/** The enrolled devices, with an action cell for each device. */
+/** A device id as a person sees it: the label of the device when `devices`
+ * has one, otherwise a short form of the id with the full id as the title. */
+function deviceReference(deviceKeyId: string, devices: DeviceSummary[]): HTMLElement {
+  const label = devices.find((device) => device.deviceKeyId === deviceKeyId)?.label;
+  return label ? h("strong", null, label) : h("code", { title: deviceKeyId }, shortKeyId(deviceKeyId));
+}
+
+/** The enrolled devices, with an action cell for each device. A revoked
+ * device also gets the action cell: its owner can still report it as
+ * compromised. */
 export function deviceTable(devices: DeviceSummary[], action: (device: DeviceSummary) => Child): HTMLElement {
   const headings = [t("app.devices.col_name"), t("app.devices.col_protection"), t("app.devices.col_enrolled"), t("app.devices.col_last_used"), t("app.devices.col_state"), t("app.devices.col_key"), t("app.account.col_action")];
   return table(headings, devices.map((device) => h("tr", { "data-device": device.deviceKeyId },
-    h("td", null, deviceName(device)),
+    h("td", null, deviceName(device), device.enrolledByDeviceKeyId && h("small", { class: "muted enrolled-by" }, " ", formatted("app.devices.enrolled_by", { device: deviceReference(device.enrolledByDeviceKeyId, devices) }))),
     h("td", null, protectionText(device)),
     h("td", null, when(device.enrolledAt)),
     h("td", null, when(device.lastUsedAt)),
@@ -41,7 +50,111 @@ export function deviceTable(devices: DeviceSummary[], action: (device: DeviceSum
       ? h("span", { class: "pill" }, t("app.devices.state_revoked", { when: device.revokedAt.toLocaleString() }))
       : h("span", { class: "pill new" }, t("app.devices.state_active"))),
     h("td", null, h("code", { title: device.deviceKeyId }, shortKeyId(device.deviceKeyId))),
-    h("td", null, device.revokedAt ? null : action(device)))));
+    h("td", { class: "cell-action" }, action(device)))));
+}
+
+/** The result of a compromised-device revoke: the device, and the other
+ * devices that the server also revoked, by label where `devices` has one. */
+export function compromiseDoneText(device: DeviceSummary, alsoRevoked: string[], devices: DeviceSummary[]): string {
+  const name = deviceName(device);
+  if (!alsoRevoked.length) return t("app.devices.compromise_none", { name });
+  const names = alsoRevoked.map((id) => devices.find((entry) => entry.deviceKeyId === id)?.label || shortKeyId(id)).join(", ");
+  return plural("app.devices.compromise_done", alsoRevoked.length, { name, names });
+}
+
+/** The inline panel that reports a lost or stolen device. It asks since when
+ * the device was possibly out of the owner's control, says what the revoke
+ * does, and calls `submit` with that time. `submit` returns null when the
+ * revoke worked, or the problem to show in the panel. The owner of the panel
+ * puts `slot.anchor` in its card. */
+export class CompromisePanel {
+  readonly slot = new Slot();
+  private device?: DeviceSummary;
+  private busy = false;
+  private controls: { disabled: boolean }[] = [];
+  private formElement?: HTMLFormElement;
+  private feedback = new Feedback();
+
+  constructor(private props: {
+    /** Revoke the device and the devices that it enrolled since `since`. */
+    submit(device: DeviceSummary, since: Date): Promise<string | null>;
+    /** The panel closed with no revoke. Put the focus back. */
+    cancelled(device: DeviceSummary): void;
+  }) {}
+
+  /** The device that the panel is open for. */
+  get deviceKeyId(): string | undefined {
+    return this.device?.deviceKeyId;
+  }
+
+  /** Open the panel for `device`, in place of an open panel, and move the
+   * focus to its heading. The default time is 7 days before `now`. */
+  open(device: DeviceSummary, now = new Date()): void {
+    this.device = device;
+    const name = deviceName(device);
+    const headingId = `device-compromise-title-${device.deviceKeyId}`;
+    const effectId = `device-compromise-effect-${device.deviceKeyId}`;
+    const heading = h("h3", { id: headingId, tabindex: "-1" }, t("app.devices.compromise_label", { name }));
+    const picker = h("date-time-picker", {
+      mode: "datetime", name: "compromised-since", required: true,
+      label: t("app.devices.compromise_since"),
+      value: wallClock(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)),
+      max: wallClock(now),
+      "aria-describedby": effectId,
+    }) as ZestDateTimePicker;
+    const submit = button(t("app.devices.compromise_submit"), { type: "submit", variant: "danger" });
+    const cancel = button(t("app.common.cancel"), { onClick: () => this.cancel() });
+    this.controls = [submit, cancel];
+    this.feedback.clear();
+    this.formElement = form({ onSubmit: () => void this.confirm(picker) },
+      h("label", null, h("span", null, t("app.devices.compromise_since")), picker),
+      h("p", { id: effectId }, t("app.devices.compromise_effect", { name })),
+      h("div", { class: "button-row" }, submit, cancel));
+    this.slot.set(h("div", {
+      class: "notice device-compromise", role: "group", "aria-labelledby": headingId, "data-device-compromise": device.deviceKeyId,
+      on: { keydown: (event: KeyboardEvent) => {
+        // The picker uses Escape to close its own panel.
+        if (event.key === "Escape" && !(event.target as Element | null)?.closest?.("date-time-picker")) this.cancel();
+      } },
+    }, heading, h("p", null, t("app.devices.compromise_intro", { name })), this.formElement, this.feedback.element));
+    heading.focus();
+  }
+
+  /** Remove the panel. */
+  close(): void {
+    this.device = undefined;
+    this.formElement = undefined;
+    this.controls = [];
+    this.busy = false;
+    this.slot.set();
+  }
+
+  private cancel(): void {
+    const device = this.device;
+    if (!device || this.busy) return;
+    this.close();
+    this.props.cancelled(device);
+  }
+
+  private async confirm(picker: ZestDateTimePicker): Promise<void> {
+    const device = this.device;
+    if (!device || this.busy) return;
+    this.feedback.clear();
+    const read = compromisedSince(picker.value ?? "", new Date());
+    if ("problem" in read) return this.feedback.error(read.problem === "future" ? t("app.devices.compromise_future") : t("app.devices.compromise_missing"));
+    this.setBusyState(true);
+    const problem = await this.props.submit(device, read.since);
+    // The owner can close the panel, or open it for another device, while the revoke runs.
+    if (this.device !== device) return;
+    this.setBusyState(false);
+    if (problem === null) this.close();
+    else this.feedback.error(problem);
+  }
+
+  private setBusyState(busy: boolean): void {
+    this.busy = busy;
+    if (this.formElement) setBusy(this.formElement, busy, this.controls);
+  }
 }
 
 /** Who sets a claim of this type. */

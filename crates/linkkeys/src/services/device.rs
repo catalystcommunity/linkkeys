@@ -24,14 +24,16 @@ use liblinkkeys::generated::types::{
     CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, DeviceEnrollmentState,
     DeviceEnrollmentStatus, DeviceKeyProtection, DeviceSummary, DeviceUnenrollResponse,
     EnrollDeviceRequest, EnrollDeviceResponse, GetDeviceEnrollmentStatusRequest, KeyAlgorithm,
-    ListDevicesResponse, ListUserDevicesRequest, RevokeDeviceResponse, RevokeUserDeviceRequest,
-    SignedDeviceEnrollmentStatus, SignedDeviceProof,
+    ListDevicesResponse, ListUserDevicesRequest, RevokeDeviceRequest, RevokeDeviceResponse,
+    RevokeUserDeviceRequest, SignedDeviceEnrollmentStatus, SignedDeviceProof,
 };
 use std::sync::LazyLock;
 use time::{Duration, OffsetDateTime};
 
 use crate::conversions::get_domain_name;
-use crate::db::devices::{DeviceEnrollmentRecord, EnrollmentOutcome, NewDeviceEnrollment};
+use crate::db::devices::{
+    DeviceEnrollmentRecord, EnrollmentOutcome, NewDeviceEnrollment, TokenInsertOutcome,
+};
 use crate::db::models::User;
 use crate::db::DbPool;
 
@@ -169,7 +171,8 @@ pub fn validate_configuration() -> Result<(), String> {
 // Errors
 // ---------------------------------------------------------------------------
 
-fn error(code: i32, message: impl Into<String>) -> ServiceError {
+/// A `ServiceError`. Also used by `services::saved_approvals`.
+pub(crate) fn error(code: i32, message: impl Into<String>) -> ServiceError {
     ServiceError {
         code,
         message: message.into(),
@@ -184,9 +187,10 @@ fn forbidden(message: impl Into<String>) -> ServiceError {
     error(403, message)
 }
 
-/// Log the cause, answer with a flat message.
-fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
-    log::error!("device enrollment: {context}: {cause}");
+/// Log the cause, answer with a flat message. The log record names the
+/// module. Also used by `services::saved_approvals`.
+pub(crate) fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
+    log::error!("{context}: {cause}");
     error(500, "internal error")
 }
 
@@ -338,14 +342,19 @@ fn issue_token(
             MAX_UNUSED_TOKENS_PER_ACCOUNT,
         )
         .map_err(|e| internal("storing the enrollment token", e))?;
-    let Some(stored) = stored else {
-        return Err(error(
-            429,
-            format!(
-                "This account already has {MAX_UNUSED_TOKENS_PER_ACCOUNT} unused enrollment \
-                 tokens. Use one or wait until one expires."
-            ),
-        ));
+    let stored = match stored {
+        TokenInsertOutcome::Stored(stored) => stored,
+        TokenInsertOutcome::AtLimit => {
+            return Err(error(
+                429,
+                format!(
+                    "This account already has {MAX_UNUSED_TOKENS_PER_ACCOUNT} unused enrollment \
+                     tokens. Use one or wait until one expires."
+                ),
+            ))
+        }
+        // The device was revoked after its proof was checked.
+        TokenInsertOutcome::CreatorNotEnrolled => return Err(device_refused()),
     };
     Ok(CreateDeviceEnrollmentTokenResponse {
         token,
@@ -368,12 +377,23 @@ pub fn create_enrollment_token(
 
 /// `Device/create-enrollment-token`. The device made the token, and the token
 /// records it.
+///
+/// A new device is a new way into the account, so the renewal period rule
+/// applies: a person account outside the period gets a refusal until a
+/// person signs in at the home domain in a browser. Without this rule, a
+/// copied device key could enroll new devices without end.
 pub fn device_create_enrollment_token(
     pool: &DbPool,
     auth: &DeviceAuth,
     label: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError> {
+    if sign_in_standing(pool, &auth.user, now)? == DeviceSignInStanding::SignInRequired {
+        return Err(forbidden(format!(
+            "Sign in to {} in a browser first. Then this device can make an enrollment token.",
+            get_domain_name()
+        )));
+    }
     issue_token(
         pool,
         &auth.user,
@@ -600,10 +620,10 @@ pub enum DeviceSignInStanding {
 /// - Else (a person account, also one with no interactive authentication on
 ///   record): `SignInRequired`.
 ///
-/// Only [`User::is_application`] is exempt. Any other account kind gets the
-/// refusal, so an unknown kind fails closed. Today
+/// The rule does not apply only to [`User::is_application`]. Any other
+/// account kind gets the refusal, so an unknown kind fails closed. Today
 /// [`account_can_use_devices`] refuses an application account before this
-/// rule; the exemption keeps the rule correct if that changes.
+/// rule; the exception keeps the rule correct if that changes.
 pub fn device_sign_in_standing(
     user: &User,
     renewal_seconds: i64,
@@ -642,14 +662,23 @@ pub fn sign_in_standing(
     Ok(device_sign_in_standing(user, seconds, last, now))
 }
 
-/// `Device/unenroll`. The device ends its own enrollment, for good.
+/// `Device/unenroll`. The device ends its own enrollment, for good. There is
+/// no cascade: the devices that this device enrolled stay.
 pub fn unenroll(
     pool: &DbPool,
     auth: &DeviceAuth,
     now: OffsetDateTime,
 ) -> Result<DeviceUnenrollResponse, ServiceError> {
-    let revoked_at = revoke(pool, &auth.user.id, &auth.enrollment.device_key_id, now)?;
-    Ok(DeviceUnenrollResponse { revoked_at })
+    let revoked = revoke(
+        pool,
+        &auth.user.id,
+        &auth.enrollment.device_key_id,
+        None,
+        now,
+    )?;
+    Ok(DeviceUnenrollResponse {
+        revoked_at: revoked.revoked_at,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -747,6 +776,7 @@ fn summary(row: &DeviceEnrollmentRecord) -> DeviceSummary {
         enrolled_at: row.enrolled_at,
         last_used_at: row.last_used_at,
         revoked_at: row.revoked_at,
+        enrolled_by_device_key_id: row.enrolled_by_device_key_id.clone(),
     }
 }
 
@@ -759,19 +789,37 @@ fn list_for(pool: &DbPool, user_id: &str) -> Result<ListDevicesResponse, Service
     })
 }
 
+/// The clock difference that a `compromised_since` time can have. A time
+/// later than now by more than this is refused.
+const COMPROMISED_SINCE_TOLERANCE: Duration = Duration::minutes(5);
+
 /// Permanent and idempotent: a second call returns the first `revoked_at`.
+/// With `compromised_since`, also revokes the devices that the device
+/// enrolled from that time on (see `DbPool::revoke_device_enrollment`). A
+/// second call with `compromised_since` on a device that is already revoked
+/// runs the cascade. Thus an owner who revoked first and learned of the theft
+/// later can still remove the devices that the thief enrolled.
 fn revoke(
     pool: &DbPool,
     user_id: &str,
     device_key_id: &str,
+    compromised_since: Option<OffsetDateTime>,
     now: OffsetDateTime,
-) -> Result<OffsetDateTime, ServiceError> {
+) -> Result<RevokeDeviceResponse, ServiceError> {
     if device_key_id.is_empty() || device_key_id.len() > MAX_LOOKUP_ID_BYTES {
         return Err(bad_request("device_key_id is not valid"));
     }
-    pool.revoke_device_enrollment(user_id, device_key_id, now)
+    if compromised_since.is_some_and(|since| since > now + COMPROMISED_SINCE_TOLERANCE) {
+        return Err(bad_request("compromised_since cannot be in the future."));
+    }
+    let outcome = pool
+        .revoke_device_enrollment(user_id, device_key_id, now, compromised_since)
         .map_err(|e| internal("revoking the device", e))?
-        .ok_or_else(|| error(404, "No such device for this account."))
+        .ok_or_else(|| error(404, "No such device for this account."))?;
+    Ok(RevokeDeviceResponse {
+        revoked_at: outcome.revoked_at,
+        also_revoked: outcome.also_revoked,
+    })
 }
 
 /// `Account/list-devices`: the devices of the caller.
@@ -779,18 +827,26 @@ pub fn list_devices(pool: &DbPool, user: &User) -> Result<ListDevicesResponse, S
     list_for(pool, &user.id)
 }
 
-/// `Account/revoke-device`: only a device of the caller.
+/// `Account/revoke-device`: only a device of the caller. The cascade of
+/// `compromised_since` stays in the account of the caller.
 pub fn revoke_device(
     pool: &DbPool,
     user: &User,
-    device_key_id: &str,
+    request: &RevokeDeviceRequest,
     now: OffsetDateTime,
 ) -> Result<RevokeDeviceResponse, ServiceError> {
-    let revoked_at = revoke(pool, &user.id, device_key_id, now)?;
-    Ok(RevokeDeviceResponse { revoked_at })
+    revoke(
+        pool,
+        &user.id,
+        &request.device_key_id,
+        request.compromised_since,
+        now,
+    )
 }
 
-fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
+/// `Ok` when `user_id` names an account. Also used by
+/// `services::saved_approvals`.
+pub(crate) fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
     match pool.find_user_by_id(user_id) {
         Ok(_) => Ok(()),
         Err(diesel::result::Error::NotFound) => Err(error(404, "No such user.")),
@@ -814,6 +870,11 @@ pub fn admin_revoke_user_device(
     now: OffsetDateTime,
 ) -> Result<RevokeDeviceResponse, ServiceError> {
     require_user(pool, &request.user_id)?;
-    let revoked_at = revoke(pool, &request.user_id, &request.device_key_id, now)?;
-    Ok(RevokeDeviceResponse { revoked_at })
+    revoke(
+        pool,
+        &request.user_id,
+        &request.device_key_id,
+        request.compromised_since,
+        now,
+    )
 }

@@ -12,6 +12,7 @@ public record DeviceSummary(
     boolean evidenceVerified /* wire: "evidence_verified" */,
     Instant enrolledAt /* wire: "enrolled_at" */,
     Instant lastUsedAt /* wire: "last_used_at" */,
-    Instant revokedAt /* wire: "revoked_at" */
+    Instant revokedAt /* wire: "revoked_at" */,
+    String enrolledByDeviceKeyId /* wire: "enrolled_by_device_key_id" */
 ) {
 }

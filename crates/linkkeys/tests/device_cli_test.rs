@@ -606,3 +606,284 @@ fn sign_in_with_no_recent_browser_sign_in_needs_the_home_domain() {
         other => panic!("expected a home domain sign-in refusal, got {other:?}"),
     }
 }
+
+#[test]
+fn a_device_without_a_recent_browser_sign_in_cannot_make_a_token() {
+    let env = setup();
+    let t = InProcess::new(&env.pool);
+    let dir = TempDir::new("token-standing");
+    // No browser sign-in on record: outside the renewal period.
+    let user = create_user(&env.pool, &DataMap::new());
+    let e = enrolled_device_for(&env, &t, &dir, &user);
+    let err = e
+        .unlock(None)
+        .unwrap()
+        .create_enrollment_token(&t, Some("tablet"))
+        .unwrap_err();
+    match err {
+        Error::Transport(TransportError::Server { status, message }) => {
+            assert_eq!(status, FORBIDDEN);
+            assert!(
+                message.contains(&format!("Sign in to {DOMAIN}")),
+                "{message}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The `linkkeys` binary: revoke with "compromised since", and the device list
+// ---------------------------------------------------------------------------
+
+/// A SQLite database file for the `linkkeys` binary. The binary opens its own
+/// connection, so the data cannot be in a test transaction. The file is in a
+/// temporary directory that is deleted when the test ends.
+struct CliDb {
+    dir: TempDir,
+    pool: DbPool,
+}
+
+impl CliDb {
+    fn new(name: &str) -> Self {
+        use diesel::connection::SimpleConnection as _;
+        use diesel::r2d2::{ConnectionManager, Pool};
+        let dir = TempDir::new(name);
+        let manager = ConnectionManager::<diesel::SqliteConnection>::new(
+            dir.0.join("linkkeys.db").to_string_lossy().to_string(),
+        );
+        let pool = Pool::builder().max_size(1).build(manager).unwrap();
+        {
+            let mut conn = pool.get().unwrap();
+            conn.batch_execute("PRAGMA foreign_keys=ON;").unwrap();
+            linkkeys::db::migrate_sqlite(&mut conn).unwrap();
+        }
+        Self {
+            dir,
+            pool: DbPool::Sqlite(pool),
+        }
+    }
+
+    /// Store an enrollment, with a token that `maker` made (or the account
+    /// when `None`). The signed record is not checked by a revoke or a
+    /// list, so it is a placeholder.
+    fn enroll(&self, user: &User, maker: Option<&str>, at: time::OffsetDateTime) -> String {
+        let device_key_id = format!("dk-{}", uuid::Uuid::now_v7());
+        let token = match self
+            .pool
+            .insert_device_enrollment_token(
+                &user.id,
+                device_key_id.as_bytes(),
+                None,
+                maker,
+                at,
+                at + Duration::minutes(10),
+                5,
+            )
+            .unwrap()
+        {
+            linkkeys::db::devices::TokenInsertOutcome::Stored(token) => token,
+            other => panic!("token not stored: {other:?}"),
+        };
+        let outcome = self
+            .pool
+            .complete_device_enrollment(
+                &token.id,
+                at,
+                &linkkeys::db::devices::NewDeviceEnrollment {
+                    device_key_id: &device_key_id,
+                    algorithm: "ed25519",
+                    public_key: device_key_id.as_bytes(),
+                    protection: "software",
+                    evidence_verified: false,
+                    signed_enrollment: b"placeholder",
+                    enrolled_at: at,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            outcome,
+            linkkeys::db::devices::EnrollmentOutcome::Enrolled(_)
+        ));
+        device_key_id
+    }
+
+    fn revoked(&self, device_key_id: &str) -> bool {
+        self.pool
+            .find_device_enrollment(device_key_id)
+            .unwrap()
+            .unwrap()
+            .revoked_at
+            .is_some()
+    }
+
+    /// Run the `linkkeys` binary on this database.
+    fn run(&self, args: &[&str]) -> std::process::Output {
+        std::process::Command::new(env!("CARGO_BIN_EXE_linkkeys"))
+            .args(args)
+            .env("DATABASE_BACKEND", "sqlite")
+            .env("DATABASE_URL", self.dir.0.join("linkkeys.db"))
+            .env("DOMAIN_NAME", DOMAIN)
+            .env_remove("LINKKEYS_API_KEY")
+            .output()
+            .unwrap()
+    }
+}
+
+fn stdout(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+fn stderr(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+#[test]
+fn cli_revoke_local_with_compromised_for_revokes_the_devices_it_enrolled() {
+    let db = CliDb::new("cli-cascade");
+    let user = create_user(&db.pool, &DataMap::new());
+    let now = liblinkkeys::timestamp::now_whole_seconds();
+    let a = db.enroll(&user, None, now - Duration::days(30));
+    // Enrolled by A before the 7 days, and in them; C enrolled D.
+    let b = db.enroll(&user, Some(&a), now - Duration::days(10));
+    let c = db.enroll(&user, Some(&a), now - Duration::days(2));
+    let d = db.enroll(&user, Some(&c), now - Duration::days(1));
+
+    // The device list shows the maker of each device.
+    let out = db.run(&["user", "list-devices", &user.id, "--local"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains(&format!("enrolled_by={a}")),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains(&format!("enrolled_by={c}")),
+        "{}",
+        stdout(&out)
+    );
+    assert!(stdout(&out).contains("4 device(s)"), "{}", stdout(&out));
+
+    let out = db.run(&[
+        "user",
+        "revoke-device-local",
+        &user.id,
+        &a,
+        "--compromised-for",
+        "7d",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("Device revoked at"), "{text}");
+    assert!(text.contains("Also revoked 2 device(s)"), "{text}");
+    assert!(text.contains(&c) && text.contains(&d), "{text}");
+    assert!(!text.contains(&b), "{text}");
+    assert!(db.revoked(&a) && db.revoked(&c) && db.revoked(&d));
+    assert!(!db.revoked(&b));
+
+    // The audit record has the cascade: ids and times only.
+    let audit = db.pool.list_audit(10).unwrap();
+    let entry = audit
+        .iter()
+        .find(|e| e.event == "device.revoked.local")
+        .expect("audit record");
+    let detail = entry.detail.as_deref().unwrap();
+    assert!(detail.starts_with(&a), "{detail}");
+    assert!(detail.contains("compromised_since="), "{detail}");
+    assert!(detail.contains(&c) && detail.contains(&d), "{detail}");
+}
+
+#[test]
+fn cli_revoke_local_with_compromised_since_and_without_a_time() {
+    let db = CliDb::new("cli-since");
+    let user = create_user(&db.pool, &DataMap::new());
+    let now = liblinkkeys::timestamp::now_whole_seconds();
+    let a = db.enroll(&user, None, now - Duration::days(30));
+    let b = db.enroll(&user, Some(&a), now - Duration::days(10));
+    let c = db.enroll(&user, Some(&a), now - Duration::days(2));
+
+    // Without a time: only A. The output names no other device.
+    let out = db.run(&["user", "revoke-device-local", &user.id, &a]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("Also revoked"), "{}", stdout(&out));
+    assert!(!db.revoked(&b) && !db.revoked(&c));
+
+    // Again, with a time: the cascade runs on the revoked device.
+    let since = liblinkkeys::timestamp::Rfc3339::to_rfc3339_secs_z(&(now - Duration::days(5)));
+    let out = db.run(&[
+        "user",
+        "revoke-device-local",
+        &user.id,
+        &a,
+        "--compromised-since",
+        &since,
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("Also revoked 1 device(s)"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(db.revoked(&c));
+    assert!(!db.revoked(&b));
+
+    // A time in the future: refused, exit code 1.
+    let future = liblinkkeys::timestamp::Rfc3339::to_rfc3339_secs_z(&(now + Duration::days(1)));
+    let out = db.run(&[
+        "user",
+        "revoke-device-local",
+        &user.id,
+        &b,
+        "--compromised-since",
+        &future,
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(stderr(&out).contains("future"), "{}", stderr(&out));
+    assert!(!db.revoked(&b));
+}
+
+#[test]
+fn cli_revoke_compromise_flags_conflict_and_are_checked() {
+    let db = CliDb::new("cli-flags");
+    for args in [
+        vec![
+            "user",
+            "revoke-device-local",
+            "alice",
+            "dk-1",
+            "--compromised-since",
+            "2026-12-12T09:00:00Z",
+            "--compromised-for",
+            "7d",
+        ],
+        vec![
+            "account",
+            "revoke-device",
+            "dk-1",
+            "--compromised-for",
+            "7y",
+        ],
+        vec![
+            "user",
+            "revoke-device",
+            "u-1",
+            "dk-1",
+            "--compromised-since",
+            "yesterday",
+        ],
+    ] {
+        let out = db.run(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));
+    }
+    // Each revoke command documents both flags.
+    for args in [
+        vec!["account", "revoke-device", "--help"],
+        vec!["user", "revoke-device", "--help"],
+        vec!["user", "revoke-device-local", "--help"],
+    ] {
+        let out = db.run(&args);
+        assert!(out.status.success(), "{args:?}");
+        assert!(stdout(&out).contains("--compromised-since"), "{args:?}");
+        assert!(stdout(&out).contains("--compromised-for"), "{args:?}");
+    }
+}

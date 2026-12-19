@@ -2677,6 +2677,7 @@ export interface DeviceSummary {
   enrolledAt: Date;
   lastUsedAt?: Date;
   revokedAt?: Date;
+  enrolledByDeviceKeyId?: string;
 }
 
 export interface ListDevicesResponse {
@@ -2685,10 +2686,12 @@ export interface ListDevicesResponse {
 
 export interface RevokeDeviceRequest {
   deviceKeyId: string;
+  compromisedSince?: Date;
 }
 
 export interface RevokeDeviceResponse {
   revokedAt: Date;
+  alsoRevoked: string[];
 }
 
 export interface ListUserDevicesRequest {
@@ -2698,6 +2701,7 @@ export interface ListUserDevicesRequest {
 export interface RevokeUserDeviceRequest {
   userId: string;
   deviceKeyId: string;
+  compromisedSince?: Date;
 }
 
 export interface SavedApproval {

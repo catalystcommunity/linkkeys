@@ -4977,6 +4977,8 @@ public sealed record DeviceSummary
     public System.DateTimeOffset? LastUsedAt { get; init; }
     // CBOR key: revoked_at
     public System.DateTimeOffset? RevokedAt { get; init; }
+    // CBOR key: enrolled_by_device_key_id
+    public string? EnrolledByDeviceKeyId { get; init; }
 }
 
 public sealed record ListDevicesResponse
@@ -4989,12 +4991,16 @@ public sealed record RevokeDeviceRequest
 {
     // CBOR key: device_key_id
     public required string DeviceKeyId { get; init; }
+    // CBOR key: compromised_since
+    public System.DateTimeOffset? CompromisedSince { get; init; }
 }
 
 public sealed record RevokeDeviceResponse
 {
     // CBOR key: revoked_at
     public required System.DateTimeOffset RevokedAt { get; init; }
+    // CBOR key: also_revoked
+    public required System.Collections.Generic.List<string> AlsoRevoked { get; init; }
 }
 
 public sealed record ListUserDevicesRequest
@@ -5009,6 +5015,8 @@ public sealed record RevokeUserDeviceRequest
     public required string UserId { get; init; }
     // CBOR key: device_key_id
     public required string DeviceKeyId { get; init; }
+    // CBOR key: compromised_since
+    public System.DateTimeOffset? CompromisedSince { get; init; }
 }
 
 public sealed record SavedApproval

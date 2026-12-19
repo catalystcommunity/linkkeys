@@ -13318,6 +13318,10 @@ class Codec
         if ($field !== null) {
             $out['revoked_at'] = self::timestampToCbor($field);
         }
+        $field = $value instanceof DeviceSummary ? $value->enrolledByDeviceKeyId : (is_array($value) && array_key_exists('enrolled_by_device_key_id', $value) ? $value['enrolled_by_device_key_id'] : null);
+        if ($field !== null) {
+            $out['enrolled_by_device_key_id'] = $field;
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -13333,6 +13337,7 @@ class Codec
             'enrolled_at' => array_key_exists('enrolled_at', $value) ? self::timestampFromCbor($value['enrolled_at']) : null,
             'last_used_at' => array_key_exists('last_used_at', $value) ? self::timestampFromCbor($value['last_used_at']) : null,
             'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+            'enrolled_by_device_key_id' => array_key_exists('enrolled_by_device_key_id', $value) ? $value['enrolled_by_device_key_id'] : null,
         ));
     }
 
@@ -13377,6 +13382,10 @@ class Codec
         $out = array();
         $field = $value instanceof RevokeDeviceRequest ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
         $out['device_key_id'] = $field;
+        $field = $value instanceof RevokeDeviceRequest ? $value->compromisedSince : (is_array($value) && array_key_exists('compromised_since', $value) ? $value['compromised_since'] : null);
+        if ($field !== null) {
+            $out['compromised_since'] = self::timestampToCbor($field);
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -13385,6 +13394,7 @@ class Codec
         $value = self::csilRecord($value, 'RevokeDeviceRequest', array('device_key_id'));
         return new RevokeDeviceRequest(array(
             'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'compromised_since' => array_key_exists('compromised_since', $value) ? self::timestampFromCbor($value['compromised_since']) : null,
         ));
     }
 
@@ -13403,14 +13413,17 @@ class Codec
         $out = array();
         $field = $value instanceof RevokeDeviceResponse ? $value->revokedAt : (is_array($value) && array_key_exists('revoked_at', $value) ? $value['revoked_at'] : null);
         $out['revoked_at'] = self::timestampToCbor($field);
+        $field = $value instanceof RevokeDeviceResponse ? $value->alsoRevoked : (is_array($value) && array_key_exists('also_revoked', $value) ? $value['also_revoked'] : null);
+        $out['also_revoked'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
     public static function fromCborRevokeDeviceResponse($value)
     {
-        $value = self::csilRecord($value, 'RevokeDeviceResponse', array('revoked_at'));
+        $value = self::csilRecord($value, 'RevokeDeviceResponse', array('revoked_at', 'also_revoked'));
         return new RevokeDeviceResponse(array(
             'revoked_at' => array_key_exists('revoked_at', $value) ? self::timestampFromCbor($value['revoked_at']) : null,
+            'also_revoked' => array_key_exists('also_revoked', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['also_revoked'])) : null,
         ));
     }
 
@@ -13457,6 +13470,10 @@ class Codec
         $out['user_id'] = $field;
         $field = $value instanceof RevokeUserDeviceRequest ? $value->deviceKeyId : (is_array($value) && array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null);
         $out['device_key_id'] = $field;
+        $field = $value instanceof RevokeUserDeviceRequest ? $value->compromisedSince : (is_array($value) && array_key_exists('compromised_since', $value) ? $value['compromised_since'] : null);
+        if ($field !== null) {
+            $out['compromised_since'] = self::timestampToCbor($field);
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -13466,6 +13483,7 @@ class Codec
         return new RevokeUserDeviceRequest(array(
             'user_id' => array_key_exists('user_id', $value) ? $value['user_id'] : null,
             'device_key_id' => array_key_exists('device_key_id', $value) ? $value['device_key_id'] : null,
+            'compromised_since' => array_key_exists('compromised_since', $value) ? self::timestampFromCbor($value['compromised_since']) : null,
         ));
     }
 

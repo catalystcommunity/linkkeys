@@ -26011,6 +26011,7 @@ final class DeviceSummary {
   final DateTime enrolledAt;
   final DateTime? lastUsedAt;
   final DateTime? revokedAt;
+  final String? enrolledByDeviceKeyId;
 
   const DeviceSummary({
     required this.deviceKeyId,
@@ -26021,6 +26022,7 @@ final class DeviceSummary {
     required this.enrolledAt,
     this.lastUsedAt,
     this.revokedAt,
+    this.enrolledByDeviceKeyId,
   });
 
   Map<String, Object?> toMap() {
@@ -26033,6 +26035,8 @@ final class DeviceSummary {
     map['enrolled_at'] = enrolledAt;
     if (lastUsedAt != null) map['last_used_at'] = lastUsedAt;
     if (revokedAt != null) map['revoked_at'] = revokedAt;
+    if (enrolledByDeviceKeyId != null)
+      map['enrolled_by_device_key_id'] = enrolledByDeviceKeyId;
     return map;
   }
 
@@ -26046,6 +26050,7 @@ final class DeviceSummary {
       enrolledAt: map['enrolled_at'] as DateTime,
       lastUsedAt: map['last_used_at'] as DateTime?,
       revokedAt: map['revoked_at'] as DateTime?,
+      enrolledByDeviceKeyId: map['enrolled_by_device_key_id'] as String?,
     );
   }
 
@@ -26059,7 +26064,8 @@ final class DeviceSummary {
         evidenceVerified == other.evidenceVerified &&
         enrolledAt == other.enrolledAt &&
         lastUsedAt == other.lastUsedAt &&
-        revokedAt == other.revokedAt;
+        revokedAt == other.revokedAt &&
+        enrolledByDeviceKeyId == other.enrolledByDeviceKeyId;
   }
 
   @override
@@ -26072,6 +26078,7 @@ final class DeviceSummary {
     enrolledAt,
     lastUsedAt,
     revokedAt,
+    enrolledByDeviceKeyId,
   ]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
@@ -26085,6 +26092,8 @@ final class DeviceSummary {
     map['enrolled_at'] = enrolledAt;
     if (lastUsedAt != null) map['last_used_at'] = lastUsedAt!;
     if (revokedAt != null) map['revoked_at'] = revokedAt!;
+    if (enrolledByDeviceKeyId != null)
+      map['enrolled_by_device_key_id'] = enrolledByDeviceKeyId!;
     return map;
   }
 
@@ -26104,6 +26113,9 @@ final class DeviceSummary {
       revokedAt: map['revoked_at'] == null
           ? null
           : map['revoked_at'] as DateTime,
+      enrolledByDeviceKeyId: map['enrolled_by_device_key_id'] == null
+          ? null
+          : map['enrolled_by_device_key_id'] as String,
     );
   }
 
@@ -26167,39 +26179,51 @@ final class ListDevicesResponse {
 
 final class RevokeDeviceRequest {
   final String deviceKeyId;
+  final DateTime? compromisedSince;
 
-  const RevokeDeviceRequest({required this.deviceKeyId});
+  const RevokeDeviceRequest({required this.deviceKeyId, this.compromisedSince});
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
     map['device_key_id'] = deviceKeyId;
+    if (compromisedSince != null) map['compromised_since'] = compromisedSince;
     return map;
   }
 
   factory RevokeDeviceRequest.fromMap(Map<String, Object?> map) {
-    return RevokeDeviceRequest(deviceKeyId: map['device_key_id'] as String);
+    return RevokeDeviceRequest(
+      deviceKeyId: map['device_key_id'] as String,
+      compromisedSince: map['compromised_since'] as DateTime?,
+    );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! RevokeDeviceRequest) return false;
-    return deviceKeyId == other.deviceKeyId;
+    return deviceKeyId == other.deviceKeyId &&
+        compromisedSince == other.compromisedSince;
   }
 
   @override
-  int get hashCode => Object.hashAll([deviceKeyId]);
+  int get hashCode => Object.hashAll([deviceKeyId, compromisedSince]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['device_key_id'] = deviceKeyId;
+    if (compromisedSince != null) map['compromised_since'] = compromisedSince!;
     return map;
   }
 
   /// Reconstruct this record from a decoded CBOR dynamic tree.
   factory RevokeDeviceRequest.fromCborValue(Object? cbor) {
     final map = cbor as Map;
-    return RevokeDeviceRequest(deviceKeyId: map['device_key_id'] as String);
+    return RevokeDeviceRequest(
+      deviceKeyId: map['device_key_id'] as String,
+      compromisedSince: map['compromised_since'] == null
+          ? null
+          : map['compromised_since'] as DateTime,
+    );
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -26212,39 +26236,54 @@ final class RevokeDeviceRequest {
 
 final class RevokeDeviceResponse {
   final DateTime revokedAt;
+  final List<String> alsoRevoked;
 
-  const RevokeDeviceResponse({required this.revokedAt});
+  const RevokeDeviceResponse({
+    required this.revokedAt,
+    required this.alsoRevoked,
+  });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
     map['revoked_at'] = revokedAt;
+    map['also_revoked'] = alsoRevoked;
     return map;
   }
 
   factory RevokeDeviceResponse.fromMap(Map<String, Object?> map) {
-    return RevokeDeviceResponse(revokedAt: map['revoked_at'] as DateTime);
+    return RevokeDeviceResponse(
+      revokedAt: map['revoked_at'] as DateTime,
+      alsoRevoked: map['also_revoked'] as List<String>,
+    );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! RevokeDeviceResponse) return false;
-    return revokedAt == other.revokedAt;
+    return revokedAt == other.revokedAt && alsoRevoked == other.alsoRevoked;
   }
 
   @override
-  int get hashCode => Object.hashAll([revokedAt]);
+  int get hashCode => Object.hashAll([revokedAt, alsoRevoked]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['revoked_at'] = revokedAt;
+    map['also_revoked'] = alsoRevoked;
     return map;
   }
 
   /// Reconstruct this record from a decoded CBOR dynamic tree.
   factory RevokeDeviceResponse.fromCborValue(Object? cbor) {
     final map = cbor as Map;
-    return RevokeDeviceResponse(revokedAt: map['revoked_at'] as DateTime);
+    return RevokeDeviceResponse(
+      revokedAt: map['revoked_at'] as DateTime,
+      alsoRevoked: CsilCbor.listOf(
+        map['also_revoked'],
+        (csilE) => csilE as String,
+      ),
+    );
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -26303,16 +26342,19 @@ final class ListUserDevicesRequest {
 final class RevokeUserDeviceRequest {
   final String userId;
   final String deviceKeyId;
+  final DateTime? compromisedSince;
 
   const RevokeUserDeviceRequest({
     required this.userId,
     required this.deviceKeyId,
+    this.compromisedSince,
   });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
     map['user_id'] = userId;
     map['device_key_id'] = deviceKeyId;
+    if (compromisedSince != null) map['compromised_since'] = compromisedSince;
     return map;
   }
 
@@ -26320,23 +26362,27 @@ final class RevokeUserDeviceRequest {
     return RevokeUserDeviceRequest(
       userId: map['user_id'] as String,
       deviceKeyId: map['device_key_id'] as String,
+      compromisedSince: map['compromised_since'] as DateTime?,
     );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! RevokeUserDeviceRequest) return false;
-    return userId == other.userId && deviceKeyId == other.deviceKeyId;
+    return userId == other.userId &&
+        deviceKeyId == other.deviceKeyId &&
+        compromisedSince == other.compromisedSince;
   }
 
   @override
-  int get hashCode => Object.hashAll([userId, deviceKeyId]);
+  int get hashCode => Object.hashAll([userId, deviceKeyId, compromisedSince]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['user_id'] = userId;
     map['device_key_id'] = deviceKeyId;
+    if (compromisedSince != null) map['compromised_since'] = compromisedSince!;
     return map;
   }
 
@@ -26346,6 +26392,9 @@ final class RevokeUserDeviceRequest {
     return RevokeUserDeviceRequest(
       userId: map['user_id'] as String,
       deviceKeyId: map['device_key_id'] as String,
+      compromisedSince: map['compromised_since'] == null
+          ? null
+          : map['compromised_since'] as DateTime,
     );
   }
 

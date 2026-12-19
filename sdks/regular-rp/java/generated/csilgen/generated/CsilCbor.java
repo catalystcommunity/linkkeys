@@ -10106,7 +10106,7 @@ public final class CsilCbor {
     }
 
     static CborValue encDeviceSummary(DeviceSummary v) {
-        List<CborEntry> csilEntries = new ArrayList<>(8);
+        List<CborEntry> csilEntries = new ArrayList<>(9);
         if (v.label() != null) {
             csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
         }
@@ -10121,6 +10121,9 @@ public final class CsilCbor {
         }
         csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
         csilEntries.add(new CborEntry(new CborText("evidence_verified"), new CborBool(v.evidenceVerified())));
+        if (v.enrolledByDeviceKeyId() != null) {
+            csilEntries.add(new CborEntry(new CborText("enrolled_by_device_key_id"), new CborText(v.enrolledByDeviceKeyId())));
+        }
         return new CborMap(csilEntries);
     }
 
@@ -10145,7 +10148,12 @@ public final class CsilCbor {
             CborValue csilField = mapGet(csilRoot, "revoked_at");
             revokedAt = csilField != null ? asTimestamp(csilField) : null;
         }
-        return new DeviceSummary(deviceKeyId, label, algorithm, protection, evidenceVerified, enrolledAt, lastUsedAt, revokedAt);
+        String enrolledByDeviceKeyId;
+        {
+            CborValue csilField = mapGet(csilRoot, "enrolled_by_device_key_id");
+            enrolledByDeviceKeyId = csilField != null ? asText(csilField) : null;
+        }
+        return new DeviceSummary(deviceKeyId, label, algorithm, protection, evidenceVerified, enrolledAt, lastUsedAt, revokedAt, enrolledByDeviceKeyId);
     }
 
     public static byte[] encodeDeviceSummary(DeviceSummary v) {
@@ -10176,14 +10184,22 @@ public final class CsilCbor {
     }
 
     static CborValue encRevokeDeviceRequest(RevokeDeviceRequest v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
+        List<CborEntry> csilEntries = new ArrayList<>(2);
         csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        if (v.compromisedSince() != null) {
+            csilEntries.add(new CborEntry(new CborText("compromised_since"), encTimestamp(v.compromisedSince())));
+        }
         return new CborMap(csilEntries);
     }
 
     static RevokeDeviceRequest decRevokeDeviceRequest(CborValue csilRoot) {
         String deviceKeyId = asText(require(csilRoot, "device_key_id"));
-        return new RevokeDeviceRequest(deviceKeyId);
+        Instant compromisedSince;
+        {
+            CborValue csilField = mapGet(csilRoot, "compromised_since");
+            compromisedSince = csilField != null ? asTimestamp(csilField) : null;
+        }
+        return new RevokeDeviceRequest(deviceKeyId, compromisedSince);
     }
 
     public static byte[] encodeRevokeDeviceRequest(RevokeDeviceRequest v) {
@@ -10195,14 +10211,16 @@ public final class CsilCbor {
     }
 
     static CborValue encRevokeDeviceResponse(RevokeDeviceResponse v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
+        List<CborEntry> csilEntries = new ArrayList<>(2);
         csilEntries.add(new CborEntry(new CborText("revoked_at"), encTimestamp(v.revokedAt())));
+        csilEntries.add(new CborEntry(new CborText("also_revoked"), encArray(v.alsoRevoked(), csilElem0 -> new CborText(csilElem0))));
         return new CborMap(csilEntries);
     }
 
     static RevokeDeviceResponse decRevokeDeviceResponse(CborValue csilRoot) {
         Instant revokedAt = asTimestamp(require(csilRoot, "revoked_at"));
-        return new RevokeDeviceResponse(revokedAt);
+        List<String> alsoRevoked = decArray(require(csilRoot, "also_revoked"), csilE0 -> asText(csilE0));
+        return new RevokeDeviceResponse(revokedAt, alsoRevoked);
     }
 
     public static byte[] encodeRevokeDeviceResponse(RevokeDeviceResponse v) {
@@ -10233,16 +10251,24 @@ public final class CsilCbor {
     }
 
     static CborValue encRevokeUserDeviceRequest(RevokeUserDeviceRequest v) {
-        List<CborEntry> csilEntries = new ArrayList<>(2);
+        List<CborEntry> csilEntries = new ArrayList<>(3);
         csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
         csilEntries.add(new CborEntry(new CborText("device_key_id"), new CborText(v.deviceKeyId())));
+        if (v.compromisedSince() != null) {
+            csilEntries.add(new CborEntry(new CborText("compromised_since"), encTimestamp(v.compromisedSince())));
+        }
         return new CborMap(csilEntries);
     }
 
     static RevokeUserDeviceRequest decRevokeUserDeviceRequest(CborValue csilRoot) {
         String userId = asText(require(csilRoot, "user_id"));
         String deviceKeyId = asText(require(csilRoot, "device_key_id"));
-        return new RevokeUserDeviceRequest(userId, deviceKeyId);
+        Instant compromisedSince;
+        {
+            CborValue csilField = mapGet(csilRoot, "compromised_since");
+            compromisedSince = csilField != null ? asTimestamp(csilField) : null;
+        }
+        return new RevokeUserDeviceRequest(userId, deviceKeyId, compromisedSince);
     }
 
     public static byte[] encodeRevokeUserDeviceRequest(RevokeUserDeviceRequest v) {

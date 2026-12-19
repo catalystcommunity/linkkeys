@@ -67,6 +67,8 @@ check-box .pill { margin-inline-start: 8px; }
 .notice { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; } .notice.good { border-color: #285c53; color: var(--good); } .notice.bad { border-color: #713737; color: var(--bad); }
 .muted { color: var(--muted); } code { overflow-wrap: anywhere; color: var(--accent); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .table-wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; } th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } th { color: var(--muted); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; } .cell-action { white-space: nowrap; }
+.enrolled-by { display: block; }
+.device-compromise { display: grid; gap: 12px; } .device-compromise h3, .device-compromise p { margin: 0; } .device-compromise form { display: grid; gap: 12px; max-width: 32rem; }
 .operator-warning { padding: 10px 20px; background: #4d3513; color: #fde68a; text-align: center; font-size: .85rem; }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 footer { padding: 30px 20px 42px; color: var(--muted); text-align: center; font-size: .78rem; }

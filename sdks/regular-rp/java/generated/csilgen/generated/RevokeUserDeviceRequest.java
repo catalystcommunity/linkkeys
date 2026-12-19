@@ -2,8 +2,11 @@
 
 package csilgen.generated;
 
+import java.time.Instant;
+
 public record RevokeUserDeviceRequest(
     String userId /* wire: "user_id" */,
-    String deviceKeyId /* wire: "device_key_id" */
+    String deviceKeyId /* wire: "device_key_id" */,
+    Instant compromisedSince /* wire: "compromised_since" */
 ) {
 }

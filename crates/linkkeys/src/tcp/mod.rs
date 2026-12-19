@@ -1639,13 +1639,7 @@ fn dispatch(
             if let Err(response) = public_read_gate(recovery_source_key) {
                 return response;
             }
-            device_dispatch::device(
-                op,
-                &envelope.payload,
-                db_pool,
-                outbound,
-                recovery_source_key,
-            )
+            device_dispatch::device(op, &envelope.payload, db_pool, outbound)
         }
         ("Admin", op) => {
             if op == "authenticate"
@@ -1781,7 +1775,8 @@ fn dispatch(
         // the order is: the per-peer limit, then the checks that need no
         // database (at most `MAX_DEPOSIT_SIGNER_DOMAINS` signing domains),
         // then the signing request of the subject (signed by us, live, for
-        // this subject, claim type, and issuer), then the trust gate, the
+        // this subject, claim type, and issuer, with the claim attested in
+        // its time window), then the trust gate, the
         // account, the used-id peek, and the per-account limit, and only then
         // the key fetch (through the domain-key cache) and the signature
         // check.

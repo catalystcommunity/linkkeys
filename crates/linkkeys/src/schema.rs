@@ -736,6 +736,7 @@ pub mod pg {
             enrolled_at -> Timestamptz,
             last_used_at -> Nullable<Timestamptz>,
             revoked_at -> Nullable<Timestamptz>,
+            enrolled_by_device_key_id -> Nullable<Varchar>,
         }
     }
 
@@ -1541,6 +1542,7 @@ pub mod sqlite {
             enrolled_at -> Text,
             last_used_at -> Nullable<Text>,
             revoked_at -> Nullable<Text>,
+            enrolled_by_device_key_id -> Nullable<Text>,
         }
     }
 

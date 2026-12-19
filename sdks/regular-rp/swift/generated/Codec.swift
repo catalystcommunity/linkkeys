@@ -13675,6 +13675,9 @@ extension DeviceSummary {
     }
     csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
     csilEntries.append((.text("evidence_verified"), .bool(self.evidenceVerified)))
+    if let csilV = self.enrolledByDeviceKeyId {
+      csilEntries.append((.text("enrolled_by_device_key_id"), .text(csilV)))
+    }
     return .map(csilEntries)
   }
 
@@ -13701,6 +13704,12 @@ extension DeviceSummary {
       } else {
         nil
       }
+    let enrolledByDeviceKeyId: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "enrolled_by_device_key_id") {
+        try CsilCbor.asText(csilV)
+      } else {
+        nil
+      }
     self.init(
       deviceKeyId: deviceKeyId,
       label: label,
@@ -13709,7 +13718,8 @@ extension DeviceSummary {
       evidenceVerified: evidenceVerified,
       enrolledAt: enrolledAt,
       lastUsedAt: lastUsedAt,
-      revokedAt: revokedAt
+      revokedAt: revokedAt,
+      enrolledByDeviceKeyId: enrolledByDeviceKeyId
     )
   }
 
@@ -13754,13 +13764,22 @@ extension RevokeDeviceRequest {
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
     csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    if let csilV = self.compromisedSince {
+      csilEntries.append((.text("compromised_since"), try CsilCbor.encodeTimestamp(csilV)))
+    }
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
     let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
-    self.init(deviceKeyId: deviceKeyId)
+    let compromisedSince: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "compromised_since") {
+        try CsilCbor.decodeTimestamp(csilV)
+      } else {
+        nil
+      }
+    self.init(deviceKeyId: deviceKeyId, compromisedSince: compromisedSince)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -13777,13 +13796,19 @@ extension RevokeDeviceResponse {
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
     csilEntries.append((.text("revoked_at"), try CsilCbor.encodeTimestamp(self.revokedAt)))
+    csilEntries.append(
+      (.text("also_revoked"), CsilCborValue.array(self.alsoRevoked.map { .text($0) }))
+    )
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
     let revokedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "revoked_at"))
-    self.init(revokedAt: revokedAt)
+    let alsoRevoked = try CsilCbor.asArray(try CsilCbor.require(cborValue, "also_revoked")).map {
+      try CsilCbor.asText($0)
+    }
+    self.init(revokedAt: revokedAt, alsoRevoked: alsoRevoked)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -13824,6 +13849,9 @@ extension RevokeUserDeviceRequest {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
     csilEntries.append((.text("user_id"), .text(self.userId)))
     csilEntries.append((.text("device_key_id"), .text(self.deviceKeyId)))
+    if let csilV = self.compromisedSince {
+      csilEntries.append((.text("compromised_since"), try CsilCbor.encodeTimestamp(csilV)))
+    }
     return .map(csilEntries)
   }
 
@@ -13831,7 +13859,13 @@ extension RevokeUserDeviceRequest {
   public init(cborValue: CsilCborValue) throws {
     let userId = try CsilCbor.asText(try CsilCbor.require(cborValue, "user_id"))
     let deviceKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "device_key_id"))
-    self.init(userId: userId, deviceKeyId: deviceKeyId)
+    let compromisedSince: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "compromised_since") {
+        try CsilCbor.decodeTimestamp(csilV)
+      } else {
+        nil
+      }
+    self.init(userId: userId, deviceKeyId: deviceKeyId, compromisedSince: compromisedSince)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.

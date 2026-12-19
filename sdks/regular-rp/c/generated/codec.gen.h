@@ -14602,6 +14602,7 @@ static inline int csilc_enc_DeviceSummary(csilc_buf *b, const DeviceSummary *v) 
     if (v->label) csilc_n++;
     if (v->revoked_at) csilc_n++;
     if (v->last_used_at) csilc_n++;
+    if (v->enrolled_by_device_key_id) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (v->label) {
         if (csilc_w_text(b, "label", 5)) return -1;
@@ -14625,6 +14626,10 @@ static inline int csilc_enc_DeviceSummary(csilc_buf *b, const DeviceSummary *v) 
     if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
     if (csilc_w_text(b, "evidence_verified", 17)) return -1;
     if (csilc_w_bool(b, (v->evidence_verified))) return -1;
+    if (v->enrolled_by_device_key_id) {
+        if (csilc_w_text(b, "enrolled_by_device_key_id", 25)) return -1;
+        if (csilc_w_text(b, (v->enrolled_by_device_key_id), (v->enrolled_by_device_key_id) ? strlen(v->enrolled_by_device_key_id) : 0)) return -1;
+    }
     return 0;
 }
 
@@ -14661,6 +14666,8 @@ static inline int csilc_dec_DeviceSummary(const csilc_value *m, CsilCodecArena *
     if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
     csilc_f = csilc_map_get(m, "evidence_verified");
     if (!csilc_as_bool(csilc_f, &(out->evidence_verified))) return -1;
+    csilc_f = csilc_map_get(m, "enrolled_by_device_key_id");
+    out->enrolled_by_device_key_id = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
     return 0;
 }
 
@@ -14698,9 +14705,14 @@ static inline int csilc_dec_ListDevicesResponse(const csilc_value *m, CsilCodecA
 /* csilc_enc_RevokeDeviceRequest writes RevokeDeviceRequest as a canonical CBOR map. */
 static inline int csilc_enc_RevokeDeviceRequest(csilc_buf *b, const RevokeDeviceRequest *v) {
     size_t csilc_n = 1;
+    if (v->compromised_since) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "device_key_id", 13)) return -1;
     if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (v->compromised_since) {
+        if (csilc_w_text(b, "compromised_since", 17)) return -1;
+        if (csilc_w_timestamp(b, ((*v->compromised_since)).rfc3339)) return -1;
+    }
     return 0;
 }
 
@@ -14711,15 +14723,28 @@ static inline int csilc_dec_RevokeDeviceRequest(const csilc_value *m, CsilCodecA
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
     csilc_f = csilc_map_get(m, "device_key_id");
     if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "compromised_since");
+    out->compromised_since = NULL;
+    if (csilc_f) {
+        CsilTimestamp *csilc_p = (CsilTimestamp *)csilc_arena_alloc(a, sizeof(CsilTimestamp));
+        if (!csilc_p) return -1;
+        if (!csilc_get_timestamp(csilc_f, a, &((*csilc_p)).rfc3339, &((*csilc_p)).epoch_seconds)) return -1;
+        out->compromised_since = csilc_p;
+    }
     return 0;
 }
 
 /* csilc_enc_RevokeDeviceResponse writes RevokeDeviceResponse as a canonical CBOR map. */
 static inline int csilc_enc_RevokeDeviceResponse(csilc_buf *b, const RevokeDeviceResponse *v) {
-    size_t csilc_n = 1;
+    size_t csilc_n = 2;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "revoked_at", 10)) return -1;
     if (csilc_w_timestamp(b, (v->revoked_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "also_revoked", 12)) return -1;
+    if (csilc_w_array_head(b, v->also_revoked_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->also_revoked_count; csilc_i++) {
+        if (csilc_w_text(b, (v->also_revoked[csilc_i]), (v->also_revoked[csilc_i]) ? strlen(v->also_revoked[csilc_i]) : 0)) return -1;
+    }
     return 0;
 }
 
@@ -14730,6 +14755,17 @@ static inline int csilc_dec_RevokeDeviceResponse(const csilc_value *m, CsilCodec
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
     csilc_f = csilc_map_get(m, "revoked_at");
     if (!csilc_get_timestamp(csilc_f, a, &(out->revoked_at).rfc3339, &(out->revoked_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "also_revoked");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->also_revoked_count = csilc_f->as.array.count;
+    out->also_revoked = NULL;
+    if (out->also_revoked_count) {
+        out->also_revoked = (char * *)csilc_arena_alloc(a, out->also_revoked_count * sizeof(char *));
+        if (!out->also_revoked) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->also_revoked_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->also_revoked[csilc_i]))) return -1;
+        }
+    }
     return 0;
 }
 
@@ -14755,11 +14791,16 @@ static inline int csilc_dec_ListUserDevicesRequest(const csilc_value *m, CsilCod
 /* csilc_enc_RevokeUserDeviceRequest writes RevokeUserDeviceRequest as a canonical CBOR map. */
 static inline int csilc_enc_RevokeUserDeviceRequest(csilc_buf *b, const RevokeUserDeviceRequest *v) {
     size_t csilc_n = 2;
+    if (v->compromised_since) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "user_id", 7)) return -1;
     if (csilc_w_text(b, (v->user_id), (v->user_id) ? strlen(v->user_id) : 0)) return -1;
     if (csilc_w_text(b, "device_key_id", 13)) return -1;
     if (csilc_w_text(b, (v->device_key_id), (v->device_key_id) ? strlen(v->device_key_id) : 0)) return -1;
+    if (v->compromised_since) {
+        if (csilc_w_text(b, "compromised_since", 17)) return -1;
+        if (csilc_w_timestamp(b, ((*v->compromised_since)).rfc3339)) return -1;
+    }
     return 0;
 }
 
@@ -14772,6 +14813,14 @@ static inline int csilc_dec_RevokeUserDeviceRequest(const csilc_value *m, CsilCo
     if (!csilc_get_text(csilc_f, &(out->user_id))) return -1;
     csilc_f = csilc_map_get(m, "device_key_id");
     if (!csilc_get_text(csilc_f, &(out->device_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "compromised_since");
+    out->compromised_since = NULL;
+    if (csilc_f) {
+        CsilTimestamp *csilc_p = (CsilTimestamp *)csilc_arena_alloc(a, sizeof(CsilTimestamp));
+        if (!csilc_p) return -1;
+        if (!csilc_get_timestamp(csilc_f, a, &((*csilc_p)).rfc3339, &((*csilc_p)).epoch_seconds)) return -1;
+        out->compromised_since = csilc_p;
+    }
     return 0;
 }
 

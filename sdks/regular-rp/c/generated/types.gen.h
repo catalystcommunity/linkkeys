@@ -4313,6 +4313,7 @@ typedef struct DeviceSummary {
     CsilTimestamp enrolled_at;
     CsilTimestamp *last_used_at;
     CsilTimestamp *revoked_at;
+    char *enrolled_by_device_key_id;
 } DeviceSummary;
 
 /* ListDevicesResponse is a structured data type. */
@@ -4324,11 +4325,14 @@ typedef struct ListDevicesResponse {
 /* RevokeDeviceRequest is a structured data type. */
 typedef struct RevokeDeviceRequest {
     char *device_key_id;
+    CsilTimestamp *compromised_since;
 } RevokeDeviceRequest;
 
 /* RevokeDeviceResponse is a structured data type. */
 typedef struct RevokeDeviceResponse {
     CsilTimestamp revoked_at;
+    char **also_revoked;
+    size_t also_revoked_count;
 } RevokeDeviceResponse;
 
 /* ListUserDevicesRequest is a structured data type. */
@@ -4340,6 +4344,7 @@ typedef struct ListUserDevicesRequest {
 typedef struct RevokeUserDeviceRequest {
     char *user_id;
     char *device_key_id;
+    CsilTimestamp *compromised_since;
 } RevokeUserDeviceRequest;
 
 /* SavedApproval is a structured data type. */

@@ -358,14 +358,71 @@ mod sqlite_backend {
         account_id: String, nonce_hash: Vec<u8>, required_types: String,
         optional_types: String, expires_at: String,
     });
-    backup_row!(UserAuthenticationActivityRow => user_authentication_activity {
-        user_id: String, last_authenticated_at: String, last_seen_at: String,
-        successful_authentication_count: i64, created_at: String, updated_at: String,
+    /// The activity row. Not made with `backup_row!`, because a backup from
+    /// before the migration `2026-12-13-000001_authentication_methods` must
+    /// restore the same as that migration changes an upgraded database: the
+    /// methods are `password`, and the interactive time is the last
+    /// authentication time. See [`UserAuthenticationActivityIn`].
+    #[derive(Queryable, Insertable, Serialize, Deserialize)]
+    #[diesel(table_name = crate::schema::sqlite::user_authentication_activity)]
+    #[serde(from = "UserAuthenticationActivityIn")]
+    struct UserAuthenticationActivityRow {
+        user_id: String,
+        last_authenticated_at: String,
+        last_seen_at: String,
+        successful_authentication_count: i64,
+        created_at: String,
+        updated_at: String,
+        last_authentication_methods: String,
+        last_interactive_authenticated_at: Option<String>,
+    }
+
+    /// The activity row as a backup holds it. A field that the backup does
+    /// not have is `None`; a field that it has with no value (a person never
+    /// signed in, only a device) is `Some(None)`.
+    #[derive(Deserialize)]
+    struct UserAuthenticationActivityIn {
+        user_id: String,
+        last_authenticated_at: String,
+        last_seen_at: String,
+        successful_authentication_count: i64,
+        created_at: String,
+        updated_at: String,
         #[serde(default = "default_authentication_methods")]
         last_authentication_methods: String,
-        #[serde(default)]
-        last_interactive_authenticated_at: Option<String>,
-    });
+        #[serde(default, deserialize_with = "present")]
+        last_interactive_authenticated_at: Option<Option<String>>,
+    }
+
+    /// Deserialize a field that is in the input, also when its value is
+    /// null, as `Some`. With `#[serde(default)]`, a missing field is `None`.
+    fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+        T: Deserialize<'de>,
+    {
+        T::deserialize(deserializer).map(Some)
+    }
+
+    impl From<UserAuthenticationActivityIn> for UserAuthenticationActivityRow {
+        fn from(row: UserAuthenticationActivityIn) -> Self {
+            // The migration: `SET last_interactive_authenticated_at =
+            // last_authenticated_at` for each row that exists.
+            let last_interactive_authenticated_at = row
+                .last_interactive_authenticated_at
+                .unwrap_or_else(|| Some(row.last_authenticated_at.clone()));
+            Self {
+                user_id: row.user_id,
+                last_authenticated_at: row.last_authenticated_at,
+                last_seen_at: row.last_seen_at,
+                successful_authentication_count: row.successful_authentication_count,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+                last_authentication_methods: row.last_authentication_methods,
+                last_interactive_authenticated_at,
+            }
+        }
+    }
     backup_row!(CompletedSeedBackupRow => completed_seeds {
         name: String, completed_at: String,
     });
@@ -461,6 +518,8 @@ mod sqlite_backend {
         public_key: Vec<u8>, protection: String, evidence_verified: bool, label: Option<String>,
         signed_enrollment: Vec<u8>, enrolled_at: String, last_used_at: Option<String>,
         revoked_at: Option<String>,
+        #[serde(default)]
+        enrolled_by_device_key_id: Option<String>,
     });
     backup_row!(ApplicationInstanceBackupRow => application_instances {
         id: String, subject_user_id: String, application_id: String, instance_id: String,
@@ -867,7 +926,172 @@ mod sqlite_backend {
             let rows: Vec<UserAuthenticationActivityRow> =
                 from_cbor(&to_cbor(&old).unwrap()).unwrap();
             assert_eq!(rows[0].last_authentication_methods, "password");
+            // The same as the migration: the interactive time is the last
+            // authentication time.
+            assert_eq!(
+                rows[0].last_interactive_authenticated_at.as_deref(),
+                Some("2026-11-22T10:00:00+00:00")
+            );
+        }
+
+        /// A new backup keeps a NULL interactive time (only a device signed
+        /// in) as NULL; the backfill is for an old backup only.
+        #[test]
+        fn a_new_activity_row_keeps_a_null_interactive_time() {
+            let new = vec![UserAuthenticationActivityRow {
+                user_id: "u".to_string(),
+                last_authenticated_at: "2026-12-18T10:00:00+00:00".to_string(),
+                last_seen_at: "2026-12-18T10:00:00+00:00".to_string(),
+                successful_authentication_count: 1,
+                created_at: "2026-12-18T10:00:00+00:00".to_string(),
+                updated_at: "2026-12-18T10:00:00+00:00".to_string(),
+                last_authentication_methods: "device".to_string(),
+                last_interactive_authenticated_at: None,
+            }];
+            let rows: Vec<UserAuthenticationActivityRow> =
+                from_cbor(&to_cbor(&new).unwrap()).unwrap();
+            assert_eq!(rows[0].last_authentication_methods, "device");
             assert_eq!(rows[0].last_interactive_authenticated_at, None);
+        }
+
+        /// An in-memory database with all migrations, one account, and the
+        /// device enrollments in `rows`.
+        fn database_with(rows: &[DeviceEnrollmentBackupRow]) -> SqliteConnection {
+            let mut conn = SqliteConnection::establish(":memory:").unwrap();
+            diesel::sql_query("PRAGMA foreign_keys = ON")
+                .execute(&mut conn)
+                .unwrap();
+            crate::db::migrate_sqlite(&mut conn).unwrap();
+            let at = "2026-12-18T10:00:00.000+00:00".to_string();
+            diesel::insert_into(crate::schema::sqlite::users::table)
+                .values(&UserRow {
+                    id: "user-1".to_string(),
+                    username: "user-1".to_string(),
+                    display_name: "User".to_string(),
+                    is_active: 1,
+                    created_at: at.clone(),
+                    updated_at: at,
+                    is_admin_account: 0,
+                    purged_at: None,
+                    purge_reason: None,
+                    password_locked: 0,
+                    kind: "human".to_string(),
+                    application_id: None,
+                })
+                .execute(&mut conn)
+                .unwrap();
+            diesel::insert_into(crate::schema::sqlite::device_enrollments::table)
+                .values(rows)
+                .execute(&mut conn)
+                .unwrap();
+            conn
+        }
+
+        fn enrollment(id: &str, enrolled_by: Option<&str>) -> DeviceEnrollmentBackupRow {
+            DeviceEnrollmentBackupRow {
+                id: id.to_string(),
+                user_id: "user-1".to_string(),
+                device_key_id: format!("key-{id}"),
+                algorithm: "ed25519".to_string(),
+                public_key: vec![1; 32],
+                protection: "software".to_string(),
+                evidence_verified: false,
+                label: None,
+                signed_enrollment: vec![2; 8],
+                enrolled_at: "2026-12-18T10:00:00.000+00:00".to_string(),
+                last_used_at: None,
+                revoked_at: None,
+                enrolled_by_device_key_id: enrolled_by.map(str::to_string),
+            }
+        }
+
+        fn enrolled_by(conn: &mut SqliteConnection) -> Vec<(String, Option<String>)> {
+            use crate::schema::sqlite::device_enrollments::dsl as de;
+            de::device_enrollments
+                .select((de::id, de::enrolled_by_device_key_id))
+                .order(de::id)
+                .load(conn)
+                .unwrap()
+        }
+
+        /// `enrolled_by_device_key_id` survives a backup and a restore, both
+        /// a value and NULL.
+        #[test]
+        fn the_enrolling_device_survives_backup_and_restore() {
+            let mut conn =
+                database_with(&[enrollment("a", Some("key-parent")), enrollment("b", None)]);
+            let backup = create_backup(
+                &mut conn,
+                "test-passphrase",
+                BackupOptions {
+                    rotate: false,
+                    include_passphrase: false,
+                },
+            )
+            .unwrap();
+            diesel::sql_query("UPDATE device_enrollments SET enrolled_by_device_key_id = 'x'")
+                .execute(&mut conn)
+                .unwrap();
+            restore_backup(
+                &mut conn,
+                &backup.ciphertext,
+                RestoreOptions {
+                    key: backup.new_key.unwrap(),
+                    force: true,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                enrolled_by(&mut conn),
+                vec![
+                    ("a".to_string(), Some("key-parent".to_string())),
+                    ("b".to_string(), None),
+                ]
+            );
+        }
+
+        /// The device enrollment row as a backup from before the migration
+        /// `2026-12-19-000001_device_enrolled_by` wrote it.
+        #[derive(Serialize)]
+        struct OldEnrollmentRow {
+            id: String,
+            user_id: String,
+            device_key_id: String,
+            algorithm: String,
+            public_key: Vec<u8>,
+            protection: String,
+            evidence_verified: bool,
+            label: Option<String>,
+            signed_enrollment: Vec<u8>,
+            enrolled_at: String,
+            last_used_at: Option<String>,
+            revoked_at: Option<String>,
+        }
+
+        /// A backup without the column restores with NULL, the same as the
+        /// migration gives the rows that exist.
+        #[test]
+        fn an_old_enrollment_row_restores_with_no_enrolling_device() {
+            let mut conn = database_with(&[]);
+            let new = enrollment("old", None);
+            let old = vec![OldEnrollmentRow {
+                id: new.id,
+                user_id: new.user_id,
+                device_key_id: new.device_key_id,
+                algorithm: new.algorithm,
+                public_key: new.public_key,
+                protection: new.protection,
+                evidence_verified: new.evidence_verified,
+                label: new.label,
+                signed_enrollment: new.signed_enrollment,
+                enrolled_at: new.enrolled_at,
+                last_used_at: new.last_used_at,
+                revoked_at: new.revoked_at,
+            }];
+            let mut tables = BTreeMap::new();
+            tables.insert("device_enrollments".to_string(), to_cbor(&old).unwrap());
+            load_tables(&mut conn, &tables).unwrap();
+            assert_eq!(enrolled_by(&mut conn), vec![("old".to_string(), None)]);
         }
     }
 }

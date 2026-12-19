@@ -291,20 +291,29 @@ export function localRpFailureMessage(error: unknown): string {
 
 type AccountShape = { kind?: AccountKind; applicationId?: string; isActive?: boolean; isAdminAccount?: boolean };
 
-/** A personal account: human, with no application id, active, and not an
- * administrator account. Only this kind of account enrolls devices and sets
- * the details of the applications that it enrolled. */
-export function personalAccount(user: AccountShape | undefined): boolean {
-  return user?.kind === AccountKind.HUMAN && !user.applicationId && user.isActive !== false && user.isAdminAccount !== true;
+/** A personal kind of account: human, with no application id, and not an
+ * administrator account. It can be active or disabled. Only this kind of
+ * account enrolls devices and sets the details of the applications that it
+ * enrolled. The admin pages use this: an administrator must see and revoke
+ * the devices of a disabled account. */
+export function personalAccountKind(user: AccountShape | undefined): boolean {
+  return user?.kind === AccountKind.HUMAN && !user.applicationId && user.isAdminAccount !== true;
 }
 
-/** True when the account can have application claims: an application
- * account with an application id, or a personal account. An administrator
- * account has none. */
+/** An active personal account. The account page uses this for the signed-in
+ * account. */
+export function personalAccount(user: AccountShape | undefined): boolean {
+  return personalAccountKind(user) && user?.isActive !== false;
+}
+
+/** True when the account kind can have application claims: an application
+ * account with an application id, or a personal kind of account. An
+ * administrator account has none. A disabled account keeps its claims, so
+ * this does not look at `isActive`. */
 export function holdsApplicationClaims(user: AccountShape | undefined): boolean {
   if (user?.isAdminAccount === true) return false;
-  if (user?.kind === AccountKind.APPLICATION) return Boolean(user.applicationId) && user.isActive !== false;
-  return personalAccount(user);
+  if (user?.kind === AccountKind.APPLICATION) return Boolean(user.applicationId);
+  return personalAccountKind(user);
 }
 
 /** The first part of a device key id (a hex key fingerprint), enough to
@@ -332,12 +341,39 @@ export function ownerSettableTypes<T extends { setBy: ApplicationClaimSetter }>(
   return types.filter((type) => type.setBy === ApplicationClaimSetter.ACCOUNT_OWNER);
 }
 
+/** The server text for an application id that the account did not enroll.
+ * It must stay equal to `NO_SUCH_APPLICATION` in
+ * `crates/linkkeys/src/services/application_claims.rs`. The wire has no
+ * separate status for this case, so the UI matches the text. A server test
+ * keeps that text fixed. */
+export const NO_SUCH_APPLICATION_TEXT = "no such application for this account";
+
 /** The text for a failed application claim change. The server gives the
  * same answer for an unknown application id and for an application that the
  * account did not enroll. */
 export function applicationClaimFailure(error: unknown, fallback: string): string {
-  if (error instanceof CsilTransportError && error.message.toLowerCase().includes("no such application")) return t("app.app_claims.not_enrolled");
+  if (error instanceof CsilTransportError && error.message.toLowerCase().includes(NO_SUCH_APPLICATION_TEXT)) return t("app.app_claims.not_enrolled");
   return serviceMessage(error, fallback);
+}
+
+/** A time as the wall clock text of a `datetime` picker, in local time:
+ * `2026-12-12T09:30`. */
+export function wallClock(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Read the time since when a device was possibly out of the owner's
+ * control: wall clock text in local time. A time in the future is not
+ * allowed. */
+export function compromisedSince(text: string, now: Date): { since: Date } | { problem: "missing" | "future" } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());
+  if (!match) return { problem: "missing" };
+  const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0));
+  const since = new Date(year, month - 1, day, hour, minute, second);
+  if (Number.isNaN(since.getTime()) || since.getMonth() !== month - 1 || since.getDate() !== day) return { problem: "missing" };
+  if (since.getTime() > now.getTime()) return { problem: "future" };
+  return { since };
 }
 
 // ---------------------------------------------------------------------------

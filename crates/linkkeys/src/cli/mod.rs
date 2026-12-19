@@ -58,6 +58,10 @@ pub enum Commands {
     /// The device store is in $LINKKEYS_DEVICE_DIR, or else in the
     /// configuration directory of this OS user (for example
     /// ~/.config/linkkeys/devices).
+    ///
+    /// Exit codes: 0, success. 1, an error. 2, a usage error (for example an
+    /// unknown flag), or more than one enrollment for the domain (give
+    /// --account). 3, `authorize` only: a browser sign-in is necessary.
     #[command(subcommand)]
     Device(DeviceCommands),
 
@@ -276,16 +280,20 @@ pub enum UserCommands {
         user_id: String,
         /// The device key id (see `user list-devices`)
         device_key_id: String,
+        #[command(flatten)]
+        compromise: CompromiseArgs,
         #[arg(long)]
         server: Option<String>,
     },
     /// Revoke a device of an account, writing directly to the DB. This is
-    /// permanent.
+    /// permanent. Writes an audit record.
     RevokeDeviceLocal {
         /// Account: username or UUID
         user: String,
         /// The device key id (see `user list-devices --local`)
         device_key_id: String,
+        #[command(flatten)]
+        compromise: CompromiseArgs,
     },
     /// List the saved approvals of an account (via TCP, API key with the
     /// `manage_users` relation). Only approvals that are not revoked and not
@@ -340,9 +348,9 @@ pub enum ClaimCommands {
         #[arg(long)]
         server: Option<String>,
     },
-    /// List the application claims of an account (via TCP, administrator
-    /// API key). Without --application-id, the claims of each application of
-    /// the account.
+    /// List the application claims of an account (via TCP, API key with the
+    /// `manage_claims` relation). Without --application-id, the claims of
+    /// each application of the account.
     ListApplicationClaims {
         /// Account UUID
         user_id: String,
@@ -351,8 +359,9 @@ pub enum ClaimCommands {
         #[arg(long)]
         server: Option<String>,
     },
-    /// Set an application claim (via TCP, administrator API key). The home
-    /// domain signs it. A second set of the same type replaces the value.
+    /// Set an application claim (via TCP, API key with the `manage_claims`
+    /// relation). The home domain signs it. A second set of the same type
+    /// replaces the value.
     SetApplicationClaim {
         /// Account UUID
         user_id: String,
@@ -363,8 +372,9 @@ pub enum ClaimCommands {
         #[arg(long)]
         server: Option<String>,
     },
-    /// Remove an application claim (via TCP, administrator API key). A copy
-    /// that the application already has stays valid until it expires.
+    /// Remove an application claim (via TCP, API key with the
+    /// `manage_claims` relation). A copy that the application already has
+    /// stays valid until it expires.
     RemoveApplicationClaim {
         /// Account UUID
         user_id: String,
@@ -780,6 +790,8 @@ pub enum AccountCommands {
     RevokeDevice {
         /// The device key id (see `account list-devices`)
         device_key_id: String,
+        #[command(flatten)]
+        compromise: CompromiseArgs,
         #[arg(long)]
         server: Option<String>,
     },
@@ -835,6 +847,68 @@ pub enum AccountCommands {
         #[arg(long)]
         server: Option<String>,
     },
+}
+
+/// The "compromised since" time of a device revoke. Without it, the revoke
+/// ends only the one device.
+#[derive(clap::Args, Debug, Clone, Default, PartialEq)]
+pub struct CompromiseArgs {
+    /// Use this when another person possibly had the device key. Also
+    /// revoke each device that this device enrolled at or after this time,
+    /// and each device that those devices enrolled. An RFC 3339 time, for
+    /// example 2026-12-12T09:00:00Z. It cannot be in the future.
+    #[arg(long, value_name = "RFC3339", value_parser = parse_compromised_since)]
+    pub compromised_since: Option<time::OffsetDateTime>,
+    /// The same as --compromised-since, as a time before now. A number and a
+    /// unit: m (minutes), h (hours), d (days), or w (weeks). For example 7d.
+    #[arg(
+        long,
+        value_name = "DURATION",
+        value_parser = parse_compromised_for,
+        conflicts_with = "compromised_since"
+    )]
+    pub compromised_for: Option<time::Duration>,
+}
+
+impl CompromiseArgs {
+    /// The "compromised since" time, or `None` when neither flag is given.
+    pub fn since(&self, now: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
+        self.compromised_since
+            .or_else(|| self.compromised_for.map(|d| now - d))
+    }
+}
+
+fn parse_compromised_since(text: &str) -> Result<time::OffsetDateTime, String> {
+    liblinkkeys::timestamp::parse_rfc3339(text)
+        .map_err(|e| format!("not an RFC 3339 time (example: 2026-12-12T09:00:00Z): {e}"))
+}
+
+/// The longest --compromised-for value: about 10 years.
+const MAX_COMPROMISED_FOR: time::Duration = time::Duration::days(3660);
+
+fn parse_compromised_for(text: &str) -> Result<time::Duration, String> {
+    let usage = "use a number and a unit: m, h, d, or w (example: 7d)";
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .ok_or_else(|| usage.to_string())?;
+    let (number, unit) = text.split_at(split);
+    let number: i64 = number.parse().map_err(|_| usage.to_string())?;
+    let unit_seconds: i64 = match unit {
+        "m" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        "w" => 604_800,
+        _ => return Err(usage.to_string()),
+    };
+    if number == 0 {
+        return Err("the duration must be more than 0".to_string());
+    }
+    let duration = number
+        .checked_mul(unit_seconds)
+        .map(time::Duration::seconds)
+        .filter(|d| *d <= MAX_COMPROMISED_FOR)
+        .ok_or_else(|| "the duration must be 3660 days or less".to_string())?;
+    Ok(duration)
 }
 
 /// Exit code when the home domain refuses a device sign-in with a

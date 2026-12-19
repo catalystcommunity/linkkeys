@@ -42,8 +42,9 @@ const admin = vi.hoisted(() => ({
   revokeUserSavedApproval: vi.fn(),
 }));
 const browserIssuer = vi.hoisted(() => ({ inspectSigningRequest: vi.fn(), issueForSigningRequest: vi.fn() }));
+const account = vi.hoisted(() => ({ listApplicationClaimTypes: vi.fn() }));
 
-vi.mock("../transport", async (original) => ({ ...(await original<typeof import("../transport")>()), api: { admin, browserIssuer } }));
+vi.mock("../transport", async (original) => ({ ...(await original<typeof import("../transport")>()), api: { admin, account, browserIssuer } }));
 
 const { adminAreaPage } = await import("./admin");
 const { CsilStatus, CsilTransportError } = await import("../transport");
@@ -110,7 +111,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  for (const mock of [...Object.values(admin), ...Object.values(browserIssuer)]) mock.mockReset();
+  for (const mock of [...Object.values(admin), ...Object.values(account), ...Object.values(browserIssuer)]) mock.mockReset();
   admin.listUsers.mockResolvedValue({ users: [alice, bob, carol] });
   admin.listClaimTypes.mockResolvedValue({ claimTypes: [pronouns] });
   admin.listClaimTypeLabels.mockResolvedValue({ labels: [] });
@@ -122,6 +123,7 @@ beforeEach(() => {
   admin.getUserClaims.mockResolvedValue({ claims: [] });
   admin.listRelations.mockResolvedValue({ relations: [] });
   admin.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [homepage, verifiedApp] });
+  account.listApplicationClaimTypes.mockResolvedValue({ claimTypes: [homepage, verifiedApp] });
   admin.listApplicationClaims.mockResolvedValue({ claims: [] });
   admin.listUserDevices.mockResolvedValue({ devices: [] });
   admin.listUserSavedApprovals.mockResolvedValue({ approvals: [] });
@@ -449,7 +451,8 @@ describe("account devices and application details", () => {
     buttonNamed(row, t("app.devices.revoke")).click();
     await settle();
     expect(admin.revokeUserDevice).toHaveBeenCalledWith({ userId: "u2", deviceKeyId: tablet.deviceKeyId });
-    expect(page.querySelector("#account-devices tbody push-button")).toBeNull();
+    const buttons = [...page.querySelectorAll("#account-devices tbody push-button")].map((element) => element.textContent?.trim());
+    expect(buttons).toEqual([t("app.devices.compromise")]);
     expect(page.querySelector('#account-devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Tablet" }));
   });
 
@@ -467,6 +470,84 @@ describe("account devices and application details", () => {
     submit(form);
     await settle();
     expect(admin.setApplicationClaim).toHaveBeenCalledWith({ subjectUserId: "u2", applicationId: "chat", claimType: "verified", claimValue: new TextEncoder().encode("false") });
+  });
+
+  it("shows both blocks for a disabled personal account, so an administrator can revoke its devices", async () => {
+    admin.getUser.mockResolvedValue({ user: { ...human, isActive: false } });
+    admin.listUserDevices.mockResolvedValue({ devices: [tablet] });
+    const page = await mount("/app/admin/users/u2");
+    expect(page.querySelector("#account-devices")).not.toBeNull();
+    expect(page.querySelector("#account-application-details")).not.toBeNull();
+    expect(admin.listUserDevices).toHaveBeenCalledWith({ userId: "u2" });
+    const row = page.querySelector("#account-devices tbody tr")!;
+    expect(buttonNamed(row, t("app.devices.revoke"))).toBeTruthy();
+    expect(buttonNamed(row, t("app.devices.compromise"))).toBeTruthy();
+  });
+
+  it("loads the application claims for an operator who cannot read the admin registry", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listApplicationClaimTypes.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector("#account-application-details")!;
+    expect(account.listApplicationClaimTypes).toHaveBeenCalled();
+    expect(admin.listApplicationClaimTypes).not.toHaveBeenCalled();
+    expect(alertText(block)).toBe("");
+    expect(block.textContent).toContain(t("app.app_claims.admin_empty"));
+    expect(combo(block, t("app.account.field_detail")).options).toEqual([{ value: "homepage_url", label: "Homepage" }, { value: "verified", label: "Verified" }]);
+  });
+
+  it("reports a device as compromised with a time, and names the other revoked devices", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 19, 12, 0) });
+    try {
+      const phone = { ...tablet, deviceKeyId: "cccccccccccccccc0000", label: "Phone", enrolledByDeviceKeyId: tablet.deviceKeyId };
+      const revokedAt = new Date(2026, 11, 19, 12, 0);
+      admin.getUser.mockResolvedValue({ user: { ...human, isActive: false } });
+      admin.listUserDevices.mockResolvedValueOnce({ devices: [tablet, phone] }).mockResolvedValue({ devices: [{ ...tablet, revokedAt }, { ...phone, revokedAt }] });
+      admin.revokeUserDevice.mockResolvedValue({ revokedAt, alsoRevoked: [phone.deviceKeyId] });
+      const page = await mount("/app/admin/users/u2");
+      const block = page.querySelector<HTMLElement>("#account-devices")!;
+      expect(block.querySelector('tr[data-device="cccccccccccccccc0000"]')!.textContent).toContain(t("app.devices.enrolled_by", { device: "Tablet" }));
+      buttonNamed(block.querySelector('tr[data-device="aaaaaaaaaaaaaaaabbbbbbbb"]')!, t("app.devices.compromise")).click();
+      const panel = block.querySelector<HTMLElement>("[data-device-compromise]")!;
+      expect(document.activeElement).toBe(panel.querySelector("h3"));
+      const picker = panel.querySelector<ZestDateTimePicker>('date-time-picker[name="compromised-since"]')!;
+      expect(picker.value).toBe("2026-12-12T12:00");
+      expect(picker.getAttribute("max")).toBe("2026-12-19T12:00");
+
+      picker.value = "2026-12-20T09:00";
+      submit(panel.querySelector("form")!);
+      await settle();
+      expect(admin.revokeUserDevice).not.toHaveBeenCalled();
+      expect(alertText(panel)).toBe(t("app.devices.compromise_future"));
+
+      picker.value = "2026-12-10T08:30";
+      submit(panel.querySelector("form")!);
+      await settle();
+      expect(admin.revokeUserDevice).toHaveBeenCalledWith({ userId: "u2", deviceKeyId: tablet.deviceKeyId, compromisedSince: new Date(2026, 11, 10, 8, 30) });
+      expect(block.querySelector("[data-device-compromise]")).toBeNull();
+      expect(block.querySelector('[role="status"].notice')?.textContent).toBe(t("app.devices.compromise_done.one", { name: "Tablet", names: "Phone" }));
+      expect(document.activeElement).toBe(block.querySelector("h2"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the compromise panel open with the problem when the revoke is refused", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValue({ devices: [tablet] });
+    admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.compromise")).click();
+    const panel = block.querySelector<HTMLElement>("[data-device-compromise]")!;
+    submit(panel.querySelector("form")!);
+    await settle();
+    expect(admin.listUserDevices).toHaveBeenCalledTimes(2);
+    expect(alertText(panel)).toBe(t("app.error.no_permission"));
+    expect(buttonNamed(panel, t("app.devices.compromise_submit")).disabled).toBe(false);
+    buttonNamed(panel, t("app.common.cancel")).click();
+    expect(block.querySelector("[data-device-compromise]")).toBeNull();
+    expect(buttonNamed(block, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
   });
 
   it("keeps the rest of the page when the device list fails", async () => {

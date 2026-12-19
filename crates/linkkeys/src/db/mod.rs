@@ -3992,11 +3992,12 @@ impl DbPool {
     }
 
     /// Store a consent grant, replacing any prior grant for the same
-    /// (user, audience, application). `application` is the audience's
-    /// application (`None`: the grant covers requests with no application).
-    /// `claim_types`/`requested_types` are persisted as JSON
-    /// arrays; `signed_grant` is CBOR(SignedConsentGrant). `issued_at` and
-    /// `expires_at` are RFC3339 strings.
+    /// (user, audience, application). The stored grant has the new id
+    /// `grant_id`. Only a new decision of the user stores with this function;
+    /// a sign-in from the saved approval uses [`Self::renew_consent_grant`].
+    /// `application` is the audience's application (`None`: the grant covers
+    /// requests with no application). `claim_types`/`requested_types` are
+    /// persisted as JSON arrays; `signed_grant` is CBOR(SignedConsentGrant).
     #[allow(clippy::too_many_arguments)]
     pub fn upsert_consent_grant(
         &self,
@@ -4012,76 +4013,6 @@ impl DbPool {
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
     ) -> QueryResult<()> {
-        self.store_consent_grant(
-            grant_id,
-            user_id,
-            subject_domain,
-            audience,
-            application,
-            claim_types,
-            requested_types,
-            signed_grant,
-            offered_claims,
-            issued_at,
-            expires_at,
-            false,
-        )
-        .map(|_| ())
-    }
-
-    /// Store a consent grant in place of the current one, but only when a
-    /// grant that is not revoked and not expired is there for the same
-    /// (user, audience, application). `Ok(false)`: there was none, and
-    /// nothing changed. A sign-in that uses the saved approval renews it with
-    /// this function, so a revocation made during the sign-in is kept.
-    #[allow(clippy::too_many_arguments)]
-    pub fn renew_consent_grant(
-        &self,
-        grant_id: &str,
-        user_id: &str,
-        subject_domain: &str,
-        audience: &str,
-        application: Option<&liblinkkeys::generated::types::ApplicationRef>,
-        claim_types: &[String],
-        requested_types: &[String],
-        signed_grant: &[u8],
-        offered_claims: Option<&[u8]>,
-        issued_at: time::OffsetDateTime,
-        expires_at: time::OffsetDateTime,
-    ) -> QueryResult<bool> {
-        self.store_consent_grant(
-            grant_id,
-            user_id,
-            subject_domain,
-            audience,
-            application,
-            claim_types,
-            requested_types,
-            signed_grant,
-            offered_claims,
-            issued_at,
-            expires_at,
-            true,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn store_consent_grant(
-        &self,
-        grant_id: &str,
-        user_id: &str,
-        subject_domain: &str,
-        audience: &str,
-        application: Option<&liblinkkeys::generated::types::ApplicationRef>,
-        claim_types: &[String],
-        requested_types: &[String],
-        signed_grant: &[u8],
-        offered_claims: Option<&[u8]>,
-        issued_at: time::OffsetDateTime,
-        expires_at: time::OffsetDateTime,
-        only_if_active: bool,
-    ) -> QueryResult<bool> {
-        let now = liblinkkeys::timestamp::now_whole_milliseconds();
         let claim_types_json = serde_json::to_string(claim_types)
             .map_err(|_| diesel::result::Error::RollbackTransaction)?;
         let requested_types_json = serde_json::to_string(requested_types)
@@ -4090,21 +4021,14 @@ impl DbPool {
         match self {
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => {
-                let mut conn = p.get().map_err(|e| {
-                    diesel::result::Error::DatabaseError(
-                        diesel::result::DatabaseErrorKind::Unknown,
-                        Box::new(e.to_string()),
-                    )
-                })?;
                 let id: uuid::Uuid = grant_id
                     .parse()
                     .map_err(|_| diesel::result::Error::NotFound)?;
                 let uid: uuid::Uuid = user_id
                     .parse()
                     .map_err(|_| diesel::result::Error::NotFound)?;
-                let (issued, expires) = (issued_at, expires_at);
                 consent_grants::pg::upsert(
-                    &mut conn,
+                    &mut *pg_conn(p)?,
                     id,
                     uid,
                     subject_domain,
@@ -4114,35 +4038,88 @@ impl DbPool {
                     &requested_types_json,
                     signed_grant,
                     offered_claims,
-                    issued,
-                    expires,
-                    only_if_active.then_some(now),
+                    issued_at,
+                    expires_at,
                 )
             }
             #[cfg(feature = "sqlite")]
-            DbPool::Sqlite(p) => {
-                let mut conn = p.get().map_err(|e| {
-                    diesel::result::Error::DatabaseError(
-                        diesel::result::DatabaseErrorKind::Unknown,
-                        Box::new(e.to_string()),
-                    )
-                })?;
-                consent_grants::sqlite::upsert(
-                    &mut conn,
-                    grant_id,
-                    user_id,
-                    subject_domain,
-                    audience,
-                    app,
+            DbPool::Sqlite(p) => consent_grants::sqlite::upsert(
+                &mut *sqlite_conn(p)?,
+                grant_id,
+                user_id,
+                subject_domain,
+                audience,
+                app,
+                &claim_types_json,
+                &requested_types_json,
+                signed_grant,
+                offered_claims,
+                &db_time::store(&issued_at),
+                &db_time::store(&expires_at),
+            ),
+        }
+    }
+
+    /// Renew grant `grant_id` of `user_id` in place: the claim lists, the
+    /// offered terms, a new signed grant (signed over these lists and
+    /// `grant_id`), issue time and expiry. The id stays. The write happens
+    /// only when the grant is not revoked and not expired; `Ok(false)`: it
+    /// was not, and nothing changed. A sign-in from the saved approval renews
+    /// with this function, so a revocation made during the sign-in is kept,
+    /// and an id that a list gave before the renewal still revokes the grant
+    /// after it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn renew_consent_grant(
+        &self,
+        grant_id: &str,
+        user_id: &str,
+        claim_types: &[String],
+        requested_types: &[String],
+        signed_grant: &[u8],
+        offered_claims: Option<&[u8]>,
+        issued_at: time::OffsetDateTime,
+        expires_at: time::OffsetDateTime,
+    ) -> QueryResult<bool> {
+        let now = liblinkkeys::timestamp::now_whole_milliseconds();
+        let claim_types_json = serde_json::to_string(claim_types)
+            .map_err(|_| diesel::result::Error::RollbackTransaction)?;
+        let requested_types_json = serde_json::to_string(requested_types)
+            .map_err(|_| diesel::result::Error::RollbackTransaction)?;
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let (Ok(id), Ok(uid)) = (
+                    grant_id.parse::<uuid::Uuid>(),
+                    user_id.parse::<uuid::Uuid>(),
+                ) else {
+                    return Ok(false);
+                };
+                consent_grants::pg::renew(
+                    &mut *pg_conn(p)?,
+                    id,
+                    uid,
                     &claim_types_json,
                     &requested_types_json,
                     signed_grant,
                     offered_claims,
-                    &db_time::store(&issued_at),
-                    &db_time::store(&expires_at),
-                    only_if_active.then(|| now.to_db_text()).as_deref(),
+                    issued_at,
+                    expires_at,
+                    now,
                 )
             }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => consent_grants::sqlite::renew(
+                &mut *sqlite_conn(p)?,
+                grant_id,
+                user_id,
+                &claim_types_json,
+                &requested_types_json,
+                signed_grant,
+                offered_claims,
+                &db_time::store(&issued_at),
+                &db_time::store(&expires_at),
+                &now.to_db_text(),
+            ),
         }
     }
 
@@ -4432,15 +4409,33 @@ impl DbPool {
     }
 
     /// Store a deposited claim and mark (request_id, claim type) as used, in
-    /// one transaction. Ok(true): stored. Ok(false): the pair was already
-    /// used, nothing is stored. `request_expires_at` is the expiry of the
-    /// signing request; rows past their expiry are deleted here.
+    /// one transaction. See [`used_signing_requests::DepositStore`] for the
+    /// results. `request_expires_at` is the expiry of the signing request: an
+    /// expired request stores nothing, and rows that expired more than
+    /// [`used_signing_requests::USED_ROW_GRACE`] ago are deleted here.
     pub fn store_claim_for_signing_request(
         &self,
         request_id: &str,
         request_expires_at: time::OffsetDateTime,
         claim: &liblinkkeys::generated::types::Claim,
-    ) -> QueryResult<bool> {
+    ) -> QueryResult<used_signing_requests::DepositStore> {
+        self.store_claim_for_signing_request_at(
+            request_id,
+            request_expires_at,
+            claim,
+            liblinkkeys::timestamp::now_whole_milliseconds(),
+        )
+    }
+
+    /// [`DbPool::store_claim_for_signing_request`] as of `now`. Tests use it
+    /// to store at another time; production code calls the function above.
+    pub fn store_claim_for_signing_request_at(
+        &self,
+        request_id: &str,
+        request_expires_at: time::OffsetDateTime,
+        claim: &liblinkkeys::generated::types::Claim,
+        now: time::OffsetDateTime,
+    ) -> QueryResult<used_signing_requests::DepositStore> {
         match self {
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => {
@@ -4465,6 +4460,7 @@ impl DbPool {
                     id,
                     uid,
                     claim,
+                    now,
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -4480,6 +4476,7 @@ impl DbPool {
                     request_id,
                     request_expires_at,
                     claim,
+                    now,
                 )
             }
         }

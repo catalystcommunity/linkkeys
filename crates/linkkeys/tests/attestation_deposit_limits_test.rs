@@ -264,7 +264,7 @@ fn signed_claim_of_type(issuer: &Issuer, subject_id: &str, claim_type: &str) -> 
             user_id: subject_id,
             subject_domain: OUR_DOMAIN,
             expires_at: None,
-            attested_at: liblinkkeys::timestamp::now_whole_seconds() - Duration::days(1),
+            attested_at: liblinkkeys::timestamp::now_whole_seconds(),
         },
         &[ClaimSigner {
             domain: &issuer.name,

@@ -598,12 +598,13 @@ fn a_new_application_id_or_a_purge_stops_serving_old_claims() {
     .unwrap();
     let app = reload(&env.pool, &app);
     assert!(admin_list(&env, &app.id, now()).is_empty());
-    assert!(
+    // A read filters; it does not delete the claims of the old id.
+    assert_eq!(
         env.pool
             .list_application_claims(&app.id, None)
             .unwrap()
-            .is_empty(),
-        "the claims of the old application id are deleted"
+            .len(),
+        1
     );
 
     let (human, _) = human_with(&env.pool, "notes");
@@ -619,6 +620,78 @@ fn a_new_application_id_or_a_purge_stops_serving_old_claims() {
     )
     .unwrap_err();
     assert_eq!(e.code, 400);
+}
+
+fn set_application_id(env: &Env, user: &User, application_id: &str) -> User {
+    linkkeys::services::applications::set_application_id(
+        &env.pool,
+        SetApplicationIdRequest {
+            user_id: user.id.clone(),
+            application_id: application_id.to_string(),
+        },
+    )
+    .unwrap();
+    reload(&env.pool, user)
+}
+
+/// A read never deletes. An administrator changes the application id of an
+/// account, each read path runs, and the administrator changes the id back:
+/// the claims of the first id are served again.
+#[test]
+fn a_read_after_an_application_id_change_deletes_no_claims() {
+    let env = setup();
+    let app = application_account(&env.pool, "billing");
+    let claim = admin_set(&env, &app.id, "billing", "display_name", b"Billing").unwrap();
+
+    let app = set_application_id(&env, &app, "invoicing");
+    assert!(admin_list(&env, &app.id, now()).is_empty());
+    let mine = svc::list_my_claims(
+        &env.pool,
+        &app,
+        ListMyApplicationClaimsRequest {
+            application_id: None,
+        },
+        now(),
+    )
+    .unwrap();
+    assert!(mine.claims.is_empty());
+    // A set for the old id is refused and also deletes nothing.
+    assert!(admin_set(&env, &app.id, "billing", "display_name", b"New").is_err());
+
+    let app = set_application_id(&env, &app, "billing");
+    let listed = admin_list(&env, &app.id, now());
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].claim_id, claim.claim_id);
+    assert_eq!(listed[0].claim_value, b"Billing");
+}
+
+/// The web UI (`web-ui/src/ui-logic.ts`, `applicationClaimFailure`) finds
+/// the "no such application" case by the lowercase text
+/// `no such application` in the message, because its wire status is the
+/// same as for other bad requests. Do not change that text without a
+/// change to the web UI.
+#[test]
+fn the_no_such_application_message_keeps_the_text_the_web_ui_matches() {
+    let env = setup();
+    let (human, _) = human_with(&env.pool, "notes");
+    for e in [
+        admin_set(&env, &human.id, "never-enrolled", "publisher", b"x").unwrap_err(),
+        admin_set(
+            &env,
+            &uuid::Uuid::now_v7().to_string(),
+            "notes",
+            "publisher",
+            b"x",
+        )
+        .unwrap_err(),
+        my_set(&env, &human, "never-enrolled", "rank", b"1").unwrap_err(),
+    ] {
+        assert!(
+            e.message.contains("no such application"),
+            "message must keep the text the web UI matches: {}",
+            e.message
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

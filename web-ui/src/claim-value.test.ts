@@ -7,7 +7,7 @@ import { AccountKind, ApplicationClaimSetter, ClaimValueType } from "./generated
 import { CsilTransportError } from "./transport";
 import { t } from "./i18n";
 import { ClaimValueInput, claimValueText, encodeClaimValue } from "./claim-value";
-import { applicationClaimFailure, groupApplicationClaims, holdsApplicationClaims, ownerSettableTypes, personalAccount, shortKeyId } from "./ui-logic";
+import { applicationClaimFailure, groupApplicationClaims, holdsApplicationClaims, ownerSettableTypes, personalAccount, personalAccountKind, shortKeyId } from "./ui-logic";
 
 beforeAll(() => {
   defineControls();
@@ -82,6 +82,15 @@ describe("account kinds", () => {
     expect(holdsApplicationClaims({ kind: AccountKind.APPLICATION, isActive: true })).toBe(false);
     expect(holdsApplicationClaims(administrator)).toBe(false);
     expect(holdsApplicationClaims(human)).toBe(true);
+  });
+
+  it("keeps the admin blocks of a disabled account, by its kind", () => {
+    expect(personalAccountKind({ ...human, isActive: false })).toBe(true);
+    expect(personalAccountKind(administrator)).toBe(false);
+    expect(personalAccountKind({ kind: AccountKind.APPLICATION, applicationId: "app" })).toBe(false);
+    expect(holdsApplicationClaims({ ...human, isActive: false })).toBe(true);
+    expect(holdsApplicationClaims({ kind: AccountKind.APPLICATION, applicationId: "app", isActive: false })).toBe(true);
+    expect(holdsApplicationClaims({ ...administrator, isActive: false })).toBe(false);
   });
 });
 
