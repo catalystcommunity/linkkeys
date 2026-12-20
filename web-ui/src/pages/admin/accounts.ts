@@ -477,8 +477,9 @@ export class AdminUserPage extends AdminPage {
       this.busy.region("devices");
       this.compromiseButtons.clear();
       this.compromise.close();
-      this.deviceTableSlot.set();
-      this.deviceMessages.fail(message(cause, t("app.devices.load_failed")));
+      // The load problem goes in place of the table, so that it stays when an
+      // action shows its own problem in the block messages.
+      this.deviceTableSlot.set(h("p", { class: "notice bad", role: "alert" }, message(cause, t("app.devices.load_failed"))));
     }
   }
 
@@ -493,14 +494,16 @@ export class AdminUserPage extends AdminPage {
       const report = control(textButton(t("app.devices.compromise"), () => this.openCompromise(device), { "aria-label": t("app.devices.compromise_label", { name }) }));
       this.compromiseButtons.set(device.deviceKeyId, report);
       if (device.revokedAt) return report;
-      return [control(textButton(t("app.devices.revoke"), () => this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name }) })), " ", report];
+      return [control(textButton(t("app.devices.revoke"), () => void this.revokeDevice(device), { "aria-label": t("app.devices.revoke_label", { name }) })), " ", report];
     }));
   }
 
-  private revokeDevice(device: DeviceSummary): void {
+  private async revokeDevice(device: DeviceSummary): Promise<void> {
     const name = deviceName(device);
     if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
-    void this.blockAct(this.deviceMessages, () => this.revokeDeviceById(device.deviceKeyId), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+    await this.blockAct(this.deviceMessages, () => this.revokeDeviceById(device.deviceKeyId), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+    // The table is drawn again and its buttons are gone. Keep the keyboard focus in this block.
+    if (this.isActive() && this.devicesCard && !this.devicesCard.contains(document.activeElement)) this.devicesHeading.focus();
   }
 
   /** After a failure, read the list again, so that it shows the state on the server. */

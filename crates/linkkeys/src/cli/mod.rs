@@ -864,7 +864,9 @@ pub struct CompromiseArgs {
     pub compromised_since: Option<time::OffsetDateTime>,
     /// The same as --compromised-since, as a time before now. A number and a
     /// unit: m (minutes), h (hours), d (days), or w (weeks). For example 7d.
-    /// The largest value is 3660d. The same limit for old devices applies.
+    /// The largest value is 3660d. This flag also does not reach devices
+    /// enrolled before this release, because no record tells which device
+    /// enrolled them.
     #[arg(
         long,
         value_name = "DURATION",

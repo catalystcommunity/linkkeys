@@ -918,15 +918,32 @@ async fn approved_both(
 async fn a_silent_local_completion_keeps_the_approval_id() {
     let pool = setup();
     let (client, user, fx, id) = approved_both(&pool).await;
-    let expiry = local_approval(&pool, &user, &fx).unwrap().expires_at;
+    // Move the expiry back to one day from now, so a renewal shows.
+    let both = strings(&["email", "handle"]);
+    let soon = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(1);
+    assert!(pool
+        .renew_consent_grant(
+            &id,
+            &user.id,
+            &both,
+            &both,
+            b"old",
+            None,
+            soon - time::Duration::days(30),
+            soon,
+        )
+        .unwrap());
 
     let no_claims = resigned_with_claims(&fx, &[]);
     redirect_url(&complete(&client, &no_claims, &[], true).await);
     let stored = local_approval(&pool, &user, &fx).unwrap();
     assert_eq!(stored.id, id, "a renewal keeps the id");
-    assert_eq!(stored.claim_types, strings(&["email", "handle"]));
-    assert_eq!(stored.requested_types, strings(&["email", "handle"]));
-    assert!(stored.expires_at >= expiry);
+    assert_eq!(stored.claim_types, both);
+    assert_eq!(stored.requested_types, both);
+    assert!(
+        stored.expires_at > soon,
+        "the completion renewed the expiry"
+    );
 
     let subset = resigned_with_claims(&fx, &["handle"]);
     redirect_url(&complete(&client, &subset, &[], true).await);
@@ -937,7 +954,10 @@ async fn a_silent_local_completion_keeps_the_approval_id() {
 }
 
 /// An approval revoked after the consent screen showed it is not brought
-/// back by the completion.
+/// back by the completion. This covers the silent check at the start of the
+/// completion, which reads the approval again: the old code also passed it.
+/// The guard inside finalize (the pinned id) is covered by
+/// `a_local_renewal_of_a_revoked_pinned_approval_is_refused`.
 #[rocket::async_test]
 async fn a_silent_local_completion_does_not_bring_back_a_revoked_approval() {
     let pool = setup();
@@ -986,4 +1006,45 @@ async fn a_silent_local_completion_covered_by_admin_policy_works() {
     redirect_url(&complete(&client, &fx.signed_request, &[], true).await);
     let stored = local_approval(&pool, &user, &fx).expect("an approval is saved");
     assert_eq!(stored.claim_types, strings(&["handle"]));
+}
+
+/// The local renewal (the shared `approval_renewal`) with a pinned approval
+/// that was revoked after the silent check: refused, and the row stays
+/// revoked. This is the guard that finalize runs before and after the nonce
+/// burns.
+#[rocket::async_test]
+async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
+    use linkkeys::web::approval_renewal::{self, ApprovalKey, Renewal, RenewalError};
+    let pool = setup();
+    let (_client, user, fx, id) = approved_both(&pool).await;
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let revoked_at = pool
+        .revoke_consent_grant_for_user(&user.id, &id, now)
+        .unwrap()
+        .expect("revoked");
+    let key = ApprovalKey {
+        user_id: &user.id,
+        audience: &fx.fingerprint,
+        application: None,
+    };
+    let handle = strings(&["handle"]);
+    for renewal in [
+        Renewal::KeepStored,
+        Renewal::FromRequest {
+            authorized: &handle,
+            requested: &handle,
+            offered: None,
+        },
+    ] {
+        assert_eq!(
+            approval_renewal::renew(&pool, key, &id, renewal, &handle),
+            Err(RenewalError::Lost)
+        );
+    }
+    assert!(local_approval(&pool, &user, &fx).is_none());
+    assert_eq!(
+        pool.revoke_consent_grant_for_user(&user.id, &id, now + time::Duration::seconds(5))
+            .unwrap(),
+        Some(revoked_at)
+    );
 }

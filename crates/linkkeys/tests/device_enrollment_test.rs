@@ -766,6 +766,7 @@ fn device_makes_a_token_for_a_new_device_and_unenrolls_itself() {
     // The unenroll has its own audit event.
     assert!(env.pool.list_audit(50).unwrap().iter().any(|e| {
         e.event == svc::AUDIT_DEVICE_UNENROLLED
+            && e.actor.as_deref() == Some("device")
             && e.subject.as_deref() == Some(user.id.as_str())
             && e.detail.as_deref() == Some(format!("device_key_id={}", device.key_id()).as_str())
     }));
@@ -2347,4 +2348,38 @@ fn an_administrator_revoke_with_a_time_is_recorded_with_the_administrator() {
         audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id).len(),
         1
     );
+}
+
+/// A token insert refused because its maker device is revoked stores
+/// nothing. On SQLite the insert runs first and is rolled back.
+#[test]
+fn a_token_insert_for_a_revoked_maker_leaves_no_token_row() {
+    let env = setup();
+    let user = signed_in_person(&env);
+    let (device, _) = enrolled(&env.pool, &user);
+    let at = now();
+    revoke_plain(&env.pool, &user, &device.key_id(), at).unwrap();
+
+    let digest = dev::token_digest("token-of-a-revoked-device");
+    let outcome = env
+        .pool
+        .insert_device_enrollment_token(
+            &user.id,
+            &digest,
+            None,
+            Some(&device.key_id()),
+            at,
+            at + Duration::minutes(10),
+            svc::MAX_UNUSED_TOKENS_PER_ACCOUNT,
+        )
+        .unwrap();
+    assert_eq!(
+        outcome,
+        linkkeys::db::devices::TokenInsertOutcome::CreatorNotEnrolled
+    );
+    assert!(env
+        .pool
+        .find_device_enrollment_token_by_hash(&digest)
+        .unwrap()
+        .is_none());
 }
