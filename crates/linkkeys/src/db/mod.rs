@@ -4068,12 +4068,6 @@ impl DbPool {
     /// with this function, so a revocation made during the sign-in is kept,
     /// and an id that a list gave before the renewal still revokes the grant
     /// after it.
-    ///
-    /// `expected_signed_grant`: write only when the stored signed grant is
-    /// still these bytes (a compare-and-swap). A renewal that keeps the lists
-    /// it read passes the bytes it read, so it never writes over lists that
-    /// another renewal of the same grant changed in the meantime. `Ok(false)`
-    /// then also means that the grant changed: read it again.
     #[allow(clippy::too_many_arguments)]
     pub fn renew_consent_grant(
         &self,
@@ -4085,7 +4079,6 @@ impl DbPool {
         offered_claims: Option<&[u8]>,
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
-        expected_signed_grant: Option<&[u8]>,
     ) -> QueryResult<bool> {
         let now = liblinkkeys::timestamp::now_whole_milliseconds();
         let claim_types_json = serde_json::to_string(claim_types)
@@ -4112,7 +4105,6 @@ impl DbPool {
                     issued_at,
                     expires_at,
                     now,
-                    expected_signed_grant,
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -4124,6 +4116,57 @@ impl DbPool {
                 &requested_types_json,
                 signed_grant,
                 offered_claims,
+                &db_time::store(&issued_at),
+                &db_time::store(&expires_at),
+                &now.to_db_text(),
+            ),
+        }
+    }
+
+    /// Give grant `grant_id` of `user_id` a new signed grant, issue time and
+    /// expiry, and nothing else: the claim lists and the offered terms stay.
+    /// A compare-and-swap: the write happens only when the grant is not
+    /// revoked, not expired, and its stored signed grant is still
+    /// `expected_signed_grant` (the bytes the caller read). The same signed
+    /// grant means the same claim lists, so `signed_grant`, signed over the
+    /// lists that were read, matches the stored lists. `Ok(false)`: nothing
+    /// changed; another renewal, a revocation or an expiry came first.
+    pub fn renew_consent_grant_signature(
+        &self,
+        grant_id: &str,
+        user_id: &str,
+        signed_grant: &[u8],
+        issued_at: time::OffsetDateTime,
+        expires_at: time::OffsetDateTime,
+        expected_signed_grant: &[u8],
+    ) -> QueryResult<bool> {
+        let now = liblinkkeys::timestamp::now_whole_milliseconds();
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let (Ok(id), Ok(uid)) = (
+                    grant_id.parse::<uuid::Uuid>(),
+                    user_id.parse::<uuid::Uuid>(),
+                ) else {
+                    return Ok(false);
+                };
+                consent_grants::pg::renew_signature(
+                    &mut *pg_conn(p)?,
+                    id,
+                    uid,
+                    signed_grant,
+                    issued_at,
+                    expires_at,
+                    now,
+                    expected_signed_grant,
+                )
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => consent_grants::sqlite::renew_signature(
+                &mut *sqlite_conn(p)?,
+                grant_id,
+                user_id,
+                signed_grant,
                 &db_time::store(&issued_at),
                 &db_time::store(&expires_at),
                 &now.to_db_text(),

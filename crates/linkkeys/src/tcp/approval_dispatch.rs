@@ -14,7 +14,7 @@ fn invalid_payload(e: impl std::fmt::Display) -> Vec<u8> {
 
 /// `Admin` operations for saved approvals. `None` when `op` is not one of
 /// them.
-pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, _caller: &User) -> Option<Vec<u8>> {
+pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, caller: &User) -> Option<Vec<u8>> {
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
     let response = match op {
         "list-user-saved-approvals" => {
@@ -28,10 +28,14 @@ pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, _caller: &User) 
         }
         "revoke-user-saved-approval" => {
             match codec::decode_revoke_user_saved_approval_request(payload) {
-                Ok(request) => match svc::admin_revoke_user_saved_approval(db_pool, request, now) {
-                    Ok(resp) => ok_response(codec::encode_revoke_saved_approval_response(&resp)),
-                    Err(e) => service_error_response(e),
-                },
+                Ok(request) => {
+                    match svc::admin_revoke_user_saved_approval(db_pool, caller, request, now) {
+                        Ok(resp) => {
+                            ok_response(codec::encode_revoke_saved_approval_response(&resp))
+                        }
+                        Err(e) => service_error_response(e),
+                    }
+                }
                 Err(e) => invalid_payload(e),
             }
         }

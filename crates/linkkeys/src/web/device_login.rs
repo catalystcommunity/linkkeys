@@ -19,7 +19,8 @@
 //!   sign-in is refused with `sign_in_required`. Inside the period the saved
 //!   approval gets a new expiry in place: the same id and the same approved
 //!   claims. A device key alone cannot keep access without end. An
-//!   application account is exempt.
+//!   application account cannot use devices at all
+//!   (`account_can_use_devices`).
 //! - A refusal that the user can correct in a browser is a typed
 //!   `DeviceAuthorizeRefusal`, so a client does not read message text.
 //!

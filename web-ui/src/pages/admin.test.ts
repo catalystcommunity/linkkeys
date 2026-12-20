@@ -454,6 +454,7 @@ describe("account devices and application details", () => {
     const buttons = [...page.querySelectorAll("#account-devices tbody push-button")].map((element) => element.textContent?.trim());
     expect(buttons).toEqual([t("app.devices.compromise")]);
     expect(page.querySelector('#account-devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Tablet" }));
+    expect(document.activeElement).toBe(page.querySelector("#account-devices h2"));
   });
 
   it("sets an administrator-only type, with the value as UTF-8 bytes", async () => {
@@ -597,6 +598,34 @@ describe("account devices and application details", () => {
     expect(admin.listUserDevices).toHaveBeenCalledTimes(2);
     expect(alertText(block)).toBe(t("app.error.no_permission"));
     expect(block.querySelector("tbody")!.textContent).toContain(t("app.devices.state_revoked", { when: revokedAt.toLocaleString() }));
+    expect(document.activeElement).toBe(block.querySelector("h2"));
+  });
+
+  it("shows the revoke problem and the load problem when the plain revoke and the reload both fail", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValueOnce({ devices: [tablet] }).mockRejectedValue(new CsilTransportError(2, "boom"));
+    admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.revoke")).click();
+    await settle();
+    expect(block.querySelector("table")).toBeNull();
+    expect([...block.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual([t("app.devices.load_failed"), t("app.devices.revoke_failed")]);
+    expect(document.activeElement).toBe(block.querySelector("h2"));
+  });
+
+  it("closes the compromise panel with Escape and puts the focus on the button of the row", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValue({ devices: [tablet] });
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.compromise")).click();
+    const heading = block.querySelector<HTMLElement>("[data-device-compromise] h3")!;
+    expect(document.activeElement).toBe(heading);
+    heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(block.querySelector("[data-device-compromise]")).toBeNull();
+    expect(buttonNamed(block, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
+    expect(admin.revokeUserDevice).not.toHaveBeenCalled();
   });
 
   it("keeps the rest of the page when the device list fails", async () => {

@@ -137,8 +137,10 @@ login/consent aborts rather than releasing claims an admin denied.
 
 A saved approval is a consent grant (table `consent_grants`). It records the
 "yes" of an account for one audience (relying party), and for one
-application of that audience when the request names one. A sign-in with no
-consent page and each device sign-in (`Device/authorize`) need one.
+application of that audience when the request names one. A browser sign-in
+with no consent page and each device sign-in (`Device/authorize`) need one.
+A local application request that admin policy alone covers does not need
+one (see the rules for local applications below).
 
 Who can do what:
 
@@ -182,10 +184,15 @@ Rules:
   and the offered terms of its request. If the application asks for fewer
   claims, the approval keeps only those claims. When the application asks
   for a dropped claim again, the consent page shows again.
-- Some device sign-ins use the saved approval and do not change its expiry:
-  when `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, and for an application
-  account outside its renewal period. See
+- When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, a device sign-in uses the
+  saved approval and does not change its expiry. See
   [device-enrollment.md](device-enrollment.md).
+- Two sign-ins can renew the same approval at the same time. A renewal that
+  keeps the stored claims writes only the signature and the times. If
+  another renewal wrote first, the sign-in succeeds when the approval still
+  lists every claim that the sign-in releases. Else the sign-in fails.
+- A sign-in never releases a claim that the approval does not list when its
+  renewal ends.
 - A sign-in that uses the saved approval checks the approval again when it
   ends. If the approval was revoked or expired during the sign-in, the
   sign-in fails and the revocation stays. A device gets `consent_required`.
@@ -195,7 +202,27 @@ Rules:
 - A device sign-in checks the device again after it gets the keys of the
   relying party. A device that was revoked during the sign-in gets no
   assertion.
+- Each revoke that succeeds writes one audit record with the event
+  `saved_approval.revoked`. This applies to the account, an administrator,
+  and the local command. The actor is the id of the calling account, or
+  `local-cli`. The subject is the account of the approval. The detail has
+  the `approval_id`, the `audience`, and the `application_id`. A refused
+  revoke writes no record.
 - A purge deletes all approvals of the account.
+
+Rules for local applications (DNS-less local relying parties):
+
+- The audience of the approval is the fingerprint of the local application.
+  The approval has no application.
+- A consent-page decision with claims stores a new approval with a new id.
+- A silent completion uses the same id and renewal rules as a browser
+  sign-in. A request with no claims keeps the stored claims and renews the
+  expiry. A request with claims records the claims of the request. A local
+  application records no offered terms.
+- A request that admin policy alone covers (`forced_allow` for every
+  required claim) completes with no consent page. It stores an approval for
+  the forced claims. This also occurs when the person never decided, or
+  revoked the approval earlier.
 
 CLI (TCP commands read the API key from `LINKKEYS_API_KEY`):
 
@@ -209,8 +236,8 @@ linkkeys user revoke-approval-local <username or uuid> <approval_id>
 ```
 
 The `--local` and `-local` forms use the local database and do not need an
-API key. `revoke-approval-local` writes the audit event
-`saved_approval.revoked.local`.
+API key. `revoke-approval-local` writes the same audit record as the other
+revoke paths, with the actor `local-cli`.
 
 ---
 

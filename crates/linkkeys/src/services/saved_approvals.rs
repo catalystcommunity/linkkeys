@@ -2,8 +2,9 @@
 //!
 //! A saved approval is a consent grant (`consent_grants`): the standing "yes"
 //! of an account for one relying party (audience), and for one application of
-//! it when the grant names one. A browser sign-in without a consent page and
-//! every device sign-in need one.
+//! it when the grant names one. A silent sign-in (a browser sign-in without a
+//! consent page, and every device sign-in) needs one, except a local
+//! application request that admin policy alone covers.
 //!
 //! The account owner and an administrator can list and revoke them. A revoke
 //! sets `revoked_at` on the grant and does nothing more: the next sign-in to
@@ -16,6 +17,10 @@
 //! returns the first `revoked_at`. A revoke of an expired grant that has no
 //! revocation time sets one. An id of a grant of another account gets the
 //! same "not found" answer as an id that does not exist.
+//!
+//! Each revoke that succeeds writes one audit record
+//! ([`AUDIT_SAVED_APPROVAL_REVOKED`]), for every path: the account, an
+//! administrator, and the local command.
 
 use liblinkkeys::generated::services::ServiceError;
 use liblinkkeys::generated::types::{
@@ -76,9 +81,57 @@ fn list_for(
     })
 }
 
+/// Who revokes a saved approval.
+#[derive(Debug, Clone, Copy)]
+pub enum RevokeActor<'a> {
+    /// The account itself (`Account/revoke-saved-approval`), or an
+    /// administrator (`Admin/revoke-user-saved-approval`): the id of the
+    /// calling account.
+    Account(&'a str),
+    /// `linkkeys user revoke-approval-local` on the server.
+    LocalCli,
+}
+
+/// Audit event of a saved-approval revoke, for every path.
+pub const AUDIT_SAVED_APPROVAL_REVOKED: &str = "saved_approval.revoked";
+
+/// Write the audit record of a revoke. Ids only. The subject is the account
+/// of the approval. The detail is `approval_id=<id> audience=<relying party>
+/// application_id=<id or ->`.
+///
+/// Best effort, like the other audit records: a failed write is logged and
+/// does not undo the revoke.
+fn audit_revoke(pool: &DbPool, actor: RevokeActor<'_>, user_id: &str, approval_id: &str) {
+    let actor = match actor {
+        RevokeActor::Account(id) => id,
+        RevokeActor::LocalCli => "local-cli",
+    };
+    let (audience, application_id) = match pool.find_consent_grant_for_user(user_id, approval_id) {
+        Ok(Some(row)) => (row.audience, row.app_application_id),
+        Ok(None) => (String::new(), None),
+        Err(e) => {
+            log::warn!("{AREA}: could not read the revoked approval for its audit record: {e}");
+            (String::new(), None)
+        }
+    };
+    let detail = format!(
+        "approval_id={approval_id} audience={audience} application_id={}",
+        application_id.as_deref().unwrap_or("-")
+    );
+    if let Err(e) = pool.write_audit(
+        AUDIT_SAVED_APPROVAL_REVOKED,
+        Some(user_id),
+        Some(actor),
+        Some(&detail),
+    ) {
+        log::warn!("{AREA}: could not write the audit record of a revoke: {e}");
+    }
+}
+
 /// Idempotent: a second call returns the first `revoked_at`.
 fn revoke(
     pool: &DbPool,
+    actor: RevokeActor<'_>,
     user_id: &str,
     approval_id: &str,
     now: OffsetDateTime,
@@ -90,6 +143,7 @@ fn revoke(
         .revoke_consent_grant_for_user(user_id, approval_id, now)
         .map_err(|e| internal("revoking the saved approval", e))?
         .ok_or_else(|| error(404, "No such saved approval for this account."))?;
+    audit_revoke(pool, actor, user_id, approval_id);
     Ok(RevokeSavedApprovalResponse { revoked_at })
 }
 
@@ -109,7 +163,13 @@ pub fn revoke_saved_approval(
     approval_id: &str,
     now: OffsetDateTime,
 ) -> Result<RevokeSavedApprovalResponse, ServiceError> {
-    revoke(pool, &user.id, approval_id, now)
+    revoke(
+        pool,
+        RevokeActor::Account(&user.id),
+        &user.id,
+        approval_id,
+        now,
+    )
 }
 
 /// `Admin/list-user-saved-approvals`. The dispatcher checks the permission.
@@ -123,11 +183,36 @@ pub fn admin_list_user_saved_approvals(
 }
 
 /// `Admin/revoke-user-saved-approval`. The dispatcher checks the permission.
+/// `admin` is the calling administrator.
 pub fn admin_revoke_user_saved_approval(
+    pool: &DbPool,
+    admin: &User,
+    request: RevokeUserSavedApprovalRequest,
+    now: OffsetDateTime,
+) -> Result<RevokeSavedApprovalResponse, ServiceError> {
+    require_user(pool, &request.user_id)?;
+    revoke(
+        pool,
+        RevokeActor::Account(&admin.id),
+        &request.user_id,
+        &request.approval_id,
+        now,
+    )
+}
+
+/// `linkkeys user revoke-approval-local`: the same revoke as
+/// `Admin/revoke-user-saved-approval`, by the local command.
+pub fn local_revoke_user_saved_approval(
     pool: &DbPool,
     request: RevokeUserSavedApprovalRequest,
     now: OffsetDateTime,
 ) -> Result<RevokeSavedApprovalResponse, ServiceError> {
     require_user(pool, &request.user_id)?;
-    revoke(pool, &request.user_id, &request.approval_id, now)
+    revoke(
+        pool,
+        RevokeActor::LocalCli,
+        &request.user_id,
+        &request.approval_id,
+        now,
+    )
 }

@@ -3170,8 +3170,9 @@ fn user_revoke_approval(user_id: &str, approval_id: &str, server: Option<&str>) 
     println!("Approval revoked at {}.", resp.revoked_at.to_rfc3339());
 }
 
-/// `user revoke-approval-local`: the same service function as
-/// `Admin/revoke-user-saved-approval`, on the local database.
+/// `user revoke-approval-local`: revokes on the local database. The service
+/// writes the same audit record as `Admin/revoke-user-saved-approval`, with
+/// the actor `local-cli`.
 fn user_revoke_approval_local(user_ident: &str, approval_id: &str) {
     let db_pool = pool_with_migrations();
     let user_id = resolve_local_user_id(&db_pool, user_ident);
@@ -3179,7 +3180,7 @@ fn user_revoke_approval_local(user_ident: &str, approval_id: &str) {
         user_id: user_id.clone(),
         approval_id: approval_id.to_string(),
     };
-    let resp = linkkeys::services::saved_approvals::admin_revoke_user_saved_approval(
+    let resp = linkkeys::services::saved_approvals::local_revoke_user_saved_approval(
         &db_pool,
         req,
         liblinkkeys::timestamp::now_whole_milliseconds(),
@@ -3188,12 +3189,6 @@ fn user_revoke_approval_local(user_ident: &str, approval_id: &str) {
         eprintln!("Failed to revoke approval: {}", e.message);
         std::process::exit(1);
     });
-    let _ = db_pool.write_audit(
-        "saved_approval.revoked.local",
-        Some(&user_id),
-        Some("local-cli"),
-        Some(approval_id),
-    );
     println!("Approval revoked at {}.", resp.revoked_at.to_rfc3339());
 }
 

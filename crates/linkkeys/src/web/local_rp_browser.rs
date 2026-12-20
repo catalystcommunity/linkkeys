@@ -43,6 +43,7 @@ use liblinkkeys::generated::types::{
 };
 use liblinkkeys::local_rp::LocalRpError;
 
+use super::approval_renewal::{ApprovalKey, Renewal, RenewalError};
 use super::nonce_store;
 
 /// Lifetime of the encrypted callback payload (Wire Precision: "callback
@@ -391,27 +392,49 @@ enum LocalApproval {
     Renew { grant_id: String },
 }
 
-/// The refusal when the saved approval that a silent completion used is
-/// gone.
-fn saved_approval_lost() -> ServiceError {
-    ServiceError {
-        code: 400,
-        message: "The saved approval no longer covers this request".to_string(),
+/// The refusal when no saved approval covers a silent completion, or the
+/// one it used is gone. A storage or signing fault is logged with its step
+/// (never a key or a claim value) and answered as an internal error.
+fn renewal_refusal(error: RenewalError) -> ServiceError {
+    match error {
+        RenewalError::Lost => no_longer_covers(),
+        RenewalError::Storage(cause) | RenewalError::Signing(cause) => {
+            log::error!("local-rp completion: {cause}");
+            refused(500, reason::INTERNAL)
+        }
     }
 }
 
-/// The saved approval `grant_id`, when it is still the active approval of
-/// `user_id` for the local application `fingerprint`.
-fn active_local_approval(
-    pool: &DbPool,
-    user_id: &str,
-    fingerprint: &str,
-    grant_id: &str,
-) -> Result<crate::db::models::ConsentGrantRow, ServiceError> {
-    pool.find_active_consent_grant(user_id, fingerprint, None)
-        .map_err(|_| refused(500, reason::INTERNAL))?
-        .filter(|row| row.id == grant_id)
-        .ok_or_else(saved_approval_lost)
+fn no_longer_covers() -> ServiceError {
+    ServiceError {
+        code: 400,
+        message: super::approval_renewal::NO_LONGER_COVERS.to_string(),
+    }
+}
+
+/// The key of the saved approval of `user_id` for the local application
+/// `fingerprint`: a local application has no application principal.
+fn local_key<'a>(user_id: &'a str, fingerprint: &'a str) -> ApprovalKey<'a> {
+    ApprovalKey {
+        user_id,
+        audience: fingerprint,
+        application: None,
+    }
+}
+
+/// The renewal of a silent completion. A request with no claims keeps the
+/// stored lists; a request with claims records its own lists. A local
+/// application records no offered terms.
+fn local_renewal<'a>(authorized: &'a [String], requested: &'a [String]) -> Renewal<'a> {
+    if requested.is_empty() {
+        Renewal::KeepStored
+    } else {
+        Renewal::FromRequest {
+            authorized,
+            requested,
+            offered: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -579,7 +602,7 @@ pub(super) fn complete(
             &req,
             &policy,
         )
-        .ok_or_else(saved_approval_lost)?;
+        .ok_or_else(no_longer_covers)?;
         let approval = match silent.grant_id {
             Some(grant_id) => LocalApproval::Renew { grant_id },
             None => LocalApproval::Store,
@@ -615,73 +638,6 @@ pub(super) fn complete(
         approval,
     )?;
     Ok(BrowserLocalRpCompleteResponse { redirect_url })
-}
-
-/// Renew the saved approval `grant_id` of `user_id` for the local
-/// application `fingerprint` in place: a new expiry and signature, the same
-/// id. A request with no claims keeps the stored lists; a request with
-/// claims records `authorized` and `requested`. The write is guarded (not
-/// revoked, not expired); when it changes nothing, the approval is lost. A
-/// write that keeps the stored lists is also a compare-and-swap on the
-/// signed grant it read, retried (bounded) while `grant_id` stays active, as
-/// in `renew_saved_approval` of the domain path.
-fn renew_local_approval(
-    pool: &DbPool,
-    user_id: &str,
-    fingerprint: &str,
-    grant_id: &str,
-    authorized: &[String],
-    requested: &[String],
-) -> Result<(), ServiceError> {
-    let keep_stored = requested.is_empty();
-    for _ in 0..3 {
-        let current = active_local_approval(pool, user_id, fingerprint, grant_id)?;
-        let (claim_types, requested_types, expected) = if keep_stored {
-            (
-                current.claim_types.as_slice(),
-                current.requested_types.as_slice(),
-                Some(current.signed_grant.as_slice()),
-            )
-        } else {
-            (authorized, requested, None)
-        };
-        // Both times are signed, so whole seconds.
-        let issued_at = liblinkkeys::timestamp::now_whole_seconds();
-        let expires_at = issued_at + time::Duration::seconds(super::consent_ttl_seconds());
-        let signed = super::sign_consent_grant_for_user(
-            pool,
-            grant_id,
-            user_id,
-            fingerprint,
-            None,
-            claim_types,
-            issued_at,
-            expires_at,
-        )
-        .map_err(|_| refused(500, reason::INTERNAL))?;
-        let grant_bytes = liblinkkeys::generated::encode_signed_consent_grant(&signed)
-            .map_err(|_| refused(500, reason::INTERNAL))?;
-        let renewed = pool
-            .renew_consent_grant(
-                grant_id,
-                user_id,
-                claim_types,
-                requested_types,
-                &grant_bytes,
-                current.offered_claims.as_deref(),
-                issued_at,
-                expires_at,
-                expected,
-            )
-            .map_err(|_| refused(500, reason::INTERNAL))?;
-        if renewed {
-            return Ok(());
-        }
-        if !keep_stored {
-            break;
-        }
-    }
-    Err(saved_approval_lost())
 }
 
 /// Complete an approved local-RP sign-in: enforce the required-claims gate
@@ -728,8 +684,17 @@ fn finalize_local_rp_login(
     // The saved approval can be revoked or replaced after the silent check.
     // Check it before the nonce burns; the guarded write below is the real
     // guard.
+    let requested = super::requested_types(req);
+    let key = local_key(&user.id, &descriptor.fingerprint);
     if let LocalApproval::Renew { grant_id } = &approval {
-        active_local_approval(pool, &user.id, &descriptor.fingerprint, grant_id)?;
+        super::approval_renewal::check(
+            pool,
+            key,
+            grant_id,
+            local_renewal(authorized_claims, &requested),
+            authorized_claims,
+        )
+        .map_err(renewal_refusal)?;
     }
 
     // Single-use: burn the nonce now, at ticket issuance, so an abandoned
@@ -745,34 +710,29 @@ fn finalize_local_rp_login(
         return Err(refused(400, reason::REPLAYED));
     }
 
-    let requested = super::requested_types(req);
     if let LocalApproval::Renew { grant_id } = &approval {
-        renew_local_approval(
+        super::approval_renewal::renew(
             pool,
-            &user.id,
-            &descriptor.fingerprint,
+            key,
             grant_id,
+            local_renewal(authorized_claims, &requested),
             authorized_claims,
-            &requested,
-        )?;
+        )
+        .map_err(renewal_refusal)?;
     } else if !requested.is_empty() {
         // Both times are signed, so whole seconds.
         let issued_at = liblinkkeys::timestamp::now_whole_seconds();
         let expires_at = issued_at + time::Duration::seconds(super::consent_ttl_seconds());
         let grant_id = uuid::Uuid::now_v7().to_string();
-        let signed = super::sign_consent_grant_for_user(
+        let grant_bytes = super::approval_renewal::sign_grant(
             pool,
+            key,
             &grant_id,
-            &user.id,
-            &descriptor.fingerprint,
-            None,
             authorized_claims,
             issued_at,
             expires_at,
         )
-        .map_err(|_| refused(500, reason::INTERNAL))?;
-        let grant_bytes = liblinkkeys::generated::encode_signed_consent_grant(&signed)
-            .map_err(|_| refused(500, reason::INTERNAL))?;
+        .map_err(renewal_refusal)?;
         pool.upsert_consent_grant(
             &grant_id,
             &user.id,

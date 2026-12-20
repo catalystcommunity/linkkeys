@@ -358,10 +358,19 @@ The home domain refuses a time that is more than 5 minutes after now. The
 wire status is `MalformedEnvelope` (1). The 5 minutes permit a clock
 difference.
 
-Each revoke that succeeds writes an audit record. The record has the account
-that asked, the account of the device, the device, the "compromised since"
-time, and the other revoked devices. It has IDs and times only. The event is
-`device.revoked`. A `Device/unenroll` writes `device.unenrolled`.
+Each revoke that succeeds writes one audit record. It has IDs and times
+only:
+
+- Event: `device.revoked` for `Account/revoke-device`,
+  `Admin/revoke-user-device`, and `user revoke-device-local`.
+  `device.unenrolled` for `Device/unenroll`.
+- Actor: the ID of the calling account. For the local command, `local-cli`.
+  For `Device/unenroll`, `device`.
+- Subject: the account that owns the device.
+- Detail: `device_key_id=<id>`. When the request gave a time, the detail also
+  has ` compromised_since=<time> also_revoked=[<id>,...]`.
+
+A refused request writes no record.
 
 Devices enrolled before the migration `2026-12-19-000001_device_enrolled_by`
 have no record of the device that enrolled them. A revoke with a time does
@@ -531,7 +540,7 @@ them apart.
 | `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | How long an enrollment token stays usable. |
 | `DEVICE_CLOCK_SKEW_SECONDS` | `300` | The permitted clock difference for the enrollment request time and the proof issue time. |
 | `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | The longest device proof life that the home domain accepts. |
-| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period: how long after a browser sign-in to the home domain a device of a person account can sign in, make enrollment tokens, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`, and a token request is refused. `0`: the check is off; no refusal and no renewal. With `0`, a copied device key can enroll new devices with no limit. The largest value is `31622400`. See "Renewal period". |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period. It starts at a browser sign-in to the home domain. In the period, a device of a person account can sign in, make enrollment tokens, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`, and a token request is refused. `0`: the check is off; no refusal and no renewal. With `0`, a copied device key can enroll new devices with no limit. The largest value is `31622400`. See "Renewal period". |
 
 The server refuses to start when a value is not a whole number, when a value
 is less than 0, or when the token life or the proof life is less than 1. The

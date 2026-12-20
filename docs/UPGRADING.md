@@ -50,8 +50,13 @@ has no record of the device that enrolled it. Thus a revoke with a
 "compromised since" time does not reach it through the device that enrolled
 it. Revoke such devices one at a time.
 
-`Account/revoke-device` and `Admin/revoke-user-device` now write an audit
-record.
+Each device revoke that succeeds writes one audit record (IDs and times
+only):
+
+- `Account/revoke-device`: `device.revoked`, actor is the account.
+- `Admin/revoke-user-device`: `device.revoked`, actor is the administrator.
+- `linkkeys user revoke-device-local`: `device.revoked`, actor `local-cli`.
+- `Device/unenroll`: `device.unenrolled`, actor `device`.
 
 Sign-in consent changes:
 

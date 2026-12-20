@@ -810,7 +810,9 @@ fn revoke(
         return Err(bad_request("device_key_id is not valid"));
     }
     if compromised_since.is_some_and(|since| since > now + COMPROMISED_SINCE_TOLERANCE) {
-        return Err(bad_request("compromised_since cannot be in the future."));
+        return Err(bad_request(
+            "compromised_since cannot be more than 5 minutes in the future.",
+        ));
     }
     let outcome = pool
         .revoke_device_enrollment(user_id, device_key_id, now, compromised_since)
