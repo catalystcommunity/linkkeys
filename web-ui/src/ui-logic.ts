@@ -1,6 +1,6 @@
 import { AccountKind, ApplicationClaimSetter, ClaimValueType, ConsentRowPolicy, type BrowserAuthorizationInspectResponse, type BrowserConsentClaim } from "./generated/types.gen";
 import { CsilStatus, CsilTransportError } from "./transport";
-import { claimTypeLabel, has, plural, t } from "./i18n";
+import { claimTypeLabel, has, listText, plural, t } from "./i18n";
 
 export function authenticationFailed(error: unknown): boolean {
   return error instanceof CsilTransportError
@@ -291,35 +291,35 @@ export function localRpFailureMessage(error: unknown): string {
 
 type AccountShape = { kind?: AccountKind; applicationId?: string; isActive?: boolean; isAdminAccount?: boolean };
 
-/** A personal kind of account: human, with no application id, and not an
+/** A human account: kind human, with no application id, and not an
  * administrator account. It can be active or disabled. Only this kind of
  * account enrolls devices and sets the details of the applications that it
  * enrolled. The admin pages use this: an administrator must see and revoke
  * the devices of a disabled account. */
-export function personalAccountKind(user: AccountShape | undefined): boolean {
+export function humanAccountKind(user: AccountShape | undefined): boolean {
   return user?.kind === AccountKind.HUMAN && !user.applicationId && user.isAdminAccount !== true;
 }
 
-/** An active personal account. The account page uses this for the signed-in
+/** An active human account. The account page uses this for the signed-in
  * account. */
-export function personalAccount(user: AccountShape | undefined): boolean {
-  return personalAccountKind(user) && user?.isActive !== false;
+export function activeHumanAccount(user: AccountShape | undefined): boolean {
+  return humanAccountKind(user) && user?.isActive !== false;
 }
 
 /** True when the account kind can have application claims: an application
- * account with an application id, or a personal kind of account. An
+ * account with an application id, or a human account. An
  * administrator account has none. A disabled account keeps its claims, so
  * this does not look at `isActive`. */
 export function holdsApplicationClaims(user: AccountShape | undefined): boolean {
   if (user?.isAdminAccount === true) return false;
   if (user?.kind === AccountKind.APPLICATION) return Boolean(user.applicationId);
-  return personalAccountKind(user);
+  return humanAccountKind(user);
 }
 
 /** The first part of a device key id (a hex key fingerprint), enough to
  * tell two devices apart. */
 export function shortKeyId(deviceKeyId: string): string {
-  return deviceKeyId.length > 16 ? `${deviceKeyId.slice(0, 16)}…` : deviceKeyId;
+  return deviceKeyId.length > 16 ? t("app.common.shortened", { text: deviceKeyId.slice(0, 16) }) : deviceKeyId;
 }
 
 /** Application claims in groups by application id, in name order, with the
@@ -373,6 +373,10 @@ export function compromisedSince(text: string, now: Date): { since: Date } | { p
   const since = new Date(year, month - 1, day, hour, minute, second);
   // A day that does not exist rolls over, and a time in a daylight saving
   // gap moves by the gap. Refuse both: the window must be the one entered.
+  // A time that occurs two times (the hour after the clocks go back) is
+  // ambiguous. `Date` then takes the earlier instant. Keep that rule: an
+  // earlier start makes the revoke window wider, so it never leaves out a
+  // device that was enrolled in that hour.
   if (Number.isNaN(since.getTime()) || since.getMonth() !== month - 1 || since.getDate() !== day || since.getHours() !== hour || since.getMinutes() !== minute) return { problem: "invalid" };
   if (since.getTime() > now.getTime()) return { problem: "future" };
   return { since };
@@ -412,5 +416,5 @@ export function savedApprovalName(approval: { audience: string; application?: { 
 /** The details that a saved approval sends, as their labels. An approval
  * with no claim types is for sign-in only. */
 export function savedApprovalDetails(claimTypes: string[]): string {
-  return claimTypes.length ? claimTypes.map(claimTypeLabel).join(", ") : t("app.saved_approvals.no_details");
+  return claimTypes.length ? listText(claimTypes.map(claimTypeLabel)) : t("app.saved_approvals.no_details");
 }

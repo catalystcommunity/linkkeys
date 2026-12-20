@@ -6,12 +6,16 @@
 use serde_json::Value;
 use std::collections::HashMap;
 
+use liblinkkeys::generated::types::{ApplicationRef, RelyingPartyApplication};
 use linkkeys::db::act_as::{ActAsGrantRecord, GranteeColumns};
+use linkkeys::db::application_claims::{
+    ApplicationClaimRecord, ApplicationClaimTypeRecord, NewApplicationClaim,
+};
 use linkkeys::db::models::{
     AppAccessPolicy, AppAccessTarget, ApplicationInstance, ApplicationKey,
     ApplicationKeyAttestationRecord, ApplicationKeyRevocationRecord, AuthCredential,
-    ClaimTypePolicy, DomainKey, GuestbookEntry, LocalRp, LocalRpClaimTicket, Relation,
-    ReleasePolicy, TrustedIssuer, User,
+    ClaimTypePolicy, ConsentGrantRow, DomainKey, GuestbookEntry, LocalRp, LocalRpClaimTicket,
+    Relation, ReleasePolicy, TrustedIssuer, User,
 };
 use linkkeys::db::DbPool;
 
@@ -520,6 +524,260 @@ pub fn create_application_key_revocation(
         .into_iter()
         .find(|r| r.target_key_id == target_key_id)
         .expect("Application key revocation missing after insert")
+}
+
+/// The application `test-app` of the relying party `subject_domain`, as a
+/// sign-in request names it. The application principal is a fixed UUID, so
+/// every test that names the same domain names the same application.
+#[allow(dead_code)]
+pub fn rp_application(subject_domain: &str) -> RelyingPartyApplication {
+    RelyingPartyApplication {
+        application: ApplicationRef {
+            subject_user_id: "00000000-0000-0000-0000-0000000000ab".to_string(),
+            subject_domain: subject_domain.to_string(),
+            application_id: "test-app".to_string(),
+        },
+        display_name: "Test App".to_string(),
+    }
+}
+
+/// Make an API key for `user_id` and store its credential. Returns the key.
+#[allow(dead_code)]
+pub fn api_key_for(pool: &DbPool, user_id: &str) -> String {
+    let (api_key, hash) = linkkeys::services::auth::generate_api_key(user_id);
+    create_auth_credential(
+        pool,
+        user_id,
+        linkkeys::services::auth::CREDENTIAL_TYPE_API_KEY,
+        &hash,
+    );
+    api_key
+}
+
+/// A timestamp as a `DataMap` value (RFC 3339 text).
+#[allow(dead_code)]
+pub fn time_value(t: time::OffsetDateTime) -> Value {
+    use liblinkkeys::timestamp::Rfc3339 as _;
+    Value::String(t.to_rfc3339())
+}
+
+/// Store a saved approval (consent grant) directly via
+/// `DbPool::upsert_consent_grant`, as a new decision of the user does. It
+/// replaces any grant for the same (user, audience, application). Storage
+/// only: `signed_grant` is placeholder bytes. Overrides: `id` (default a new
+/// UUID), `user_id` (default a fresh test user), `subject_domain` (default
+/// `DOMAIN_NAME`, else `"test.com"`), `audience` (default `"rp.test"`),
+/// `application` (JSON object with `subject_user_id` and `application_id`,
+/// or JSON `null` for a grant with no application; default the
+/// [`rp_application`] of `audience`), `claim_types` (JSON array, default
+/// `[]`), `requested_types` (JSON array, default `claim_types`),
+/// `signed_grant` (bytes, default `"grant"`), `offered_claims` (bytes,
+/// default none), `issued_at` (RFC 3339, default now in whole seconds),
+/// `expires_at` (RFC 3339, default `issued_at` + 30 days). A bytes value is
+/// UTF-8 text or a JSON array of byte values ([`bytes_value`]).
+#[allow(dead_code)]
+pub fn create_consent_grant(pool: &DbPool, overrides: &DataMap) -> ConsentGrantRow {
+    let id = extract_str(overrides, "id", || uuid::Uuid::now_v7().to_string());
+    let user_id = match overrides.get("user_id").and_then(Value::as_str) {
+        Some(uid) => uid.to_string(),
+        None => create_user(pool, &DataMap::new()).id,
+    };
+    let subject_domain = extract_str(overrides, "subject_domain", || {
+        std::env::var("DOMAIN_NAME").unwrap_or_else(|_| "test.com".to_string())
+    });
+    let audience = extract_str(overrides, "audience", || "rp.test".to_string());
+    let application: Option<ApplicationRef> = match overrides.get("application") {
+        Some(Value::Null) => None,
+        Some(app) => Some(ApplicationRef {
+            subject_user_id: app
+                .get("subject_user_id")
+                .and_then(Value::as_str)
+                .expect("application.subject_user_id")
+                .to_string(),
+            subject_domain: audience.clone(),
+            application_id: app
+                .get("application_id")
+                .and_then(Value::as_str)
+                .expect("application.application_id")
+                .to_string(),
+        }),
+        None => Some(rp_application(&audience).application),
+    };
+    let claim_types = extract_strings(overrides, "claim_types", Vec::new);
+    let requested_types = extract_strings(overrides, "requested_types", || claim_types.clone());
+    let signed_grant =
+        extract_bytes(overrides, "signed_grant").unwrap_or_else(|| b"grant".to_vec());
+    let offered_claims = extract_bytes(overrides, "offered_claims");
+    let issued_at = extract_datetime(
+        overrides,
+        "issued_at",
+        liblinkkeys::timestamp::now_whole_seconds,
+    );
+    let expires_at = extract_datetime(overrides, "expires_at", || {
+        issued_at + time::Duration::days(30)
+    });
+    pool.upsert_consent_grant(
+        &id,
+        &user_id,
+        &subject_domain,
+        &audience,
+        application.as_ref(),
+        &claim_types,
+        &requested_types,
+        &signed_grant,
+        offered_claims.as_deref(),
+        issued_at,
+        expires_at,
+    )
+    .expect("Failed to create test consent grant");
+    ConsentGrantRow {
+        id,
+        user_id,
+        subject_domain,
+        audience,
+        claim_types,
+        requested_types,
+        signed_grant,
+        offered_claims,
+        issued_at,
+        expires_at,
+        revoked_at: None,
+        app_subject_user_id: application.as_ref().map(|a| a.subject_user_id.clone()),
+        app_application_id: application.map(|a| a.application_id),
+    }
+}
+
+/// Create an application claim-type registry entry directly via
+/// `DbPool::upsert_application_claim_type`. Overrides: `claim_type` (default
+/// `test-app-claim-<rand>`), `label`, `description`, `value_type` (default
+/// `"text"`), `max_bytes` (default 256), `set_by` (default
+/// `"administrator"`).
+#[allow(dead_code)]
+pub fn create_application_claim_type(
+    pool: &DbPool,
+    overrides: &DataMap,
+) -> ApplicationClaimTypeRecord {
+    let record = ApplicationClaimTypeRecord {
+        claim_type: extract_str(overrides, "claim_type", || {
+            format!("test-app-claim-{}", rand_suffix())
+        }),
+        label: extract_str(overrides, "label", || {
+            format!("Test App Claim {}", rand_suffix())
+        }),
+        description: extract_str(overrides, "description", String::new),
+        value_type: extract_str(overrides, "value_type", || "text".to_string()),
+        max_bytes: overrides
+            .get("max_bytes")
+            .and_then(Value::as_i64)
+            .map(|n| i32::try_from(n).expect("max_bytes fits i32"))
+            .unwrap_or(256),
+        set_by: extract_str(overrides, "set_by", || "administrator".to_string()),
+    };
+    pool.upsert_application_claim_type(&record)
+        .expect("Failed to create test application claim type");
+    record
+}
+
+/// Store an application claim directly via `DbPool::upsert_application_claim`.
+/// Storage only: `signed_claim` is placeholder bytes. A test that needs a
+/// real signed claim uses `services::application_claims`. Overrides: `id`
+/// (default a new UUID), `subject_user_id` (default a fresh test user),
+/// `application_id` (default `test-app`), `claim_type` (default a fresh
+/// [`create_application_claim_type`] entry), `claim_value` (UTF-8 text,
+/// default `"value"`), `signed_claim` (UTF-8 text, default a random test
+/// string), `attested_at` (RFC 3339, default now in whole seconds),
+/// `expires_at` (RFC 3339, default `attested_at` + 1 day), `set_by_user_id`
+/// (default none).
+#[allow(dead_code)]
+pub fn create_application_claim(pool: &DbPool, overrides: &DataMap) -> ApplicationClaimRecord {
+    let id = extract_str(overrides, "id", || uuid::Uuid::now_v7().to_string());
+    let subject_user_id = match overrides.get("subject_user_id").and_then(Value::as_str) {
+        Some(uid) => uid.to_string(),
+        None => create_user(pool, &DataMap::new()).id,
+    };
+    let application_id = extract_str(overrides, "application_id", || "test-app".to_string());
+    let claim_type = match overrides.get("claim_type").and_then(Value::as_str) {
+        Some(t) => t.to_string(),
+        None => create_application_claim_type(pool, &DataMap::new()).claim_type,
+    };
+    let claim_value = extract_str(overrides, "claim_value", || "value".to_string()).into_bytes();
+    let signed_claim = extract_str(overrides, "signed_claim", || {
+        format!("test-signed-claim-{}", rand_suffix())
+    })
+    .into_bytes();
+    let attested_at = extract_datetime(
+        overrides,
+        "attested_at",
+        liblinkkeys::timestamp::now_whole_seconds,
+    );
+    let expires_at = extract_datetime(overrides, "expires_at", || {
+        attested_at + time::Duration::days(1)
+    });
+    let set_by_user_id = overrides
+        .get("set_by_user_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    pool.upsert_application_claim(&NewApplicationClaim {
+        id: &id,
+        subject_user_id: &subject_user_id,
+        application_id: &application_id,
+        claim_type: &claim_type,
+        claim_value: &claim_value,
+        signed_claim: &signed_claim,
+        attested_at,
+        expires_at,
+        set_by_user_id: set_by_user_id.as_deref(),
+    })
+    .expect("Failed to create test application claim");
+    pool.find_application_claim(&subject_user_id, &application_id, &claim_type)
+        .expect("Failed to load test application claim")
+        .expect("Application claim missing after upsert")
+}
+
+/// Bytes as a `DataMap` value: a JSON array of byte values.
+#[allow(dead_code)]
+pub fn bytes_value(bytes: &[u8]) -> Value {
+    Value::Array(bytes.iter().map(|b| Value::from(*b)).collect())
+}
+
+/// A bytes override: UTF-8 text, or a JSON array of byte values.
+#[allow(dead_code)]
+fn extract_bytes(overrides: &DataMap, key: &str) -> Option<Vec<u8>> {
+    match overrides.get(key)? {
+        Value::String(text) => Some(text.as_bytes().to_vec()),
+        Value::Array(values) => Some(
+            values
+                .iter()
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .unwrap_or_else(|| panic!("{key} holds byte values"))
+                })
+                .collect(),
+        ),
+        other => panic!("{key} is text or an array of bytes, not {other}"),
+    }
+}
+
+#[allow(dead_code)]
+fn extract_strings(
+    overrides: &DataMap,
+    key: &str,
+    default: impl FnOnce() -> Vec<String>,
+) -> Vec<String> {
+    match overrides.get(key) {
+        Some(value) => value
+            .as_array()
+            .unwrap_or_else(|| panic!("{key} is a JSON array"))
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .unwrap_or_else(|| panic!("{key} holds strings"))
+                    .to_string()
+            })
+            .collect(),
+        None => default(),
+    }
 }
 
 #[allow(dead_code)]

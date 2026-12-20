@@ -10,8 +10,10 @@
 mod common;
 
 use common::data_factory::{
-    create_app_access_policy, create_auth_credential, create_domain_key, create_user, DataMap,
+    api_key_for, create_app_access_policy, create_consent_grant, create_domain_key, create_user,
+    time_value, DataMap,
 };
+use common::device_factory::{create_device_enrollment, create_device_enrollment_token, rfc3339};
 use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
 use liblinkkeys::claims::DomainKeySet;
 use liblinkkeys::crypto::{self, SigningAlgorithm};
@@ -30,6 +32,7 @@ use linkkeys::db::DbPool;
 use linkkeys::services::auth;
 use linkkeys::services::device as svc;
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use time::{Duration, OffsetDateTime};
 
@@ -77,12 +80,6 @@ fn home_keys(env: &Env) -> DomainKeySet {
         domain: DOMAIN.to_string(),
         keys: vec![DomainPublicKey::from(&env.domain_key)],
     }
-}
-
-fn api_key_for(pool: &DbPool, user_id: &str) -> String {
-    let (api_key, hash) = auth::generate_api_key(user_id);
-    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
-    api_key
 }
 
 /// A device key pair.
@@ -364,10 +361,7 @@ fn unused_tokens_are_limited_and_expired_ones_do_not_count() {
     assert_eq!(err.code, 429, "{}", err.message);
 
     // The expired tokens were removed, not only skipped.
-    let old = env
-        .pool
-        .delete_expired_device_enrollment_tokens(at)
-        .unwrap();
+    let old = env.pool.delete_stale_device_enrollment_tokens(at).unwrap();
     assert_eq!(old, 0, "issuing a token already removed the expired ones");
 
     // Another account has its own limit.
@@ -1169,14 +1163,14 @@ fn browser_sign_in(env: &Env, user: &User, at: OffsetDateTime) {
         .unwrap();
 }
 
-/// A person account that signed in to the home domain in a browser now.
+/// A human account that signed in to the home domain in a browser now.
 fn signed_in_person(env: &Env) -> User {
     let user = create_user(&env.pool, &DataMap::new());
     browser_sign_in(env, &user, now());
     user
 }
 
-/// A person account (recent browser sign-in) with an `email` value and a
+/// A human account (recent browser sign-in) with an `email` value and a
 /// saved approval of `email` for the application.
 fn user_with_standing_grant(env: &Env) -> User {
     let user = signed_in_person(env);
@@ -1198,21 +1192,24 @@ fn user_with_standing_grant(env: &Env) -> User {
 /// The saved approval a browser sign-in stores: `claims` for the
 /// application, made at `issued_at`, with a life of 30 days.
 fn save_approval(env: &Env, user: &User, claims: &[String], issued_at: OffsetDateTime) {
-    env.pool
-        .upsert_consent_grant(
-            &uuid::Uuid::now_v7().to_string(),
-            &user.id,
-            DOMAIN,
-            DOMAIN,
-            Some(&rp_application().application),
-            claims,
-            claims,
-            b"grant",
-            None,
-            issued_at,
-            issued_at + Duration::days(30),
-        )
-        .unwrap();
+    let application = rp_application().application;
+    create_consent_grant(
+        &env.pool,
+        &HashMap::from([
+            ("user_id".to_string(), json!(user.id)),
+            ("subject_domain".to_string(), json!(DOMAIN)),
+            ("audience".to_string(), json!(DOMAIN)),
+            (
+                "application".to_string(),
+                json!({
+                    "subject_user_id": application.subject_user_id,
+                    "application_id": application.application_id,
+                }),
+            ),
+            ("claim_types".to_string(), json!(claims)),
+            ("issued_at".to_string(), time_value(issued_at)),
+        ]),
+    );
 }
 
 fn approval_expiry(env: &Env, user: &User) -> OffsetDateTime {
@@ -1739,6 +1736,18 @@ fn revoking_a_device_ends_the_unused_tokens_it_made() {
 
     revoke_plain(&env.pool, &user, &device.key_id(), at).unwrap();
 
+    // The revoke itself deletes the token row of the device. `enroll` also
+    // refuses a token of a revoked maker, so the check of the row is the one
+    // that shows the delete.
+    assert!(
+        !token_exists(&env, &from_device),
+        "the token of the revoked device is deleted"
+    );
+    assert!(
+        token_exists(&env, &from_account),
+        "the token of the account stays"
+    );
+
     let attacker = Device::new();
     assert!(svc::enroll(&env.pool, attacker.enroll_request(&from_device, at), at).is_err());
     assert!(env
@@ -1756,40 +1765,6 @@ fn revoking_a_device_ends_the_unused_tokens_it_made() {
 // Revoke with "compromised since", the enrolled-by field, and the token rules
 // ---------------------------------------------------------------------------
 
-/// Run one SQL statement on the test connection. `?` marks each bind (all
-/// text). Only for a state that no service function makes, for example a
-/// revoke that commits while an enrollment runs.
-fn exec_sql(pool: &DbPool, sql: &str, binds: &[&str]) {
-    use diesel::prelude::*;
-    use diesel::sql_types::Text;
-    match pool {
-        DbPool::Postgres(p) => {
-            let mut numbered = String::new();
-            let mut n = 0;
-            for c in sql.chars() {
-                if c == '?' {
-                    n += 1;
-                    numbered.push_str(&format!("${n}"));
-                } else {
-                    numbered.push(c);
-                }
-            }
-            let mut query = diesel::sql_query(numbered).into_boxed();
-            for b in binds {
-                query = query.bind::<Text, _>(b.to_string());
-            }
-            query.execute(&mut *p.get().unwrap()).unwrap();
-        }
-        DbPool::Sqlite(p) => {
-            let mut query = diesel::sql_query(sql).into_boxed();
-            for b in binds {
-                query = query.bind::<Text, _>(b.to_string());
-            }
-            query.execute(&mut *p.get().unwrap()).unwrap();
-        }
-    }
-}
-
 /// A token that `device` makes at `at` (`Device/create-enrollment-token`).
 fn device_token(
     env: &Env,
@@ -1797,10 +1772,14 @@ fn device_token(
     enrollment: &SignedDeviceEnrollment,
     at: OffsetDateTime,
 ) -> String {
-    // A proof is used one time. A new millisecond makes each proof new.
+    // A proof is used one time, and an Ed25519 signature of the same proof is
+    // the same. Each call gets its own millisecond after `at`, from a counter
+    // of this process, so no two proofs are the same. The home domain accepts
+    // an issue time up to `DEVICE_CLOCK_SKEW_SECONDS` (300 s) after now, so
+    // this works for 300000 calls in one test process.
     static PROOFS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-    let issued = at
-        + Duration::milliseconds(PROOFS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 1000);
+    let issued =
+        at + Duration::milliseconds(PROOFS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let proof = device.proof(enrollment, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], issued);
     let auth =
         svc::authenticate_device(&env.pool, &proof, svc::OP_CREATE_ENROLLMENT_TOKEN, &[], at)
@@ -1818,8 +1797,12 @@ fn enroll_at(env: &Env, token: &str, at: OffsetDateTime) -> (Device, SignedDevic
 }
 
 fn is_revoked(env: &Env, device: &Device) -> bool {
+    key_is_revoked(env, &device.key_id())
+}
+
+fn key_is_revoked(env: &Env, device_key_id: &str) -> bool {
     env.pool
-        .find_device_enrollment(&device.key_id())
+        .find_device_enrollment(device_key_id)
         .unwrap()
         .unwrap()
         .revoked_at
@@ -2002,14 +1985,16 @@ fn the_administrator_cascade_stays_in_the_account() {
         .unwrap();
     let admin_key = api_key_for(&env.pool, &admin.id);
     let f = family(&env);
-    let other = signed_in_person(&env);
-    let (other_device, _) = enrolled(&env.pool, &other);
+    let other = create_user(&env.pool, &DataMap::new());
     // A row of another account that names A as its maker. No service makes
     // this, but the cascade must not follow it.
-    exec_sql(
+    let other_device = create_device_enrollment(
         &env.pool,
-        "UPDATE device_enrollments SET enrolled_by_device_key_id = ? WHERE device_key_id = ?",
-        &[&f.a.key_id(), &other_device.key_id()],
+        &DataMap::from([
+            ("user_id".to_string(), json!(other.id)),
+            ("enrolled_by_device_key_id".to_string(), json!(f.a.key_id())),
+            ("enrolled_at".to_string(), rfc3339(f.base)),
+        ]),
     );
 
     let revoke = |since: Option<OffsetDateTime>| {
@@ -2040,7 +2025,7 @@ fn the_administrator_cascade_stays_in_the_account() {
         key_set(&[f.b.key_id(), f.c.key_id(), f.d.key_id()])
     );
     assert!(
-        !is_revoked(&env, &other_device),
+        !key_is_revoked(&env, &other_device.device_key_id),
         "the device of the other account stays"
     );
 }
@@ -2080,15 +2065,26 @@ fn the_device_list_shows_which_device_enrolled_each_device() {
 #[test]
 fn a_token_of_a_revoked_device_cannot_enroll() {
     let env = setup();
-    let user = signed_in_person(&env);
-    let (device, enrollment) = enrolled(&env.pool, &user);
+    let user = create_user(&env.pool, &DataMap::new());
     let at = now();
-    let token = device_token(&env, &device, &enrollment, at);
-    // The revoke commits after the token insert and does not see the token.
-    exec_sql(
+    // The revoke committed after the token insert and did not see the token:
+    // a revoked maker with an unused token.
+    let maker = create_device_enrollment(
         &env.pool,
-        "UPDATE device_enrollments SET revoked_at = enrolled_at WHERE device_key_id = ?",
-        &[&device.key_id()],
+        &DataMap::from([
+            ("user_id".to_string(), json!(user.id)),
+            ("revoked_at".to_string(), rfc3339(at)),
+        ]),
+    );
+    let (token, _) = create_device_enrollment_token(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".to_string(), json!(user.id)),
+            (
+                "created_by_device_key_id".to_string(),
+                json!(maker.device_key_id),
+            ),
+        ]),
     );
 
     let attacker = Device::new();
@@ -2389,14 +2385,17 @@ fn a_token_insert_for_a_revoked_maker_leaves_no_token_row() {
     let digest = dev::token_digest("token-of-a-revoked-device");
     let outcome = env
         .pool
-        .insert_device_enrollment_token(
+        .insert_device_enrollment_token_within_limits(
             &user.id,
             &digest,
             None,
             Some(&device.key_id()),
             at,
             at + Duration::minutes(10),
-            svc::MAX_UNUSED_TOKENS_PER_ACCOUNT,
+            linkkeys::db::devices::TokenLimits {
+                max_unused_tokens: svc::MAX_UNUSED_TOKENS_PER_ACCOUNT,
+                max_live_devices: 50,
+            },
         )
         .unwrap();
     assert_eq!(
@@ -2408,4 +2407,282 @@ fn a_token_insert_for_a_revoked_maker_leaves_no_token_row() {
         .find_device_enrollment_token_by_hash(&digest)
         .unwrap()
         .is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Whole seconds in `compromised_since`, the device limit, and the token prune
+// ---------------------------------------------------------------------------
+
+/// `enrolled_at` is stored in whole seconds. A time later in the same second
+/// (here half a second after the enrollment of C) still finds C, and the
+/// audit record has the time rounded down.
+#[test]
+fn a_compromised_since_time_with_a_fraction_finds_a_device_of_that_second() {
+    let env = setup();
+    let f = family(&env);
+    let since = f.base + Duration::milliseconds(500);
+
+    let resp = revoke_since(&env, &f.user, &f.a, Some(since)).unwrap();
+
+    assert_eq!(
+        key_set(&resp.also_revoked),
+        key_set(&[f.c.key_id(), f.d.key_id()]),
+        "C was enrolled in the second of the time"
+    );
+    assert!(!is_revoked(&env, &f.b));
+    let records = audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id);
+    assert_eq!(records.len(), 1);
+    use liblinkkeys::timestamp::Rfc3339 as _;
+    let detail = records[0].detail.as_deref().unwrap();
+    assert!(
+        detail.contains(&format!("compromised_since={}", f.base.to_rfc3339_secs_z())),
+        "{detail}"
+    );
+}
+
+/// The number of live devices of `user`.
+fn live_devices(env: &Env, user: &User) -> usize {
+    env.pool
+        .list_device_enrollments_for_user(&user.id)
+        .unwrap()
+        .iter()
+        .filter(|d| d.revoked_at.is_none())
+        .count()
+}
+
+/// One place below the limit, four enrollments at the same time: one
+/// enrolls. Then the account cannot make a token and cannot enroll, until a
+/// revoke frees a place. Revoked devices do not count.
+#[test]
+fn the_device_limit_holds_under_concurrent_enrollments() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let max = svc::config().max_devices_per_account;
+    let at = now();
+    let mut fillers = Vec::new();
+    for _ in 0..max - 1 {
+        fillers.push(create_device_enrollment(
+            &env.pool,
+            &DataMap::from([("user_id".to_string(), json!(user.id))]),
+        ));
+    }
+    for _ in 0..3 {
+        create_device_enrollment(
+            &env.pool,
+            &DataMap::from([
+                ("user_id".to_string(), json!(user.id)),
+                ("revoked_at".to_string(), rfc3339(at)),
+            ]),
+        );
+    }
+    let tokens: Vec<String> = (0..4)
+        .map(|_| token_for(&env.pool, &user, None, at))
+        .collect();
+
+    let requests: Vec<_> = tokens
+        .iter()
+        .map(|t| Device::new().enroll_request(t, at))
+        .collect();
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = requests
+            .into_iter()
+            .map(|request| {
+                let pool = env.pool.clone();
+                scope.spawn(move || svc::enroll(&pool, request, at))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    for err in results.iter().filter_map(|r| r.as_ref().err()) {
+        assert_eq!(err.code, 403, "{}", err.message);
+        assert!(err.message.contains("most devices"), "{}", err.message);
+    }
+    assert_eq!(live_devices(&env, &user), max as usize);
+
+    // At the limit: no new token, through the dispatcher too.
+    let err = svc::create_enrollment_token(
+        &env.pool,
+        &user,
+        CreateDeviceEnrollmentTokenRequest { label: None },
+        at,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, 403, "{}", err.message);
+    assert!(err.message.contains(&format!("({max})")), "{}", err.message);
+    let api_key = api_key_for(&env.pool, &user.id);
+    let (status, body) = call_authed(
+        "Account",
+        "create-device-enrollment-token",
+        codec::encode_create_device_enrollment_token_request(&CreateDeviceEnrollmentTokenRequest {
+            label: None,
+        })
+        .unwrap(),
+        Some(&api_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, FORBIDDEN, "{}", error_text(&body));
+
+    // The refused enrollments rolled back: their tokens are unused. A revoke
+    // frees a place, and one of them enrolls.
+    let unused: Vec<&String> = tokens
+        .iter()
+        .filter(|t| {
+            env.pool
+                .find_device_enrollment_token_by_hash(&dev::token_digest(t))
+                .unwrap()
+                .is_some_and(|row| row.used_at.is_none())
+        })
+        .collect();
+    assert_eq!(unused.len(), 3);
+    revoke_plain(&env.pool, &user, &fillers[0].device_key_id, at).unwrap();
+    svc::enroll(&env.pool, Device::new().enroll_request(unused[0], at), at)
+        .expect("a revoke frees a place");
+    assert_eq!(live_devices(&env, &user), max as usize);
+    assert!(svc::enroll(&env.pool, Device::new().enroll_request(unused[1], at), at).is_err());
+}
+
+/// The storage functions check the limit in their own transaction. A refused
+/// token insert leaves no row (on SQLite the insert runs first and is rolled
+/// back), and a refused enrollment leaves the token unused.
+#[test]
+fn the_storage_refuses_at_the_device_limit_and_changes_nothing() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let limits = |max_live_devices| linkkeys::db::devices::TokenLimits {
+        max_unused_tokens: 5,
+        max_live_devices,
+    };
+    let insert = |digest: &[u8], max_live_devices| {
+        env.pool
+            .insert_device_enrollment_token_within_limits(
+                &user.id,
+                digest,
+                None,
+                None,
+                at,
+                at + Duration::minutes(10),
+                limits(max_live_devices),
+            )
+            .unwrap()
+    };
+    let first = dev::token_digest("limit-first");
+    let stored = match insert(&first, 1) {
+        linkkeys::db::devices::TokenInsertOutcome::Stored(token) => token,
+        other => panic!("not stored: {other:?}"),
+    };
+    create_device_enrollment(
+        &env.pool,
+        &DataMap::from([("user_id".to_string(), json!(user.id))]),
+    );
+
+    let second = dev::token_digest("limit-second");
+    assert_eq!(
+        insert(&second, 1),
+        linkkeys::db::devices::TokenInsertOutcome::AtDeviceLimit
+    );
+    assert!(env
+        .pool
+        .find_device_enrollment_token_by_hash(&second)
+        .unwrap()
+        .is_none());
+
+    let key = format!("dk-{}", uuid::Uuid::now_v7());
+    let new = linkkeys::db::devices::NewDeviceEnrollment {
+        device_key_id: &key,
+        algorithm: "ed25519",
+        public_key: key.as_bytes(),
+        protection: "software",
+        evidence_verified: false,
+        signed_enrollment: b"placeholder",
+        enrolled_at: at,
+    };
+    assert_eq!(
+        env.pool
+            .complete_device_enrollment(&stored.id, at, &new, 1)
+            .unwrap(),
+        linkkeys::db::devices::EnrollmentOutcome::AtDeviceLimit
+    );
+    assert!(env.pool.find_device_enrollment(&key).unwrap().is_none());
+    assert_eq!(
+        env.pool
+            .find_device_enrollment_token_by_hash(&first)
+            .unwrap()
+            .unwrap()
+            .used_at,
+        None,
+        "the token stays unused"
+    );
+    assert!(matches!(
+        env.pool
+            .complete_device_enrollment(&stored.id, at, &new, 2)
+            .unwrap(),
+        linkkeys::db::devices::EnrollmentOutcome::Enrolled(_)
+    ));
+}
+
+#[test]
+fn the_device_limit_setting_is_checked() {
+    let valid = svc::DeviceConfig::default();
+    assert_eq!(valid.max_devices_per_account, 50);
+    assert!(valid.validate().is_ok());
+    for (value, ok) in [(0, false), (1, true), (1_000, true), (1_001, false)] {
+        let config = svc::DeviceConfig {
+            max_devices_per_account: value,
+            ..svc::DeviceConfig::default()
+        };
+        assert_eq!(config.validate().is_ok(), ok, "{value}");
+        if !ok {
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .contains("DEVICE_MAX_PER_ACCOUNT"),
+                "{value}"
+            );
+        }
+    }
+}
+
+/// The prune removes used tokens and expired tokens of every account. An
+/// unused token that has not expired stays.
+#[test]
+fn the_prune_removes_used_and_expired_tokens_only() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let other = create_user(&env.pool, &DataMap::new());
+    let at = now();
+    let token = |user: &User, created: OffsetDateTime, used: Option<OffsetDateTime>| {
+        let mut overrides = DataMap::from([
+            ("user_id".to_string(), json!(user.id)),
+            ("created_at".to_string(), rfc3339(created)),
+        ]);
+        if let Some(used) = used {
+            overrides.insert("used_at".to_string(), rfc3339(used));
+        }
+        create_device_enrollment_token(&env.pool, &overrides).0
+    };
+    let live = token(&user, at, None);
+    let used = token(&user, at, Some(at));
+    let expired = token(&user, at - Duration::hours(1), None);
+    let used_and_expired = token(
+        &user,
+        at - Duration::hours(1),
+        Some(at - Duration::hours(1)),
+    );
+    let expired_of_other = token(&other, at - Duration::hours(1), None);
+
+    let removed = env.pool.delete_stale_device_enrollment_tokens(at).unwrap();
+
+    assert_eq!(removed, 4);
+    assert!(token_exists(&env, &live));
+    for gone in [&used, &expired, &used_and_expired, &expired_of_other] {
+        assert!(!token_exists(&env, gone));
+    }
+    assert_eq!(
+        env.pool.delete_stale_device_enrollment_tokens(at).unwrap(),
+        0
+    );
 }

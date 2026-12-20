@@ -187,10 +187,24 @@ Rules:
 - When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, a device sign-in uses the
   saved approval and does not change its expiry. See
   [device-enrollment.md](device-enrollment.md).
-- Two sign-ins can renew the same approval at the same time. A renewal that
-  keeps the stored claims writes only the signature and the times. If
-  another renewal wrote first, the sign-in succeeds when the approval still
-  lists every claim that the sign-in releases. If not, the sign-in fails.
+- Two sign-ins can renew the same approval at the same time. Each renewal
+  writes only when the stored signature is the signature that the sign-in
+  read. When the stored signature changed, the renewal reads the approval
+  again.
+- A renewal that keeps the stored claims writes only the signature and the
+  times. After a changed signature, the approval must still list every
+  claim that the sign-in releases. If it does not, the sign-in fails. If
+  the stored expiry is already the new expiry (60 seconds of difference are
+  permitted), another renewal extended the approval. The sign-in succeeds
+  and writes nothing. If the stored expiry is earlier, the renewal writes
+  one more time over the signature that it read last. The startup re-sign
+  of old signatures keeps the expiry, so this second write extends it.
+- A browser sign-in that asks for claims writes the claims of its request.
+  After a changed signature, the approval must still list every claim of
+  the request. If it does, the renewal writes one more time over the
+  signature that it read last. If it does not, the sign-in fails and the
+  approval stays as it is. Thus a sign-in never writes back a claim that a
+  later sign-in removed from the approval.
 - When the renewal step ends, the approval lists every claim that the
   sign-in releases.
 - A sign-in that uses the saved approval checks the approval again when it

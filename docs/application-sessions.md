@@ -74,9 +74,14 @@ The caller makes an `ApplicationSessionOpen`:
 The caller signs `CBOR([tag, open_bytes])` with an Ed25519 `sign` key of its
 instance. The tag is `linkkeys-application-session-open-v1alpha`.
 
-The caller selects the claims to give. A claim is given when its type is
-requested, the caller permits that type for this audience, and the caller
-holds the claim. Types are taken in request order, required types first. The
+The caller selects the claims to give. It gives a claim when all of these
+conditions are true:
+
+- The audience asks for the type of the claim.
+- The caller permits that type for this audience.
+- The caller holds the claim.
+
+The caller takes the types in request order, required types first. The
 claims are not under the signature of the caller. Each claim has the
 signatures of the home domain.
 
@@ -193,8 +198,9 @@ change these bytes can make a session for any caller.
 - Keep the bytes only in storage that only the audience writes, for example
   its own database.
 - Never take the bytes from a request.
-- Do not give the bytes to a client, for example in a cookie, unless you
-  encrypt and authenticate them with a key of the audience.
+- Do not give the bytes to a client in clear form, for example in a cookie.
+  Before you give them to a client, encrypt and authenticate them with a key
+  of the audience.
 
 The restore function checks only the form of the bytes. It cannot find forged
 bytes. A restored replay window has the same rule.

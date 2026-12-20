@@ -921,6 +921,7 @@ async fn a_silent_local_completion_keeps_the_approval_id() {
     // Move the expiry back to one day from now, so a renewal shows.
     let both = strings(&["email", "handle"]);
     let soon = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(1);
+    let read = local_approval(&pool, &user, &fx).unwrap().signed_grant;
     assert!(pool
         .renew_consent_grant(
             &id,
@@ -931,6 +932,7 @@ async fn a_silent_local_completion_keeps_the_approval_id() {
             None,
             soon - time::Duration::days(30),
             soon,
+            &read,
         )
         .unwrap());
 
@@ -1037,6 +1039,7 @@ async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
             authorized: &handle,
             requested: &handle,
             offered: None,
+            read_grant: b"read",
         },
     ] {
         assert_eq!(

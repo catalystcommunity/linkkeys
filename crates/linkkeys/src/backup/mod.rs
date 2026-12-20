@@ -700,10 +700,30 @@ mod sqlite_backend {
             };
         }
         for_each_table!(count_one, conn, rows);
-        rows += browser_sessions::table.count().get_result::<i64>(conn)?;
-        rows += account_challenges::table.count().get_result::<i64>(conn)?;
-        rows += notification_outbox::table.count().get_result::<i64>(conn)?;
+        #[derive(diesel::QueryableByName)]
+        struct RowCount {
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            n: i64,
+        }
+        for table in super::excluded_ephemeral_table_names() {
+            // The names are compile-time constants, never input.
+            let count: RowCount =
+                diesel::sql_query(format!("SELECT COUNT(*) AS n FROM {table}")).get_result(conn)?;
+            rows += count.n;
+        }
         Ok(rows > 0)
+    }
+
+    /// Delete every row of every ephemeral table. The deletes come from
+    /// `excluded_ephemeral_table_names()`, so a table added to that list is
+    /// cleared by a restore too. A row left behind would either outlive the
+    /// restore or point at an account that the backup does not hold.
+    fn wipe_ephemeral_tables(conn: &mut SqliteConnection) -> Result<(), BackupError> {
+        for table in super::excluded_ephemeral_table_names() {
+            // The names are compile-time constants, never input.
+            diesel::sql_query(format!("DELETE FROM {table}")).execute(conn)?;
+        }
+        Ok(())
     }
 
     fn load_tables(
@@ -876,9 +896,7 @@ mod sqlite_backend {
             // Defer FK enforcement to commit: the snapshot is internally
             // consistent, so wipe+reload in any order is valid at commit time.
             diesel::sql_query("PRAGMA defer_foreign_keys = ON").execute(conn)?;
-            diesel::sql_query("DELETE FROM notification_outbox").execute(conn)?;
-            diesel::sql_query("DELETE FROM account_challenges").execute(conn)?;
-            diesel::sql_query("DELETE FROM browser_sessions").execute(conn)?;
+            wipe_ephemeral_tables(conn)?;
             wipe_tables(conn)?;
             load_tables(conn, &bundle.tables)?;
             Ok(())

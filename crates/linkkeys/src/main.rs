@@ -378,6 +378,16 @@ fn run_startup_transforms(pool: &linkkeys::db::DbPool) {
     linkkeys::services::signature_upgrade::upgrade_on_startup(pool);
     // Application users past the longest distinct-user window count for nothing.
     linkkeys::services::applications::prune_on_startup(pool);
+    // Used and expired device enrollment tokens can never enroll a device.
+    // Token issue also removes them; this covers a domain where no account
+    // makes a token for a long time.
+    match pool
+        .delete_stale_device_enrollment_tokens(liblinkkeys::timestamp::now_whole_milliseconds())
+    {
+        Ok(n) if n > 0 => log::info!("removed {n} used or expired device enrollment token(s)"),
+        Ok(_) => {}
+        Err(e) => log::error!("pruning device enrollment tokens failed: {e}"),
+    }
 }
 
 fn get_passphrase() -> String {

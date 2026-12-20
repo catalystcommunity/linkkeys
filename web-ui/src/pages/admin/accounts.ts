@@ -1,10 +1,10 @@
 // The account list, and the page for one account.
 import { api } from "../../transport";
-import { claimTypeLabel, t } from "../../i18n";
+import { claimTypeLabel, listText, t } from "../../i18n";
 import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
 import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
-import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, personalAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
+import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, humanAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
 import { ClaimValueInput, encodeClaimValue } from "../../claim-value";
 import { applicationClaimTables, CompromisePanel, compromiseDoneText, deviceName, deviceTable } from "../devices";
 import { savedApprovalTable } from "../saved-approvals";
@@ -22,7 +22,7 @@ const METHOD_LABELS: Record<AuthenticationMethod, () => string> = {
 /** The methods of one sign-in, in words, or "Never" when there is none. */
 function methodText(methods: AuthenticationMethod[] | undefined): string {
   if (!methods?.length) return t("app.admin_user.never");
-  return methods.map((method) => METHOD_LABELS[method]()).join(", ");
+  return listText(methods.map((method) => METHOD_LABELS[method]()));
 }
 
 /** The form that gives a disabled account a new password and turns it on. */
@@ -248,6 +248,7 @@ export class AdminUserPage extends AdminPage {
   private readonly appMessages = new Messages();
   private appCard?: HTMLElement;
   private appLoads = 0;
+  private readonly appHeading = h("h2", { tabindex: "-1" }, t("app.app_claims.admin_title"));
   private approvals: SavedApproval[] = [];
   private readonly approvalsSlot = new Slot();
   private readonly approvalTableSlot = new Slot();
@@ -447,7 +448,7 @@ export class AdminUserPage extends AdminPage {
    * disabled account keeps the block: an administrator who disables a
    * compromised account must still see and revoke its devices. */
   private renderDeviceBlock(user: AdminUser): void {
-    if (!personalAccountKind(user)) {
+    if (!humanAccountKind(user)) {
       if (this.devicesCard) { this.compromise.close(); this.devicesSlot.set(); this.devicesCard = undefined; this.busy.region("devices"); }
       return;
     }
@@ -542,8 +543,10 @@ export class AdminUserPage extends AdminPage {
       if (!this.isActive()) return null;
       await this.loadDevices();
       if (!this.isActive()) return null;
-      this.deviceMessages.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
+      // Move the focus first. A screen reader then reads the status after the
+      // heading. A focus move after the status can stop that announcement.
       this.devicesHeading.focus();
+      this.deviceMessages.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
       return null;
     } catch (cause) {
       if (!this.isActive()) return null;
@@ -553,8 +556,8 @@ export class AdminUserPage extends AdminPage {
       // A failed load closes the panel, and the focus with it. Then show the
       // problem in the section and put the focus on the section heading.
       if (this.isActive() && this.compromise.deviceKeyId !== device.deviceKeyId) {
-        this.deviceMessages.fail(problem);
         this.devicesHeading.focus();
+        this.deviceMessages.fail(problem);
       }
       return problem;
     } finally {
@@ -635,7 +638,7 @@ export class AdminUserPage extends AdminPage {
         this.appApplication, this.appTypeSelect, this.appValue.anchor,
         this.busy.control(button(t("app.app_claims.save"), { type: "submit" }))));
       this.appCard = h("section", { class: "card", id: "account-application-details" },
-        h("h2", null, t("app.app_claims.admin_title")),
+        this.appHeading,
         h("p", null, user.kind === AccountKind.APPLICATION ? t("app.app_claims.admin_intro_application") : t("app.app_claims.admin_intro_person")),
         this.appTableSlot.anchor,
         h("h3", null, t("app.app_claims.form_title")),
@@ -669,7 +672,7 @@ export class AdminUserPage extends AdminPage {
   private renderAppClaims(): void {
     const control = this.busy.region("applications");
     this.appTableSlot.set(this.appClaims.length
-      ? applicationClaimTables(this.appClaims, this.appTypes, (claim, type) => control(textButton(t("app.common.remove"), () => this.removeAppClaim(claim, type?.label ?? claim.claimType), { "aria-label": t("app.app_claims.remove_label", { label: type?.label ?? claim.claimType, application: claim.application.applicationId }) })))
+      ? applicationClaimTables(this.appClaims, this.appTypes, (claim, type) => control(textButton(t("app.common.remove"), () => void this.removeAppClaim(claim, type?.label ?? claim.claimType), { "aria-label": t("app.app_claims.remove_label", { label: type?.label ?? claim.claimType, application: claim.application.applicationId }) })))
       : h("p", { class: "muted" }, t("app.app_claims.admin_empty")));
     if (this.appApplication && this.appApplication.tagName === "COMBO-BOX") {
       setOptions(this.appApplication as ZestComboBox, [...new Set(this.appClaims.map((claim) => claim.application.applicationId))].sort().map((id) => ({ value: id, label: id })));
@@ -698,10 +701,12 @@ export class AdminUserPage extends AdminPage {
     if (await this.blockAct(this.appMessages, () => api.admin.setApplicationClaim(request), () => this.loadAppClaims(), t("app.app_claims.saved", { label: type.label, application: applicationId }), (cause) => applicationClaimFailure(cause, t("app.app_claims.save_failed")))) this.appValue.clear();
   }
 
-  private removeAppClaim(claim: ApplicationClaim, label: string): void {
+  private async removeAppClaim(claim: ApplicationClaim, label: string): Promise<void> {
     const application = claim.application.applicationId;
     if (!window.confirm(t("app.app_claims.admin_remove_confirm", { label, application }))) return;
-    void this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+    const done = await this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+    // The row and its button are gone. Keep the keyboard focus in this block.
+    if (done && this.appCard && !this.appCard.contains(document.activeElement)) this.appHeading.focus();
   }
 
   /** Run one change of a block, load that block again, and tell the result

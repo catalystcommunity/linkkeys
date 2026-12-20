@@ -5,9 +5,9 @@ import { defineElements } from "@catalystcommunity/base-components";
 import { DateTimePicker } from "@catalystcommunity/date-time-picker";
 import { AccountKind, ApplicationClaimSetter, ClaimValueType } from "./generated/types.gen";
 import { CsilTransportError } from "./transport";
-import { t } from "./i18n";
+import { t, useCatalog } from "./i18n";
 import { ClaimValueInput, claimValueText, encodeClaimValue } from "./claim-value";
-import { applicationClaimFailure, groupApplicationClaims, holdsApplicationClaims, ownerSettableTypes, personalAccount, personalAccountKind, shortKeyId } from "./ui-logic";
+import { activeHumanAccount, applicationClaimFailure, groupApplicationClaims, holdsApplicationClaims, humanAccountKind, ownerSettableTypes, shortKeyId } from "./ui-logic";
 
 beforeAll(() => {
   defineControls();
@@ -68,13 +68,13 @@ describe("account kinds", () => {
   const human = { kind: AccountKind.HUMAN, isActive: true };
   const administrator = { ...human, isAdminAccount: true };
 
-  it("gives devices and own application details only to a personal account", () => {
-    expect(personalAccount(human)).toBe(true);
-    expect(personalAccount({ ...human, isAdminAccount: false })).toBe(true);
-    expect(personalAccount(administrator)).toBe(false);
-    expect(personalAccount({ kind: AccountKind.APPLICATION, applicationId: "app", isActive: true })).toBe(false);
-    expect(personalAccount({ ...human, isActive: false })).toBe(false);
-    expect(personalAccount(undefined)).toBe(false);
+  it("gives devices and own application details only to a human account", () => {
+    expect(activeHumanAccount(human)).toBe(true);
+    expect(activeHumanAccount({ ...human, isAdminAccount: false })).toBe(true);
+    expect(activeHumanAccount(administrator)).toBe(false);
+    expect(activeHumanAccount({ kind: AccountKind.APPLICATION, applicationId: "app", isActive: true })).toBe(false);
+    expect(activeHumanAccount({ ...human, isActive: false })).toBe(false);
+    expect(activeHumanAccount(undefined)).toBe(false);
   });
 
   it("lets an application account with an id hold application claims", () => {
@@ -85,9 +85,9 @@ describe("account kinds", () => {
   });
 
   it("keeps the admin blocks of a disabled account, by its kind", () => {
-    expect(personalAccountKind({ ...human, isActive: false })).toBe(true);
-    expect(personalAccountKind(administrator)).toBe(false);
-    expect(personalAccountKind({ kind: AccountKind.APPLICATION, applicationId: "app" })).toBe(false);
+    expect(humanAccountKind({ ...human, isActive: false })).toBe(true);
+    expect(humanAccountKind(administrator)).toBe(false);
+    expect(humanAccountKind({ kind: AccountKind.APPLICATION, applicationId: "app" })).toBe(false);
     expect(holdsApplicationClaims({ ...human, isActive: false })).toBe(true);
     expect(holdsApplicationClaims({ kind: AccountKind.APPLICATION, applicationId: "app", isActive: false })).toBe(true);
     expect(holdsApplicationClaims({ ...administrator, isActive: false })).toBe(false);
@@ -98,6 +98,15 @@ describe("devices and application claims", () => {
   it("shortens a key fingerprint", () => {
     expect(shortKeyId("0123456789abcdef0123")).toBe("0123456789abcdef…");
     expect(shortKeyId("abc")).toBe("abc");
+  });
+
+  it("takes the shortened form from the catalog", () => {
+    useCatalog({ locale: "en-XA", messages: { "app.common.shortened": "[{text}...]" } });
+    try {
+      expect(shortKeyId("0123456789abcdef0123")).toBe("[0123456789abcdef...]");
+    } finally {
+      useCatalog({ locale: "en-US", messages: {} });
+    }
   });
 
   it("groups claims by application id in name order", () => {

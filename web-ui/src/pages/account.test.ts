@@ -63,7 +63,7 @@ function appClaim(applicationId: string, claimType: string, value: string) {
   return { claimId: `${applicationId}-${claimType}`, application: { subjectUserId: "u1", subjectDomain: "example.test", applicationId }, claimType, claimValue: new TextEncoder().encode(value), signatures: [], attestedAt: new Date(), expiresAt: new Date() };
 }
 
-/** Use a personal account in `get-my-info`. */
+/** Use a human account in `get-my-info`. */
 function asPerson(overrides: Record<string, unknown> = {}, relations: unknown[] = []): void {
   account.getMyInfo.mockResolvedValue({ user: { ...person, ...overrides }, relations, claims: [] });
 }
@@ -269,7 +269,7 @@ describe("account page", () => {
 });
 
 describe("devices", () => {
-  it("shows the devices and application sections only for a personal account", async () => {
+  it("shows the devices and application sections only for a human account", async () => {
     let page = await mount();
     expect(page.querySelector("#devices")).toBeNull();
     expect(page.querySelector("#application-details")).toBeNull();
@@ -377,6 +377,9 @@ describe("devices", () => {
       expect(panel.textContent).toContain(t("app.devices.compromise_effect", { name: "Laptop" }));
       const picker = panel.querySelector<ZestDateTimePicker>('date-time-picker[mode="datetime"]')!;
       expect(picker.closest("label")?.textContent).toContain(t("app.devices.compromise_since"));
+      // The screen reader is on the input inside the picker. It gets the name and the effect.
+      expect(picker.input.getAttribute("aria-label")).toBe(t("app.devices.compromise_since"));
+      expect(document.getElementById(picker.input.getAttribute("aria-describedby")!)?.textContent).toBe(t("app.devices.compromise_effect", { name: "Laptop" }));
       expect(picker.value).toBe("2026-12-12T12:00");
 
       picker.value = "2026-12-19T12:01";
@@ -717,6 +720,40 @@ describe("application details", () => {
     await settle();
     expect(confirm).toHaveBeenCalledWith(t("app.app_claims.remove_confirm", { label: "Homepage", application: "chat" }));
     expect(account.removeMyApplicationClaim).toHaveBeenCalledWith({ applicationId: "chat", claimType: "homepage_url" });
+    vi.unstubAllGlobals();
+  });
+
+  it("removes the row and keeps the keyboard focus in the section", async () => {
+    asPerson();
+    account.listMyApplicationClaims.mockResolvedValueOnce({ claims: [appClaim("chat", "homepage_url", "https://chat.example")] }).mockResolvedValue({ claims: [] });
+    account.removeMyApplicationClaim.mockResolvedValue({ removed: true });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#application-details")!;
+    const remove = section.querySelector<ZestPushButton>("tbody push-button")!;
+    remove.focus();
+    remove.click();
+    await settle();
+    expect(section.querySelector("tbody")).toBeNull();
+    expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.app_claims.removed", { label: "Homepage", application: "chat" }));
+    expect(document.activeElement).toBe(section.querySelector("h2"));
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the row and the focus where it is when a remove fails", async () => {
+    asPerson();
+    account.listMyApplicationClaims.mockResolvedValue({ claims: [appClaim("chat", "homepage_url", "https://chat.example")] });
+    account.removeMyApplicationClaim.mockRejectedValue(new CsilTransportError(2, "boom"));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#application-details")!;
+    const remove = section.querySelector<ZestPushButton>("tbody push-button")!;
+    remove.focus();
+    remove.click();
+    await settle();
+    expect(section.querySelector('[role="alert"]')?.textContent).toBe(t("app.app_claims.remove_failed"));
+    expect(section.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(remove.contains(document.activeElement)).toBe(true);
     vi.unstubAllGlobals();
   });
 });

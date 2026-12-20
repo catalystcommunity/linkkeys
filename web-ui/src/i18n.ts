@@ -42,6 +42,12 @@ export function plural(key: string, count: number, vars: Record<string, string |
   return t(chosen, { ...vars, count });
 }
 
+/** Items as one list, with the separators of the served locale and no word
+ * such as "and": `a, b, c` in en-US. */
+export function listText(items: string[]): string {
+  return new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(items);
+}
+
 /** The person-facing name of a claim type: this domain's label when it has
  * one, otherwise the type name in title case. */
 export function claimTypeLabel(claimType: string): string {

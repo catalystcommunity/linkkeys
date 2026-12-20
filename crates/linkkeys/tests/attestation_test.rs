@@ -626,14 +626,45 @@ fn a_failed_claim_store_leaves_no_used_row() {
             .unwrap(),
         DepositStore::Stored
     );
-    // The same claim id again: the claim insert fails, so the used row of
-    // the second request rolls back with it.
-    assert!(pool
-        .store_claim_for_signing_request("request-b", live, &claim)
-        .is_err());
+    // The same claim id again: refused as taken, and the used row of the
+    // second request rolls back with the failed claim insert.
+    assert_eq!(
+        pool.store_claim_for_signing_request("request-b", live, &claim)
+            .unwrap(),
+        DepositStore::ClaimIdTaken
+    );
+    // The connection is still usable. On PostgreSQL a unique violation
+    // outside a savepoint aborts the transaction, and this read would fail.
     assert!(!pool
         .signing_request_claim_type_used("request-b", "age_over_21")
         .unwrap());
+    assert_eq!(pool.list_active_claims(&uid).unwrap().len(), 1);
+}
+
+/// A second live signing request with a claim whose id is already stored:
+/// a client refusal with a plain message, not an internal error. Nothing of
+/// the second deposit is kept, and the next deposit still works.
+#[test]
+fn a_deposit_with_a_stored_claim_id_is_refused_as_a_client_error() {
+    let (_env_guard, pool, uid) = setup();
+    pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
+    let (claim, peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    pool.cache_peer_key(&peer).unwrap();
+    let first = verified_request(&pool, &claim);
+    attestation::verify_and_store_attested(&pool, &claim, &first).expect("first claim");
+
+    let second = verified_request(&pool, &claim);
+    let err = attestation::verify_and_store_attested(&pool, &claim, &second).unwrap_err();
+    assert_eq!(err.code, 409);
+    assert_eq!(err.message, attestation::DEPOSIT_CLAIM_ID_TAKEN);
+    assert!(!attestation::deposit_request_used(&pool, &second).unwrap());
+
+    // The transaction rolled back cleanly: a new claim for the second
+    // request is stored.
+    let (other, other_peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
+    pool.cache_peer_key(&other_peer).unwrap();
+    attestation::verify_and_store_attested(&pool, &other, &second).expect("a new claim id");
+    assert_eq!(pool.list_active_claims(&uid).unwrap().len(), 2);
 }
 
 /// The used rows survive a backup and restore, so a restore does not let a

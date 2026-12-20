@@ -4062,9 +4062,12 @@ impl DbPool {
 
     /// Renew grant `grant_id` of `user_id` in place: the claim lists, the
     /// offered terms, a new signed grant (signed over these lists and
-    /// `grant_id`), issue time and expiry. The id stays. The write happens
-    /// only when the grant is not revoked and not expired; `Ok(false)`: it
-    /// was not, and nothing changed. A browser sign-in from the saved
+    /// `grant_id`), issue time and expiry. The id stays. A compare-and-swap:
+    /// the write happens only when the grant is not revoked, not expired,
+    /// and its stored signed grant is still `expected_signed_grant` (the
+    /// bytes the sign-in read). `Ok(false)`: nothing changed. So a narrowing
+    /// that another sign-in wrote after the read is never undone. A browser
+    /// sign-in from the saved
     /// approval that asks for claims (the `FromRequest` renewal) uses this
     /// function; a sign-in that keeps the stored lists (`KeepStored`) uses
     /// [`DbPool::renew_consent_grant_signature`]. Thus a revocation made
@@ -4081,6 +4084,7 @@ impl DbPool {
         offered_claims: Option<&[u8]>,
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
+        expected_signed_grant: &[u8],
     ) -> QueryResult<bool> {
         let now = liblinkkeys::timestamp::now_whole_milliseconds();
         let claim_types_json = serde_json::to_string(claim_types)
@@ -4107,6 +4111,7 @@ impl DbPool {
                     issued_at,
                     expires_at,
                     now,
+                    expected_signed_grant,
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -4121,6 +4126,7 @@ impl DbPool {
                 &db_time::store(&issued_at),
                 &db_time::store(&expires_at),
                 &now.to_db_text(),
+                expected_signed_grant,
             ),
         }
     }

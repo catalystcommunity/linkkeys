@@ -1,7 +1,7 @@
 // The table of saved approvals that the account page and the admin account
 // page share. A saved approval is the standing consent of an account for one
 // relying party, and one application of it when the approval names one.
-import { t } from "../i18n";
+import { listText, t } from "../i18n";
 import { h, type Child } from "../dom";
 import type { SavedApproval } from "../generated/types.gen";
 import { applicationLabel, isLocalApplicationAudience, savedApprovalDetails, savedApprovalName, sortSavedApprovals } from "../ui-logic";
@@ -20,7 +20,7 @@ export function savedApprovalTable(approvals: SavedApproval[], action: (approval
         ? applicationLabel(approval.application)
         : isLocalApplicationAudience(approval.audience) ? "" : h("span", { class: "muted" }, t("app.saved_approvals.site_only"))),
       h("td", null, approval.claimTypes.length
-        ? h("span", { title: approval.claimTypes.join(", ") }, savedApprovalDetails(approval.claimTypes))
+        ? h("span", { title: listText(approval.claimTypes) }, savedApprovalDetails(approval.claimTypes))
         : h("span", { class: "muted" }, savedApprovalDetails(approval.claimTypes))),
       h("td", null, approval.issuedAt.toLocaleString()),
       h("td", null, approval.expiresAt.toLocaleString()),

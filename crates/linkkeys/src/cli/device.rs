@@ -9,11 +9,12 @@
 //! same fingerprints, so the CLI checks the domain signatures on the
 //! enrollment record and on the status.
 
-use super::{DeviceCommands, EXIT_BROWSER_SIGN_IN_REQUIRED};
+use super::{DeviceCommands, EXIT_BROWSER_SIGN_IN_REQUIRED, EXIT_NO_CONFIRMATION};
 use liblinkkeys::claims::DomainKeySet;
 use liblinkkeys::timestamp::Rfc3339 as _;
 use linkkeys_device::{
-    DeviceStore, EnrollOptions, Enrollment, Error, KeyProtection, Reply, Transport, TransportError,
+    DeviceStore, EnrollOptions, Enrollment, Error, KeyProtection, Reply, SignInRequestDescription,
+    Transport, TransportError,
 };
 use std::io::{IsTerminal, Read};
 use std::sync::Arc;
@@ -190,6 +191,34 @@ fn prompt_secret(_prompt: &str) -> std::io::Result<Zeroizing<String>> {
     ))
 }
 
+/// Ask a yes or no question on the terminal. Reads `/dev/tty`, because stdin
+/// can carry the signed request. True only for the answer `y` or `yes`. An
+/// error when the process has no terminal.
+#[cfg(unix)]
+fn ask_on_terminal(text: &str) -> std::io::Result<bool> {
+    use std::io::{BufRead, Write};
+    let mut tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")?;
+    tty.write_all(text.as_bytes())?;
+    tty.flush()?;
+    let mut line = String::new();
+    std::io::BufReader::new((&tty).take(256)).read_line(&mut line)?;
+    Ok(matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
+}
+
+#[cfg(not(unix))]
+fn ask_on_terminal(_text: &str) -> std::io::Result<bool> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no terminal prompt on this platform",
+    ))
+}
+
 fn env_secret(name: &str) -> Option<Zeroizing<String>> {
     std::env::var(name)
         .ok()
@@ -304,6 +333,85 @@ fn read_signed_request(file: Option<&str>) -> String {
     text
 }
 
+/// The text that shows what a signed request asks for. Each value is
+/// already safe to show (see [`SignInRequestDescription`]).
+fn describe(d: &SignInRequestDescription) -> String {
+    let or_none = |s: &str| {
+        if s.is_empty() {
+            "(none)".to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    let list = |claims: &[String]| {
+        if claims.is_empty() {
+            "(none)".to_string()
+        } else {
+            claims.join(", ")
+        }
+    };
+    let mut text = format!(
+        "This request signs you in to an application:\n  \
+         Relying party:   {}\n  \
+         Application:     {} (id {}, at {})\n  \
+         Callback host:   {}\n  \
+         Required claims: {}\n  \
+         Optional claims: {}\n",
+        or_none(&d.relying_party),
+        or_none(&d.application_name),
+        or_none(&d.application_id),
+        or_none(&d.application_domain),
+        or_none(&d.callback_host),
+        list(&d.required_claims),
+        list(&d.optional_claims),
+    );
+    if d.claims_not_shown > 0 {
+        text.push_str(&format!(
+            "  And {} more claim type(s).\n",
+            d.claims_not_shown
+        ));
+    }
+    text.push_str(
+        "Your home domain checks the signature of the application. Sign in only to an \
+         application that you started a sign-in at.\n",
+    );
+    text
+}
+
+/// Show what `signed_request` asks for, and stop unless the user says yes or
+/// `yes` is set. Runs before the key is unlocked and before any network use.
+fn confirm_sign_in(signed_request: &str, yes: bool) {
+    let description =
+        linkkeys_device::describe_sign_in_request(signed_request).unwrap_or_else(|e| fail(e));
+    let text = describe(&description);
+    eprint!("{text}");
+    if yes {
+        return;
+    }
+    // When stderr is not the terminal, the person at the terminal must also
+    // see what the question is about.
+    let question = if std::io::stderr().is_terminal() {
+        "Sign in to this application? [y/N] ".to_string()
+    } else {
+        format!("{text}Sign in to this application? [y/N] ")
+    };
+    match ask_on_terminal(&question) {
+        Ok(true) => {}
+        Ok(false) => {
+            eprintln!("Not signed in. Nothing was sent to the home domain.");
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!(
+                "Error: cannot ask for confirmation, because there is no terminal ({e}). \
+                 Nothing was sent to the home domain. To sign in with no terminal, check the \
+                 request above, then give --yes."
+            );
+            std::process::exit(EXIT_NO_CONFIRMATION);
+        }
+    }
+}
+
 pub async fn handle(cmd: DeviceCommands) {
     match cmd {
         DeviceCommands::Enroll {
@@ -391,11 +499,13 @@ pub async fn handle(cmd: DeviceCommands) {
             domain,
             account,
             signed_request_file,
+            yes,
             server,
         } => {
             let store = open_store();
             let e = select(&store, &domain, account.as_deref());
             let signed_request = read_signed_request(signed_request_file.as_deref());
+            confirm_sign_in(&signed_request, yes);
             let device = unlock(&e);
             let transport = connect(e.domain(), server.as_deref()).await;
             match device.authorize(&transport, &signed_request) {
@@ -566,8 +676,20 @@ mod tests {
             Commands::Device(D::Authorize {
                 signed_request_file: Some(_),
                 account: None,
+                yes: false,
                 ..
             })
+        ));
+        assert!(matches!(
+            parses(&[
+                "linkkeys",
+                "device",
+                "authorize",
+                "--domain",
+                "d.example",
+                "--yes"
+            ]),
+            Commands::Device(D::Authorize { yes: true, .. })
         ));
         assert!(matches!(
             parses(&["linkkeys", "device", "status", "--domain", "d.example"]),

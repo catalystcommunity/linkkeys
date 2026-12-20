@@ -74,6 +74,9 @@ pub enum Error {
     Device(liblinkkeys::device::DeviceError),
     /// A CBOR payload did not encode or decode.
     Codec(String),
+    /// The signed request of an application does not decode. Nothing was
+    /// signed and nothing was sent.
+    InvalidSignedRequest(String),
     /// The home domain refused a device sign-in at an application with a
     /// `DeviceAuthorizeRefusal`, and the user must sign in to that
     /// APPLICATION in a browser first: to approve the application
@@ -165,6 +168,9 @@ impl fmt::Display for Error {
             }
             Error::Device(e) => write!(f, "{e}"),
             Error::Codec(e) => write!(f, "CBOR error: {e}"),
+            Error::InvalidSignedRequest(reason) => {
+                write!(f, "the signed request is not valid: {reason}")
+            }
             Error::BrowserSignInRequired { message, .. } => write!(f, "{message}"),
             Error::HomeSignInRequired { message, .. } => write!(f, "{message}"),
             Error::Transport(e) => write!(f, "{e}"),

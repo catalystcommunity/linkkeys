@@ -398,6 +398,11 @@ impl UnlockedDevice {
     /// of the application. The result is the redirect URL to give to the
     /// application.
     ///
+    /// This signs any request. Show the user
+    /// [`crate::describe_sign_in_request`] and get a yes before the call: a
+    /// request that an attacker started gives the attacker a sign-in to that
+    /// application as this account.
+    ///
     /// The reply is decoded by its output arm. A `DeviceAuthorizeRefusal`
     /// (the home domain needs a browser sign-in first) is
     /// [`Error::BrowserSignInRequired`] with the code and the message of the

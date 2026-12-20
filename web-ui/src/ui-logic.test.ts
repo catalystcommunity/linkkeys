@@ -326,6 +326,17 @@ describe("saved approvals", () => {
     expect(savedApprovalDetails(["email", "favorite_color"])).toBe("Email address, Favorite Color");
     expect(savedApprovalDetails([])).toBe("Sign-in only. This site sends no details.");
   });
+
+  it("uses the list separators of the served locale", async () => {
+    const { savedApprovalDetails } = await import("./ui-logic");
+    const { useCatalog } = await import("./i18n");
+    useCatalog({ locale: "de-DE", messages: {} });
+    try {
+      expect(savedApprovalDetails(["email", "favorite_color", "display_name"])).toBe("Email address, Favorite Color und Display name");
+    } finally {
+      useCatalog({ locale: "en-US", messages: {} });
+    }
+  });
 });
 
 describe("application claim failures", () => {
@@ -383,6 +394,21 @@ describe("compromised device time", () => {
       expect(new Date(2026, 2, 8, 2, 30).getHours()).toBe(3);
       expect(compromisedSince("2026-03-08T02:30", now)).toEqual({ problem: "invalid" });
       expect(compromisedSince("2026-03-08T03:30", now)).toEqual({ since: new Date(2026, 2, 8, 3, 30) });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it("takes the earlier instant for a local time that occurs two times", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // On 2026-11-01 the clocks in New York go from 02:00 back to 01:00, so
+      // 01:30 occurs at 05:30 UTC (daylight time) and at 06:30 UTC (standard time).
+      expect(compromisedSince("2026-11-01T01:30", now)).toEqual({ since: new Date("2026-11-01T05:30:00Z") });
+      expect(compromisedSince("2026-11-01T00:30", now)).toEqual({ since: new Date("2026-11-01T04:30:00Z") });
+      expect(compromisedSince("2026-11-01T02:30", now)).toEqual({ since: new Date("2026-11-01T07:30:00Z") });
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;

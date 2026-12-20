@@ -15,8 +15,10 @@
 //! - the HTTPS carrier (`POST /csil/v1/rpc`) never fetches keys for a deposit.
 //!
 //! DNS and CSIL-RPC come from canned fakes that count each use, so no test
-//! opens a socket. The rate-limit state is process-wide, so each test uses
-//! its own peer addresses, accounts, and remote domain names.
+//! opens a socket. Each test gives the dispatch its own rate limiters
+//! ([`Limits`]), so no test uses the budget of another. The two tests that
+//! go through the HTTPS route use the process-wide limiters for one or two
+//! deposits each. The process environment is set one time (`set_env`).
 
 mod common;
 
@@ -38,8 +40,13 @@ use linkkeys::db::models::PeerKey;
 use linkkeys::db::DbPool;
 use linkkeys::net::{DnsResolver, DomainRpc, Net, NetError};
 use linkkeys::services::attestation::{
-    DEPOSIT_REFUSED, DEPOSIT_REQUEST_USED, MAX_DEPOSIT_SIGNATURES, MAX_DEPOSIT_SIGNER_DOMAINS,
+    self, DEPOSIT_REFUSED, DEPOSIT_REQUEST_USED, MAX_DEPOSIT_SIGNATURES, MAX_DEPOSIT_SIGNER_DOMAINS,
 };
+use linkkeys::services::public_ratelimit::{
+    deposit_claim_limiter_config, PublicReadLimiter, PublicReadLimiterConfig,
+};
+use linkkeys::services::ratelimit::RateLimiter;
+use linkkeys::tcp::DepositLimiters;
 use rocket::http::{ContentType, Status};
 use rocket::local::asynchronous::Client;
 use time::Duration;
@@ -47,14 +54,45 @@ use time::Duration;
 const OUR_DOMAIN: &str = "deposit-limits.test";
 const CLAIM_TYPE: &str = "age_over_21";
 
-/// Status codes of the response envelope, as `RpcResponse::status.code()`.
-const STATUS_OK: i32 = 0;
-
+/// Set the process environment one time, before any test reads it. Every
+/// test calls this first; `Once` makes the other tests wait until the one
+/// write is done, so no test writes the environment while another reads it.
 fn set_env() {
-    // Every test in this file sets the same values, so the order of the
-    // tests does not matter.
-    std::env::set_var("DOMAIN_NAME", OUR_DOMAIN);
-    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    static ENV: std::sync::Once = std::sync::Once::new();
+    ENV.call_once(|| {
+        std::env::set_var("DOMAIN_NAME", OUR_DOMAIN);
+        std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+        // For the operator login of the same-domain issue test.
+        std::env::set_var("ENABLE_PASSWORD_AUTH", "true");
+    });
+}
+
+/// The deposit rate limiters of one test, so that no test uses the budget
+/// of another. They have the production settings unless a test changes
+/// them.
+struct Limits {
+    per_source: PublicReadLimiter,
+    per_account: RateLimiter,
+}
+
+impl Limits {
+    fn new() -> Self {
+        Self::with_per_source(deposit_claim_limiter_config())
+    }
+
+    fn with_per_source(config: PublicReadLimiterConfig) -> Self {
+        Limits {
+            per_source: PublicReadLimiter::new(config),
+            per_account: linkkeys::services::ratelimit::deposit_claim_subject_limiter(),
+        }
+    }
+
+    fn limiters(&self) -> DepositLimiters<'_> {
+        DepositLimiters {
+            per_source: &self.per_source,
+            per_account: &self.per_account,
+        }
+    }
 }
 
 /// A signing key of our own domain, decrypted once, to sign the signing
@@ -276,6 +314,31 @@ fn signed_claim_of_type(issuer: &Issuer, subject_id: &str, claim_type: &str) -> 
     .unwrap()
 }
 
+/// A claim of `asked` about `subject`, co-signed by `cosigner`.
+fn cosigned_claim(asked: &Issuer, cosigner: &Issuer, subject: &str) -> Claim {
+    let mut claim = signed_claim(asked, subject);
+    let cosigned = sign_claim(
+        &ClaimSpec {
+            claim_id: &claim.claim_id,
+            claim_type: CLAIM_TYPE,
+            claim_value: &claim.claim_value,
+            user_id: subject,
+            subject_domain: OUR_DOMAIN,
+            expires_at: None,
+            attested_at: claim.attested_at,
+        },
+        &[ClaimSigner {
+            domain: &cosigner.name,
+            key_id: &cosigner.key.key_id,
+            algorithm: SigningAlgorithm::Ed25519,
+            private_key_bytes: &cosigner.private_key,
+        }],
+    )
+    .unwrap();
+    claim.signatures.extend(cosigned.signatures);
+    claim
+}
+
 fn cache_issuer_key(pool: &DbPool, issuer: &Issuer) {
     pool.cache_peer_key(&PeerKey {
         domain: issuer.name.clone(),
@@ -333,18 +396,29 @@ fn requested_deposit(home: &Home, issuer: &Issuer, subject: &str) -> Vec<u8> {
 }
 
 /// Dispatch one deposit with no outbound context, from the peer address
-/// `source`. Returns the response envelope.
-fn deposit_from(pool: &DbPool, source: &str, payload: Vec<u8>) -> RpcResponse {
+/// `source`, with the limiters of the test. Returns the response envelope.
+fn deposit_from(pool: &DbPool, limits: &Limits, source: &str, payload: Vec<u8>) -> RpcResponse {
+    dispatch_deposit(pool, limits, source, payload, None)
+}
+
+/// Dispatch one deposit with an outbound context on `net`, as the TCP
+/// carrier does.
+fn deposit_with_net(pool: &DbPool, limits: &Limits, payload: Vec<u8>, net: &Net) -> RpcResponse {
+    dispatch_deposit(pool, limits, "test-peer", payload, Some(net))
+}
+
+fn dispatch_deposit(
+    pool: &DbPool,
+    limits: &Limits,
+    source: &str,
+    payload: Vec<u8>,
+    net: Option<&Net>,
+) -> RpcResponse {
     let envelope = RpcRequest::new("Attestation", "deposit-claim", payload)
         .encode()
         .unwrap();
-    let bytes = linkkeys::tcp::dispatch_envelope_with_browser(
-        &envelope,
-        &Arc::new(AtomicBool::new(true)),
-        pool,
-        None,
-        source,
-    );
+    let bytes =
+        linkkeys::tcp::dispatch_deposit_for_test(&envelope, pool, source, net, &limits.limiters());
     RpcResponse::decode(&bytes).unwrap()
 }
 
@@ -371,6 +445,7 @@ fn stored_count_of_type(pool: &DbPool, subject_id: &str, claim_type: &str) -> us
 #[test]
 fn a_deposit_without_a_valid_request_gets_one_reply_for_real_and_missing_accounts() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let real = create_user(&pool, &DataMap::new()).id;
     let missing = uuid::Uuid::now_v7().to_string();
@@ -465,6 +540,7 @@ fn a_deposit_without_a_valid_request_gets_one_reply_for_real_and_missing_account
             let request = make(&home, &stranger, &trusted, subject, &other_user);
             let reply = deposit_from(
                 &pool,
+                &limits,
                 &format!("192.0.2.{source}"),
                 deposit_payload(signed_claim(&trusted, subject), request),
             );
@@ -485,6 +561,7 @@ fn a_deposit_without_a_valid_request_gets_one_reply_for_real_and_missing_account
 #[test]
 fn a_valid_request_for_a_deleted_account_gets_the_general_refusal() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let deleted = uuid::Uuid::now_v7().to_string();
     let trusted = issuer("dl-deleted.example");
@@ -493,6 +570,7 @@ fn a_valid_request_for_a_deleted_account_gets_the_general_refusal() {
 
     let reply = deposit_from(
         &pool,
+        &limits,
         "192.0.2.201",
         requested_deposit(&home, &trusted, &deleted),
     );
@@ -503,6 +581,7 @@ fn a_valid_request_for_a_deleted_account_gets_the_general_refusal() {
 #[test]
 fn one_request_gives_one_claim_of_each_claim_type() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-replay.example");
@@ -520,6 +599,7 @@ fn one_request_gives_one_claim_of_each_claim_type() {
 
     let first = deposit_from(
         &pool,
+        &limits,
         "192.0.2.211",
         deposit_payload(signed_claim(&trusted, &user.id), request.clone()),
     );
@@ -528,6 +608,7 @@ fn one_request_gives_one_claim_of_each_claim_type() {
     // The same request and claim type again, with a new claim: refused.
     let replay = deposit_from(
         &pool,
+        &limits,
         "192.0.2.212",
         deposit_payload(signed_claim(&trusted, &user.id), request.clone()),
     );
@@ -538,6 +619,7 @@ fn one_request_gives_one_claim_of_each_claim_type() {
     // The other claim type of the same request: stored.
     let second_type = deposit_from(
         &pool,
+        &limits,
         "192.0.2.213",
         deposit_payload(
             signed_claim_of_type(&trusted, &user.id, OTHER_TYPE),
@@ -554,6 +636,7 @@ fn one_request_gives_one_claim_of_each_claim_type() {
 #[test]
 fn the_request_issuer_itself_must_be_trusted() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let asked = issuer("dl-asked.example");
@@ -562,35 +645,44 @@ fn the_request_issuer_itself_must_be_trusted() {
     cache_issuer_key(&pool, &asked);
     cache_issuer_key(&pool, &cosigner);
 
-    let mut claim = signed_claim(&asked, &user.id);
-    let cosigned = sign_claim(
-        &ClaimSpec {
-            claim_id: &claim.claim_id,
-            claim_type: CLAIM_TYPE,
-            claim_value: &claim.claim_value,
-            user_id: &user.id,
-            subject_domain: OUR_DOMAIN,
-            expires_at: None,
-            attested_at: claim.attested_at,
-        },
-        &[ClaimSigner {
-            domain: &cosigner.name,
-            key_id: &cosigner.key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
-            private_key_bytes: &cosigner.private_key,
-        }],
-    )
-    .unwrap();
-    claim.signatures.extend(cosigned.signatures);
+    let claim = cosigned_claim(&asked, &cosigner, &user.id);
 
     let reply = deposit_from(
         &pool,
+        &limits,
         "192.0.2.221",
         deposit_payload(claim, request_for(&home, &user.id, &asked)),
     );
     assert_eq!(reply.status, RpcStatus::Forbidden);
     assert_ne!(reply.error.as_deref(), Some(DEPOSIT_REFUSED));
     assert_eq!(stored_count(&pool, &user.id), 0);
+}
+
+/// The service function checks the request issuer itself, not only the
+/// dispatch: a caller of `verify_and_store_attested` that skips the dispatch
+/// check is still refused.
+#[test]
+fn the_service_refuses_a_request_issuer_that_is_not_trusted() {
+    set_env();
+    let (pool, home) = fixture();
+    let user = create_user(&pool, &DataMap::new());
+    let asked = issuer("dl-svc-asked.example");
+    let cosigner = issuer("dl-svc-cosigner.example");
+    pool.add_trusted_issuer(CLAIM_TYPE, &cosigner.name).unwrap();
+    cache_issuer_key(&pool, &asked);
+    cache_issuer_key(&pool, &cosigner);
+    let claim = cosigned_claim(&asked, &cosigner, &user.id);
+    let request =
+        attestation::verify_deposit_request(&pool, &claim, &request_for(&home, &user.id, &asked))
+            .expect("the request verifies");
+    // A trusted co-signer passes the signer check.
+    attestation::require_trusted_signer(&pool, &claim).expect("a trusted co-signer");
+
+    let err = attestation::verify_and_store_attested(&pool, &claim, &request).unwrap_err();
+    assert_eq!(err.code, 403);
+    assert_ne!(err.message, DEPOSIT_REFUSED);
+    assert_eq!(stored_count(&pool, &user.id), 0);
+    assert!(!attestation::deposit_request_used(&pool, &request).unwrap());
 }
 
 // ---------------------------------------------------------------------------
@@ -600,6 +692,7 @@ fn the_request_issuer_itself_must_be_trusted() {
 #[test]
 fn a_claim_over_the_signing_domain_cap_is_refused_before_any_fetch() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-cap-trusted.example");
@@ -611,19 +704,17 @@ fn a_claim_over_the_signing_domain_cap_is_refused_before_any_fetch() {
     for i in 0..MAX_DEPOSIT_SIGNER_DOMAINS {
         signatures.push(signature(&format!("dl-cap-{i}.example"), "k"));
     }
-    let reply = linkkeys::tcp::dispatch_for_test_with_net(
-        "Attestation",
-        "deposit-claim",
+    let reply = deposit_with_net(
+        &pool,
+        &limits,
         deposit_payload(
             claim_signed_by(&user.id, signatures),
             request_for(&home, &user.id, &trusted),
         ),
-        None,
-        &pool,
         &net,
     );
 
-    assert_eq!(reply.status, RpcStatus::MalformedEnvelope.code() as i32);
+    assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
     assert_eq!(uses.load(Ordering::SeqCst), 0, "no DNS lookup or RPC call");
     assert_eq!(stored_count(&pool, &user.id), 0);
 }
@@ -645,6 +736,7 @@ fn a_claim_at_the_signing_domain_cap_passes_the_cap() {
 #[test]
 fn a_claim_over_the_signature_cap_or_with_a_bad_domain_is_refused_before_any_fetch() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-sigcap.example");
@@ -664,18 +756,16 @@ fn a_claim_over_the_signature_cap_or_with_a_bad_domain_is_refused_before_any_fet
     ];
 
     for signatures in [too_many, long_domain, empty_domain] {
-        let reply = linkkeys::tcp::dispatch_for_test_with_net(
-            "Attestation",
-            "deposit-claim",
+        let reply = deposit_with_net(
+            &pool,
+            &limits,
             deposit_payload(
                 claim_signed_by(&user.id, signatures),
                 request_for(&home, &user.id, &trusted),
             ),
-            None,
-            &pool,
             &net,
         );
-        assert_eq!(reply.status, RpcStatus::MalformedEnvelope.code() as i32);
+        assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
     }
     assert_eq!(uses.load(Ordering::SeqCst), 0, "no DNS lookup or RPC call");
 }
@@ -683,6 +773,7 @@ fn a_claim_over_the_signature_cap_or_with_a_bad_domain_is_refused_before_any_fet
 #[test]
 fn a_claim_that_no_trusted_issuer_signed_causes_no_fetch() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     // The net could serve the keys, but the domain is not a trusted issuer.
@@ -690,16 +781,14 @@ fn a_claim_that_no_trusted_issuer_signed_causes_no_fetch() {
     let untrusted = issuer("dl-untrusted.example");
     let (net, uses) = counting_net(&untrusted);
 
-    let reply = linkkeys::tcp::dispatch_for_test_with_net(
-        "Attestation",
-        "deposit-claim",
-        requested_deposit(&home, &untrusted, &user.id),
-        None,
+    let reply = deposit_with_net(
         &pool,
+        &limits,
+        requested_deposit(&home, &untrusted, &user.id),
         &net,
     );
 
-    assert_eq!(reply.status, RpcStatus::Forbidden.code() as i32);
+    assert_eq!(reply.status, RpcStatus::Forbidden);
     assert_eq!(uses.load(Ordering::SeqCst), 0, "no DNS lookup or RPC call");
     assert_eq!(stored_count(&pool, &user.id), 0);
 }
@@ -707,22 +796,21 @@ fn a_claim_that_no_trusted_issuer_signed_causes_no_fetch() {
 #[test]
 fn a_deposit_without_a_valid_request_causes_no_fetch() {
     set_env();
+    let limits = Limits::new();
     let (pool, _home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-norequest.example");
     pool.add_trusted_issuer(CLAIM_TYPE, &trusted.name).unwrap();
     let (net, uses) = counting_net(&trusted);
 
-    let reply = linkkeys::tcp::dispatch_for_test_with_net(
-        "Attestation",
-        "deposit-claim",
-        deposit_payload(signed_claim(&trusted, &user.id), no_request()),
-        None,
+    let reply = deposit_with_net(
         &pool,
+        &limits,
+        deposit_payload(signed_claim(&trusted, &user.id), no_request()),
         &net,
     );
 
-    assert_eq!(reply.status, RpcStatus::Forbidden.code() as i32);
+    assert_eq!(reply.status, RpcStatus::Forbidden);
     assert_eq!(uses.load(Ordering::SeqCst), 0, "no DNS lookup or RPC call");
     assert_eq!(stored_count(&pool, &user.id), 0);
 }
@@ -734,6 +822,7 @@ fn a_deposit_without_a_valid_request_causes_no_fetch() {
 #[test]
 fn a_normal_deposit_fetches_the_issuer_keys_and_stores_the_claim() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-normal.example");
@@ -741,16 +830,14 @@ fn a_normal_deposit_fetches_the_issuer_keys_and_stores_the_claim() {
     let (net, uses) = counting_net(&trusted);
 
     // No cached key: the deposit must fetch it.
-    let reply = linkkeys::tcp::dispatch_for_test_with_net(
-        "Attestation",
-        "deposit-claim",
-        requested_deposit(&home, &trusted, &user.id),
-        None,
+    let reply = deposit_with_net(
         &pool,
+        &limits,
+        requested_deposit(&home, &trusted, &user.id),
         &net,
     );
 
-    assert_eq!(reply.status, STATUS_OK);
+    assert_eq!(reply.status, RpcStatus::Ok);
     assert!(
         liblinkkeys::generated::decode_deposit_claim_response(&reply.payload)
             .unwrap()
@@ -766,6 +853,7 @@ fn a_normal_deposit_fetches_the_issuer_keys_and_stores_the_claim() {
 #[test]
 fn a_second_deposit_of_the_same_issuer_uses_the_key_cache() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-cached.example");
@@ -773,22 +861,20 @@ fn a_second_deposit_of_the_same_issuer_uses_the_key_cache() {
     let (net, uses) = counting_net(&trusted);
 
     let deposit = |pool: &DbPool| {
-        linkkeys::tcp::dispatch_for_test_with_net(
-            "Attestation",
-            "deposit-claim",
-            requested_deposit(&home, &trusted, &user.id),
-            None,
+        deposit_with_net(
             pool,
+            &limits,
+            requested_deposit(&home, &trusted, &user.id),
             &net,
         )
     };
 
-    assert_eq!(deposit(&pool).status, STATUS_OK);
+    assert_eq!(deposit(&pool).status, RpcStatus::Ok);
     let after_first = uses.load(Ordering::SeqCst);
     assert!(after_first > 0, "the first deposit fetched the issuer keys");
 
     for _ in 0..5 {
-        assert_eq!(deposit(&pool).status, STATUS_OK);
+        assert_eq!(deposit(&pool).status, RpcStatus::Ok);
     }
     assert_eq!(
         uses.load(Ordering::SeqCst),
@@ -805,6 +891,7 @@ fn a_second_deposit_of_the_same_issuer_uses_the_key_cache() {
 #[test]
 fn the_per_peer_limit_refuses_after_its_burst() {
     set_env();
+    let limits = Limits::new();
     let pool = common::create_test_pool();
     let source = "198.51.100.71";
     let other_source = "198.51.100.72";
@@ -812,10 +899,10 @@ fn the_per_peer_limit_refuses_after_its_burst() {
     // The limit is checked before the request is decoded, so a payload that
     // does not decode still counts. 20 is the burst of the limit.
     for _ in 0..20 {
-        let reply = deposit_from(&pool, source, vec![0xff]);
+        let reply = deposit_from(&pool, &limits, source, vec![0xff]);
         assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
     }
-    let reply = deposit_from(&pool, source, vec![0xff]);
+    let reply = deposit_from(&pool, &limits, source, vec![0xff]);
     assert_eq!(reply.status, RpcStatus::Unavailable);
     assert!(
         reply
@@ -828,13 +915,74 @@ fn the_per_peer_limit_refuses_after_its_burst() {
     );
 
     // Another peer has its own budget.
-    let reply = deposit_from(&pool, other_source, vec![0xff]);
+    let reply = deposit_from(&pool, &limits, other_source, vec![0xff]);
+    assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
+}
+
+/// The global bucket counts every source: new peer addresses do not get
+/// past it.
+#[test]
+fn the_global_limit_refuses_new_peer_addresses_after_its_burst() {
+    set_env();
+    let pool = common::create_test_pool();
+    let limits = Limits::with_per_source(PublicReadLimiterConfig {
+        global_capacity: 3.0,
+        global_refill_per_sec: 0.0001,
+        ..deposit_claim_limiter_config()
+    });
+    for i in 0..3 {
+        let reply = deposit_from(
+            &pool,
+            &limits,
+            &format!("198.51.100.{}", 10 + i),
+            vec![0xff],
+        );
+        assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
+    }
+    let reply = deposit_from(&pool, &limits, "198.51.100.20", vec![0xff]);
+    assert_eq!(reply.status, RpcStatus::Unavailable);
+    assert!(reply
+        .error
+        .as_deref()
+        .unwrap_or_default()
+        .starts_with("Rate limited"));
+    assert_eq!(limits.per_source.rejected_global(), 1);
+    assert_eq!(limits.per_source.rejected_per_source(), 0);
+}
+
+/// When the window holds the most distinct sources, each new source draws
+/// on the one shared overflow bucket. A known source keeps its own bucket.
+#[test]
+fn new_peer_addresses_share_the_overflow_bucket_in_protection_mode() {
+    set_env();
+    let pool = common::create_test_pool();
+    let limits = Limits::with_per_source(PublicReadLimiterConfig {
+        distinct_source_threshold: 2,
+        window_seconds: 3600,
+        overflow_capacity: 1.0,
+        overflow_refill_per_sec: 0.0001,
+        ..deposit_claim_limiter_config()
+    });
+    // Two sources fill the window.
+    for source in ["198.51.100.31", "198.51.100.32"] {
+        let reply = deposit_from(&pool, &limits, source, vec![0xff]);
+        assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
+    }
+    // The third source takes the one overflow token; the fourth finds none.
+    let reply = deposit_from(&pool, &limits, "198.51.100.33", vec![0xff]);
+    assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
+    let reply = deposit_from(&pool, &limits, "198.51.100.34", vec![0xff]);
+    assert_eq!(reply.status, RpcStatus::Unavailable);
+    assert_eq!(limits.per_source.rejected_overflow(), 1);
+    // A source in the window is not affected.
+    let reply = deposit_from(&pool, &limits, "198.51.100.31", vec![0xff]);
     assert_eq!(reply.status, RpcStatus::MalformedEnvelope);
 }
 
 #[test]
 fn the_per_account_limit_refuses_after_its_burst_across_peer_addresses() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-account.example");
@@ -847,6 +995,7 @@ fn the_per_account_limit_refuses_after_its_burst_across_peer_addresses() {
     for i in 0..20 {
         let reply = deposit_from(
             &pool,
+            &limits,
             sources[i % 2],
             requested_deposit(&home, &trusted, &user.id),
         );
@@ -854,6 +1003,7 @@ fn the_per_account_limit_refuses_after_its_burst_across_peer_addresses() {
     }
     let reply = deposit_from(
         &pool,
+        &limits,
         "198.51.100.83",
         requested_deposit(&home, &trusted, &user.id),
     );
@@ -864,6 +1014,7 @@ fn the_per_account_limit_refuses_after_its_burst_across_peer_addresses() {
     let other = create_user(&pool, &DataMap::new());
     let reply = deposit_from(
         &pool,
+        &limits,
         "198.51.100.83",
         requested_deposit(&home, &trusted, &other.id),
     );
@@ -873,6 +1024,7 @@ fn the_per_account_limit_refuses_after_its_burst_across_peer_addresses() {
 #[test]
 fn concurrent_deposits_do_not_store_more_than_the_budget_of_an_account() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-concurrent.example");
@@ -891,10 +1043,12 @@ fn concurrent_deposits_do_not_store_more_than_the_budget_of_an_account() {
             .enumerate()
             .map(|(i, payload)| {
                 let pool = &pool;
+                let limits = &limits;
                 let barrier = &barrier;
                 scope.spawn(move || {
                     barrier.wait();
-                    let reply = deposit_from(pool, &format!("203.0.113.{}", i + 1), payload);
+                    let reply =
+                        deposit_from(pool, limits, &format!("203.0.113.{}", i + 1), payload);
                     reply.status == RpcStatus::Ok
                 })
             })
@@ -914,6 +1068,7 @@ fn concurrent_deposits_do_not_store_more_than_the_budget_of_an_account() {
 #[test]
 fn concurrent_replays_of_one_request_store_one_claim() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-concurrent-replay.example");
@@ -931,10 +1086,12 @@ fn concurrent_replays_of_one_request_store_one_claim() {
             .enumerate()
             .map(|(i, payload)| {
                 let pool = &pool;
+                let limits = &limits;
                 let barrier = &barrier;
                 scope.spawn(move || {
                     barrier.wait();
-                    let reply = deposit_from(pool, &format!("203.0.113.{}", 100 + i), payload);
+                    let reply =
+                        deposit_from(pool, limits, &format!("203.0.113.{}", 100 + i), payload);
                     reply.status == RpcStatus::Ok
                 })
             })
@@ -953,6 +1110,7 @@ fn concurrent_replays_of_one_request_store_one_claim() {
 #[test]
 fn refused_deposits_do_not_use_the_budget_of_an_account() {
     set_env();
+    let limits = Limits::new();
     let (pool, home) = fixture();
     let user = create_user(&pool, &DataMap::new());
     let trusted = issuer("dl-refused.example");
@@ -963,6 +1121,7 @@ fn refused_deposits_do_not_use_the_budget_of_an_account() {
     for i in 0..25 {
         let reply = deposit_from(
             &pool,
+            &limits,
             &format!("198.51.100.{}", 100 + i),
             deposit_payload(signed_claim(&trusted, &user.id), request.clone()),
         );
@@ -972,6 +1131,7 @@ fn refused_deposits_do_not_use_the_budget_of_an_account() {
     cache_issuer_key(&pool, &trusted);
     let reply = deposit_from(
         &pool,
+        &limits,
         "198.51.100.99",
         deposit_payload(signed_claim(&trusted, &user.id), request),
     );
@@ -1033,6 +1193,7 @@ async fn a_deposit_over_https_does_not_fetch_keys() {
 struct LoopbackRpc {
     pool: DbPool,
     keys: Vec<u8>,
+    limits: Limits,
 }
 
 impl std::fmt::Debug for LoopbackRpc {
@@ -1057,15 +1218,7 @@ impl DomainRpc for LoopbackRpc {
         match (service, op) {
             ("DomainKeys", "get-domain-keys") => Ok(self.keys.clone()),
             ("Attestation", "deposit-claim") => {
-                let envelope = RpcRequest::new(service, op, payload).encode().unwrap();
-                let bytes = linkkeys::tcp::dispatch_envelope_with_browser(
-                    &envelope,
-                    &Arc::new(AtomicBool::new(true)),
-                    &self.pool,
-                    None,
-                    "192.0.2.250",
-                );
-                let reply = RpcResponse::decode(&bytes).unwrap();
+                let reply = deposit_from(&self.pool, &self.limits, "192.0.2.250", payload);
                 if reply.status == RpcStatus::Ok {
                     Ok(reply.payload)
                 } else {
@@ -1084,7 +1237,6 @@ impl DomainRpc for LoopbackRpc {
 #[rocket::async_test]
 async fn a_same_domain_issue_deposits_with_the_request_once_per_claim_type() {
     set_env();
-    std::env::set_var("ENABLE_PASSWORD_AUTH", "true");
     let (pool, _home) = fixture();
     pool.add_trusted_issuer(CLAIM_TYPE, OUR_DOMAIN).unwrap();
     let subject = create_user(&pool, &DataMap::new());
@@ -1129,6 +1281,7 @@ async fn a_same_domain_issue_deposits_with_the_request_once_per_claim_type() {
                 recent_revocations_available: None,
             })
             .unwrap(),
+            limits: Limits::new(),
         }),
     };
 

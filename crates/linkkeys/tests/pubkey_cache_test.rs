@@ -6,7 +6,7 @@
 
 use linkkeys::services::pubkey_cache::{CacheError, CacheKey, ResponseCache};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{mpsc, Arc, Barrier, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -302,7 +302,11 @@ fn concurrent_misses_for_the_same_key_coalesce_to_one_loader_call() {
 }
 
 // Misses for DIFFERENT keys must not block each other, even when they land
-// in the same shard's lock momentarily during bookkeeping.
+// in the same shard's lock momentarily during bookkeeping. All keys of this
+// test are in ONE shard, and every loader waits at a barrier inside the
+// loader until all THREADS loaders are in it. So the test passes only when
+// all the loaders run at the same time. If the misses of one shard
+// serialized on its lock, the first loader would wait at the barrier alone.
 #[test]
 fn concurrent_misses_for_different_keys_do_not_block_each_other() {
     let cache = Arc::new(ResponseCache::new(
@@ -313,44 +317,66 @@ fn concurrent_misses_for_different_keys_do_not_block_each_other() {
     ));
 
     const THREADS: usize = 8;
-    let barrier = Arc::new(Barrier::new(THREADS));
-    let mut handles = Vec::new();
-    // The number of loaders that run at the same time, and its highest
-    // value. A wall-clock limit cannot show this on a busy machine: there,
-    // concurrent loaders can take longer than serialized loaders do on an
-    // idle one.
-    let in_flight = Arc::new(AtomicUsize::new(0));
-    let most_in_flight = Arc::new(AtomicUsize::new(0));
+    // Search for THREADS keys that the cache puts in the same shard.
+    let mut keys = Vec::new();
+    let mut shard = None;
+    for i in 0.. {
+        let key = app_key("subject", "example.com", "tinku", &format!("instance-{i}"));
+        let index = cache.shard_index(&key);
+        if *shard.get_or_insert(index) == index {
+            keys.push(key);
+        }
+        if keys.len() == THREADS {
+            break;
+        }
+    }
 
-    for i in 0..THREADS {
+    // The barrier inside the loaders: each loader reports that it is in,
+    // then waits for the release. The test thread releases the loaders when
+    // all of them are in, or gives up after a generous timeout, so a
+    // serialized cache fails the test and never hangs the suite.
+    let (entered_tx, entered_rx) = mpsc::channel::<()>();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let mut handles = Vec::new();
+    for (i, key) in keys.into_iter().enumerate() {
         let cache = Arc::clone(&cache);
-        let barrier = Arc::clone(&barrier);
-        let in_flight = Arc::clone(&in_flight);
-        let most_in_flight = Arc::clone(&most_in_flight);
+        let entered_tx = entered_tx.clone();
+        let release = Arc::clone(&release);
         handles.push(thread::spawn(move || {
-            let key = app_key("subject", "example.com", "tinku", &format!("instance-{i}"));
-            barrier.wait();
             cache
                 .get_or_load(&key, || {
-                    let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-                    most_in_flight.fetch_max(now, Ordering::SeqCst);
-                    // Each loader is slow, so that the loaders overlap. If
-                    // misses serialized on a shared lock, only one loader
-                    // would run at a time.
-                    thread::sleep(Duration::from_millis(150));
-                    in_flight.fetch_sub(1, Ordering::SeqCst);
+                    entered_tx.send(()).unwrap();
+                    let (released, wake) = &*release;
+                    let mut released = released.lock().unwrap();
+                    while !*released {
+                        released = wake.wait(released).unwrap();
+                    }
                     Ok(Some(format!("bytes-{i}").into_bytes()))
                 })
                 .unwrap()
         }));
     }
+    drop(entered_tx);
+
+    let mut entered = 0;
+    while entered < THREADS {
+        match entered_rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(()) => entered += 1,
+            Err(_) => break,
+        }
+    }
+    {
+        let (released, wake) = &*release;
+        *released.lock().unwrap() = true;
+        wake.notify_all();
+    }
     for h in handles {
         h.join().unwrap();
     }
 
-    assert!(
-        most_in_flight.load(Ordering::SeqCst) > 1,
-        "misses for different keys must run concurrently"
+    assert_eq!(
+        entered, THREADS,
+        "all loaders of one shard must be in flight at the same time"
     );
 }
 

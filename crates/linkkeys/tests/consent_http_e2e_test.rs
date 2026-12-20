@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::data_factory::{create_auth_credential, create_user, DataMap};
+use common::data_factory::{create_auth_credential, create_user, rp_application, DataMap};
 use csilgen_transport::rpc::{RpcRequest, RpcResponse};
 use csilgen_transport::Status as RpcStatus;
 use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
@@ -45,19 +45,6 @@ async fn rpc(client: &Client, service: &str, operation: &str, payload: Vec<u8>) 
         .expect("decode RPC response")
 }
 
-/// The relying party's application that every request names. It is a
-/// principal of the RP's own domain, as validation requires.
-fn rp_application() -> liblinkkeys::generated::types::RelyingPartyApplication {
-    liblinkkeys::generated::types::RelyingPartyApplication {
-        application: liblinkkeys::generated::types::ApplicationRef {
-            subject_user_id: "00000000-0000-0000-0000-0000000000ab".to_string(),
-            subject_domain: TEST_DOMAIN.to_string(),
-            application_id: "test-app".to_string(),
-        },
-        display_name: "Test App".to_string(),
-    }
-}
-
 fn signed_request(
     signing_key_id: &str,
     signing_key: &[u8],
@@ -72,7 +59,7 @@ fn signed_request(
         signing_key_id,
         claims,
         None,
-        rp_application(),
+        rp_application(TEST_DOMAIN),
     );
     request.relying_party_claims = None;
     request.authentication_requirements = requirements;
@@ -331,7 +318,11 @@ async fn spa_consent_flow_end_to_end() {
     assert!(completion.redirect_url.contains("encrypted_token="));
 
     let grant = pool
-        .find_active_consent_grant(&user.id, TEST_DOMAIN, Some(&rp_application().application))
+        .find_active_consent_grant(
+            &user.id,
+            TEST_DOMAIN,
+            Some(&rp_application(TEST_DOMAIN).application),
+        )
         .expect("query grant")
         .expect("stored grant");
     assert_eq!(grant.claim_types, vec!["email"]);

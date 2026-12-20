@@ -32,7 +32,7 @@ use time::{Duration, OffsetDateTime};
 
 use crate::conversions::get_domain_name;
 use crate::db::devices::{
-    DeviceEnrollmentRecord, EnrollmentOutcome, NewDeviceEnrollment, TokenInsertOutcome,
+    DeviceEnrollmentRecord, EnrollmentOutcome, NewDeviceEnrollment, TokenInsertOutcome, TokenLimits,
 };
 use crate::db::models::User;
 use crate::db::DbPool;
@@ -79,13 +79,19 @@ pub struct DeviceConfig {
     /// The renewal period (`DEVICE_APPROVAL_RENEWAL_SECONDS`): how long after
     /// an interactive (browser) authentication of the account a device can
     /// sign in and give a saved approval a new expiry. Outside the period a
-    /// person account gets `sign_in_required`. 0: the period check is off; a
+    /// human account gets `sign_in_required`. 0: the period check is off; a
     /// device sign-in is never refused for it and never renews. See
     /// [`device_sign_in_standing`].
     pub approval_renewal_seconds: i64,
+    /// The most live (not revoked) devices of one account
+    /// (`DEVICE_MAX_PER_ACCOUNT`). Token issue and enrollment refuse at the
+    /// limit. A revoke frees a place.
+    pub max_devices_per_account: i64,
 }
 
 const DEFAULT_TOKEN_TTL_SECONDS: i64 = 600;
+const DEFAULT_MAX_DEVICES_PER_ACCOUNT: i64 = 50;
+const MAX_MAX_DEVICES_PER_ACCOUNT: i64 = 1_000;
 const DEFAULT_APPROVAL_RENEWAL_SECONDS: i64 = 30 * 86_400;
 const MAX_APPROVAL_RENEWAL_SECONDS: i64 = 366 * 86_400;
 const DEFAULT_CLOCK_SKEW_SECONDS: i64 = 300;
@@ -97,6 +103,7 @@ impl Default for DeviceConfig {
             clock_skew_seconds: DEFAULT_CLOCK_SKEW_SECONDS,
             proof_max_lifetime_seconds: dev::DEFAULT_PROOF_LIFETIME_SECONDS,
             approval_renewal_seconds: DEFAULT_APPROVAL_RENEWAL_SECONDS,
+            max_devices_per_account: DEFAULT_MAX_DEVICES_PER_ACCOUNT,
         }
     }
 }
@@ -120,6 +127,10 @@ impl DeviceConfig {
             approval_renewal_seconds: nonneg_i64_env(
                 "DEVICE_APPROVAL_RENEWAL_SECONDS",
                 DEFAULT_APPROVAL_RENEWAL_SECONDS,
+            )?,
+            max_devices_per_account: nonneg_i64_env(
+                "DEVICE_MAX_PER_ACCOUNT",
+                DEFAULT_MAX_DEVICES_PER_ACCOUNT,
             )?,
         };
         config.validate()?;
@@ -146,6 +157,14 @@ impl DeviceConfig {
         if self.approval_renewal_seconds > MAX_APPROVAL_RENEWAL_SECONDS {
             return Err(format!(
                 "DEVICE_APPROVAL_RENEWAL_SECONDS must be {MAX_APPROVAL_RENEWAL_SECONDS} or less"
+            ));
+        }
+        if self.max_devices_per_account < 1 {
+            return Err("DEVICE_MAX_PER_ACCOUNT must be 1 or more".to_string());
+        }
+        if self.max_devices_per_account > MAX_MAX_DEVICES_PER_ACCOUNT {
+            return Err(format!(
+                "DEVICE_MAX_PER_ACCOUNT must be {MAX_MAX_DEVICES_PER_ACCOUNT} or less"
             ));
         }
         Ok(())
@@ -198,9 +217,18 @@ fn device_refused() -> ServiceError {
     forbidden("This device is not enrolled for this account.")
 }
 
+/// One answer for an account that has the most live devices.
+fn device_limit_refused() -> ServiceError {
+    forbidden(format!(
+        "This account has the most devices that it can have ({}). Revoke a device that you do \
+         not use, then try again.",
+        config().max_devices_per_account
+    ))
+}
+
 fn account_refused() -> ServiceError {
     forbidden(
-        "This account cannot use devices. Only active personal accounts can enroll and use a \
+        "This account cannot use devices. Only active human accounts can enroll and use a \
          device; administrator and application accounts cannot.",
     )
 }
@@ -318,22 +346,26 @@ fn issue_token(
         return Err(account_refused());
     }
     let label = clean_label(label)?;
-    // Remove expired tokens first, so they do not count and do not stay.
-    if let Err(e) = pool.delete_expired_device_enrollment_tokens(now) {
-        log::warn!("device enrollment: could not remove expired tokens: {e}");
+    // Remove expired and used tokens first, so they do not count and do not
+    // stay. Server startup also removes them.
+    if let Err(e) = pool.delete_stale_device_enrollment_tokens(now) {
+        log::warn!("device enrollment: could not remove old tokens: {e}");
     }
     let token = crate::services::verification::new_token();
     let digest = dev::token_digest(&token);
     let expires_at = now + Duration::seconds(config().token_ttl_seconds);
     let stored = pool
-        .insert_device_enrollment_token(
+        .insert_device_enrollment_token_within_limits(
             &user.id,
             &digest,
             label.as_deref(),
             created_by_device_key_id,
             now,
             expires_at,
-            MAX_UNUSED_TOKENS_PER_ACCOUNT,
+            TokenLimits {
+                max_unused_tokens: MAX_UNUSED_TOKENS_PER_ACCOUNT,
+                max_live_devices: config().max_devices_per_account,
+            },
         )
         .map_err(|e| internal("storing the enrollment token", e))?;
     let stored = match stored {
@@ -347,6 +379,7 @@ fn issue_token(
                 ),
             ))
         }
+        TokenInsertOutcome::AtDeviceLimit => return Err(device_limit_refused()),
         // The device was revoked after its proof was checked.
         TokenInsertOutcome::CreatorNotEnrolled => return Err(device_refused()),
     };
@@ -373,7 +406,7 @@ pub fn create_enrollment_token(
 /// records it.
 ///
 /// A new device is a new way into the account, so the renewal period rule
-/// applies: a person account outside the period gets a refusal until a
+/// applies: a human account outside the period gets a refusal until a
 /// person signs in at the home domain in a browser. Without this rule, a
 /// copied device key could enroll new devices without end.
 pub fn device_create_enrollment_token(
@@ -460,6 +493,7 @@ pub fn enroll(
                 signed_enrollment: &bytes,
                 enrolled_at,
             },
+            config().max_devices_per_account,
         )
         .map_err(|e| internal("storing the device enrollment", e))?;
     match outcome {
@@ -469,6 +503,7 @@ pub fn enroll(
             409,
             "This device key is already enrolled. Make a new device key to enroll again.",
         )),
+        EnrollmentOutcome::AtDeviceLimit => Err(device_limit_refused()),
     }
 }
 
@@ -611,7 +646,7 @@ pub enum DeviceSignInStanding {
 /// - Else, for an application account: `KeepExpiry`. No person signs in for
 ///   it, so the rule does not apply. Its device works until the saved
 ///   approval expires or an administrator revokes the device.
-/// - Else (a person account, also one with no interactive authentication on
+/// - Else (a human account, also one with no interactive authentication on
 ///   record): `SignInRequired`.
 ///
 /// The rule applies to every account kind except [`User::is_application`].
@@ -794,7 +829,8 @@ const COMPROMISED_SINCE_TOLERANCE: Duration = Duration::minutes(5);
 
 /// Permanent and idempotent: a second call returns the first `revoked_at`.
 /// With `compromised_since`, also revokes the devices that the device
-/// enrolled from that time on (see `DbPool::revoke_device_enrollment`). A
+/// enrolled from that time on (see `DbPool::revoke_device_enrollment`). The
+/// time is rounded down to whole seconds, the unit of `enrolled_at`. A
 /// second call with `compromised_since` on a device that is already revoked
 /// runs the cascade. Thus an owner who revoked first and learned of the theft
 /// later can still remove the devices that the thief enrolled.
@@ -822,6 +858,11 @@ fn revoke(
             COMPROMISED_SINCE_TOLERANCE.whole_minutes()
         )));
     }
+    // `enrolled_at` is stored in whole seconds, and the cascade compares
+    // `enrolled_at >= compromised_since`. Round the time down to its second,
+    // so that a device enrolled later in that same second is found. The audit
+    // record gets the same value.
+    let compromised_since = compromised_since.map(liblinkkeys::timestamp::whole_seconds);
     let outcome = pool
         .revoke_device_enrollment(user_id, device_key_id, now, compromised_since)
         .map_err(|e| internal("revoking the device", e))?

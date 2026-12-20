@@ -298,7 +298,10 @@ impl ResponseCache {
         self.negative_ttl
     }
 
-    fn shard_index(&self, key: &CacheKey) -> usize {
+    /// The shard of `key`. Public only so that a test can choose keys of
+    /// one shard.
+    #[doc(hidden)]
+    pub fn shard_index(&self, key: &CacheKey) -> usize {
         let mut hasher = DefaultHasher::new();
         key.hash(&mut hasher);
         (hasher.finish() % self.shards.len() as u64) as usize

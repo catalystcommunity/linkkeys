@@ -1,7 +1,8 @@
 //! The device client library (`linkkeys-device`) against the real server
 //! dispatcher and a real test database: enroll, list, a token made by an
 //! enrolled device, a second device, sign-in at an application, status,
-//! unenroll, and refusal of a proof after unenroll.
+//! unenroll, and refusal of a proof after unenroll. Then the `linkkeys`
+//! binary: the confirmation of `device authorize`, and the revoke commands.
 //!
 //! The transport is the HTTPS-carrier dispatcher in process, with an offline
 //! network. Each test runs in its own rolled-back transaction (DataUtils
@@ -10,7 +11,10 @@
 
 mod common;
 
-use common::data_factory::{create_auth_credential, create_domain_key, create_user, DataMap};
+use common::data_factory::{
+    api_key_for, create_consent_grant, create_domain_key, create_user, DataMap,
+};
+use common::device_factory::{create_device_enrollment, rfc3339};
 use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
 use liblinkkeys::claims::DomainKeySet;
 use liblinkkeys::crypto::{self, SigningAlgorithm};
@@ -27,6 +31,8 @@ use linkkeys_device::DeviceAuthorizeRefusalCode;
 use linkkeys_device::{
     DeviceStore, EnrollOptions, Error, KeyProtection, Reply, Transport, TransportError,
 };
+use serde_json::json;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -163,12 +169,6 @@ impl Transport for InProcess<'_> {
     }
 }
 
-fn api_key_for(pool: &DbPool, user_id: &str) -> String {
-    let (api_key, hash) = auth::generate_api_key(user_id);
-    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
-    api_key
-}
-
 /// The account makes a token with its API key, as `linkkeys account
 /// create-device-token` does.
 fn account_token(t: &InProcess<'_>, api_key: &str, label: &str) -> String {
@@ -223,16 +223,32 @@ fn signed_request(env: &Env, nonce: &str) -> String {
 }
 
 fn signed_request_for(env: &Env, nonce: &str, claims: Option<ClaimRequest>) -> String {
+    signed_request_with(
+        env,
+        nonce,
+        &format!("https://{DOMAIN}/cb"),
+        rp_application(),
+        claims,
+    )
+}
+
+fn signed_request_with(
+    env: &Env,
+    nonce: &str,
+    callback_url: &str,
+    application: RelyingPartyApplication,
+    claims: Option<ClaimRequest>,
+) -> String {
     let sk =
         crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
     let mut request = build_auth_request(
         DOMAIN,
-        &format!("https://{DOMAIN}/cb"),
+        callback_url,
         nonce,
         &env.domain_key.id,
         claims,
         None,
-        rp_application(),
+        application,
     );
     request.relying_party_claims = None;
     let signed =
@@ -240,7 +256,7 @@ fn signed_request_for(env: &Env, nonce: &str, claims: Option<ClaimRequest>) -> S
     liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
 }
 
-/// A person account with an email value that signed in to the home domain
+/// A human account with an email value that signed in to the home domain
 /// in a browser now, so a device sign-in is in the renewal period.
 fn user_with_email(env: &Env) -> User {
     let user = create_user(&env.pool, &DataMap::new());
@@ -266,22 +282,23 @@ fn user_with_email(env: &Env) -> User {
 }
 
 fn grant_email(env: &Env, user: &User) {
-    let issued_at = liblinkkeys::timestamp::now_whole_seconds();
-    env.pool
-        .upsert_consent_grant(
-            &uuid::Uuid::now_v7().to_string(),
-            &user.id,
-            DOMAIN,
-            DOMAIN,
-            Some(&rp_application().application),
-            &["email".to_string()],
-            &["email".to_string()],
-            b"grant",
-            None,
-            issued_at,
-            issued_at + Duration::days(30),
-        )
-        .unwrap();
+    let application = rp_application().application;
+    create_consent_grant(
+        &env.pool,
+        &HashMap::from([
+            ("user_id".to_string(), json!(user.id)),
+            ("subject_domain".to_string(), json!(DOMAIN)),
+            ("audience".to_string(), json!(DOMAIN)),
+            (
+                "application".to_string(),
+                json!({
+                    "subject_user_id": application.subject_user_id,
+                    "application_id": application.application_id,
+                }),
+            ),
+            ("claim_types".to_string(), json!(["email"])),
+        ]),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -581,7 +598,7 @@ fn sign_in_with_no_recent_browser_sign_in_needs_the_home_domain() {
     let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
     let t = InProcess::new(&env.pool);
     let dir = TempDir::new("home-sign-in");
-    // A person account with an approval whose last browser sign-in is older
+    // A human account with an approval whose last browser sign-in is older
     // than the renewal period (30 days).
     let user = create_user(&env.pool, &DataMap::new());
     env.pool
@@ -664,48 +681,21 @@ impl CliDb {
         }
     }
 
-    /// Store an enrollment, with a token that `maker` made (or the account
-    /// when `None`). The signed record is not checked by a revoke or a
-    /// list, so it is a placeholder.
+    /// Store an enrollment that `maker` enrolled (or the account when
+    /// `None`). A revoke and a list do not check the signed record, so the
+    /// factory placeholder is enough.
     fn enroll(&self, user: &User, maker: Option<&str>, at: time::OffsetDateTime) -> String {
-        let device_key_id = format!("dk-{}", uuid::Uuid::now_v7());
-        let token = match self
-            .pool
-            .insert_device_enrollment_token(
-                &user.id,
-                device_key_id.as_bytes(),
-                None,
-                maker,
-                at,
-                at + Duration::minutes(10),
-                5,
-            )
-            .unwrap()
-        {
-            linkkeys::db::devices::TokenInsertOutcome::Stored(token) => token,
-            other => panic!("token not stored: {other:?}"),
-        };
-        let outcome = self
-            .pool
-            .complete_device_enrollment(
-                &token.id,
-                at,
-                &linkkeys::db::devices::NewDeviceEnrollment {
-                    device_key_id: &device_key_id,
-                    algorithm: "ed25519",
-                    public_key: device_key_id.as_bytes(),
-                    protection: "software",
-                    evidence_verified: false,
-                    signed_enrollment: b"placeholder",
-                    enrolled_at: at,
-                },
-            )
-            .unwrap();
-        assert!(matches!(
-            outcome,
-            linkkeys::db::devices::EnrollmentOutcome::Enrolled(_)
-        ));
-        device_key_id
+        let mut overrides = DataMap::from([
+            ("user_id".to_string(), serde_json::json!(user.id)),
+            ("enrolled_at".to_string(), rfc3339(at)),
+        ]);
+        if let Some(maker) = maker {
+            overrides.insert(
+                "enrolled_by_device_key_id".to_string(),
+                serde_json::json!(maker),
+            );
+        }
+        create_device_enrollment(&self.pool, &overrides).device_key_id
     }
 
     fn revoked(&self, device_key_id: &str) -> bool {
@@ -891,5 +881,316 @@ fn cli_revoke_compromise_flags_conflict_and_are_checked() {
         assert!(out.status.success(), "{args:?}");
         assert!(stdout(&out).contains("--compromised-since"), "{args:?}");
         assert!(stdout(&out).contains("--compromised-for"), "{args:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `linkkeys device authorize`: the description and the confirmation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_description_shows_the_fields_of_the_request() {
+    let env = setup();
+    let d = linkkeys_device::describe_sign_in_request(&signed_request(&env, "describe-1"))
+        .expect("the request decodes");
+    assert_eq!(d.relying_party, DOMAIN);
+    assert_eq!(d.application_name, "Device CLI App");
+    assert_eq!(d.application_id, "device-cli-app");
+    assert_eq!(d.application_domain, DOMAIN);
+    assert_eq!(d.callback_host, DOMAIN);
+    assert_eq!(d.required_claims, vec!["email".to_string()]);
+    assert!(d.optional_claims.is_empty());
+    assert_eq!(d.claims_not_shown, 0);
+}
+
+/// Each text of the request is untrusted: no control or bidirectional
+/// characters, a bounded length, a bounded list, and the real host of a
+/// callback URL with user information.
+#[test]
+fn the_description_makes_hostile_text_safe() {
+    let env = setup();
+    let claim = |n: usize| RequestedClaim {
+        claim_type: format!("claim\u{0007}{n}\n"),
+        datatype: liblinkkeys::claim_policy::ValueType::Text,
+        verified_by: None,
+    };
+    let mut application = rp_application();
+    application.display_name = format!("Your\u{202E}Bank\r\n{}", "x".repeat(1_000));
+    let request = signed_request_with(
+        &env,
+        "describe-2",
+        "https://bank.example@evil.example/cb",
+        application,
+        Some(ClaimRequest {
+            required: (0..40).map(claim).collect(),
+            optional: (0..3).map(claim).collect(),
+        }),
+    );
+    let d = linkkeys_device::describe_sign_in_request(&request).unwrap();
+    assert!(
+        d.application_name.starts_with("YourBankx"),
+        "{}",
+        d.application_name
+    );
+    assert_eq!(
+        d.application_name.chars().count(),
+        linkkeys_device::MAX_FIELD_CHARS
+    );
+    assert!(d.application_name.ends_with('…'));
+    assert_eq!(d.callback_host, "evil.example");
+    assert_eq!(d.required_claims.len(), linkkeys_device::MAX_CLAIMS_SHOWN);
+    assert_eq!(d.required_claims[0], "claim0");
+    assert_eq!(d.optional_claims.len(), 3);
+    assert_eq!(d.claims_not_shown, 40 - linkkeys_device::MAX_CLAIMS_SHOWN);
+    for text in d.required_claims.iter().chain([&d.application_name]) {
+        assert!(!text.chars().any(liblinkkeys::display_text::is_unsafe_char));
+    }
+}
+
+/// Enroll one unencrypted device for `user` into a store in `dir`.
+fn enroll_into(env: &Env, dir: &TempDir, user: &User) -> linkkeys_device::Enrollment {
+    enrolled_device_for(env, &InProcess::new(&env.pool), dir, user)
+}
+
+/// Run `linkkeys device authorize` with no controlling terminal (a new
+/// session), the store of `dir`, and `signed_request` on stdin.
+#[cfg(unix)]
+fn run_authorize(
+    dir: &TempDir,
+    server: &str,
+    fingerprint: &str,
+    signed_request: &str,
+    extra: &[&str],
+) -> std::process::Output {
+    use std::io::Write as _;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_linkkeys"));
+    command
+        .args([
+            "device",
+            "authorize",
+            "--domain",
+            DOMAIN,
+            "--server",
+            server,
+        ])
+        .args(extra)
+        .env("LINKKEYS_DEVICE_DIR", dir.0.join("devices"))
+        .env("LINKKEYS_FINGERPRINTS", fingerprint)
+        .env("LINKKEYS_ALLOW_PRIVATE_PEERS", "true")
+        .env_remove("LINKKEYS_DEVICE_PASSPHRASE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: `setsid` is async-signal-safe. The child gets no controlling
+    // terminal, so it cannot open /dev/tty.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(signed_request.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// A TLS server of the home domain for the binary: it pins to the returned
+/// fingerprint and gives each CSIL-RPC frame to the real dispatcher (HTTPS
+/// carrier, offline network) with the test database.
+struct HomeServer {
+    listener: std::net::TcpListener,
+    tls: Arc<rustls::ServerConfig>,
+    fingerprint: String,
+}
+
+impl HomeServer {
+    fn new() -> Self {
+        let (vk, sk) = crypto::generate_ed25519_keypair();
+        let (cert, key) =
+            linkkeys::tcp::tls::generate_domain_tls_cert(DOMAIN, &sk.to_bytes()).unwrap();
+        let tls = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![rustls::pki_types::CertificateDer::from(cert)],
+                rustls::pki_types::PrivateKeyDer::Pkcs8(
+                    rustls::pki_types::PrivatePkcs8KeyDer::from(key),
+                ),
+            )
+            .unwrap();
+        Self {
+            listener: std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
+            tls: Arc::new(tls),
+            fingerprint: crypto::fingerprint(vk.as_bytes()),
+        }
+    }
+
+    fn addr(&self) -> String {
+        self.listener.local_addr().unwrap().to_string()
+    }
+
+    /// True when a client connected and the server did not accept it yet.
+    fn has_pending_connection(&self) -> bool {
+        self.listener.set_nonblocking(true).unwrap();
+        let pending = self.listener.accept().is_ok();
+        self.listener.set_nonblocking(false).unwrap();
+        pending
+    }
+
+    /// Serve one connection with one request, then return the request.
+    /// Waits at most 60 seconds for the connection.
+    fn serve_one(&self, pool: &DbPool) -> Option<csilgen_transport::rpc::RpcRequest> {
+        use std::io::{Read as _, Write as _};
+        self.listener.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let stream = loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if std::time::Instant::now() > deadline {
+                        return None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(e) => panic!("accept: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        let connection = rustls::ServerConnection::new(self.tls.clone()).unwrap();
+        let mut tls = rustls::StreamOwned::new(connection, stream);
+        let mut length = [0u8; 4];
+        tls.read_exact(&mut length).unwrap();
+        let mut frame = vec![0u8; u32::from_be_bytes(length) as usize];
+        tls.read_exact(&mut frame).unwrap();
+        let request = csilgen_transport::rpc::RpcRequest::decode(&frame).unwrap();
+
+        let net = common::net::offline_net();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let reply = linkkeys::tcp::dispatch_web_envelope(
+            &frame,
+            &Arc::new(AtomicBool::new(true)),
+            pool,
+            None,
+            "test-peer",
+            &linkkeys::tcp::OutboundCtx {
+                net: &net,
+                rt: runtime.handle(),
+            },
+        );
+        tls.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+        tls.write_all(&reply).unwrap();
+        tls.flush().unwrap();
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+        Some(request)
+    }
+}
+
+/// With `--yes` and no terminal, the command shows the request, signs it,
+/// and writes the redirect URL.
+#[cfg(unix)]
+#[test]
+fn cli_authorize_with_yes_signs_with_no_terminal() {
+    let env = setup();
+    let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = user_with_email(&env);
+    grant_email(&env, &user);
+    let dir = TempDir::new("authorize-yes");
+    enroll_into(&env, &dir, &user);
+    let home = HomeServer::new();
+    let request = signed_request(&env, "device-cli-yes");
+
+    let (output, served) = std::thread::scope(|scope| {
+        let server = scope.spawn(|| home.serve_one(&env.pool));
+        let output = run_authorize(&dir, &home.addr(), &home.fingerprint, &request, &["--yes"]);
+        (output, server.join().unwrap())
+    });
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with(&format!("https://{DOMAIN}/cb?encrypted_token=")),
+        "{}",
+        stdout(&output)
+    );
+    let served = served.expect("the command called the home domain");
+    assert_eq!(
+        (served.service.as_str(), served.op.as_str()),
+        ("Device", "authorize")
+    );
+    let text = stderr(&output);
+    for fact in [
+        format!("Relying party:   {DOMAIN}"),
+        format!("Application:     Device CLI App (id device-cli-app, at {DOMAIN})"),
+        format!("Callback host:   {DOMAIN}"),
+        "Required claims: email".to_string(),
+    ] {
+        assert!(text.contains(&fact), "{fact:?} not in {text}");
+    }
+    assert!(!text.contains("[y/N]"), "{text}");
+}
+
+/// With no terminal and no `--yes`, the command refuses with exit code 2 and
+/// sends nothing: the home domain gets no connection.
+#[cfg(unix)]
+#[test]
+fn cli_authorize_with_no_terminal_and_no_yes_refuses_and_sends_nothing() {
+    let env = setup();
+    let user = user_with_email(&env);
+    let dir = TempDir::new("authorize-no-tty");
+    enroll_into(&env, &dir, &user);
+    let home = HomeServer::new();
+
+    let output = run_authorize(
+        &dir,
+        &home.addr(),
+        &home.fingerprint,
+        &signed_request(&env, "device-cli-no-tty"),
+        &[],
+    );
+
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stdout(&output).is_empty(), "{}", stdout(&output));
+    let text = stderr(&output);
+    assert!(
+        text.contains(&format!("Relying party:   {DOMAIN}")),
+        "{text}"
+    );
+    assert!(text.contains("no terminal"), "{text}");
+    assert!(text.contains("--yes"), "{text}");
+    assert!(!home.has_pending_connection(), "nothing was sent");
+
+    // A request that does not decode is an error before any network use.
+    let output = run_authorize(
+        &dir,
+        &home.addr(),
+        &home.fingerprint,
+        "not-a-request",
+        &["--yes"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("signed request is not valid"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!home.has_pending_connection(), "nothing was sent");
+}
+
+#[test]
+fn cli_authorize_help_documents_the_confirmation() {
+    let db = CliDb::new("authorize-help");
+    let out = db.run(&["device", "authorize", "--help"]);
+    assert!(out.status.success());
+    let text = stdout(&out);
+    for part in ["--yes", "[y/N]", "Exit code 2", "--server", "--account"] {
+        assert!(text.contains(part), "{part} not in {text}");
     }
 }

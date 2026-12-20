@@ -60,8 +60,9 @@ pub enum Commands {
     /// ~/.config/linkkeys/devices).
     ///
     /// Exit codes: 0, success. 1, an error. 2, a usage error (for example an
-    /// unknown flag), or more than one enrollment for the domain (give
-    /// --account). 3, `authorize` only: a browser sign-in is necessary.
+    /// unknown flag), more than one enrollment for the domain (give
+    /// --account), or `authorize` with no terminal and no --yes. 3,
+    /// `authorize` only: a browser sign-in is necessary.
     #[command(subcommand)]
     Device(DeviceCommands),
 
@@ -270,6 +271,9 @@ pub enum UserCommands {
         /// Read directly from the local database instead of TCP.
         #[arg(long)]
         local: bool,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -282,6 +286,9 @@ pub enum UserCommands {
         device_key_id: String,
         #[command(flatten)]
         compromise: CompromiseArgs,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -304,6 +311,9 @@ pub enum UserCommands {
         /// Read directly from the local database instead of TCP.
         #[arg(long)]
         local: bool,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -315,10 +325,14 @@ pub enum UserCommands {
         user_id: String,
         /// The approval id (see `user list-approvals`)
         approval_id: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// Revoke a saved approval of an account, writing directly to the DB.
+    /// Writes an audit record.
     RevokeApprovalLocal {
         /// Account: username or UUID
         user: String,
@@ -354,8 +368,12 @@ pub enum ClaimCommands {
     ListApplicationClaims {
         /// Account UUID
         user_id: String,
+        /// Show only the claims of this application id.
         #[arg(long)]
         application_id: Option<String>,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -367,8 +385,13 @@ pub enum ClaimCommands {
         user_id: String,
         /// Application id of the account
         application_id: String,
+        /// The application claim type (see `list-application-claim-types`).
         claim_type: String,
+        /// The value of the claim.
         claim_value: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -380,7 +403,11 @@ pub enum ClaimCommands {
         user_id: String,
         /// Application id of the account
         application_id: String,
+        /// The application claim type (see `list-application-claim-types`).
         claim_type: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -575,6 +602,9 @@ pub enum PolicyCommands {
     /// List the application claim-type registry (via TCP). Application
     /// claim types are not user claim types.
     ListApplicationClaimTypes {
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -582,25 +612,35 @@ pub enum PolicyCommands {
     SetApplicationClaimType {
         /// Claim type id (e.g. "tier")
         claim_type: String,
+        /// The name of the claim type, for people.
         #[arg(long)]
         label: String,
+        /// A description of the claim type, for people.
         #[arg(long)]
         description: Option<String>,
         /// text | url | email | bool | int | float | decimal | date | timestamp | opaque
         #[arg(long)]
         value_type: String,
+        /// The largest value, in bytes.
         #[arg(long, default_value_t = 33792)]
         max_bytes: i64,
         /// administrator | account_owner
         #[arg(long)]
         set_by: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// Remove an application claim type and each stored claim of that type
     /// (via TCP).
     RemoveApplicationClaimType {
+        /// The application claim type (see `list-application-claim-types`).
         claim_type: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -778,11 +818,17 @@ pub enum AccountCommands {
         /// A name for the new device, shown only to you.
         #[arg(long)]
         label: Option<String>,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// List the devices enrolled for your OWN account (via TCP).
     ListDevices {
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -792,12 +838,18 @@ pub enum AccountCommands {
         device_key_id: String,
         #[command(flatten)]
         compromise: CompromiseArgs,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// List the saved approvals of your OWN account (via TCP): the
     /// applications that you can sign in to without a consent page.
     ListApprovals {
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -807,20 +859,30 @@ pub enum AccountCommands {
     RevokeApproval {
         /// The approval id (see `account list-approvals`)
         approval_id: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// List the application claim types of this domain (via TCP). The
     /// types with set_by=account_owner are the types that you can set.
     ListApplicationClaimTypes {
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
     /// List the application claims of your OWN account (via TCP). Without
     /// --application-id, the claims of each of your applications.
     ListApplicationClaims {
+        /// Show only the claims of this application id.
         #[arg(long)]
         application_id: Option<String>,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -832,8 +894,13 @@ pub enum AccountCommands {
     SetApplicationClaim {
         /// The application id of your application
         application_id: String,
+        /// The application claim type (see `list-application-claim-types`).
         claim_type: String,
+        /// The value of the claim.
         claim_value: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -843,7 +910,11 @@ pub enum AccountCommands {
     RemoveApplicationClaim {
         /// The application id of your application
         application_id: String,
+        /// The application claim type (see `list-application-claim-types`).
         claim_type: String,
+        /// host:port of the LinkKeys server. Default: the host in
+        /// LINKKEYS_SERVER (or localhost) and the port in TCP_PORT (or the
+        /// default TCP port).
         #[arg(long)]
         server: Option<String>,
     },
@@ -856,17 +927,17 @@ pub struct CompromiseArgs {
     /// Use this when another person possibly had the device key. Also
     /// revoke each device that this device enrolled at or after this time,
     /// and each device that those devices enrolled. An RFC 3339 time, for
-    /// example 2026-12-12T09:00:00Z. The server refuses a time more than 5
-    /// minutes after now. Devices enrolled before the device enrolled-by
-    /// migration (2026-12-19) are not found: examine `list-devices` and
+    /// example 2026-12-12T09:00:00Z. The time is rounded down to whole
+    /// seconds. The command refuses a time more than 5 minutes after now.
+    /// The cascade does not find devices enrolled before the migration
+    /// 2026-12-19-000001_device_enrolled_by: examine `list-devices` and
     /// revoke each device that you do not know, one at a time.
     #[arg(long, value_name = "RFC3339", value_parser = parse_compromised_since)]
     pub compromised_since: Option<time::OffsetDateTime>,
     /// The same as --compromised-since, as a time before now. A number and a
     /// unit: m (minutes), h (hours), d (days), or w (weeks). For example 7d.
-    /// The largest value is 3660d. This flag also does not reach devices
-    /// enrolled before this release, because no record tells which device
-    /// enrolled them.
+    /// The largest value is 3660d. The cascade does not find devices
+    /// enrolled before the migration 2026-12-19-000001_device_enrolled_by.
     #[arg(
         long,
         value_name = "DURATION",
@@ -924,6 +995,10 @@ fn parse_compromised_for(text: &str) -> Result<time::Duration, String> {
 /// in a browser. The command prints the code as `reason: <code>`.
 pub const EXIT_BROWSER_SIGN_IN_REQUIRED: i32 = 3;
 
+/// Exit code of `device authorize` with no terminal to ask on and no
+/// `--yes`. A usage error: the same code as an unknown flag. Nothing is sent.
+pub const EXIT_NO_CONFIRMATION: i32 = 2;
+
 #[derive(Subcommand)]
 pub enum DeviceCommands {
     /// Enroll this device for an account. Makes a new device key.
@@ -957,6 +1032,7 @@ pub enum DeviceCommands {
     /// Make a one-time enrollment token for a NEW device of the same account.
     /// The token goes to stdout one time; the expiry goes to stderr.
     Token {
+        /// The home domain of the account.
         #[arg(long)]
         domain: String,
         /// The account id. Needed only when the device has more than one
@@ -966,6 +1042,8 @@ pub enum DeviceCommands {
         /// A name for the new device, shown only to the account.
         #[arg(long)]
         label: Option<String>,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
         #[arg(long)]
         server: Option<String>,
     },
@@ -973,45 +1051,76 @@ pub enum DeviceCommands {
     /// the application (the URL-parameter form) from stdin or from
     /// --signed-request-file, and writes the redirect URL to stdout.
     ///
-    /// Exit code 3: the home domain needs a browser sign-in first. Either
-    /// at this application (to approve the application, or because the
-    /// application needs more sign-in factors than a device gives), or at
-    /// the home domain (no person signed in for this account in the renewal
-    /// period). The message of the server and the reason code go to stderr.
+    /// Before the device signs, the command shows on stderr what the request
+    /// asks for: the relying party, the application, the callback host, and
+    /// the claims. Then it asks "Sign in to this application? [y/N]" on the
+    /// terminal. Sign in only to an application that you started a sign-in
+    /// at. A person who gives you a signed request can get a sign-in to that
+    /// application as your account.
+    ///
+    /// Exit code 1: the answer is not y; the command sends nothing. Exit code
+    /// 2: there is no terminal and no --yes; the command sends nothing. Exit
+    /// code 3: the home domain needs a browser sign-in first. Either at this
+    /// application (to approve the application, or because the application
+    /// needs more sign-in factors than a device gives), or at the home domain
+    /// (no person signed in for this account in the renewal period). The
+    /// message of the server and the reason code go to stderr.
     Authorize {
+        /// The home domain of the account.
         #[arg(long)]
         domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
         #[arg(long)]
         account: Option<String>,
         /// Read the signed request from this file instead of stdin.
         #[arg(long)]
         signed_request_file: Option<String>,
+        /// Do not ask for confirmation. For unattended use, when your own
+        /// program got the signed request from its own backend.
+        #[arg(long)]
+        yes: bool,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
         #[arg(long)]
         server: Option<String>,
     },
     /// Show the enrollment state that the home domain reports.
     Status {
+        /// The home domain of the account.
         #[arg(long)]
         domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
         #[arg(long)]
         account: Option<String>,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
         #[arg(long)]
         server: Option<String>,
     },
     /// End the enrollment at the home domain, then delete the local files.
     Unenroll {
+        /// The home domain of the account.
         #[arg(long)]
         domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
         #[arg(long)]
         account: Option<String>,
+        /// host:port of the home domain. Default: the tcp= endpoint in the
+        /// _linkkeys_apis DNS record of the domain.
         #[arg(long)]
         server: Option<String>,
     },
     /// Delete the local files of an enrollment only. The enrollment stays
-    /// valid at the home domain; revoke it there (`account revoke-device`).
+    /// valid at the home domain. Revoke it there (`account revoke-device`).
     Remove {
+        /// The home domain of the account.
         #[arg(long)]
         domain: String,
+        /// The account id. Needed only when the device has more than one
+        /// enrollment for the domain.
         #[arg(long)]
         account: Option<String>,
     },
