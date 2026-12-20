@@ -315,19 +315,30 @@ fn concurrent_misses_for_different_keys_do_not_block_each_other() {
     const THREADS: usize = 8;
     let barrier = Arc::new(Barrier::new(THREADS));
     let mut handles = Vec::new();
+    // The number of loaders that run at the same time, and its highest
+    // value. A wall-clock limit cannot show this on a busy machine: there,
+    // concurrent loaders can take longer than serialized loaders do on an
+    // idle one.
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let most_in_flight = Arc::new(AtomicUsize::new(0));
 
-    let start = std::time::Instant::now();
     for i in 0..THREADS {
         let cache = Arc::clone(&cache);
         let barrier = Arc::clone(&barrier);
+        let in_flight = Arc::clone(&in_flight);
+        let most_in_flight = Arc::clone(&most_in_flight);
         handles.push(thread::spawn(move || {
             let key = app_key("subject", "example.com", "tinku", &format!("instance-{i}"));
             barrier.wait();
             cache
                 .get_or_load(&key, || {
-                    // Each loader is slow; if misses serialized on a shared
-                    // lock this whole test would take THREADS * 150ms.
+                    let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    most_in_flight.fetch_max(now, Ordering::SeqCst);
+                    // Each loader is slow, so that the loaders overlap. If
+                    // misses serialized on a shared lock, only one loader
+                    // would run at a time.
                     thread::sleep(Duration::from_millis(150));
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
                     Ok(Some(format!("bytes-{i}").into_bytes()))
                 })
                 .unwrap()
@@ -336,11 +347,10 @@ fn concurrent_misses_for_different_keys_do_not_block_each_other() {
     for h in handles {
         h.join().unwrap();
     }
-    let elapsed = start.elapsed();
 
     assert!(
-        elapsed < Duration::from_millis(150 * (THREADS as u64) / 2),
-        "misses for different keys must run concurrently, took {elapsed:?}"
+        most_in_flight.load(Ordering::SeqCst) > 1,
+        "misses for different keys must run concurrently"
     );
 }
 
