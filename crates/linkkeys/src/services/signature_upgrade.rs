@@ -463,8 +463,16 @@ fn upgrade_consent_grants(
             Ok(true) => report.resigned.push(row.id.clone()),
             // A sign-in renewed the grant after the list above (a serving
             // replica during a rolling deploy). Its newer signature stays;
-            // the next pass checks it. The row is no longer stale here.
-            Ok(false) => report.stale.retain(|id| id != &row.id),
+            // the next pass checks it. The row is no longer stale here, so
+            // it is in `checked` and in no other count of this pass.
+            Ok(false) => {
+                log::info!(
+                    "consent grant {} changed during the signature upgrade; \
+                     the next start checks it again",
+                    row.id
+                );
+                report.stale.retain(|id| id != &row.id);
+            }
             Err(e) => report
                 .failed
                 .push((row.id.clone(), format!("could not store grant: {e}"))),
