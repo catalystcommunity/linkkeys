@@ -4064,10 +4064,12 @@ impl DbPool {
     /// offered terms, a new signed grant (signed over these lists and
     /// `grant_id`), issue time and expiry. The id stays. The write happens
     /// only when the grant is not revoked and not expired; `Ok(false)`: it
-    /// was not, and nothing changed. A sign-in from the saved approval renews
-    /// with this function, so a revocation made during the sign-in is kept,
-    /// and an id that a list gave before the renewal still revokes the grant
-    /// after it.
+    /// was not, and nothing changed. A browser sign-in from the saved
+    /// approval that asks for claims (the `FromRequest` renewal) uses this
+    /// function; a sign-in that keeps the stored lists (`KeepStored`) uses
+    /// [`DbPool::renew_consent_grant_signature`]. Thus a revocation made
+    /// during the sign-in is kept, and an id that a list gave before the
+    /// renewal still revokes the grant after it.
     #[allow(clippy::too_many_arguments)]
     pub fn renew_consent_grant(
         &self,
@@ -4359,25 +4361,38 @@ impl DbPool {
         }
     }
 
-    /// Replace the stored `CBOR(SignedConsentGrant)` of one grant.
-    pub fn update_consent_grant_signature(&self, id: &str, signed_grant: &[u8]) -> QueryResult<()> {
-        let updated = match self {
+    /// Replace the stored `CBOR(SignedConsentGrant)` of one grant, only when
+    /// it still holds `expected`, the bytes that the caller read. Returns
+    /// false when the grant holds other bytes (a sign-in stored a newer
+    /// signature) or is gone. Thus a re-sign at startup never writes over a
+    /// renewal that a serving replica made.
+    pub fn update_consent_grant_signature(
+        &self,
+        id: &str,
+        signed_grant: &[u8],
+        expected: &[u8],
+    ) -> QueryResult<bool> {
+        match self {
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => {
-                let id: uuid::Uuid = id.parse().map_err(|_| diesel::result::Error::NotFound)?;
-                consent_grants::pg::update_signed_grant(&mut *pg_conn(p)?, id, signed_grant)?
+                let Ok(id) = id.parse::<uuid::Uuid>() else {
+                    return Ok(false);
+                };
+                consent_grants::pg::update_signed_grant(
+                    &mut *pg_conn(p)?,
+                    id,
+                    signed_grant,
+                    expected,
+                )
             }
             #[cfg(feature = "sqlite")]
             DbPool::Sqlite(p) => consent_grants::sqlite::update_signed_grant(
                 &mut *sqlite_conn(p)?,
                 id,
                 signed_grant,
-            )?,
-        };
-        if updated == 0 {
-            return Err(diesel::result::Error::NotFound);
+                expected,
+            ),
         }
-        Ok(())
     }
 
     /// Replace the stored certificate of one issued revocation.

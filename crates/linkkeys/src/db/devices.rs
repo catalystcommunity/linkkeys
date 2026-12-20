@@ -63,6 +63,9 @@ pub struct RevokeOutcome {
     /// The `revoked_at` of the device of the request. A device that was
     /// already revoked keeps its first time.
     pub revoked_at: OffsetDateTime,
+    /// True when this call set the `revoked_at` of the device of the request.
+    /// False when it was already revoked.
+    pub revoked_now: bool,
     /// The `device_key_id` of each other device that this call revoked. A
     /// device that was already revoked is not in the list.
     pub also_revoked: Vec<String>,
@@ -490,7 +493,7 @@ pub mod pg {
                 .set(device_enrollments::revoked_at.eq(Some(now)))
                 .execute(conn)
             };
-            set_revoked(conn, device_key_id)?;
+            let revoked_now = set_revoked(conn, device_key_id)? > 0;
             let mut revoked = vec![device_key_id.to_string()];
             let mut also_revoked = Vec::new();
             if let Some(since) = compromised_since {
@@ -534,6 +537,7 @@ pub mod pg {
                 .ok_or(diesel::result::Error::NotFound)?;
             Ok(Some(RevokeOutcome {
                 revoked_at,
+                revoked_now,
                 also_revoked,
             }))
         })
@@ -835,7 +839,7 @@ pub mod sqlite {
                 .set(device_enrollments::revoked_at.eq(Some(&now_text)))
                 .execute(conn)
             };
-            set_revoked(conn, device_key_id)?;
+            let revoked_now = set_revoked(conn, device_key_id)? > 0;
             let target = device_enrollments::table
                 .filter(device_enrollments::user_id.eq(user_id))
                 .filter(device_enrollments::device_key_id.eq(device_key_id))
@@ -880,6 +884,7 @@ pub mod sqlite {
             .execute(conn)?;
             Ok(Some(RevokeOutcome {
                 revoked_at: db_time::load(&revoked_at),
+                revoked_now,
                 also_revoked,
             }))
         })

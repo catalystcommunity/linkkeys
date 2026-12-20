@@ -422,6 +422,60 @@ fn legacy_consent_grant_is_resigned_and_verifies() {
     assert_eq!(again.consent_grants.current, 1);
 }
 
+/// The upgrade stores a re-signed grant as a compare-and-swap on the bytes
+/// it read. A sign-in on a serving replica can renew the grant between the
+/// read and the write; its newer signature must stay.
+#[test]
+fn a_consent_grant_re_sign_does_not_write_over_a_newer_signature() {
+    let pool = common::create_test_pool();
+    let user = common::data_factory::create_user(&pool, &HashMap::new());
+    let id = uuid::Uuid::now_v7().to_string();
+    let issued = liblinkkeys::timestamp::now_whole_seconds();
+    let claims = vec!["email".to_string()];
+    pool.upsert_consent_grant(
+        &id,
+        &user.id,
+        &domain(),
+        "rp.example",
+        None,
+        &claims,
+        &claims,
+        b"read-by-upgrade",
+        None,
+        issued,
+        issued + time::Duration::days(30),
+    )
+    .unwrap();
+    let stored = |pool: &DbPool| {
+        pool.find_active_consent_grant(&user.id, "rp.example", None)
+            .unwrap()
+            .unwrap()
+            .signed_grant
+    };
+
+    // A renewal stores a newer signature after the upgrade read the row.
+    assert!(pool
+        .renew_consent_grant_signature(
+            &id,
+            &user.id,
+            b"renewed",
+            issued,
+            issued + time::Duration::days(60),
+            b"read-by-upgrade",
+        )
+        .unwrap());
+    assert!(!pool
+        .update_consent_grant_signature(&id, b"re-signed", b"read-by-upgrade")
+        .unwrap());
+    assert_eq!(stored(&pool), b"renewed".to_vec(), "the renewal stays");
+
+    // With the bytes it read still stored, the re-sign writes.
+    assert!(pool
+        .update_consent_grant_signature(&id, b"re-signed", b"renewed")
+        .unwrap());
+    assert_eq!(stored(&pool), b"re-signed".to_vec());
+}
+
 #[test]
 fn legacy_revocation_certificate_is_resigned_and_verifies() {
     let pool = common::create_test_pool();

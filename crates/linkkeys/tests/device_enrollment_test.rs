@@ -2350,6 +2350,32 @@ fn an_administrator_revoke_with_a_time_is_recorded_with_the_administrator() {
     );
 }
 
+/// A repeat revoke writes a record only when it changes something: a repeat
+/// plain revoke writes none, a repeat with a time that revokes other devices
+/// writes one, and the same repeat again writes none.
+#[test]
+fn a_repeat_revoke_writes_a_record_only_when_it_changes_a_device() {
+    let env = setup();
+    let f = family(&env);
+    let count = || audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id).len();
+
+    let first = revoke_plain(&env.pool, &f.user, &f.a.key_id(), now()).unwrap();
+    assert_eq!(count(), 1);
+    let again = revoke_plain(&env.pool, &f.user, &f.a.key_id(), now()).unwrap();
+    assert_eq!(again.revoked_at, first.revoked_at);
+    assert_eq!(count(), 1, "a repeat plain revoke changes nothing");
+
+    let since = f.base - Duration::seconds(100);
+    let cascade = revoke_since(&env, &f.user, &f.a, Some(since)).unwrap();
+    assert_eq!(cascade.revoked_at, first.revoked_at);
+    assert!(!cascade.also_revoked.is_empty());
+    assert_eq!(count(), 2, "the cascade revoked other devices");
+
+    let repeat = revoke_since(&env, &f.user, &f.a, Some(since)).unwrap();
+    assert!(repeat.also_revoked.is_empty());
+    assert_eq!(count(), 2, "the same cascade again changes nothing");
+}
+
 /// A token insert refused because its maker device is revoked stores
 /// nothing. On SQLite the insert runs first and is rolled back.
 #[test]

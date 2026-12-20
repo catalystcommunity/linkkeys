@@ -18,9 +18,10 @@
 //! revocation time sets one. An id of a grant of another account gets the
 //! same "not found" answer as an id that does not exist.
 //!
-//! Each revoke that succeeds writes one audit record
+//! Each revoke that changes an approval writes one audit record
 //! ([`AUDIT_SAVED_APPROVAL_REVOKED`]), for every path: the account, an
-//! administrator, and the local command.
+//! administrator, and the local command. A repeat revoke of an approval that
+//! is already revoked writes no record.
 
 use liblinkkeys::generated::services::ServiceError;
 use liblinkkeys::generated::types::{
@@ -29,6 +30,7 @@ use liblinkkeys::generated::types::{
 };
 use time::OffsetDateTime;
 
+use crate::db::consent_grants::GrantRevoke;
 use crate::db::models::{ConsentGrantRow, User};
 use crate::db::DbPool;
 use crate::services::errors::error;
@@ -97,26 +99,26 @@ pub const AUDIT_SAVED_APPROVAL_REVOKED: &str = "saved_approval.revoked";
 
 /// Write the audit record of a revoke. Ids only. The subject is the account
 /// of the approval. The detail is `approval_id=<id> audience=<relying party>
-/// application_id=<id or ->`.
+/// application_id=<id or ->`. The audience and application come from the
+/// revoke transaction, so a later replacement of the row cannot blank them.
 ///
 /// Best effort, like the other audit records: a failed write is logged and
 /// does not undo the revoke.
-fn audit_revoke(pool: &DbPool, actor: RevokeActor<'_>, user_id: &str, approval_id: &str) {
+fn audit_revoke(
+    pool: &DbPool,
+    actor: RevokeActor<'_>,
+    user_id: &str,
+    approval_id: &str,
+    revoke: &GrantRevoke,
+) {
     let actor = match actor {
         RevokeActor::Account(id) => id,
         RevokeActor::LocalCli => "local-cli",
     };
-    let (audience, application_id) = match pool.find_consent_grant_for_user(user_id, approval_id) {
-        Ok(Some(row)) => (row.audience, row.app_application_id),
-        Ok(None) => (String::new(), None),
-        Err(e) => {
-            log::warn!("{AREA}: could not read the revoked approval for its audit record: {e}");
-            (String::new(), None)
-        }
-    };
     let detail = format!(
-        "approval_id={approval_id} audience={audience} application_id={}",
-        application_id.as_deref().unwrap_or("-")
+        "approval_id={approval_id} audience={} application_id={}",
+        revoke.audience,
+        revoke.application_id.as_deref().unwrap_or("-")
     );
     if let Err(e) = pool.write_audit(
         AUDIT_SAVED_APPROVAL_REVOKED,
@@ -128,7 +130,8 @@ fn audit_revoke(pool: &DbPool, actor: RevokeActor<'_>, user_id: &str, approval_i
     }
 }
 
-/// Idempotent: a second call returns the first `revoked_at`.
+/// Idempotent: a second call returns the first `revoked_at`. Only the call
+/// that sets `revoked_at` writes the audit record.
 fn revoke(
     pool: &DbPool,
     actor: RevokeActor<'_>,
@@ -139,12 +142,16 @@ fn revoke(
     if approval_id.is_empty() || approval_id.len() > MAX_APPROVAL_ID_BYTES {
         return Err(error(400, "approval_id is not valid"));
     }
-    let revoked_at = pool
+    let revoke = pool
         .revoke_consent_grant_for_user(user_id, approval_id, now)
         .map_err(|e| internal("revoking the saved approval", e))?
         .ok_or_else(|| error(404, "No such saved approval for this account."))?;
-    audit_revoke(pool, actor, user_id, approval_id);
-    Ok(RevokeSavedApprovalResponse { revoked_at })
+    if revoke.revoked_now {
+        audit_revoke(pool, actor, user_id, approval_id, &revoke);
+    }
+    Ok(RevokeSavedApprovalResponse {
+        revoked_at: revoke.revoked_at,
+    })
 }
 
 /// `Account/list-saved-approvals`: the saved approvals of the caller.

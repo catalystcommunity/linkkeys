@@ -190,9 +190,9 @@ Rules:
 - Two sign-ins can renew the same approval at the same time. A renewal that
   keeps the stored claims writes only the signature and the times. If
   another renewal wrote first, the sign-in succeeds when the approval still
-  lists every claim that the sign-in releases. Else the sign-in fails.
-- A sign-in never releases a claim that the approval does not list when its
-  renewal ends.
+  lists every claim that the sign-in releases. If not, the sign-in fails.
+- When the renewal step ends, the approval lists every claim that the
+  sign-in releases.
 - A sign-in that uses the saved approval checks the approval again when it
   ends. If the approval was revoked or expired during the sign-in, the
   sign-in fails and the revocation stays. A device gets `consent_required`.
@@ -202,12 +202,14 @@ Rules:
 - A device sign-in checks the device again after it gets the keys of the
   relying party. A device that was revoked during the sign-in gets no
   assertion.
-- Each revoke that succeeds writes one audit record with the event
-  `saved_approval.revoked`. This applies to the account, an administrator,
-  and the local command. The actor is the id of the calling account, or
-  `local-cli`. The subject is the account of the approval. The detail has
-  the `approval_id`, the `audience`, and the `application_id`. A refused
-  revoke writes no record.
+- Each revoke that changes an approval writes one audit record with the
+  event `saved_approval.revoked`. This applies to the account, an
+  administrator, and the local command. The actor is the id of the calling
+  account, or `local-cli`. The subject is the account of the approval. The
+  detail is
+  `approval_id=<id> audience=<relying party> application_id=<id or ->`.
+  A refused revoke writes no record. A repeat revoke of an approval that is
+  already revoked writes no record.
 - A purge deletes all approvals of the account.
 
 Rules for local applications (DNS-less local relying parties):
