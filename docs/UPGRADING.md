@@ -50,8 +50,8 @@ has no record of the device that enrolled it. Thus a revoke with a
 "compromised since" time does not reach it through the device that enrolled
 it. Revoke such devices one at a time.
 
-Each device revoke that succeeds writes one audit record (IDs and times
-only):
+Each device revoke that changes a device writes one audit record (IDs and
+times only). A repeat revoke that changes no device writes no record:
 
 - `Account/revoke-device`: `device.revoked`, actor is the account.
 - `Admin/revoke-user-device`: `device.revoked`, actor is the administrator.
