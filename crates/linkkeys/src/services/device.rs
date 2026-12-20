@@ -296,8 +296,9 @@ fn load_eligible_account(pool: &DbPool, user_id: &str) -> Result<User, ServiceEr
     Ok(user)
 }
 
-/// Clean a label: remove control and bidirectional characters and the white
-/// space at the ends. An empty result is no label.
+/// Clean a label with `display_text::strip_unsafe` (it removes control,
+/// format, and other invisible characters, limits runs of combining marks,
+/// and makes the spaces plain and single). An empty result is no label.
 fn clean_label(label: Option<&str>) -> Result<Option<String>, ServiceError> {
     let Some(raw) = label else {
         return Ok(None);

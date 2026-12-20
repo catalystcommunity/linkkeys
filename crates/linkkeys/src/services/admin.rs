@@ -203,8 +203,10 @@ pub fn get_user_claims(
     })
 }
 
-/// Clean an account display name from Admin: remove control and
-/// bidirectional characters, then refuse a name over the configured limit
+/// Clean an account display name from Admin with
+/// `display_text::strip_unsafe` (it removes control, format, and other
+/// invisible characters, limits runs of combining marks, and makes the
+/// spaces plain and single), then refuse a name over the configured limit
 /// (`DISPLAY_NAME_MAX_CHARS`). A consent screen at another server shows this
 /// name, so it is never stored with characters that change the text around it.
 fn clean_display_name(display_name: &str) -> Result<String, ServiceError> {

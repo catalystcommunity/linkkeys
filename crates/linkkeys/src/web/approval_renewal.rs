@@ -14,7 +14,7 @@
 //!   another renewal extended it, and that is a success with no write. When
 //!   its expiry is earlier (for example the startup re-sign wrote a new
 //!   signature and kept the old expiry), the renewal tries the
-//!   compare-and-swap once more against the bytes it just read.
+//!   compare-and-swap again against the bytes it just read.
 //! - `FromRequest` writes the claim lists of the request, its offered terms,
 //!   and the signature, as a compare-and-swap on the signed grant that the
 //!   sign-in read. So it never undoes a change that another sign-in made
@@ -22,13 +22,14 @@
 //!   misses, it reads the approval again. The approval must still be
 //!   active, and it must not be narrowed: a claim that was in a list the
 //!   sign-in read, and that the request writes to that list again, must
-//!   still be in that list. Then the renewal tries the compare-and-swap once
-//!   more against the bytes it just read. Else the renewal fails. A claim
+//!   still be in that list. Then the renewal tries the compare-and-swap
+//!   again against the bytes it just read. Else the renewal fails. A claim
 //!   that admin policy adds (it was not in the list that the sign-in read)
 //!   does not have to be in the stored list.
 //!
-//! Either way, the approval lists every claim the sign-in releases when the
-//! renewal step ends.
+//! Either way, a renewal makes at most [`MAX_RENEWAL_ATTEMPTS`] writes, and
+//! the approval lists every claim the sign-in releases when the renewal step
+//! ends.
 
 use crate::db::models::ConsentGrantRow;
 use crate::db::DbPool;
@@ -201,6 +202,11 @@ pub fn check(
     Ok(())
 }
 
+/// The most compare-and-swap writes of one renewal. Each miss reads the
+/// pinned approval again, so a renewal that overlaps a few other renewals
+/// still writes, and a renewal never loops without end.
+pub const MAX_RENEWAL_ATTEMPTS: usize = 4;
+
 /// Renew the pinned approval `grant_id` in place. `released`: the claims
 /// the sign-in releases.
 pub fn renew(
@@ -223,6 +229,40 @@ pub fn renew_read(
     renewal: Renewal<'_>,
     released: &[String],
 ) -> Result<(), RenewalError> {
+    renew_read_hooked(pool, key, current, renewal, released, &mut || {})
+}
+
+/// [`renew_read`], with a test seam: `between_read_and_retry` runs after
+/// each read that follows a miss, before the next write. A test uses it to
+/// put a different write in that window. The production paths call
+/// [`renew`] and [`renew_read`], which give a hook that does nothing.
+#[doc(hidden)]
+pub fn renew_read_with_retry_hook(
+    pool: &DbPool,
+    key: ApprovalKey<'_>,
+    current: &ConsentGrantRow,
+    renewal: Renewal<'_>,
+    released: &[String],
+    between_read_and_retry: &mut dyn FnMut(),
+) -> Result<(), RenewalError> {
+    renew_read_hooked(
+        pool,
+        key,
+        current,
+        renewal,
+        released,
+        between_read_and_retry,
+    )
+}
+
+fn renew_read_hooked(
+    pool: &DbPool,
+    key: ApprovalKey<'_>,
+    current: &ConsentGrantRow,
+    renewal: Renewal<'_>,
+    released: &[String],
+    between_read_and_retry: &mut dyn FnMut(),
+) -> Result<(), RenewalError> {
     // Both times are signed, so whole seconds.
     let issued_at = liblinkkeys::timestamp::now_whole_seconds();
     let expires_at = issued_at + time::Duration::seconds(super::consent_ttl_seconds());
@@ -234,10 +274,13 @@ pub fn renew_read(
                 return Err(RenewalError::Lost);
             }
             let late_enough = expires_at - time::Duration::seconds(EXPIRY_TOLERANCE_SECONDS);
-            // The first try uses the row the caller read; one retry uses the
-            // row read after a miss.
+            // The first try uses the row the caller read; each retry uses
+            // the row read after the last miss.
             let mut row = current.clone();
-            for _ in 0..2 {
+            for attempt in 0..MAX_RENEWAL_ATTEMPTS {
+                if attempt > 0 {
+                    between_read_and_retry();
+                }
                 let grant_bytes =
                     sign_grant(pool, key, &row.id, &row.claim_types, issued_at, expires_at)?;
                 let written = pool
@@ -291,18 +334,21 @@ pub fn renew_read(
                 return Ok(());
             }
             // A miss: the approval changed after the sign-in read it (for
-            // example another renewal wrote a new signature). Write again
-            // only when nothing narrowed it, so a narrowing made in the
-            // meantime is never undone. One retry, no loop.
-            let row = pinned(pool, key, &current.id, &[])?;
-            if read.narrowed_in(&row, authorized, requested) {
-                return Err(RenewalError::Lost);
+            // example another renewal wrote a new signature). Read it again
+            // and write again only when nothing narrowed it, so a narrowing
+            // made in the meantime is never undone. The narrowing check and
+            // the expected bytes of the write come from the same read.
+            for _ in 1..MAX_RENEWAL_ATTEMPTS {
+                let row = pinned(pool, key, &current.id, &[])?;
+                if read.narrowed_in(&row, authorized, requested) {
+                    return Err(RenewalError::Lost);
+                }
+                between_read_and_retry();
+                if write(&row.signed_grant)? {
+                    return Ok(());
+                }
             }
-            if write(&row.signed_grant)? {
-                Ok(())
-            } else {
-                Err(RenewalError::Lost)
-            }
+            Err(RenewalError::Lost)
         }
     }
 }

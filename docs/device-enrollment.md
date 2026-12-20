@@ -157,10 +157,33 @@ as the owner. `linkkeys device authorize` asks for a yes (see "Example: sign
 in at an application"). A library client uses `describe_sign_in_request` of
 the `linkkeys-device` crate. It gives the relying party domain, the name, id,
 and domain of the application, the callback host, and the claim types.
-Each text is safe to show: the function removes control characters and
-bidirectional controls, and it shortens each text to 128 characters. Each
-claim list has at most 32 entries. The values are not verified on the
-device. The home domain verifies the signature of the application.
+Each text is safe to show. The function cleans each text with
+`liblinkkeys::display_text::strip_unsafe`, then it shortens the text to 128
+characters. The cleaning removes control characters, line and paragraph
+separators, format characters (general category Cf, for example the
+bidirectional controls, U+200B, and the tag characters), the Hangul fillers,
+the variation selectors, the combining grapheme joiner, the Mongolian free
+variation selectors, the Khmer inherent vowels, and the object replacement
+character. It keeps at most 4 combining marks in a run. Each space character
+that is not U+0020, and the braille pattern blank, becomes U+0020. Each run
+of spaces becomes one space. Each claim list has at most 32 entries.
+
+The callback host has different rules. It is the host that a browser uses:
+the function removes tabs and line breaks, skips all `/` and `\` after the
+scheme, and ignores the user information (`name@`). ASCII letters are in
+lower case. Each character that is not printable ASCII, also the space,
+shows as `\u{XXXX}`. A host of at most 253 characters shows in full. A longer
+host keeps its right end, after `…`. The function sets
+`callback_host_is_unusual` when the URL is not a plain
+`https://host[:port]/...` with a plain host name. Examples: a character that
+is not printable ASCII, a percent sign, tabs or line breaks, no scheme, other
+separators than `//`, an empty or shortened host, an IPv4 address that is not
+in dotted decimal form (for example `0x7f.1`), or a port that is not a
+number from 0 to 65535. When `callback_host_is_unusual` is true, show a
+warning.
+
+The values are not verified on the device. The home domain verifies the
+signature of the application.
 
 ### What `Device/authorize` checks
 
@@ -684,37 +707,59 @@ Your home domain checks the signature of the application. Sign in only to an app
 Then the command asks `Sign in to this application? [y/N]`. It reads the
 answer from the terminal (`/dev/tty`), because stdin carries the request.
 Examine the facts. Answer `y` or `yes` only for an application where you
-started a sign-in. A person who gives you a signed request can get a sign-in to that
-application as your account.
+started a sign-in. A person who gives you a signed request can get a sign-in
+to that application as your account.
 
 - Answer `y` or `yes`, in upper or lower case: the device signs. The command
-  writes `redirect_url` to stdout. Give it to the application.
-- Another answer, or an empty line: the command writes `Not signed in.
-  Nothing was sent to the home domain.` and stops with exit code 1. It sends
-  nothing.
+  ignores spaces before and after the answer. The command writes
+  `redirect_url` to stdout. Give it to the application.
+- An empty line or any other answer does not sign in. The command writes
+  `Not signed in. Nothing was sent to the home domain.` and stops with exit
+  code 1. It sends nothing.
 - No terminal and no `--yes`: the command stops with exit code 4. It sends
   nothing.
 
 The command cleans each text from the request before it shows the text. It
-removes control characters, bidirectional controls, other invisible format
-characters (general category Cf, for example U+200B and the tag characters),
-and the Hangul fillers. It changes each other space character to a plain
-space, and makes each run of spaces one space. Then it shortens the text. The
-device does not verify these values. The home domain verifies the signature
-of the application.
+removes control characters, line and paragraph separators, format characters
+(general category Cf, for example the bidirectional controls, U+200B, and the
+tag characters), the Hangul fillers, the variation selectors, the combining
+grapheme joiner, the Mongolian free variation selectors, the Khmer inherent
+vowels, and the object replacement character. It keeps at most 4 combining
+marks in a run. Each space character that is not U+0020, and the braille
+pattern blank, becomes U+0020. Each run of spaces becomes one space. Then the
+command shortens the text. The device does not verify these values. The home
+domain verifies the signature of the application.
 
-The callback host has its ASCII letters in lower case. Each character of the
-host that is not printable ASCII shows as `\u{XXXX}`, for example
-`\u{0430}pp.example` for a host with a Cyrillic `а`. When the host has such a
-character or a percent sign, the command also writes this line after the
-callback host:
+The callback host is the host that a browser uses. The command removes tabs
+and line breaks, and the spaces and control characters at the start and end
+of the URL. It skips all `/` and `\` after `https:`, and ignores the user
+information (`name@`). Thus `https:///evil.example/` shows as
+`evil.example`. ASCII letters are in lower case. Each character of the host
+that is not printable ASCII, also the space, shows as `\u{XXXX}`. For
+example, `\u{0430}pp.example` is a host with a Cyrillic `а`. A host of at
+most 253 characters shows in full. A longer host keeps its right end, after
+`…`.
+
+When the callback URL is not a plain `https://host[:port]/...` with a plain
+host name, the command writes this line after the claim lines:
 
 ```text
-  WARNING: the callback host name has characters that are not ASCII, or a percent sign. It can look like a different name. Each character that is not ASCII is shown as \u{code point}.
+  WARNING: The callback host is not a plain host name. It can look like a different name. The command shows each character that is not printable ASCII as \u{code point}.
 ```
 
-The home domain uses a different form of such a name. Do not sign in unless
-you know the application uses this name.
+The command writes the line for these hosts and URLs:
+
+- A character in the host that is not printable ASCII, or a percent sign.
+  The home domain uses a different form of such a name.
+- Tabs or line breaks in the URL, or spaces or control characters at its
+  start or end. A browser removes them.
+- No scheme, or other separators than `//` after the scheme.
+- An empty host, or a host that is longer than 253 characters.
+- An IPv4 address that is not in dotted decimal form, for example `0x7f.1`
+  or `2130706433`. A browser reads both as `127.0.0.1`.
+- A port that is not a number from 0 to 65535.
+
+Sign in only if you know that the application uses this name.
 
 For unattended use, give `--yes`. The command then shows the facts and signs
 with no question. Use `--yes` only when your own program got the signed

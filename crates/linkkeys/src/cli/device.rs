@@ -367,9 +367,9 @@ fn describe(d: &SignInRequestDescription) -> String {
     );
     if d.callback_host_is_unusual {
         text.push_str(
-            "  WARNING: the callback host name has characters that are not ASCII, or a \
-             percent sign. It can look like a different name. Each character that is not \
-             ASCII is shown as \\u{code point}.\n",
+            "  WARNING: The callback host is not a plain host name. It can look like a \
+             different name. The command shows each character that is not printable ASCII \
+             as \\u{code point}.\n",
         );
     }
     if d.claims_not_shown > 0 {
