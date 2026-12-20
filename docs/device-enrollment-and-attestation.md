@@ -132,7 +132,7 @@ The device states how it holds the key:
 | --- | --- | --- |
 | `hardware` | Key is in a hardware key store. It cannot be exported. | TPM 2.0, Secure Enclave, Android StrongBox / TEE, Windows Platform Crypto Provider |
 | `os_keystore` | OS-protected software store. | Windows CNG software KSP, macOS keychain (no SE), Linux kernel keyring |
-| `software` | Encrypted key file. | Fallback on any device |
+| `software` | Key file on the device. The file is encrypted, unless the device was enrolled with `--no-passphrase`. | Fallback on any device |
 
 This matters for "the key is the device." A hardware key cannot be copied. A
 `software` key can, and a copy looks like the same device. Verifiers see the
