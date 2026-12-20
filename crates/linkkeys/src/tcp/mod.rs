@@ -76,6 +76,31 @@ struct DispatchContext<'a> {
     outbound: Option<&'a OutboundCtx<'a>>,
     browser_user: Option<&'a crate::db::models::User>,
     ui_configuration: Option<&'a crate::services::ui::LoadedUiConfiguration>,
+    /// `None`: the process-wide limiters ([`DepositLimiters::process_wide`]).
+    deposit_limiters: Option<&'a DepositLimiters<'a>>,
+}
+
+/// The rate limiters of `Attestation/deposit-claim`. The carriers use the
+/// process-wide limiters. A test gives its own, so that tests do not share
+/// one budget.
+#[doc(hidden)]
+pub struct DepositLimiters<'a> {
+    /// The per-source, overflow and global buckets, keyed by the peer
+    /// address.
+    pub per_source: &'a PublicReadLimiter,
+    /// The stored claims of one account.
+    pub per_account: &'a crate::services::ratelimit::RateLimiter,
+}
+
+impl DepositLimiters<'static> {
+    /// [`crate::services::public_ratelimit::DEPOSIT_CLAIMS`] and
+    /// [`crate::services::ratelimit::DEPOSIT_CLAIM_SUBJECT`].
+    pub fn process_wide() -> Self {
+        DepositLimiters {
+            per_source: &crate::services::public_ratelimit::DEPOSIT_CLAIMS,
+            per_account: &crate::services::ratelimit::DEPOSIT_CLAIM_SUBJECT,
+        }
+    }
 }
 
 /// Everything a spawned connection task needs, cheap to clone (every field is
@@ -844,6 +869,7 @@ async fn dispatch_one_frame(
                 outbound: Some(&outbound),
                 browser_user: None,
                 ui_configuration: Some(&ui_configuration),
+                deposit_limiters: None,
             },
         )
     })
@@ -1053,6 +1079,7 @@ pub fn dispatch_for_test_authed(
             outbound: None,
             browser_user: None,
             ui_configuration: None,
+            deposit_limiters: None,
         },
     );
     let resp = RpcResponse::decode(&bytes).expect("response decodes");
@@ -1098,6 +1125,7 @@ pub fn dispatch_for_test_with_net(
             outbound: Some(&outbound),
             browser_user: None,
             ui_configuration: None,
+            deposit_limiters: None,
         },
     );
     let resp = RpcResponse::decode(&bytes).expect("response decodes");
@@ -1133,6 +1161,44 @@ pub fn dispatch_envelope(
             outbound: None,
             browser_user: None,
             ui_configuration: None,
+            deposit_limiters: None,
+        },
+    )
+}
+
+/// Test helper: dispatch one `Attestation/deposit-claim` envelope from the
+/// peer address `source`, with the rate limiters `limiters`, and with an
+/// outbound context on `net` when one is given (as the TCP carrier does).
+/// Each test thus has its own deposit budget.
+#[doc(hidden)]
+pub fn dispatch_deposit_for_test(
+    envelope_bytes: &[u8],
+    db_pool: &DbPool,
+    source: &str,
+    net: Option<&crate::net::Net>,
+    limiters: &DepositLimiters<'_>,
+) -> Vec<u8> {
+    let request = match RpcRequest::decode(envelope_bytes) {
+        Ok(r) => r,
+        Err(e) => return error_response(1, &format!("Invalid envelope: {}", e)),
+    };
+    let ready = Arc::new(AtomicBool::new(true));
+    let runtime = net.map(|_| tokio::runtime::Runtime::new().expect("test runtime"));
+    let outbound = net.zip(runtime.as_ref()).map(|(net, runtime)| OutboundCtx {
+        net,
+        rt: runtime.handle(),
+    });
+    dispatch(
+        &request,
+        &ready,
+        db_pool,
+        DispatchContext {
+            client_domain: None,
+            recovery_source_key: source,
+            outbound: outbound.as_ref(),
+            browser_user: None,
+            ui_configuration: None,
+            deposit_limiters: Some(limiters),
         },
     )
 }
@@ -1217,6 +1283,7 @@ fn dispatch_http(
             outbound,
             browser_user,
             ui_configuration: None,
+            deposit_limiters: None,
         },
     )
 }
@@ -1233,6 +1300,7 @@ fn dispatch(
         outbound,
         browser_user,
         ui_configuration,
+        deposit_limiters,
     } = context;
     match (envelope.service.as_str(), envelope.op.as_str()) {
         ("Ops", "healthcheck") => {
@@ -1786,11 +1854,14 @@ fn dispatch(
         // deleted account, gets the one reply `DEPOSIT_REFUSED`, so a reply
         // does not show whether an account exists.
         ("Attestation", "deposit-claim") => {
-            use crate::services::{attestation, public_ratelimit, ratelimit};
+            use crate::services::{attestation, public_ratelimit};
+            let process_wide = DepositLimiters::process_wide();
+            let limiters = deposit_limiters.unwrap_or(&process_wide);
             if let PublicReadDecision::Limited {
                 retry_after_seconds,
                 ..
-            } = public_ratelimit::DEPOSIT_CLAIMS
+            } = limiters
+                .per_source
                 .check(&public_ratelimit::source_key_from_str(recovery_source_key))
             {
                 return error_response(
@@ -1839,7 +1910,7 @@ fn dispatch(
                 "Rate limited. Too many claims for this account. Try again later";
             // Look at the account budget without a charge, so a full account
             // causes no key fetch.
-            if !ratelimit::DEPOSIT_CLAIM_SUBJECT.allows(&claim.user_id) {
+            if !limiters.per_account.allows(&claim.user_id) {
                 return error_response(6, ACCOUNT_LIMITED);
             }
             cache_claim_signer_keys(db_pool, &claim, outbound);
@@ -1847,7 +1918,7 @@ fn dispatch(
             // the claim is refused. Concurrent deposits thus cannot store
             // more claims than the budget, and a refused deposit holds the
             // token only for the signature check, not for the key fetch.
-            if !ratelimit::DEPOSIT_CLAIM_SUBJECT.check(&claim.user_id) {
+            if !limiters.per_account.check(&claim.user_id) {
                 return error_response(6, ACCOUNT_LIMITED);
             }
             match attestation::verify_and_store_attested(db_pool, &claim, &signing_request) {
@@ -1855,7 +1926,7 @@ fn dispatch(
                     &DepositClaimResponse { stored: true },
                 )),
                 Err(e) => {
-                    ratelimit::DEPOSIT_CLAIM_SUBJECT.refund(&claim.user_id);
+                    limiters.per_account.refund(&claim.user_id);
                     if e.code >= 500 {
                         error_response(4, &e.message)
                     } else {

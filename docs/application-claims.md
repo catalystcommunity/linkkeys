@@ -63,8 +63,9 @@ not an HTTP status. The server maps each refusal to a wire status:
 | A server error (500 or more in the server) | `Internal` (6) |
 | Each other refusal (400, 404, and the other 4xx codes in the server) | `MalformedEnvelope` (1) |
 
-The web UI finds the "no such application" case by the text `no such
-application` in the message. Do not change that text.
+The web UI finds the "no such application" case by the message text `no
+such application for this account`. The wire has no separate code for this
+case. Do not change that text.
 
 ## Who sets a claim
 
@@ -86,7 +87,9 @@ More rules:
   The `claim_id` stays the same.
 - The server records the account that set the value (`set_by_user_id`).
 - An administrator change writes an audit record:
-  `application_claim.set` or `application_claim.removed`.
+  `application_claim.set` or `application_claim.removed`. The actor is the
+  administrator. The detail is `<application id>/<claim type>`. A change by
+  the account owner writes no audit record.
 
 ## The registry
 
@@ -270,7 +273,7 @@ answer has the shape of `Rp/verify-claims`: one `ClaimCheck` for each claim.
 
 | Field | Meaning |
 | --- | --- |
-| `claim_status` | `wrong_subject` when the claim is about a different application. Else `bad_timestamp`, `unsigned`, `expired`, or `valid`. |
+| `claim_status` | `wrong_subject` when the claim is about a different application. For a claim about the correct application: `bad_timestamp`, `unsigned`, `expired`, or `valid`. |
 | `signing_domains` | One entry for each signing domain, in ascending order, with the result of its own signatures. A domain whose keys the RP cannot get is `keys_unavailable`. |
 | `verified` | True only when `claim_status` is `valid`, each entry is `valid`, and the home domain of the application is a signing domain. |
 
@@ -288,9 +291,9 @@ The Go SDK has `VerifyApplicationClaims` and `ApplicationClaimVerified`. See
 ## Operations
 
 All operations are available on the TCP carrier and on `POST /csil/v1/rpc`.
-On a headless server, `/csil/v1/rpc` is off unless
-`HEADLESS_APPLICATION_RPC=true`. Then it serves only `ApplicationClaims` and
-`Rp` of these operations.
+On a headless server, `/csil/v1/rpc` is off. To turn it on, set
+`HEADLESS_APPLICATION_RPC=true`. Then it serves only the `ApplicationClaims`
+and `Rp` operations of this table.
 
 | Operation | Authentication |
 | --- | --- |
@@ -384,7 +387,11 @@ Example: give the application `notes` of your account the display name
 LINKKEYS_API_KEY=... linkkeys account set-application-claim notes display_name "My Notes"
 ```
 
-Only a human account can set or remove a value, only for an application ID
-that the account enrolled, and only for a type with `set_by: account_owner`.
+These rules apply to a set or a remove:
+
+- Only a human account can set or remove a value.
+- The application ID must be an application that the account enrolled.
+- The type must have `set_by: account_owner`.
+
 An application account can only list its claims. The commands send the value
 as UTF-8 text, as the account page does.

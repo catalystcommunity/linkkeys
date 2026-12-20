@@ -56,17 +56,17 @@ code does a different thing from the design text.
 | §4.2 Device identity | Built | `device_key_id` is the key fingerprint. The label is private to the account and is not in a signed record. |
 | §4.3 Key protection | Partly built | The device states `protection`. The server stores it and does not check it. `evidence_verified` is always false. No `tpm2-certify` check, no `device::evidence` module. |
 | §4.4 Algorithms | Partly built | `ed25519` only. No `p256`, no P-256 dependency. |
-| §5 Enrollment | Changed | A one-time enrollment token replaces the user code. See below. No `start-enrollment`, no `complete-enrollment`, no polling, no `device_enrollment_requests` table. |
+| §5 Enrollment | Changed | A one-time enrollment token replaces the user code. See below. No `start-enrollment`, no `complete-enrollment`, no polling, no `device_enrollment_requests` table. An account has at most `DEVICE_MAX_PER_ACCOUNT` live devices (default 50). The server deletes used and expired tokens at startup and at each token issue. |
 | §6.1 Enrollment record | Built | Signed one time under `linkkeys-device-enrollment-v1alpha`, stored and sent without a change. A domain key counts when it was valid at `enrolled_at`. |
 | §6.2 Status lookup | Built | `Device/get-enrollment-status`, anonymous, rate limited, signed. It is also available on `/csil/v1/rpc` of a server that is not headless. |
 | §7 Device proofs | Built | `DeviceProof`, default and maximum life 120 seconds. For the `Device` operations, the audience is the home domain and the challenge is SHA-256 of `["Device", op, body]`. |
 | §7.1 Device SDK and agent | Partly built | `crates/linkkeys-device`: a library with a software key file. No agent process, no hardware key store backends. |
-| §8.1 Login factor at the home domain | Partly built | `Device/authorize` signs in at an application with method `device`, one factor. A device proof does not combine with a password in one sign-in. There is no consent page; only a saved approval releases claims. |
+| §8.1 Login factor at the home domain | Partly built | `Device/authorize` signs in at an application with method `device`, one factor. A device proof does not combine with a password in one sign-in. There is no consent page. Only a saved approval releases claims. Before the device signs, `linkkeys device authorize` shows what the request asks for and asks for a yes. `--yes` skips the question. |
 | §8.2 Login at a third-party application | Not built (steps 2 to 4) | Step 1 is built in part: the home domain checks the proof against its live table. The assertion has no `device_key_id`. The relying party does not check a device proof and does not remember devices. |
 | §8.3 Request signing | Not built | |
-| §8.4 Application-key coupling and cascade revocation | Not built | |
+| §8.4 Application-key coupling and cascade revocation | Not built | No coupling, and no revocation of application keys with their device. The device cascade of §9 is built: it revokes devices, not application keys. |
 | §8.5 Act-as device binding | Not built | `device_fingerprint` stays unset. |
-| §9 Revocation and unenrollment | Built, without coupling | Account, administrator, and `Device/unenroll`. A purge revokes each enrollment. No coupled keys exist to revoke. |
+| §9 Revocation and unenrollment | Built, without coupling | Account, administrator, and `Device/unenroll`. A purge revokes each enrollment. No coupled keys exist to revoke. Revoke with `compromised_since` revokes the devices that the target enrolled at or after that time, and their descendants. The server rounds the time down to whole seconds. |
 | WebAuthn (§7.1, P6) | Not built | |
 
 **Why the token replaces the user code (§5).** The project owner decided this.
@@ -132,7 +132,7 @@ The device states how it holds the key:
 | --- | --- | --- |
 | `hardware` | Key is in a hardware key store. It cannot be exported. | TPM 2.0, Secure Enclave, Android StrongBox / TEE, Windows Platform Crypto Provider |
 | `os_keystore` | OS-protected software store. | Windows CNG software KSP, macOS keychain (no SE), Linux kernel keyring |
-| `software` | Key file on the device. The file is encrypted, unless the device was enrolled with `--no-passphrase`. | Fallback on any device |
+| `software` | Key file on the device. The file is encrypted. With `--no-passphrase`, the file is not encrypted. | Fallback on any device |
 
 This matters for "the key is the device." A hardware key cannot be copied. A
 `software` key can, and a copy looks like the same device. Verifiers see the
@@ -455,7 +455,7 @@ for every new signed structure.
 | **P0** | Not done. The page has a status block that points to the built slice. | Rewrite `spec/reserved/device-keys.md` from this page. |
 | **P1 — library** | Partly done: the `device` module, tags, and vectors (Ed25519). No P-256, no `device::evidence`. | `liblinkkeys`: P-256 verify (+ sign for the SDK), `device` module (enrollment record, status, proof, unenroll payloads and verifiers), `device::evidence` (`tpm2-certify`, roots passed in), domain-separation tags, vectors. The evidence and anchor-loading files carry the trust-critical marker and return capability types (`docs/trust-change-control.md` §3.1). |
 | **P2 — CSIL + server** | Done, changed: enrollment uses a one-time token, not a user code, and the table is `device_enrollment_tokens`, not `device_enrollment_requests`. The account and admin pages list and remove devices. There is no rename. | CSIL `Device` service and types; regenerate. Tables `device_enrollments` (with the signed record bytes) and `device_enrollment_requests` (both backends, single migration each). Enrollment with user code, status lookup, unenroll. Account page: list, approve, rename, remove. |
-| **P3 — device SDK** | Partly done: `crates/linkkeys-device` with a software key file, and the `linkkeys device` commands (`enroll`, `list`, `token`, `authorize`, `status`, `unenroll`, `remove`; no `prove`). No device agent, no `tpm2`, `windows-cng`, or `secure-enclave` backend. | `crates/linkkeys-device`: enrollment store, library path with `tpm2` and `software` backends, CLI (`enroll`, `list`, `prove`, `unenroll`). Then the device agent for software keys, `windows-cng`, and `secure-enclave`. |
+| **P3 — device SDK** | Partly done: `crates/linkkeys-device` with a software key file, and the `linkkeys device` commands (`enroll`, `list`, `token`, `authorize`, `status`, `unenroll`, `remove`). There is no `prove` command.. No device agent, no `tpm2`, `windows-cng`, or `secure-enclave` backend. | `crates/linkkeys-device`: enrollment store, library path with `tpm2` and `software` backends, CLI (`enroll`, `list`, `prove`, `unenroll`). Then the device agent for software keys, `windows-cng`, and `secure-enclave`. |
 | **P4 — use** | Partly done: the `device` method and `Device/authorize` (one factor, no consent page). Not done: `device_key_id` in assertions, RP SDK `verifyDeviceProof`, known-device memory, `getEnrollmentStatus` in the RP SDKs. | `device` credential type and login factor (§8.1). Third-party login with `device_key_id` in assertions (§8.2). RP SDK `verifyDeviceProof`, known-device memory, and `getEnrollmentStatus` (Go and TypeScript first, then the rest). |
 | **P5 — coupling** | Not started. | Application-key coupling and cascade revocation (§8.4). Act-as device binding (§8.5). |
 | **P6 — reach** | Not started. | WebAuthn browser path. Android agent app. `android-key-attestation` evidence. |

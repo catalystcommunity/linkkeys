@@ -1,6 +1,6 @@
 // Tables that the account page and the admin account page share: the
 // enrolled devices of an account, and the application claims of an account.
-import { plural, t } from "../i18n";
+import { listText, plural, t } from "../i18n";
 import { button, Feedback, form, formatted, h, setBusy, type Child } from "../dom";
 import { claimValueText } from "../claim-value";
 import { ApplicationClaimSetter, DeviceKeyProtection, type ApplicationClaim, type ApplicationClaimTypePolicy, type DeviceSummary } from "../generated/types.gen";
@@ -58,7 +58,7 @@ export function deviceTable(devices: DeviceSummary[], action: (device: DeviceSum
 export function compromiseDoneText(device: DeviceSummary, alsoRevoked: string[], devices: DeviceSummary[]): string {
   const name = deviceName(device);
   if (!alsoRevoked.length) return t("app.devices.compromise_none", { name });
-  const names = alsoRevoked.map((id) => devices.find((entry) => entry.deviceKeyId === id)?.label || shortKeyId(id)).join(", ");
+  const names = listText(alsoRevoked.map((id) => devices.find((entry) => entry.deviceKeyId === id)?.label || shortKeyId(id)));
   return plural("app.devices.compromise_done", alsoRevoked.length, { name, names });
 }
 
@@ -96,11 +96,13 @@ export class CompromisePanel {
     const effectId = `device-compromise-effect-${device.deviceKeyId}`;
     const heading = h("h3", { id: headingId, tabindex: "-1" }, t("app.devices.compromise_label", { name }));
     const picker = h("date-time-picker", {
-      mode: "datetime", name: "compromised-since", required: true,
+      mode: "datetime", name: "compromised-since", required: true, label: t("app.devices.compromise_since"),
       value: wallClock(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)),
       max: wallClock(now),
-      "aria-describedby": effectId,
     }) as ZestDateTimePicker;
+    // A screen reader is on the text input inside the picker, not on the
+    // picker element. Thus the description goes on that input.
+    picker.input.setAttribute("aria-describedby", effectId);
     const submit = button(t("app.devices.compromise_submit"), { type: "submit", variant: "danger" });
     const cancel = button(t("app.common.cancel"), { onClick: () => this.cancel() });
     this.controls = [submit, cancel];

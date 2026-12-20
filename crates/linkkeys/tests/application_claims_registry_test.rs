@@ -6,7 +6,8 @@
 mod common;
 
 use common::data_factory::{
-    create_application_instance, create_auth_credential, create_relation, create_user, DataMap,
+    create_application_claim, create_application_claim_type, create_application_instance,
+    create_auth_credential, create_relation, create_user, DataMap,
 };
 use liblinkkeys::generated::types::{
     ApplicationClaimSetter, ClaimValueType, EmptyRequest, ListApplicationClaimTypesResponse,
@@ -356,4 +357,38 @@ fn removing_a_type_removes_its_stored_claims() {
         "the foreign key removes the claims of the type"
     );
     assert_eq!(left[0].claim_type, "region");
+}
+
+/// The same at the storage level, with rows from the data factory: the
+/// foreign key removes the claims of the removed type, and only those.
+#[test]
+fn the_foreign_key_removes_only_the_claims_of_the_removed_type() {
+    let (pool, _guard) = setup();
+    let removed = create_application_claim_type(&pool, &DataMap::new());
+    let kept = create_application_claim_type(&pool, &DataMap::new());
+    let subject = create_user(&pool, &DataMap::new());
+    for claim_type in [&removed.claim_type, &kept.claim_type] {
+        create_application_claim(
+            &pool,
+            &DataMap::from([
+                (
+                    "subject_user_id".to_string(),
+                    Value::String(subject.id.clone()),
+                ),
+                ("claim_type".to_string(), Value::String(claim_type.clone())),
+            ]),
+        );
+    }
+    assert_eq!(
+        pool.delete_application_claim_type(&removed.claim_type)
+            .unwrap(),
+        1
+    );
+    let left: Vec<String> = pool
+        .list_application_claims(&subject.id, None)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.claim_type)
+        .collect();
+    assert_eq!(left, vec![kept.claim_type]);
 }

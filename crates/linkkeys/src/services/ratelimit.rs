@@ -231,7 +231,14 @@ pub static TICKET_REDEMPTION: LazyLock<RateLimiter> =
 /// without one holds a token only for the time of one signature check and
 /// cannot drain the bucket of an account.
 pub static DEPOSIT_CLAIM_SUBJECT: LazyLock<RateLimiter> =
-    LazyLock::new(|| RateLimiter::new(20.0, 1.0 / 60.0, 4096, 500.0, 50.0));
+    LazyLock::new(deposit_claim_subject_limiter);
+
+/// A new limiter with the settings of [`DEPOSIT_CLAIM_SUBJECT`]. Tests use
+/// their own instance, so that one test cannot use the tokens of another.
+#[doc(hidden)]
+pub fn deposit_claim_subject_limiter() -> RateLimiter {
+    RateLimiter::new(20.0, 1.0 / 60.0, 4096, 500.0, 50.0)
+}
 
 #[cfg(test)]
 mod tests {

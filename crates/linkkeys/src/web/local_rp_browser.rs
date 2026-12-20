@@ -364,16 +364,17 @@ fn silent_authorization(
     }
     let claims = super::filter_authorized_to_active_values(pool, user_id, &authorized).ok()?;
     Some(LocalSilentAuthorization {
-        grant_id: prior.map(|grant| grant.id),
+        grant: prior.map(|grant| (grant.id, grant.signed_grant)),
         claims,
     })
 }
 
 /// The answer of the local-application [`silent_authorization`].
 struct LocalSilentAuthorization {
-    /// The saved approval that the claims come from. `None`: admin policy
-    /// alone covers the request and there is no saved approval.
-    grant_id: Option<String>,
+    /// The id and the stored signed grant (as this read found it) of the
+    /// saved approval that the claims come from. `None`: admin policy alone
+    /// covers the request and there is no saved approval.
+    grant: Option<(String, Vec<u8>)>,
     /// The claims to release.
     claims: Vec<String>,
 }
@@ -389,7 +390,13 @@ enum LocalApproval {
     /// keeps the stored claim lists; a request with claims records its own
     /// lists. If the approval is no longer active (revoked, expired or
     /// replaced), the completion fails: its claims came from it.
-    Renew { grant_id: String },
+    /// `read_grant`: the stored signed grant that the silent check read. A
+    /// renewal that records the lists of the request is a compare-and-swap
+    /// on it.
+    Renew {
+        grant_id: String,
+        read_grant: Vec<u8>,
+    },
 }
 
 /// The refusal when no saved approval covers a silent completion, or the
@@ -425,7 +432,11 @@ fn local_key<'a>(user_id: &'a str, fingerprint: &'a str) -> ApprovalKey<'a> {
 /// The renewal of a silent completion. A request with no claims keeps the
 /// stored lists; a request with claims records its own lists. A local
 /// application records no offered terms.
-fn local_renewal<'a>(authorized: &'a [String], requested: &'a [String]) -> Renewal<'a> {
+fn local_renewal<'a>(
+    authorized: &'a [String],
+    requested: &'a [String],
+    read_grant: &'a [u8],
+) -> Renewal<'a> {
     if requested.is_empty() {
         Renewal::KeepStored
     } else {
@@ -433,6 +444,7 @@ fn local_renewal<'a>(authorized: &'a [String], requested: &'a [String]) -> Renew
             authorized,
             requested,
             offered: None,
+            read_grant,
         }
     }
 }
@@ -603,8 +615,11 @@ pub(super) fn complete(
             &policy,
         )
         .ok_or_else(no_longer_covers)?;
-        let approval = match silent.grant_id {
-            Some(grant_id) => LocalApproval::Renew { grant_id },
+        let approval = match silent.grant {
+            Some((grant_id, read_grant)) => LocalApproval::Renew {
+                grant_id,
+                read_grant,
+            },
             None => LocalApproval::Store,
         };
         (silent.claims, approval)
@@ -686,12 +701,16 @@ fn finalize_local_rp_login(
     // guard.
     let requested = super::requested_types(req);
     let key = local_key(&user.id, &descriptor.fingerprint);
-    if let LocalApproval::Renew { grant_id } = &approval {
+    if let LocalApproval::Renew {
+        grant_id,
+        read_grant,
+    } = &approval
+    {
         super::approval_renewal::check(
             pool,
             key,
             grant_id,
-            local_renewal(authorized_claims, &requested),
+            local_renewal(authorized_claims, &requested, read_grant),
             authorized_claims,
         )
         .map_err(renewal_refusal)?;
@@ -710,12 +729,16 @@ fn finalize_local_rp_login(
         return Err(refused(400, reason::REPLAYED));
     }
 
-    if let LocalApproval::Renew { grant_id } = &approval {
+    if let LocalApproval::Renew {
+        grant_id,
+        read_grant,
+    } = &approval
+    {
         super::approval_renewal::renew(
             pool,
             key,
             grant_id,
-            local_renewal(authorized_claims, &requested),
+            local_renewal(authorized_claims, &requested, read_grant),
             authorized_claims,
         )
         .map_err(renewal_refusal)?;

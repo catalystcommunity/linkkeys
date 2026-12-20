@@ -74,13 +74,37 @@ async fn a_headless_server_serves_only_application_services_and_only_on_request(
         reply.error
     );
 
-    // Services for a person or an administrator are refused by name.
+    // Each other service that an application calls reaches its dispatch:
+    // whatever the reply to this empty payload is, it is not the headless
+    // refusal.
+    for (service, op) in [
+        ("ApplicationKeys", "get-application-keys"),
+        ("ApplicationClaims", "get-claims"),
+        ("ActAs", "refresh-grant"),
+        ("Handshake", "handshake"),
+        ("DomainKeys", "get-domain-keys"),
+        ("UserKeys", "get-user-keys"),
+    ] {
+        let (status, reply) = post(&on, service, op).await;
+        assert_eq!(status, Status::Ok, "{service}");
+        let reply = reply.unwrap();
+        assert_ne!(reply.status, RpcStatus::Forbidden, "{service}");
+        assert!(
+            !reply.error.clone().unwrap_or_default().contains("headless"),
+            "{service}: {:?}",
+            reply.error
+        );
+    }
+
+    // Services for a person, an administrator, or a local application are
+    // refused by name.
     for service in [
         "Admin",
         "Account",
         "Session",
         "BrowserAuthorization",
         "Device",
+        "LocalRp",
     ] {
         let (status, reply) = post(&on, service, "any").await;
         assert_eq!(status, Status::Ok);

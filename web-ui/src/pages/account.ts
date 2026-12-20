@@ -9,7 +9,7 @@ import { createPage, Page } from "../page";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../shared";
 import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type MyClaimSetting, type Profile, type SavedApproval, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
 import { fromSigningRequestCbor, toSignedSigningRequestCbor } from "../generated/codec.gen";
-import { actAsGrantState, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, personalAccount, savedApprovalName, serviceMessage as message, siteDomain } from "../ui-logic";
+import { actAsGrantState, activeHumanAccount, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, savedApprovalName, serviceMessage as message, siteDomain } from "../ui-logic";
 import { applyTextRules, ClaimValueInput, encodeClaimValue, valueKind, type ValueControl, type ValueKind } from "../claim-value";
 import { applicationClaimTables, CompromisePanel, compromiseDoneText, deviceName, deviceTable } from "./devices";
 import { savedApprovalTable } from "./saved-approvals";
@@ -474,8 +474,10 @@ class DeviceList extends Section {
       if (!this.active()) return null;
       await this.load();
       if (!this.active()) return null;
-      this.feedback.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
+      // Move the focus first. A screen reader then reads the status after the
+      // heading. A focus move after the status can stop that announcement.
       this.heading.focus();
+      this.feedback.status(compromiseDoneText(device, alsoRevoked, [...this.devices, ...before]));
       return null;
     } catch (cause) {
       if (!this.active() || this.signedOut(cause)) return null;
@@ -485,8 +487,8 @@ class DeviceList extends Section {
       // A failed load closes the panel, and the focus with it. Then show the
       // problem in the section and put the focus on the section heading.
       if (this.active() && this.compromise.deviceKeyId !== device.deviceKeyId) {
-        this.feedback.error(problem);
         this.heading.focus();
+        this.feedback.error(problem);
       }
       return problem;
     } finally {
@@ -680,8 +682,9 @@ class ApplicationDetails extends Section {
   private formSlot = new Slot();
   private adminOnly = h("p", { class: "muted" }, t("app.app_claims.admin_only"));
   private feedback = new Feedback();
+  private heading = h("h2", { tabindex: "-1" }, t("app.app_claims.title"));
   private element = h("section", { class: "card", id: "application-details" },
-    h("h2", null, t("app.app_claims.title")),
+    this.heading,
     h("p", null, t("app.app_claims.intro")),
     this.list,
     h("h3", null, t("app.app_claims.form_title")),
@@ -802,6 +805,8 @@ class ApplicationDetails extends Section {
       await this.load();
       if (!this.active()) return;
       this.feedback.status(t("app.app_claims.removed", { label, application }));
+      // The row and its button are gone. Keep the keyboard focus in this section.
+      if (!this.element.contains(document.activeElement)) this.heading.focus();
     } catch (cause) {
       if (this.active() && !this.signedOut(cause)) this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
     } finally {
@@ -967,11 +972,11 @@ class AccountPage extends Page {
     }
     if (this.shown === "ready") return;
     this.shown = "ready";
-    const personal = personalAccount(this.user);
+    const human = activeHumanAccount(this.user);
     this.sections = [
       new DetailChoices(this, this.context),
       new ProfileList(this, this.context),
-      ...(personal ? [new DeviceList(this, this.context), new ApplicationDetails(this, this.context)] : []),
+      ...(human ? [new DeviceList(this, this.context), new ApplicationDetails(this, this.context)] : []),
       new SavedApprovalList(this, this.context),
       new ActAsGrantList(this, this.context),
       new ConfirmationRequest(this, this.context),

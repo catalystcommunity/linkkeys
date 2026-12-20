@@ -267,6 +267,10 @@ domain does not call Alice's.
   - The `claim_id` must be a UUID in lowercase hyphenated form. The claim id
     is signed, and PostgreSQL stores it in a `uuid` column. Other text would
     give a different stored id on the two backends.
+  - A deposit with a `claim_id` that is already stored on Bob's domain is
+    refused with the message "Deposit refused: a claim with this claim id
+    is already stored". The refusal is a client error, not an internal
+    error. The transaction rolls back, so the request stays unused.
 
   Still planned: a `signing_requests` table at the requester (status,
   withdraw), `responder_policy`, a `max_responses` value from the request,

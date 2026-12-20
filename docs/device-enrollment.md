@@ -24,12 +24,22 @@ This guide describes the first part of that design that is built. See
 | Enrollment token | A one-time secret text. An authenticated party makes it. The new device uses it to enroll. |
 | Enrollment record | A `DeviceEnrollment` that the home domain signs one time. It has no expiry. |
 | Device proof | A `DeviceProof` that the device key signs. It binds one request and has a short life. |
+| Human account | An account of the kind `human`, with no `application_id`, that is not an administrator account. |
+| Live device | A device whose enrollment is not revoked. |
 
 ## Who can use devices
 
 Only a human account can enroll and use a device. The account must be active
 and not purged. An administrator account and an application account cannot
 use devices.
+
+An account can have at most `DEVICE_MAX_PER_ACCOUNT` live devices (default
+50). At the limit, the home domain refuses a new enrollment token and refuses
+an enrollment. The wire status is `Forbidden` (4). The message tells the
+limit. A refused enrollment does not use the token. Revoke a device to free a
+place. A revoked device does not count. The home domain checks the limit in
+the same transaction as the write, so two enrollments at the same time cannot
+go past it.
 
 ## Enroll the first device
 
@@ -87,7 +97,8 @@ answer. A valid token for an account that cannot use devices now (for
 example, a disabled account) also gets `Forbidden`. Its message tells that
 the account cannot use devices. Only a holder of a valid token sees this
 message, and the account gave the token to that holder. The token stays
-unused.
+unused. An account at the device limit also gets `Forbidden`, and the token
+stays unused.
 
 A device key that is already enrolled gets the wire status
 `MalformedEnvelope` (1), and the token stays unused. Make a new key to enroll
@@ -101,7 +112,7 @@ An enrolled device can make an enrollment token for a new device of the same
 account. It calls `Device/create-enrollment-token` with a device proof. The
 same token rules apply. The token records which device made it.
 
-A device of a person account can make a token only in the renewal period
+A device of a human account can make a token only in the renewal period
 (see "Renewal period"). Outside the period, the home domain refuses with
 wire status `Forbidden` (4). The message tells the user to sign in to the
 home domain in a browser. Thus a copied device key cannot enroll new devices
@@ -138,6 +149,19 @@ browser sign-in. See [Deploy a relying party](DEPLOYING-RP.md).
 
 The tool does not open the URL. It gives the URL to the backend.
 
+A device signs each signed request that it gets. Thus a client must show the
+user what the request asks for, and get a yes, before the device signs. If it
+does not, an attacker can start a sign-in at an application, give the signed
+request to the owner of a device, and get back a sign-in to that application
+as the owner. `linkkeys device authorize` asks for a yes (see "Example: sign
+in at an application"). A library client uses `describe_sign_in_request` of
+the `linkkeys-device` crate. It gives the relying party domain, the name, id,
+and domain of the application, the callback host, and the claim types.
+Each text is safe to show: the function removes control characters and
+bidirectional controls, and it shortens each text to 128 characters. Each
+claim list has at most 32 entries. The values are not verified on the
+device. The home domain verifies the signature of the application.
+
 ### What `Device/authorize` checks
 
 The home domain does these steps in this sequence:
@@ -151,7 +175,7 @@ The home domain does these steps in this sequence:
 4. It applies the app access policies of the domain.
 5. It checks the authentication requirement. A device sign-in is one factor
    (`device`).
-6. It applies the renewal period rule (see "Renewal period"). For a person
+6. It applies the renewal period rule (see "Renewal period"). For a human
    account outside the period, it refuses with `sign_in_required`.
 7. It finds the saved approval of the account for the application and
    decides which claims to release. There is no consent page.
@@ -212,7 +236,9 @@ with a password. A device sign-in does not start a renewal period and does
 not change this time. The default renewal period is 30 days
 (`DEVICE_APPROVAL_RENEWAL_SECONDS`).
 
-For a person account (every account that is not an application account):
+The rule applies to each account that is not an application account (see
+below). Only a human account can use a device today, so the rule applies to
+each account that has a device:
 
 - Inside the renewal period, the device sign-in works and gives the saved
   approval a new expiry. The approval keeps its id and its approved claims.
@@ -230,15 +256,14 @@ Thus a device key alone cannot keep access without end. This is the same idea
 as the renewable ticket of Kerberos: a person must authenticate again before
 the renewal limit.
 
-The rule does not apply to an application account (an account with an
-`application_id`), because no person signs in for it. It never gets
-`sign_in_required`. A device
-sign-in gives its saved approval a new expiry only inside a renewal period,
-the same as for a person account. Outside the period the approval keeps its
-expiry, and the device works until the approval expires or an administrator
-revokes the device. Note: this version does not let an application account
-enroll or use a device (see "Who can use devices"), so this exception has no
-effect yet.
+The rule does not apply to an application account (an account of the kind
+`application` with an `application_id`), because no person signs in for it.
+It never gets `sign_in_required`. A device sign-in gives its saved approval a
+new expiry only inside a renewal period, the same as for a human account.
+Outside the period, the approval keeps its expiry. The device works until the
+approval expires or an administrator revokes the device. This version does
+not let an application account enroll or use a device (see "Who can use
+devices"). Thus this exception has no effect yet.
 
 When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, the renewal period check is
 off: no device sign-in gets `sign_in_required`, and no device sign-in gives a
@@ -321,9 +346,9 @@ a new key and enroll it as a new device.
 Revocation is permanent. A second revocation returns the first `revoked_at`.
 After revocation, the home domain refuses each proof of the device.
 
-Revocation also deletes each unused enrollment token that the device made.
-Thus a person who copied the device key cannot make tokens before the
-revocation and enroll a new device after it. A token that the account made in
+Revocation also deletes each unused enrollment token of the account whose
+maker device is revoked. Thus a person who copied the device key cannot make
+tokens before the revocation and enroll a new device after it. A token that the account made in
 a browser or with an API key stays usable. Enrollment also refuses a token of
 a revoked device, and a revoked device cannot store a new token. These
 checks occur in the same transaction as the write.
@@ -341,7 +366,10 @@ transaction:
 
 1. The device of the request.
 2. Each device that this device enrolled at or after the time. A device
-   enrolled exactly at the time is included.
+   enrolled exactly at the time is included. The home domain stores
+   `enrolled_at` in whole seconds. Thus it rounds the time down to whole
+   seconds first. A device enrolled in the same second as the time is
+   included. The audit record has the rounded time.
 3. Each device that a device of step 2 or step 3 enrolled, at any time. These
    devices come from the compromised device.
 
@@ -407,7 +435,7 @@ The answer is a `SignedDeviceEnrollmentStatus`, signed under
 
 The answer for an account that is purged or cannot use devices is the same
 as the answer for an unknown device, also when the device was revoked. A
-purge revokes each device of the account. Thus a `revoked` answer would tell
+purge revokes each device of the account. Thus a `revoked` answer can tell
 an anonymous caller that the account is gone.
 
 `checked_at` is the time of the answer. The caller decides how old an answer
@@ -422,7 +450,7 @@ user:
 
 | OS | Default store |
 | --- | --- |
-| Linux and other Unix | `$XDG_CONFIG_HOME/linkkeys/devices`, else `~/.config/linkkeys/devices` |
+| Linux and other Unix | `$XDG_CONFIG_HOME/linkkeys/devices`. If `XDG_CONFIG_HOME` is not set: `~/.config/linkkeys/devices`. |
 | macOS | `~/Library/Application Support/linkkeys/devices` |
 | Windows | `%APPDATA%\linkkeys\devices` |
 
@@ -526,7 +554,7 @@ message is for people and can change. Use the status in code.
 
 | Wire status | Number | When |
 | --- | --- | --- |
-| `Forbidden` | 4 | Authentication or permission is refused. Examples: a token that is not valid, a device proof that decodes but is refused (bad signature, wrong audience or challenge, expired, or used before), a device that is not enrolled, an account that cannot use devices, a token request outside the renewal period, a caller without the relation. |
+| `Forbidden` | 4 | Authentication or permission is refused. Examples: a token that is not valid, a device proof that decodes but is refused (bad signature, wrong audience or challenge, expired, or used before), a device that is not enrolled, an account that cannot use devices, an account at the device limit, a token request outside the renewal period, a caller without the relation. |
 | `Unavailable` | 7 | Wait and try again. Examples: the public-read rate limit, an account with 5 unused tokens. |
 | `Internal` | 6 | A server error. |
 | `MalformedEnvelope` | 1 | Each other request error. Examples: a payload that does not decode, a device proof that does not decode, an enrollment request that is not valid (for example a bad signature, another domain, another token, or a request time outside the clock difference), a label that is too long, a `compromised_since` time more than 5 minutes after now, a device or account that does not exist, a device key that is already enrolled. |
@@ -542,15 +570,18 @@ them apart.
 | `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | How long an enrollment token stays usable. |
 | `DEVICE_CLOCK_SKEW_SECONDS` | `300` | The permitted clock difference for the enrollment request time and the proof issue time. |
 | `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | The longest device proof life that the home domain accepts. |
-| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period. It starts at a browser sign-in to the home domain. In the period, a device of a person account can sign in, make enrollment tokens, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`, and a token request is refused. `0`: the check is off; no refusal and no renewal. With `0`, a copied device key can enroll new devices with no limit. The largest value is `31622400`. See "Renewal period". |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period. It starts at a browser sign-in to the home domain. In the period, a device of a human account can sign in, make enrollment tokens, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`, and the home domain refuses a token request from the device. `0`: the check is off. There is no refusal and no renewal. With `0`, a copied device key can enroll new devices with no limit. The largest value is `31622400`. See "Renewal period". |
+| `DEVICE_MAX_PER_ACCOUNT` | `50` | The most live devices of one account. At the limit, the home domain refuses a new token and a new enrollment. A revoked device does not count. The smallest value is `1`. The largest value is `1000`. |
 
 The server refuses to start when a value is not a whole number, when a value
-is less than 0, or when the token life or the proof life is less than 1. The
-largest token life is `86400`. The largest proof life and the largest clock
-difference are `3600`.
+is less than 0, or when the token life, the proof life, or the device limit
+is less than 1. The largest token life is `86400`. The largest proof life and
+the largest clock difference are `3600`.
 
 The tables `device_enrollment_tokens` and `device_enrollments` hold the data.
-The automatic migrations make them. The portable backup includes the
+The automatic migrations make them. A used token and an expired token cannot
+enroll a device. The server deletes them at each start and each time that an
+account makes a token. The portable backup includes the
 enrollments. It does not include the tokens, because a restore must not bring
 back a one-time secret.
 
@@ -581,7 +612,7 @@ The command talks to the home domain over TCP CSIL-RPC:
 | `linkkeys device enroll --domain <domain> [--label <text>] [--no-passphrase]` | Makes a new device key and enrolls it with a token. |
 | `linkkeys device list` | Lists the enrollments in the store. It does not use the network. |
 | `linkkeys device token --domain <domain> [--label <text>]` | Makes an enrollment token for a new device of the same account. |
-| `linkkeys device authorize --domain <domain> [--signed-request-file <path>]` | Signs in at an application. See below. |
+| `linkkeys device authorize --domain <domain> [--signed-request-file <path>] [--yes]` | Signs in at an application. It asks for a yes first. See below. |
 | `linkkeys device status --domain <domain>` | Shows the state that the home domain reports. |
 | `linkkeys device unenroll --domain <domain>` | Ends the enrollment at the home domain, then deletes the local files. |
 | `linkkeys device remove --domain <domain>` | Deletes the local files only. The enrollment stays valid at the home domain. |
@@ -596,11 +627,12 @@ lists the account IDs and stops with exit code 2.
 The command does not take a token or a passphrase as an argument, because
 other users can see arguments in process lists and in shell history.
 
-- `enroll` reads the token from `LINKKEYS_DEVICE_TOKEN`. When that variable
-  is not set, it reads stdin when stdin is not a terminal. Else it asks at the
-  terminal.
-- The passphrase comes from `LINKKEYS_DEVICE_PASSPHRASE`. Else the command
-  asks at the terminal, with no echo. `enroll` asks two times.
+- `enroll` reads the token from `LINKKEYS_DEVICE_TOKEN`. If that variable is
+  not set and stdin is not a terminal, `enroll` reads the token from stdin. If
+  stdin is a terminal, `enroll` asks for the token.
+- The passphrase comes from `LINKKEYS_DEVICE_PASSPHRASE`. If that variable is
+  not set, the command asks for the passphrase. It does not show the text
+  that you type. `enroll` asks two times.
 - `token`, `authorize`, and `unenroll` need the passphrase when the key is
   encrypted. `list`, `status`, and `remove` do not.
 - `enroll --no-passphrase` writes a key file that is not encrypted. The
@@ -630,23 +662,56 @@ The command writes `Enrolled: domain=... account=... device_key_id=...`.
 
 ### Example: sign in at an application
 
-The tool of the application gets `signed_request` from its backend, then:
+Get `signed_request` from the application, then:
 
 ```sh
 printf '%s' "$SIGNED_REQUEST" | linkkeys device authorize --domain example.com
 ```
 
-The command writes `redirect_url` to stdout. The tool sends it to the
-backend.
+Before the device signs, the command writes to stderr what the request asks
+for:
+
+```text
+This request signs you in to an application:
+  Relying party:   app.example
+  Application:     Notes (id notes, at app.example)
+  Callback host:   app.example
+  Required claims: email
+  Optional claims: (none)
+```
+
+Then the command asks `Sign in to this application? [y/N]`. It reads the
+answer from the terminal (`/dev/tty`), because stdin carries the request.
+Examine the facts. Answer `y` only for an application where you started a
+sign-in. A person who gives you a signed request can get a sign-in to that
+application as your account.
+
+- Answer `y`: the device signs. The command writes `redirect_url` to stdout.
+  Give it to the application.
+- Another answer: the command stops with exit code 1. It sends nothing.
+- No terminal and no `--yes`: the command stops with exit code 2. It sends
+  nothing.
+
+The command shows texts from the request without control characters, and it
+shortens each text. The device does not verify these values. The home domain
+verifies the signature of the application.
+
+For unattended use, give `--yes`. The command then shows the facts and signs
+with no question. Use `--yes` only when your own program got the signed
+request from its own backend:
+
+```sh
+printf '%s' "$SIGNED_REQUEST" | linkkeys device authorize --domain example.com --yes
+```
 
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. |
-| 1 | An error. The message is on stderr. |
-| 2 | A usage error (for example an unknown flag or a bad value), or the store has more than one enrollment for the domain. For more than one enrollment, give `--account`. |
-| 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal`. A browser sign-in is necessary. The `reason:` on stderr tells where: `consent_required` or `more_factors_required`, sign in to this application; `sign_in_required`, sign in to your home domain. Then try again. See "Typed refusals". |
+| 1 | An error. The message is on stderr. For `authorize`, also an answer that is not `y`. |
+| 2 | A usage error (for example an unknown flag or a bad value), or the store has more than one enrollment for the domain. For more than one enrollment, give `--account`. For `authorize`, also no terminal and no `--yes`. |
+| 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal`. A browser sign-in is necessary. The `reason:` on stderr tells where to sign in. For `consent_required` and `more_factors_required`, sign in to this application. For `sign_in_required`, sign in to your home domain. Then try again. See "Typed refusals". |
 
 For exit code 3, the command writes the message of the server to stderr, then
 one line with the instruction and `(reason: <code>)`. The command uses only

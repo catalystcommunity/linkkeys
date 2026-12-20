@@ -6,7 +6,10 @@
 
 mod common;
 
-use common::data_factory::{create_auth_credential, create_domain_key, create_user, DataMap};
+use common::data_factory::{
+    api_key_for, create_auth_credential, create_consent_grant, create_domain_key, create_user,
+    rp_application, time_value, DataMap,
+};
 use csilgen_transport::rpc::{RpcRequest, RpcResponse};
 use csilgen_transport::Status as RpcStatus;
 use liblinkkeys::auth_request::{build_auth_request, sign_auth_request};
@@ -18,17 +21,17 @@ use liblinkkeys::generated::types::{
     ClaimRequest, ClaimValueType, CreateDeviceEnrollmentTokenRequest, DeviceAuthorizeRefusalCode,
     DeviceAuthorizeRequest, DeviceEnrollmentRequest, DeviceKeyProtection, DeviceProof,
     EmptyRequest, EnrollDeviceRequest, KeyAlgorithm, ListSavedApprovalsResponse,
-    ListUserSavedApprovalsRequest, RelyingPartyApplication, RequestedClaim,
-    RevokeSavedApprovalRequest, RevokeUserSavedApprovalRequest, SavedApproval,
-    SessionPasswordLoginRequest, SignedDeviceEnrollment, SignedDeviceProof,
+    ListUserSavedApprovalsRequest, RequestedClaim, RevokeSavedApprovalRequest,
+    RevokeUserSavedApprovalRequest, SavedApproval, SessionPasswordLoginRequest,
+    SignedDeviceEnrollment, SignedDeviceProof,
 };
 use linkkeys::db::models::{ConsentGrantRow, DomainKey, User};
 use linkkeys::db::DbPool;
-use linkkeys::services::auth;
 use linkkeys::services::device as device_svc;
 use linkkeys::web::approval_renewal::{self, ApprovalKey, Renewal, RenewalError};
 use rocket::http::{ContentType, Header, Status};
 use rocket::local::asynchronous::Client;
+use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
 use time::{Duration, OffsetDateTime};
 
@@ -75,72 +78,17 @@ fn now() -> OffsetDateTime {
     liblinkkeys::timestamp::now_whole_seconds()
 }
 
-fn api_key_for(pool: &DbPool, user_id: &str) -> String {
-    let (api_key, hash) = auth::generate_api_key(user_id);
-    create_auth_credential(pool, user_id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
-    api_key
-}
-
-/// The application of the relying party. This domain is its own relying
-/// party, so its keys are local and the tests need no network.
-fn rp_application() -> RelyingPartyApplication {
-    rp_application_of(DOMAIN)
-}
-
-/// The application `approval-app` of the relying party `rp`.
-fn rp_application_of(rp: &str) -> RelyingPartyApplication {
-    RelyingPartyApplication {
-        application: ApplicationRef {
-            subject_user_id: "00000000-0000-0000-0000-0000000000ef".to_string(),
-            subject_domain: rp.to_string(),
-            application_id: "approval-app".to_string(),
-        },
-        display_name: "Approval App".to_string(),
-    }
-}
-
-/// Store a saved approval directly, as a browser sign-in does. Returns its
-/// id.
-fn save_approval(
-    pool: &DbPool,
-    user: &User,
-    audience: &str,
-    application: Option<&ApplicationRef>,
-    claims: &[&str],
-    issued_at: OffsetDateTime,
-    expires_at: OffsetDateTime,
-) -> String {
-    let id = uuid::Uuid::now_v7().to_string();
-    let claims: Vec<String> = claims.iter().map(|c| c.to_string()).collect();
-    pool.upsert_consent_grant(
-        &id,
-        &user.id,
-        DOMAIN,
-        audience,
-        application,
-        &claims,
-        &claims,
-        b"grant",
-        None,
-        issued_at,
-        expires_at,
-    )
-    .unwrap();
-    id
-}
-
 /// A saved approval for the application of [`rp_application`], live for 30
 /// days.
 fn save_app_approval(pool: &DbPool, user: &User) -> String {
-    save_approval(
+    create_consent_grant(
         pool,
-        user,
-        DOMAIN,
-        Some(&rp_application().application),
-        &[],
-        now(),
-        now() + Duration::days(30),
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+        ]),
     )
+    .id
 }
 
 struct Reply {
@@ -238,54 +186,63 @@ fn owner_lists_only_current_approvals_of_the_own_account() {
     let alice_key = api_key_for(&env.pool, &alice.id);
     let at = now();
 
-    let app = save_approval(
+    let app = create_consent_grant(
         &env.pool,
-        &alice,
-        DOMAIN,
-        Some(&rp_application().application),
-        &["email", "display_name"],
-        at,
-        at + Duration::days(30),
-    );
-    let plain = save_approval(
+        &DataMap::from([
+            ("user_id".into(), json!(&alice.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(["email", "display_name"])),
+            ("issued_at".into(), time_value(at)),
+            ("expires_at".into(), time_value(at + Duration::days(30))),
+        ]),
+    )
+    .id;
+    let plain = create_consent_grant(
         &env.pool,
-        &alice,
-        "other.example",
-        None,
-        &[],
-        at - Duration::seconds(5),
-        at + Duration::days(30),
-    );
-    let expired = save_approval(
+        &DataMap::from([
+            ("user_id".into(), json!(&alice.id)),
+            ("audience".into(), json!("other.example")),
+            ("application".into(), Value::Null),
+            ("issued_at".into(), time_value(at - Duration::seconds(5))),
+            ("expires_at".into(), time_value(at + Duration::days(30))),
+        ]),
+    )
+    .id;
+    let expired = create_consent_grant(
         &env.pool,
-        &alice,
-        "expired.example",
-        None,
-        &[],
-        at - Duration::days(40),
-        at - Duration::days(10),
-    );
-    let revoked = save_approval(
+        &DataMap::from([
+            ("user_id".into(), json!(&alice.id)),
+            ("audience".into(), json!("expired.example")),
+            ("application".into(), Value::Null),
+            ("issued_at".into(), time_value(at - Duration::days(40))),
+            ("expires_at".into(), time_value(at - Duration::days(10))),
+        ]),
+    )
+    .id;
+    let revoked = create_consent_grant(
         &env.pool,
-        &alice,
-        "revoked.example",
-        None,
-        &[],
-        at,
-        at + Duration::days(30),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&alice.id)),
+            ("audience".into(), json!("revoked.example")),
+            ("application".into(), Value::Null),
+            ("issued_at".into(), time_value(at)),
+            ("expires_at".into(), time_value(at + Duration::days(30))),
+        ]),
+    )
+    .id;
     env.pool
         .revoke_consent_grant_for_user(&alice.id, &revoked, at)
         .unwrap()
         .expect("revoked");
-    save_approval(
+    create_consent_grant(
         &env.pool,
-        &bob,
-        DOMAIN,
-        None,
-        &[],
-        at,
-        at + Duration::days(30),
+        &DataMap::from([
+            ("user_id".into(), json!(&bob.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("application".into(), Value::Null),
+            ("issued_at".into(), time_value(at)),
+            ("expires_at".into(), time_value(at + Duration::days(30))),
+        ]),
     );
 
     let approvals = list_own(&env.pool, &alice_key);
@@ -301,7 +258,7 @@ fn owner_lists_only_current_approvals_of_the_own_account() {
     assert_eq!(approvals[0].approval_id, app);
     let first = &approvals[0];
     assert_eq!(first.audience, DOMAIN);
-    assert_eq!(first.application, Some(rp_application().application));
+    assert_eq!(first.application, Some(rp_application(DOMAIN).application));
     assert_eq!(
         first.claim_types,
         vec!["email".to_string(), "display_name".to_string()]
@@ -339,7 +296,7 @@ fn owner_revokes_only_own_approvals_and_revoke_is_idempotent() {
     );
     assert!(env
         .pool
-        .find_active_consent_grant(&bob.id, DOMAIN, Some(&rp_application().application))
+        .find_active_consent_grant(&bob.id, DOMAIN, Some(&rp_application(DOMAIN).application))
         .unwrap()
         .is_some());
 
@@ -353,7 +310,7 @@ fn owner_revokes_only_own_approvals_and_revoke_is_idempotent() {
     assert!(list_own(&env.pool, &alice_key).is_empty());
     assert!(env
         .pool
-        .find_active_consent_grant(&alice.id, DOMAIN, Some(&rp_application().application))
+        .find_active_consent_grant(&alice.id, DOMAIN, Some(&rp_application(DOMAIN).application))
         .unwrap()
         .is_none());
     assert!(!env
@@ -372,15 +329,17 @@ fn an_expired_approval_can_be_revoked() {
     let env = setup();
     let alice = create_user(&env.pool, &DataMap::new());
     let alice_key = api_key_for(&env.pool, &alice.id);
-    let expired = save_approval(
+    let expired = create_consent_grant(
         &env.pool,
-        &alice,
-        DOMAIN,
-        None,
-        &[],
-        now() - Duration::days(40),
-        now() - Duration::days(10),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&alice.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("application".into(), Value::Null),
+            ("issued_at".into(), time_value(now() - Duration::days(40))),
+            ("expires_at".into(), time_value(now() - Duration::days(10))),
+        ]),
+    )
+    .id;
     let (status, body) = revoke_own(&env.pool, &alice_key, &expired);
     assert_eq!(status, 0, "{}", error_text(&body));
 }
@@ -407,7 +366,7 @@ fn a_new_consent_after_a_revoke_is_a_new_approval() {
 /// The active saved approval of `user` for the application of
 /// [`rp_application`], if any.
 fn stored_app_approval(pool: &DbPool, user: &User) -> Option<ConsentGrantRow> {
-    pool.find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+    pool.find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application(DOMAIN).application))
         .unwrap()
 }
 
@@ -419,7 +378,10 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
     let env = setup();
     let alice = create_user(&env.pool, &DataMap::new());
     let alice_key = api_key_for(&env.pool, &alice.id);
-    let renew = |pool: &DbPool, user: &User, id: &str| {
+    // `read`: the signed grant that the sign-in read. Every row of this test
+    // stores `b"grant"` until its renewal writes `b"renewed"`, so each call
+    // gives the stored bytes and only the other guards can stop the write.
+    let renew = |pool: &DbPool, user: &User, id: &str, read: &[u8]| {
         pool.renew_consent_grant(
             id,
             &user.id,
@@ -429,20 +391,26 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
             None,
             now(),
             now() + Duration::days(60),
+            read,
         )
         .unwrap()
     };
 
     // No approval: nothing to renew, and no approval appears.
-    assert!(!renew(&env.pool, &alice, &uuid::Uuid::now_v7().to_string()));
-    assert!(!renew(&env.pool, &alice, "not-a-uuid"));
+    assert!(!renew(
+        &env.pool,
+        &alice,
+        &uuid::Uuid::now_v7().to_string(),
+        b"grant"
+    ));
+    assert!(!renew(&env.pool, &alice, "not-a-uuid", b"grant"));
     assert!(list_own(&env.pool, &alice_key).is_empty());
 
     // A valid approval is renewed in place: the same id, a new expiry and a
     // new signed grant.
     let first = save_app_approval(&env.pool, &alice);
     let before = stored_app_approval(&env.pool, &alice).unwrap();
-    assert!(renew(&env.pool, &alice, &first));
+    assert!(renew(&env.pool, &alice, &first, b"grant"));
     let after = stored_app_approval(&env.pool, &alice).unwrap();
     assert_eq!(after.id, first);
     assert!(after.expires_at > before.expires_at);
@@ -450,13 +418,13 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
 
     // The id of another account does not renew it.
     let mallory = create_user(&env.pool, &DataMap::new());
-    assert!(!renew(&env.pool, &mallory, &first));
+    assert!(!renew(&env.pool, &mallory, &first, b"renewed"));
 
     // Revoked: the renewal changes nothing and the revocation stays.
     let (status, body) = revoke_own(&env.pool, &alice_key, &first);
     assert_eq!(status, 0, "{}", error_text(&body));
     let revoked = revoked_at(&body);
-    assert!(!renew(&env.pool, &alice, &first));
+    assert!(!renew(&env.pool, &alice, &first, b"renewed"));
     assert!(list_own(&env.pool, &alice_key).is_empty());
     assert!(stored_app_approval(&env.pool, &alice).is_none());
     // The revoked row is still there: a second revoke gives the same time.
@@ -466,16 +434,17 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
 
     // Expired: the renewal does not bring it back.
     let bob = create_user(&env.pool, &DataMap::new());
-    let expired = save_approval(
+    let expired = create_consent_grant(
         &env.pool,
-        &bob,
-        DOMAIN,
-        Some(&rp_application().application),
-        &[],
-        now() - Duration::days(40),
-        now() - Duration::days(1),
-    );
-    assert!(!renew(&env.pool, &bob, &expired));
+        &DataMap::from([
+            ("user_id".into(), json!(&bob.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("issued_at".into(), time_value(now() - Duration::days(40))),
+            ("expires_at".into(), time_value(now() - Duration::days(1))),
+        ]),
+    )
+    .id;
+    assert!(!renew(&env.pool, &bob, &expired, b"grant"));
     assert!(stored_app_approval(&env.pool, &bob).is_none());
 }
 
@@ -486,7 +455,7 @@ fn strings(claims: &[&str]) -> Vec<String> {
 /// The saved approval of `user` for the application of [`rp_application`].
 fn app_key(user: &User) -> ApprovalKey<'_> {
     static APPLICATION: std::sync::LazyLock<ApplicationRef> =
-        std::sync::LazyLock::new(|| rp_application().application);
+        std::sync::LazyLock::new(|| rp_application(DOMAIN).application);
     ApprovalKey {
         user_id: &user.id,
         audience: DOMAIN,
@@ -500,15 +469,15 @@ fn app_key(user: &User) -> ApprovalKey<'_> {
 fn the_signature_renewal_is_a_compare_and_swap_that_keeps_the_lists() {
     let env = setup();
     let user = create_user(&env.pool, &DataMap::new());
-    let id = save_approval(
+    let id = create_consent_grant(
         &env.pool,
-        &user,
-        DOMAIN,
-        Some(&rp_application().application),
-        &["email"],
-        now(),
-        now() + Duration::days(30),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(["email"])),
+        ]),
+    )
+    .id;
     let swap = |bytes: &[u8], expected: &[u8]| {
         env.pool
             .renew_consent_grant_signature(
@@ -554,21 +523,22 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
                 authorized: &email,
                 requested: &email,
                 offered: None,
+                read_grant: &stored_app_approval(&env.pool, &user).unwrap().signed_grant,
             },
             &email,
         )
         .unwrap()
     };
     let fresh = |user: &User| {
-        save_approval(
+        create_consent_grant(
             &env.pool,
-            user,
-            DOMAIN,
-            Some(&rp_application().application),
-            &["email", "nickname"],
-            now(),
-            now() + Duration::days(30),
+            &DataMap::from([
+                ("user_id".into(), json!(user.id)),
+                ("audience".into(), json!(DOMAIN)),
+                ("claim_types".into(), json!(["email", "nickname"])),
+            ]),
         )
+        .id
     };
 
     // (a) Another KeepStored renewal: success, no failure, lists stay.
@@ -577,9 +547,14 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
     approval_renewal::renew(&env.pool, key, &id, Renewal::KeepStored, &both).unwrap();
     let extended = stored_app_approval(&env.pool, &user).unwrap();
     assert_ne!(extended.signed_grant, stale.signed_grant);
-    // Move the times of the extended row back, with its bytes kept. A second
-    // write would set them to now again, so they prove that no write occurs.
-    let (old_issued, old_expires) = (now() - Duration::days(20), now() + Duration::days(10));
+    // Move the times of the extended row back by less than the tolerance,
+    // with its bytes kept. A second write would set them to now again, so
+    // they prove that no write occurs.
+    let tolerance = Duration::seconds(approval_renewal::EXPIRY_TOLERANCE_SECONDS);
+    let (old_issued, old_expires) = (
+        extended.issued_at - tolerance / 2,
+        extended.expires_at - tolerance / 2,
+    );
     assert!(env
         .pool
         .renew_consent_grant_signature(
@@ -648,28 +623,322 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
     assert!(stored_app_approval(&env.pool, &user).is_none());
 }
 
+/// A `KeepStored` renewal whose write misses because the startup re-sign
+/// (`signature_upgrade`) wrote a new signature after the read. The re-sign
+/// keeps the old expiry, so the renewal must try again and extend it.
+#[test]
+fn a_keep_stored_renewal_after_the_startup_re_sign_still_extends_the_expiry() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = app_key(&user);
+    let email = strings(&["email"]);
+    let old_expires = now() + Duration::days(2);
+    let id = create_consent_grant(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(email)),
+            ("issued_at".into(), time_value(now() - Duration::days(28))),
+            ("expires_at".into(), time_value(old_expires)),
+        ]),
+    )
+    .id;
+    let stale = stored_app_approval(&env.pool, &user).unwrap();
+    // The re-sign: new bytes, the times stay.
+    assert!(env
+        .pool
+        .update_consent_grant_signature(&id, b"re-signed", &stale.signed_grant)
+        .unwrap());
+
+    assert_eq!(
+        approval_renewal::renew_read(&env.pool, key, &stale, Renewal::KeepStored, &email),
+        Ok(())
+    );
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email);
+    assert_ne!(stored.signed_grant, b"re-signed".to_vec(), "signed again");
+    assert!(
+        stored.expires_at > now() + Duration::days(29),
+        "the retry extended the expiry"
+    );
+}
+
+/// A narrowing in place (the same id) during a silent browser sign-in that
+/// asks for claims. The sign-in read the approval before the narrowing; its
+/// renewal must not write the wider lists back. The sign-in fails, and the
+/// narrowed approval stays as it is.
+#[rocket::async_test]
+async fn a_narrowing_in_place_during_a_silent_browser_sign_in_with_claims_ends_it() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let (client, user) = signed_in_browser_with(&env, net).await;
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    let approval = save_foreign_approval(&env.pool, &user, &["email", "nickname"]);
+
+    // While finalize fetches the keys of the relying party, a second silent
+    // sign-in narrows the approval in place to `email`.
+    let pool = env.pool.clone();
+    let user_id = user.id.clone();
+    let approval_id = approval.clone();
+    let email = strings(&["email"]);
+    let (issued, expires) = (now() - Duration::days(1), now() + Duration::days(20));
+    // The first fetch is the request check, the second is finalize.
+    rpc.arm(1, move || {
+        assert!(pool
+            .renew_consent_grant(
+                &approval_id,
+                &user_id,
+                &email,
+                &email,
+                b"narrowed",
+                None,
+                issued,
+                expires,
+                b"grant",
+            )
+            .unwrap());
+    });
+    let request = signed_request_to(
+        &env,
+        FOREIGN_RP,
+        "narrow-in-place-1",
+        &["email", "nickname"],
+    );
+    let status = complete(&client, &request, true).await;
+    assert!(rpc.hook_ran());
+
+    assert_ne!(status, RpcStatus::Ok, "the sign-in fails");
+    let stored = foreign_approval(&env.pool, &user).expect("the narrowed approval");
+    assert_eq!(stored.id, approval);
+    assert_eq!(stored.claim_types, strings(&["email"]));
+    assert_eq!(stored.requested_types, strings(&["email"]));
+    assert_eq!(stored.signed_grant, b"narrowed".to_vec(), "not written");
+    assert_eq!((stored.issued_at, stored.expires_at), (issued, expires));
+}
+
+/// A `FromRequest` renewal whose write misses because the approval changed
+/// after the read, but still lists every authorized claim: the renewal
+/// tries once more against the bytes it reads now, and records the lists of
+/// the request.
+#[test]
+fn a_from_request_renewal_retries_when_the_approval_still_covers() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = app_key(&user);
+    let email = strings(&["email"]);
+    let id = create_consent_grant(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(["email", "nickname"])),
+        ]),
+    )
+    .id;
+    let read = stored_app_approval(&env.pool, &user).unwrap().signed_grant;
+    // Another renewal came first and kept the lists.
+    assert!(env
+        .pool
+        .update_consent_grant_signature(&id, b"other-renewal", &read)
+        .unwrap());
+
+    assert_eq!(
+        approval_renewal::renew(
+            &env.pool,
+            key,
+            &id,
+            Renewal::FromRequest {
+                authorized: &email,
+                requested: &email,
+                offered: None,
+                read_grant: &read,
+            },
+            &email,
+        ),
+        Ok(())
+    );
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email);
+    assert_eq!(stored.requested_types, email);
+    assert_ne!(stored.signed_grant, b"other-renewal".to_vec());
+}
+
+/// A `FromRequest` renewal whose write misses because another sign-in
+/// narrowed the approval in place after the read: lost, and the narrowed
+/// approval stays as it is. The renewal does not write the wider lists back.
+#[test]
+fn a_from_request_renewal_does_not_undo_a_narrowing() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = app_key(&user);
+    let both = strings(&["email", "nickname"]);
+    let email = strings(&["email"]);
+    let id = create_consent_grant(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(both)),
+        ]),
+    )
+    .id;
+    let read = stored_app_approval(&env.pool, &user).unwrap().signed_grant;
+    // The second sign-in narrows the approval in place.
+    approval_renewal::renew(
+        &env.pool,
+        key,
+        &id,
+        Renewal::FromRequest {
+            authorized: &email,
+            requested: &email,
+            offered: None,
+            read_grant: &read,
+        },
+        &email,
+    )
+    .unwrap();
+    let narrowed = stored_app_approval(&env.pool, &user).unwrap();
+
+    assert_eq!(
+        approval_renewal::renew(
+            &env.pool,
+            key,
+            &id,
+            Renewal::FromRequest {
+                authorized: &both,
+                requested: &both,
+                offered: None,
+                read_grant: &read,
+            },
+            &both,
+        ),
+        Err(RenewalError::Lost)
+    );
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email, "the narrowing stays");
+    assert_eq!(stored.signed_grant, narrowed.signed_grant);
+    assert_eq!(stored.expires_at, narrowed.expires_at);
+}
+
+/// A renewal changes only the approval it names. Two live approvals of one
+/// account for other audiences, and one of another account, keep their
+/// lists, signatures and times.
+#[test]
+fn a_renewal_changes_only_the_named_approval() {
+    let env = setup();
+    let alice = create_user(&env.pool, &DataMap::new());
+    let bob = create_user(&env.pool, &DataMap::new());
+    let make = |user: &User, audience: &str, signed: &str| {
+        create_consent_grant(
+            &env.pool,
+            &DataMap::from([
+                ("user_id".into(), json!(user.id)),
+                ("audience".into(), json!(audience)),
+                ("application".into(), Value::Null),
+                ("claim_types".into(), json!(["email"])),
+                ("signed_grant".into(), json!(signed)),
+                ("issued_at".into(), time_value(now() - Duration::days(5))),
+                ("expires_at".into(), time_value(now() + Duration::days(5))),
+            ]),
+        )
+    };
+    let snapshot = |row: &ConsentGrantRow| {
+        let stored = env
+            .pool
+            .find_active_consent_grant(&row.user_id, &row.audience, None)
+            .unwrap()
+            .expect("still active");
+        (
+            stored.id,
+            stored.claim_types,
+            stored.requested_types,
+            stored.signed_grant,
+            stored.issued_at,
+            stored.expires_at,
+        )
+    };
+
+    // Every row stores the same signed-grant bytes, so the compare-and-swap
+    // alone cannot keep the other rows apart: only the id filter can. Each
+    // round makes the rows again (new ids, the same keys).
+    let rows = || {
+        (
+            make(&alice, "one.example", "same"),
+            [
+                make(&alice, "two.example", "same"),
+                make(&alice, "three.example", "same"),
+                make(&bob, "one.example", "same"),
+            ],
+        )
+    };
+
+    let (target, others) = rows();
+    let before: Vec<_> = others.iter().map(snapshot).collect();
+    let both = strings(&["email", "nickname"]);
+    assert!(env
+        .pool
+        .renew_consent_grant(
+            &target.id,
+            &alice.id,
+            &both,
+            &both,
+            b"renewed",
+            None,
+            now(),
+            now() + Duration::days(60),
+            b"same",
+        )
+        .unwrap());
+    assert_eq!(snapshot(&target).3, b"renewed".to_vec());
+    let after: Vec<_> = others.iter().map(snapshot).collect();
+    assert_eq!(
+        after, before,
+        "renew_consent_grant changed another approval"
+    );
+
+    let (target, others) = rows();
+    let before: Vec<_> = others.iter().map(snapshot).collect();
+    assert!(env
+        .pool
+        .renew_consent_grant_signature(
+            &target.id,
+            &alice.id,
+            b"signature-renewed",
+            now(),
+            now() + Duration::days(60),
+            b"same",
+        )
+        .unwrap());
+    assert_eq!(snapshot(&target).3, b"signature-renewed".to_vec());
+    let after: Vec<_> = others.iter().map(snapshot).collect();
+    assert_eq!(
+        after, before,
+        "renew_consent_grant_signature changed another approval"
+    );
+}
+
 /// A `KeepStored` renewal writes only the signature and the times: stored
 /// `requested_types` that differ from the approved claims stay as they are.
 #[test]
 fn a_keep_stored_renewal_leaves_the_requested_claims_as_they_are() {
     let env = setup();
     let user = create_user(&env.pool, &DataMap::new());
-    let id = uuid::Uuid::now_v7().to_string();
-    env.pool
-        .upsert_consent_grant(
-            &id,
-            &user.id,
-            DOMAIN,
-            DOMAIN,
-            Some(&rp_application().application),
-            &strings(&["email"]),
-            &strings(&["email", "nickname"]),
-            b"grant",
-            Some(b"offered"),
-            now(),
-            now() + Duration::days(30),
-        )
-        .unwrap();
+    let id = create_consent_grant(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(["email"])),
+            ("requested_types".into(), json!(["email", "nickname"])),
+            ("offered_claims".into(), json!("offered")),
+        ]),
+    )
+    .id;
     approval_renewal::renew(
         &env.pool,
         app_key(&user),
@@ -730,8 +999,7 @@ fn assert_revoke_record(
     assert_eq!(
         record.detail.as_deref(),
         Some(
-            format!("approval_id={approval_id} audience={DOMAIN} application_id=approval-app")
-                .as_str()
+            format!("approval_id={approval_id} audience={DOMAIN} application_id=test-app").as_str()
         )
     );
 }
@@ -841,15 +1109,15 @@ fn a_purge_deletes_every_approval_of_the_account() {
     let user = create_user(&env.pool, &DataMap::new());
     let other = create_user(&env.pool, &DataMap::new());
     save_app_approval(&env.pool, &user);
-    let revoked = save_approval(
+    let revoked = create_consent_grant(
         &env.pool,
-        &user,
-        "revoked.example",
-        None,
-        &[],
-        now(),
-        now() + Duration::days(30),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&user.id)),
+            ("audience".into(), json!("revoked.example")),
+            ("application".into(), Value::Null),
+        ]),
+    )
+    .id;
     env.pool
         .revoke_consent_grant_for_user(&user.id, &revoked, now())
         .unwrap();
@@ -926,7 +1194,7 @@ fn administrator_lists_and_revokes_approvals_of_a_user() {
     assert_eq!(status, FORBIDDEN, "revoke needs admin");
     assert!(env
         .pool
-        .find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application().application))
+        .find_active_consent_grant(&user.id, DOMAIN, Some(&rp_application(DOMAIN).application))
         .unwrap()
         .is_some());
 
@@ -946,7 +1214,7 @@ fn administrator_lists_and_revokes_approvals_of_a_user() {
     assert_ne!(status, 0);
     assert!(env
         .pool
-        .find_active_consent_grant(&other.id, DOMAIN, Some(&rp_application().application))
+        .find_active_consent_grant(&other.id, DOMAIN, Some(&rp_application(DOMAIN).application))
         .unwrap()
         .is_some());
 
@@ -1108,7 +1376,7 @@ fn signed_request_to(env: &Env, rp: &str, nonce: &str, claims: &[&str]) -> Strin
         &env.domain_key.id,
         claim_request,
         None,
-        rp_application_of(rp),
+        rp_application(rp),
     );
     request.relying_party_claims = None;
     let signed =
@@ -1365,7 +1633,10 @@ async fn a_revoked_approval_makes_the_browser_show_consent_again() {
     let approvals = browser_list(&client).await;
     assert_eq!(approvals.len(), 1);
     let old_id = approvals[0].approval_id.clone();
-    assert_eq!(approvals[0].application, Some(rp_application().application));
+    assert_eq!(
+        approvals[0].application,
+        Some(rp_application(DOMAIN).application)
+    );
 
     // Next sign-in is silent.
     let second = signed_request(&env, "browser-2");
@@ -1454,15 +1725,15 @@ fn a_device_sign_in_from_the_saved_approval_keeps_the_approved_claims() {
         .record_user_authentication(&user.id, now() - Duration::hours(1), &["password"])
         .unwrap();
     let approved = ["email", "nickname"];
-    let approval = save_approval(
+    let approval = create_consent_grant(
         &env.pool,
-        &user,
-        DOMAIN,
-        Some(&rp_application().application),
-        &approved,
-        now(),
-        now() + Duration::days(30),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(approved)),
+        ]),
+    )
+    .id;
     let expiry = stored_app_approval(&env.pool, &user).unwrap().expires_at;
 
     // A sign-in that asks for no claims, then one that asks for a subset.
@@ -1498,15 +1769,15 @@ async fn a_browser_sign_in_from_the_saved_approval_keeps_the_id() {
     let (client, user) = signed_in_browser(&env).await;
     give_claims(&env.pool, &user, &["email", "nickname"]);
     let approved = ["email", "nickname"];
-    let approval = save_approval(
+    let approval = create_consent_grant(
         &env.pool,
-        &user,
-        DOMAIN,
-        Some(&rp_application().application),
-        &approved,
-        now(),
-        now() + Duration::days(30),
-    );
+        &DataMap::from([
+            ("user_id".into(), json!(&user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(approved)),
+        ]),
+    )
+    .id;
     // The list is read before the sign-ins renew the approval.
     let listed = browser_list(&client).await;
     assert_eq!(ids(&listed), vec![approval.clone()]);
@@ -1700,22 +1971,22 @@ fn foreign_approval(pool: &DbPool, user: &User) -> Option<ConsentGrantRow> {
     pool.find_active_consent_grant(
         &user.id,
         FOREIGN_RP,
-        Some(&rp_application_of(FOREIGN_RP).application),
+        Some(&rp_application(FOREIGN_RP).application),
     )
     .unwrap()
 }
 
 /// Save an approval of `claims` for the application of [`FOREIGN_RP`].
 fn save_foreign_approval(pool: &DbPool, user: &User, claims: &[&str]) -> String {
-    save_approval(
+    create_consent_grant(
         pool,
-        user,
-        FOREIGN_RP,
-        Some(&rp_application_of(FOREIGN_RP).application),
-        claims,
-        now(),
-        now() + Duration::days(30),
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(FOREIGN_RP)),
+            ("claim_types".into(), json!(claims)),
+        ]),
     )
+    .id
 }
 
 #[rocket::async_test]
@@ -1828,6 +2099,7 @@ fn a_narrowing_in_place_during_a_device_sign_in_gives_consent_required() {
                 None,
                 issued,
                 expires,
+                b"grant",
             )
             .unwrap());
     });

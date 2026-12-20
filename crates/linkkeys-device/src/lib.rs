@@ -38,10 +38,19 @@
 //!
 //! [`enrollment_status`] checks the same way: the fields always, the
 //! signature only when keys are given.
+//!
+//! # Before a sign-in at an application
+//!
+//! [`UnlockedDevice::authorize`] signs any signed request that it gets. A
+//! client must show the user what the request asks for and get a yes first.
+//! [`describe_sign_in_request`] decodes the request into the facts to show
+//! (the relying party, the application, the callback host, the claims), with
+//! each text made safe to show.
 
 mod client;
 mod error;
 mod key;
+mod sign_in_request;
 mod store;
 
 pub use client::{
@@ -51,6 +60,9 @@ pub use client::{
 };
 pub use error::{Error, TransportError};
 pub use liblinkkeys::generated::types::DeviceAuthorizeRefusalCode;
+pub use sign_in_request::{
+    describe_sign_in_request, SignInRequestDescription, MAX_CLAIMS_SHOWN, MAX_FIELD_CHARS,
+};
 pub use store::{normalize_domain, DeviceStore, Enrollment, DEVICE_DIR_ENV};
 
 /// The success reply of one CSIL-RPC call.

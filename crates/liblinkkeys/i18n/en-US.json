@@ -326,6 +326,7 @@
   "app.common.no": "No",
   "app.common.remove": "Remove",
   "app.common.return_to_account": "Return to your account",
+  "app.common.shortened": "{text}…",
   "app.common.try_again": "Try again",
   "app.common.yes": "Yes",
 
@@ -448,7 +449,7 @@
   "app.duration.second.other": "{count} seconds",
 
   "app.error.no_permission": "You do not have permission to do that.",
-  "app.error.reason.account_blocked": "An administrator account cannot sign in to applications. Use a personal account.",
+  "app.error.reason.account_blocked": "An administrator account cannot sign in to applications. Sign in with a human account.",
   "app.error.reason.assurance": "This site cannot meet the app's security requirement for sign-in.",
   "app.error.reason.bad_request": "This link is not complete or not correct. Start again from the application.",
   "app.error.reason.bad_scheme": "The app asked to send your sign-in somewhere that is not a web page, so LinkKeys stopped. Nothing happened to your account.",

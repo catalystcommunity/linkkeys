@@ -458,6 +458,10 @@ pub const DEPOSIT_REFUSED: &str =
 pub const DEPOSIT_REQUEST_USED: &str =
     "Deposit refused: this signing request already gave a claim of this claim type";
 
+/// The refusal of a deposit whose claim id is already stored on this server.
+pub const DEPOSIT_CLAIM_ID_TAKEN: &str =
+    "Deposit refused: a claim with this claim id is already stored";
+
 fn deposit_refused() -> ServiceError {
     svc_err(403, DEPOSIT_REFUSED)
 }
@@ -650,5 +654,6 @@ pub fn verify_and_store_attested(
         DepositStore::Stored => Ok(()),
         DepositStore::Used => Err(svc_err(409, DEPOSIT_REQUEST_USED)),
         DepositStore::RequestExpired => Err(deposit_refused()),
+        DepositStore::ClaimIdTaken => Err(svc_err(409, DEPOSIT_CLAIM_ID_TAKEN)),
     }
 }

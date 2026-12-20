@@ -5,10 +5,11 @@
 
 mod common;
 
-use common::data_factory::{create_user, DataMap};
+use common::data_factory::{bytes_value, create_consent_grant, create_user, DataMap};
 use liblinkkeys::crypto::{generate_keypair, SigningAlgorithm};
 use liblinkkeys::domain_claims::{sign_domain_claim, DomainClaimSpec};
 use liblinkkeys::generated::types::{ApplicationRef, DomainClaim};
+use serde_json::{json, Value};
 
 const RP: &str = "rp.example";
 
@@ -48,23 +49,16 @@ fn consent_grant_records_offered_claims() {
     let mut offered_cbor = Vec::new();
     ciborium::ser::into_writer(&encoded, &mut offered_cbor).unwrap();
 
-    let now = liblinkkeys::timestamp::now_whole_milliseconds();
-    let issued = now;
-    let expires = now + time::Duration::days(365);
-    pool.upsert_consent_grant(
-        &uuid::Uuid::now_v7().to_string(),
-        &user.id,
-        "idp.example",
-        RP,
-        None,
-        &["email".to_string()],
-        &["email".to_string()],
-        b"signed-grant-bytes",
-        Some(&offered_cbor),
-        issued,
-        expires,
-    )
-    .expect("upsert grant");
+    create_consent_grant(
+        &pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(RP)),
+            ("application".into(), Value::Null),
+            ("claim_types".into(), json!(["email"])),
+            ("offered_claims".into(), bytes_value(&offered_cbor)),
+        ]),
+    );
 
     let row = pool
         .find_active_consent_grant(&user.id, RP, None)
@@ -88,21 +82,15 @@ fn consent_grant_without_offered_claims_is_null() {
     let pool = common::create_test_pool();
     let user = create_user(&pool, &DataMap::new());
 
-    let now = liblinkkeys::timestamp::now_whole_milliseconds();
-    pool.upsert_consent_grant(
-        &uuid::Uuid::now_v7().to_string(),
-        &user.id,
-        "idp.example",
-        RP,
-        None,
-        &[],
-        &["email".to_string()],
-        b"signed-grant-bytes",
-        None,
-        now,
-        now + time::Duration::days(365),
-    )
-    .expect("upsert grant");
+    create_consent_grant(
+        &pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(RP)),
+            ("application".into(), Value::Null),
+            ("requested_types".into(), json!(["email"])),
+        ]),
+    );
 
     let row = pool
         .find_active_consent_grant(&user.id, RP, None)
@@ -112,21 +100,22 @@ fn consent_grant_without_offered_claims_is_null() {
 }
 
 fn upsert(pool: &linkkeys::db::DbPool, user_id: &str, app: Option<&ApplicationRef>, claim: &str) {
-    let now = liblinkkeys::timestamp::now_whole_milliseconds();
-    pool.upsert_consent_grant(
-        &uuid::Uuid::now_v7().to_string(),
-        user_id,
-        "idp.example",
-        RP,
-        app,
-        &[claim.to_string()],
-        &[claim.to_string()],
-        b"signed-grant-bytes",
-        None,
-        now,
-        now + time::Duration::days(365),
-    )
-    .expect("upsert grant");
+    let application = match app {
+        Some(app) => json!({
+            "subject_user_id": app.subject_user_id,
+            "application_id": app.application_id,
+        }),
+        None => Value::Null,
+    };
+    create_consent_grant(
+        pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user_id)),
+            ("audience".into(), json!(RP)),
+            ("application".into(), application),
+            ("claim_types".into(), json!([claim])),
+        ]),
+    );
 }
 
 fn app(application_id: &str) -> ApplicationRef {

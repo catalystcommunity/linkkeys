@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod data_factory;
+pub mod device_factory;
 pub mod net;
 
 use diesel::prelude::*;

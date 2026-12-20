@@ -93,13 +93,38 @@ pub struct ApplicationClaimConfig {
 }
 
 impl ApplicationClaimConfig {
-    fn from_env() -> Result<Self, String> {
-        Ok(Self {
-            lifetime_seconds: crate::config::nonneg_i64_env(
-                LIFETIME_ENV,
-                DEFAULT_LIFETIME_SECONDS,
-            )?,
-        })
+    /// The configuration from the raw text of
+    /// `APPLICATION_CLAIM_LIFETIME_SECONDS` (`None`: not set) and the
+    /// application key clock skew, checked with [`Self::validate`]. A pure
+    /// function of its inputs: the startup gate gives it the environment,
+    /// and a test gives it explicit values.
+    pub fn from_values(
+        raw_lifetime: Option<&str>,
+        clock_skew_seconds: i64,
+    ) -> Result<Self, String> {
+        let lifetime_seconds = match raw_lifetime {
+            None => DEFAULT_LIFETIME_SECONDS,
+            Some(raw) => raw
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value >= 0)
+                .ok_or_else(|| format!("{LIFETIME_ENV} must be an integer of zero or more"))?,
+        };
+        let config = Self { lifetime_seconds };
+        config.validate(clock_skew_seconds)?;
+        Ok(config)
+    }
+
+    /// [`Self::from_values`] with the value of the environment.
+    fn from_env(clock_skew_seconds: i64) -> Result<Self, String> {
+        let raw = match std::env::var(LIFETIME_ENV) {
+            Ok(raw) => Some(raw),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(format!("{LIFETIME_ENV} must contain text"))
+            }
+        };
+        Self::from_values(raw.as_deref(), clock_skew_seconds)
     }
 
     /// Refuse a lifetime that is too short to survive clock skew, or longer
@@ -125,7 +150,7 @@ impl ApplicationClaimConfig {
 
 static CONFIG: LazyLock<ApplicationClaimConfig> = LazyLock::new(|| {
     let clock_skew = crate::services::application_keys::config().clock_skew_seconds;
-    match ApplicationClaimConfig::from_env().and_then(|c| c.validate(clock_skew).map(|()| c)) {
+    match ApplicationClaimConfig::from_env(clock_skew) {
         Ok(config) => config,
         Err(e) => {
             // The startup check refuses to serve with this value. This
@@ -149,7 +174,7 @@ pub fn config() -> &'static ApplicationClaimConfig {
 /// bad skew value first.
 pub fn validate_configuration() -> Result<(), String> {
     let clock_skew = crate::services::application_keys::config().clock_skew_seconds;
-    ApplicationClaimConfig::from_env()?.validate(clock_skew)
+    ApplicationClaimConfig::from_env(clock_skew).map(|_| ())
 }
 
 // ---------------------------------------------------------------------------

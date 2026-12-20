@@ -3623,7 +3623,8 @@ ListDevicesResponse = {
 ;; party possibly had: the home domain also revokes each device that this
 ;; device enrolled at or after that time, and each device that those devices
 ;; enrolled, at any time. Without `compromised_since` the home domain revokes
-;; only this device. `compromised_since` cannot be in the future.
+;; only this device. `compromised_since` cannot be more than 5 minutes after
+;; now.
 RevokeDeviceRequest = {
     device_key_id: text,
     ? compromised_since: timestamp

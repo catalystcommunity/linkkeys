@@ -16,6 +16,26 @@ This release adds three features:
 - Device enrollment and sign-in without a browser. See
   [Device enrollment](device-enrollment.md).
 
+### Before you upgrade
+
+- Examine `APPLICATION_KEY_CLOCK_SKEW_SECONDS`. The new setting
+  `APPLICATION_CLAIM_LIFETIME_SECONDS` must be at least
+  `max(60, 10 × APPLICATION_KEY_CLOCK_SKEW_SECONDS)`. With a value below this
+  minimum, the server does not start. With the default skew (`300`), the
+  minimum is `3000`, and the default lifetime (`86400`) is correct. A skew of
+  more than `8640` makes the default lifetime too short. In that case, set
+  `APPLICATION_CLAIM_LIFETIME_SECONDS` to a value in its limits (see
+  [Settings](#settings)), or make the skew smaller. A skew of more than
+  `259200` has no correct lifetime. Make the skew smaller.
+- Examine the new settings in [Settings](#settings). If you set one of them,
+  make sure that its value is in its limits. With a value out of its limits,
+  the server does not start.
+- Upgrade the issuers and the subject domains together.
+  `Attestation/deposit-claim` has a breaking change. See
+  [Wire changes](#wire-changes).
+
+### Migrations
+
 These migrations run when the server starts. You do not have to do a manual
 step:
 
@@ -38,7 +58,8 @@ adds this record.
 The two new columns of `user_authentication_activity` are the methods of the
 last authentication, and the time of the last authentication that a person
 did (a method other than `device`). Rows that exist get the method
-`password`. Their person time is their last authentication time.
+`password`. For these rows, the time of the last authentication that a
+person did is the last authentication time.
 
 The column `enrolled_by_device_key_id` records the device that made the
 enrollment token of a device. The server records it for new enrollments
@@ -50,16 +71,86 @@ has no record of the device that enrolled it. Thus a revoke with a
 "compromised since" time does not reach it through the device that enrolled
 it. Revoke such devices one at a time.
 
-Each device revoke that changes a device writes one audit record (IDs and
-times only). A repeat revoke that changes no device writes no record:
+At each start, the server deletes the device enrollment tokens that are used
+or expired. This is not a schema change.
 
-- `Account/revoke-device`: `device.revoked`, actor is the account.
-- `Admin/revoke-user-device`: `device.revoked`, actor is the administrator.
-- `linkkeys user revoke-device-local`: `device.revoked`, actor `local-cli`.
-- `Device/unenroll`: `device.unenrolled`, actor `device`.
+### Wire changes
 
-Sign-in consent changes:
+- `Attestation/deposit-claim` now needs the signing request of the subject.
+  This is a breaking change. `DepositClaimRequest` has a new required field
+  `signing_request` (`SignedSigningRequest`). An issuer must send the signed
+  request that the user gave it. An older issuer that sends only the claim
+  gets a decode error (status `MalformedEnvelope`, code 1). Upgrade the
+  issuer and the subject domain together. For the checks and the new limits,
+  see [The HTTPS carrier and deposits](#the-https-carrier-and-deposits).
+- Additive fields: `AdminUser.is_admin_account`, and
+  `UserAuthenticationActivity.last_authentication_methods` and
+  `last_interactive_authenticated_at`. An older client ignores them.
+- New services and operations: `ApplicationClaims`, `Device`,
+  `Rp/verify-application-claims`, and the new `Account` and `Admin`
+  operations in [Permissions and new operations](#permissions-and-new-operations).
+  A client built on older bindings cannot call them. Update the bindings
+  before you use them.
 
+### Settings
+
+Each value in seconds is a whole number. The server does not start when one
+of these values is not correct.
+
+| Variable | Default | Limits |
+| --- | --- | --- |
+| `APPLICATION_CLAIM_LIFETIME_SECONDS` | `86400` | At least `max(60, 10 × APPLICATION_KEY_CLOCK_SKEW_SECONDS)`. At most `2592000` (30 days). |
+| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | `1` to `86400`. |
+| `DEVICE_CLOCK_SKEW_SECONDS` | `300` | `0` to `3600`. |
+| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | `1` to `3600`. |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | `0` to `31622400` (366 days). `0` turns the renewal check off. |
+| `DEVICE_MAX_PER_ACCOUNT` | `50` | `1` to `1000`. The largest number of live (not revoked) devices of one account. |
+| `HEADLESS_APPLICATION_RPC` (Helm `server.headlessApplicationRpc`) | `false` | On only for the text `true`. It has an effect only with `HEADLESS=true`. |
+
+The new `linkkeys device` commands run on the computer of the user, not on
+the server. They read `LINKKEYS_DEVICE_DIR`, `LINKKEYS_DEVICE_TOKEN`, and
+`LINKKEYS_DEVICE_PASSPHRASE`. See [Device enrollment](device-enrollment.md).
+
+### Audit events
+
+The server writes these new audit events. The subject of each record is the
+account. The detail has IDs and times only. A repeat call that changes
+nothing writes no record, but `application_claim.set` writes a record for
+each set.
+
+| Event | Written by | Actor | Detail |
+| --- | --- | --- | --- |
+| `device.revoked` | `Account/revoke-device` | The account | `device_key_id=<id>`. With a "compromised since" time, a space and `compromised_since=<RFC 3339> also_revoked=[<id>,...]` follow. |
+| `device.revoked` | `Admin/revoke-user-device` | The administrator | The same as above. |
+| `device.revoked` | `linkkeys user revoke-device-local` | `local-cli` | The same as above. |
+| `device.unenrolled` | `Device/unenroll` | `device` | `device_key_id=<id>`. |
+| `saved_approval.revoked` | Each revoke of a saved approval | The account, the administrator, or `local-cli` | `approval_id=<id> audience=<relying party> application_id=<id or ->`. |
+| `application_claim.set` | `Admin/set-application-claim` | The administrator | `<application id>/<claim type>`. |
+| `application_claim.removed` | `Admin/remove-application-claim`, only when it removes a claim | The administrator | `<application id>/<claim type>`. |
+
+The account owner operations `Account/set-my-application-claim` and
+`Account/remove-my-application-claim` write no audit record.
+
+### Sign-in and device changes
+
+- One account can have at most `DEVICE_MAX_PER_ACCOUNT` live devices. At the
+  limit, `Account/create-device-enrollment-token`,
+  `Device/create-enrollment-token`, and `Device/enroll` refuse with status
+  `Forbidden` (4). A refused enrollment does not use the token. Revoke a
+  device to get a free place.
+- A revoke with a "compromised since" time uses the time in whole seconds.
+  The server removes the fraction of a second. A device that was enrolled in
+  the same second as the time is revoked.
+- `linkkeys device authorize` shows what the signed request asks for: the
+  relying party, the application, the callback host, and the claims. Then it
+  asks `Sign in to this application? [y/N]` on the terminal, before the
+  device signs. A script with no terminal must give `--yes`. Without `--yes`
+  and without a terminal, the command stops with exit code 2 and sends
+  nothing. An answer that is not `y` stops the command with exit code 1.
+- A browser sign-in that asks for claims and uses the saved approval writes
+  the approval only if the approval did not change after the sign-in read
+  it. If a different sign-in removed a claim from the approval during this
+  time, the sign-in fails. The user signs in again.
 - The first sign-in to an application now always shows the consent page, also
   when the application asks for no claims. The page asks the user to sign in
   to the application. The server saves the answer as a saved approval with no
@@ -70,7 +161,7 @@ Sign-in consent changes:
   application in all cases. With no saved approval, the answer is a
   `DeviceAuthorizeRefusal` with the code `consent_required`. A client reads
   the code, not the message text.
-- A device sign-in of a person account works only in the renewal period
+- A device sign-in of a human account works only in the renewal period
   after a browser sign-in to the home domain
   (`DEVICE_APPROVAL_RENEWAL_SECONDS`, default 30 days). Inside the period it
   gives the saved approval a new expiry. Outside the period the answer is a
@@ -80,18 +171,12 @@ Sign-in consent changes:
   `linkkeys device authorize` exits with code 3 for this code too.
 - `Device/get-enrollment-status` answers `unknown` for an account that is not
   active or was purged.
+- Saved approvals: a revoke makes the next sign-in to that application ask
+  the person again, also a device sign-in. It does not end sessions and does
+  not revoke devices. See
+  [Saved approvals](claim-policy-and-consent.md#saved-approvals).
 
-New settings. The server refuses to start when one of the first five values
-is not valid. `HEADLESS_APPLICATION_RPC` is on only for the text `true`:
-
-| Variable | Default |
-| --- | --- |
-| `APPLICATION_CLAIM_LIFETIME_SECONDS` | `86400` |
-| `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` |
-| `DEVICE_CLOCK_SKEW_SECONDS` | `300` |
-| `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` |
-| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` |
-| `HEADLESS_APPLICATION_RPC` (Helm `server.headlessApplicationRpc`) | `false` |
+### The HTTPS carrier and deposits
 
 Changes on `POST /csil/v1/rpc`:
 
@@ -107,81 +192,6 @@ Changes on `POST /csil/v1/rpc`:
 - `Attestation/deposit-claim` is a server-to-server operation. Over HTTPS it
   does not get the keys of the signing domains from the network, as before.
   Use the TCP carrier.
-- `Attestation/deposit-claim` now needs the signing request of the subject.
-  This is a breaking change. `DepositClaimRequest` has a new required field
-  `signing_request` (`SignedSigningRequest`). An issuer must send the signed
-  request that the user gave it. An older issuer that sends only the claim
-  gets a decode error (status `MalformedEnvelope`, code 1). Upgrade the
-  issuer and the subject domain together.
-  - The subject domain checks the request before it reads account data.
-  - The request must have a valid signature of a current key of the subject
-    domain. It must not be expired.
-  - The subject of the request must be the subject of the claim. The request
-    must ask for the claim type.
-  - The `issuer_domain` of the request must have signed the claim. It must be
-    a trusted issuer of the claim type. A trusted co-signer does not stand in
-    for an untrusted `issuer_domain`.
-  - The `attested_at` of the claim must be in the time window of the request.
-    The window starts at `issued_at` and ends at `expires_at`, with 5 minutes
-    more on each side for clock differences. The issuer signs the claim after
-    it gets the request, so a real deposit is in the window. This rule stops
-    a caller who uses the request first with an older claim from the same
-    issuer.
-  - Each failure of the request, and an account that does not exist, gets one
-    reply. The status is `Forbidden` (code 4). The message is `Deposit
-    refused: the claim does not answer a valid signing request of its
-    subject`. Thus a caller cannot use the deposit to find out whether an
-    account exists.
-  - One request gives at most one stored claim of each claim type. A request
-    that asks for more than one claim type gives one claim of each.
-  - A second deposit for the same request and claim type gets the status
-    `Forbidden` (code 4). The message is `Deposit refused: this signing request
-    already gave a claim of this claim type`.
-  - The server checks the expiry of the request again when it stores the
-    claim, in the same transaction. A request that expired during the key
-    fetch gets the general refusal and stores nothing.
-  - The `claim_id` of a deposited claim must be a UUID in lowercase hyphenated
-    form. The server refuses other text before it does other work. The status
-    is `MalformedEnvelope` (code 1).
-  - The new table `used_signing_requests` records the used pairs. The server
-    adds a row in the same transaction as the claim.
-  - When the server adds a row, it deletes the rows of requests that expired
-    more than one day before. A row of a request that expired less than one
-    day before stays.
-  - Backups include the table. A backup from before this change restores
-    with the table empty.
-  - `BrowserIssuer/issue-for-signing-request` and `Rp/issue-attestation` send
-    the request with the deposit. When a deposit is refused, the operator gets
-    a hand-off code, as before.
-- `Attestation/deposit-claim` has new limits. They are constants, not
-  settings:
-  - A deposited claim has at most 8 different signing domains and at most 32
-    signatures. Each signing domain has 1 to 253 bytes.
-  - The server refuses a claim that is not in these limits before it fetches
-    a key. The status is `MalformedEnvelope` (code 1).
-  - The server fetches keys only when at least one signing domain is a
-    trusted issuer for the claim type. Before, it fetched the keys of each
-    signing domain first.
-  - The server gets the keys of a signing domain through the domain-key cache
-    of the RP. While the cache record of a domain is fresh, a deposit causes
-    no DNS lookup and no call to that domain.
-  - The `RP_CACHE_*` settings control the cache. Before, each deposit fetched
-    the keys again.
-  - Each peer address has a limit of 20 calls quickly, then 20 calls each
-    minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
-    prefix.
-  - All peers together have a limit of 200 calls quickly, then 20 calls each
-    second. This limit is separate from the public-read limit.
-  - When more than 10,000 different peer addresses call in one minute, a new
-    peer address does not get its own limit.
-    All new peer addresses share one overflow limit: 20 calls quickly, then
-    2 calls each second.
-  - Each account has a limit of 20 stored deposited claims quickly, then 1
-    each minute. Only a stored claim counts. The limit is exact when deposits
-    arrive at the same time.
-  - A throttled call gets the status `Unavailable` (code 7) and the message
-    `Rate limited. ...`, as the other throttles do.
-  - The server checks the peer limit before it decodes the request.
 - Server-to-server calls still use TCP. An RP server must still have outbound
   TCP to other domains.
 - With `HEADLESS=true` and `HEADLESS_APPLICATION_RPC=true`, a headless server
@@ -189,18 +199,115 @@ Changes on `POST /csil/v1/rpc`:
   `Handshake`, `DomainKeys`, `UserKeys`, `Rp`, `ApplicationKeys`,
   `ApplicationClaims`, and `ActAs`. It refuses each other service.
 
-New permissions for the new `Admin` operations: the application claim-type
-registry needs `admin`; application claim values need `manage_claims`;
-`list-user-devices` needs `manage_users`; `revoke-user-device` needs `admin`.
+`Attestation/deposit-claim` checks the signing request of the subject (see
+[Wire changes](#wire-changes)):
 
-- Saved approvals: new operations `Account/list-saved-approvals`,
-  `Account/revoke-saved-approval`, `Admin/list-user-saved-approvals`
-  (needs `manage_users`), and `Admin/revoke-user-saved-approval` (needs
-  `admin`). A revoke makes the next sign-in to that application ask the
-  person again, also a device sign-in. It does not end sessions and does not
-  revoke devices. Each revoke that changes an approval writes the audit
-  event `saved_approval.revoked`. No migration. See
-  [Saved approvals](claim-policy-and-consent.md#saved-approvals).
+- The subject domain checks the request before it reads account data.
+- The request must have a valid signature of a current key of the subject
+  domain. It must not be expired.
+- The subject of the request must be the subject of the claim. The request
+  must ask for the claim type.
+- The `issuer_domain` of the request must have signed the claim. It must be
+  a trusted issuer of the claim type. A trusted co-signer does not stand in
+  for an untrusted `issuer_domain`.
+- The `attested_at` of the claim must be in the time window of the request.
+  The window starts at `issued_at` and ends at `expires_at`, with 5 minutes
+  more on each side for clock differences. The issuer signs the claim after
+  it gets the request, so a real deposit is in the window. This rule stops
+  a caller who uses the request first with an older claim from the same
+  issuer.
+- Each failure of the request, and an account that does not exist, gets one
+  reply. The status is `Forbidden` (code 4). The message is `Deposit
+  refused: the claim does not answer a valid signing request of its
+  subject`. Thus a caller cannot use the deposit to find out whether an
+  account exists.
+- One request gives at most one stored claim of each claim type. A request
+  that asks for more than one claim type gives one claim of each.
+- A second deposit for the same request and claim type gets the status
+  `Forbidden` (code 4). The message is `Deposit refused: this signing request
+  already gave a claim of this claim type`.
+- The server checks the expiry of the request again when it stores the
+  claim, in the same transaction. A request that expired during the key
+  fetch gets the general refusal and stores nothing.
+- The `claim_id` of a deposited claim must be a UUID in lowercase hyphenated
+  form. The server refuses other text before it does other work. The status
+  is `MalformedEnvelope` (code 1).
+- The new table `used_signing_requests` records the used pairs. The server
+  adds a row in the same transaction as the claim.
+- When the server adds a row, it deletes the rows of requests that expired
+  more than one day before. A row of a request that expired less than one
+  day before stays.
+- `BrowserIssuer/issue-for-signing-request` and `Rp/issue-attestation` send
+  the request with the deposit. When a deposit is refused, the operator gets
+  a hand-off code, as before.
+
+`Attestation/deposit-claim` has new limits. They are constants, not
+settings:
+
+- A deposited claim has at most 8 different signing domains and at most 32
+  signatures. Each signing domain has 1 to 253 bytes.
+- The server refuses a claim that is not in these limits before it fetches
+  a key. The status is `MalformedEnvelope` (code 1).
+- The server fetches keys only when at least one signing domain is a
+  trusted issuer for the claim type. Before, it fetched the keys of each
+  signing domain first.
+- The server gets the keys of a signing domain through the domain-key cache
+  of the RP. While the cache record of a domain is fresh, a deposit causes
+  no DNS lookup and no call to that domain.
+- The `RP_CACHE_*` settings control the cache. Before, each deposit fetched
+  the keys again.
+- Each peer address has a limit of 20 calls quickly, then 20 calls each
+  minute. IPv6 addresses are grouped by the `PUBLIC_READ_IPV6_PREFIX`
+  prefix.
+- All peers together have a limit of 200 calls quickly, then 20 calls each
+  second. This limit is separate from the public-read limit.
+- When more than 10,000 different peer addresses call in one minute, a new
+  peer address does not get its own limit. All new peer addresses share one
+  overflow limit: 20 calls quickly, then 2 calls each second.
+- Each account has a limit of 20 stored deposited claims quickly, then 1
+  each minute. Only a stored claim counts. The limit is exact when deposits
+  arrive at the same time.
+- A throttled call gets the status `Unavailable` (code 7) and the message
+  `Rate limited. ...`, as the other throttles do.
+- A deposit with a claim id that the server already stores is refused as a
+  client error, with the message `Deposit refused: a claim with this claim
+  id is already stored`. The server stores nothing for that call.
+- The server checks the peer limit before it decodes the request.
+
+### Permissions and new operations
+
+New permissions for the new `Admin` operations:
+
+- The application claim-type registry needs `admin`.
+- Application claim values need `manage_claims`.
+- `list-user-devices` and `list-user-saved-approvals` need `manage_users`.
+- `revoke-user-device` and `revoke-user-saved-approval` need `admin`.
+
+New `Account` operations for the signed-in account: the application claims
+of its applications (`list-application-claim-types`,
+`list-my-application-claims`, `set-my-application-claim`,
+`remove-my-application-claim`), its devices
+(`create-device-enrollment-token`, `list-devices`, `revoke-device`), and
+its saved approvals (`list-saved-approvals`, `revoke-saved-approval`).
+
+### Commands
+
+New `linkkeys` commands:
+
+- `linkkeys device enroll`, `list`, `token`, `authorize`, `status`,
+  `unenroll`, and `remove`: sign in without a browser.
+- `linkkeys user list-devices`, `revoke-device`, `revoke-device-local`,
+  `list-approvals`, `revoke-approval`, and `revoke-approval-local`.
+- `linkkeys claim list-application-claims`, `set-application-claim`, and
+  `remove-application-claim`.
+- `linkkeys policy list-application-claim-types`,
+  `set-application-claim-type`, and `remove-application-claim-type`.
+- `linkkeys account create-device-token`, `list-devices`, `revoke-device`,
+  `list-approvals`, `revoke-approval`, `list-application-claim-types`,
+  `list-application-claims`, `set-application-claim`, and
+  `remove-application-claim`.
+
+### Purge and backup
 
 A purge now also deletes the application claims of the account, deletes its
 device enrollment tokens, and revokes its devices.
@@ -216,11 +323,12 @@ release, the server sets these values, as the migrations do:
 - `last_interactive_authenticated_at` is the last authentication time.
 - `enrolled_by_device_key_id` is NULL.
 
+A restore deletes the rows of each table that a backup does not keep. These
+include the device enrollment tokens and the open RP logins. A database that
+has only such rows is not empty, so a restore into it needs `--force`.
+
 A backup without `completed_seeds` lets the server add the default
 application claim types again at the next start if the registry is empty.
-
-A client built on older bindings cannot call the new operations. Update the
-bindings before you use them.
 
 ## Verified claims (the release after 0.16.12)
 

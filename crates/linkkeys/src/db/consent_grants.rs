@@ -184,8 +184,12 @@ pub mod pg {
     /// Renew grant `id` of `user_id` in place: write the claim lists, the
     /// offered terms, the signed grant (signed over these lists and this
     /// id), the issue time and the expiry. The id does not change. One
-    /// guarded `UPDATE`: it changes the row only when the grant is not
-    /// revoked and not expired at `now`. `false`: nothing changed.
+    /// guarded `UPDATE`, a compare-and-swap: it changes the row only when
+    /// the grant is not revoked, not expired at `now`, and its stored signed
+    /// grant is still `expected_signed_grant` (the bytes the sign-in read).
+    /// So a change that another sign-in made after the read (for example a
+    /// narrowing of the lists) is never overwritten. `false`: nothing
+    /// changed.
     ///
     /// The lists and the signature are written together, so the stored lists
     /// always match the stored signature, also when two renewals race.
@@ -206,13 +210,15 @@ pub mod pg {
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
         now: time::OffsetDateTime,
+        expected_signed_grant: &[u8],
     ) -> QueryResult<bool> {
         let updated = diesel::update(
             consent_grants::table
                 .filter(consent_grants::id.eq(id))
                 .filter(consent_grants::user_id.eq(user_id))
                 .filter(consent_grants::revoked_at.is_null())
-                .filter(consent_grants::expires_at.gt(now)),
+                .filter(consent_grants::expires_at.gt(now))
+                .filter(consent_grants::signed_grant.eq(expected_signed_grant.to_vec())),
         )
         .set((
             consent_grants::claim_types.eq(claim_types_json),
@@ -448,8 +454,8 @@ pub mod sqlite {
         })
     }
 
-    /// Renew grant `id` of `user_id` in place with one guarded `UPDATE`. See
-    /// the PostgreSQL `renew`. SQLite has one writer at a time, so the guard
+    /// Renew grant `id` of `user_id` in place with one guarded `UPDATE`, a
+    /// compare-and-swap on the signed grant. See the PostgreSQL `renew`. SQLite has one writer at a time, so the guard
     /// and the write are one step. `now` is an RFC3339 string.
     #[allow(clippy::too_many_arguments)]
     pub fn renew(
@@ -463,13 +469,15 @@ pub mod sqlite {
         issued_at: &str,
         expires_at: &str,
         now: &str,
+        expected_signed_grant: &[u8],
     ) -> QueryResult<bool> {
         let updated = diesel::update(
             consent_grants::table
                 .filter(consent_grants::id.eq(id))
                 .filter(consent_grants::user_id.eq(user_id))
                 .filter(consent_grants::revoked_at.is_null())
-                .filter(consent_grants::expires_at.gt(now)),
+                .filter(consent_grants::expires_at.gt(now))
+                .filter(consent_grants::signed_grant.eq(expected_signed_grant.to_vec())),
         )
         .set((
             consent_grants::claim_types.eq(claim_types_json),

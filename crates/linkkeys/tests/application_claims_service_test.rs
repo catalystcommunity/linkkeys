@@ -186,6 +186,102 @@ fn app_ref(subject: &str, app: &str) -> ApplicationRef {
 }
 
 // ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+
+/// The startup gate refuses a lifetime that is not a number, that is below
+/// `max(60, 10 x APPLICATION_KEY_CLOCK_SKEW_SECONDS)`, or that is above the
+/// limit. Explicit values, so no test changes the process environment.
+#[test]
+fn the_startup_gate_checks_the_claim_lifetime() {
+    let check = |raw: Option<&str>, skew: i64| svc::ApplicationClaimConfig::from_values(raw, skew);
+    // Not set: the default.
+    assert_eq!(
+        check(None, 30).unwrap().lifetime_seconds,
+        svc::DEFAULT_LIFETIME_SECONDS
+    );
+    // Not a whole number of zero or more.
+    for raw in ["", "ten", "-1", "1.5", " 600"] {
+        let err = check(Some(raw), 0).unwrap_err();
+        assert!(
+            err.contains("APPLICATION_CLAIM_LIFETIME_SECONDS"),
+            "{raw:?}: {err}"
+        );
+    }
+    // The minimum is 60 when ten times the skew is less.
+    assert!(check(Some("59"), 5).is_err());
+    assert_eq!(check(Some("60"), 5).unwrap().lifetime_seconds, 60);
+    assert!(check(Some("0"), 0).is_err());
+    // Else ten times the skew.
+    let err = check(Some("299"), 30).unwrap_err();
+    assert!(err.contains("at least 300"), "{err}");
+    assert_eq!(check(Some("300"), 30).unwrap().lifetime_seconds, 300);
+    // The maximum.
+    let max = svc::MAX_LIFETIME_SECONDS;
+    assert_eq!(
+        check(Some(&max.to_string()), 30).unwrap().lifetime_seconds,
+        max
+    );
+    assert!(check(Some(&(max + 1).to_string()), 30).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+/// An administrator change writes one audit record: the event, the
+/// administrator as the actor, the account as the subject, and a detail with
+/// ids only (never the claim value). A remove that finds nothing writes no
+/// record.
+#[test]
+fn administrator_changes_write_audit_records_with_ids_only() {
+    let env = setup();
+    let app = application_account(&env.pool, "billing");
+    admin_set(
+        &env,
+        &app.id,
+        "billing",
+        "publisher",
+        b"Secret Publisher Co",
+    )
+    .unwrap();
+    let remove = || {
+        svc::admin_remove_claim(
+            &env.pool,
+            &env.admin,
+            RemoveApplicationClaimRequest {
+                subject_user_id: app.id.clone(),
+                application_id: "billing".to_string(),
+                claim_type: "publisher".to_string(),
+            },
+        )
+        .unwrap()
+        .removed
+    };
+    assert!(remove());
+    assert!(!remove(), "nothing left to remove");
+
+    let records: Vec<_> = env
+        .pool
+        .list_audit(1000)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.subject.as_deref() == Some(app.id.as_str()))
+        .filter(|e| e.event.starts_with("application_claim."))
+        .collect();
+    let mut events: Vec<&str> = records.iter().map(|e| e.event.as_str()).collect();
+    events.sort();
+    assert_eq!(
+        events,
+        vec!["application_claim.removed", "application_claim.set"]
+    );
+    for record in &records {
+        assert_eq!(record.actor.as_deref(), Some(env.admin.id.as_str()));
+        assert_eq!(record.detail.as_deref(), Some("billing/publisher"));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Subjects
 // ---------------------------------------------------------------------------
 

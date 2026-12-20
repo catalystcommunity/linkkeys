@@ -384,20 +384,24 @@ fn legacy_consent_grant_is_resigned_and_verifies() {
         .unwrap(),
         signatures: vec![sign(&keys[0], &payload)],
     };
-    pool.upsert_consent_grant(
-        &grant.grant_id,
-        &user.id,
-        &domain(),
-        &grant.audience,
-        None,
-        &grant.claim_types,
-        &grant.claim_types,
-        &liblinkkeys::generated::encode_signed_consent_grant(&signed).unwrap(),
-        None,
-        grant.issued_at,
-        grant.expires_at,
-    )
-    .unwrap();
+    use common::data_factory::{bytes_value, create_consent_grant, time_value};
+    create_consent_grant(
+        &pool,
+        &HashMap::from([
+            ("id".into(), serde_json::json!(grant.grant_id)),
+            ("user_id".into(), serde_json::json!(user.id)),
+            ("subject_domain".into(), serde_json::json!(domain())),
+            ("audience".into(), serde_json::json!(grant.audience)),
+            ("application".into(), serde_json::Value::Null),
+            ("claim_types".into(), serde_json::json!(grant.claim_types)),
+            (
+                "signed_grant".into(),
+                bytes_value(&liblinkkeys::generated::encode_signed_consent_grant(&signed).unwrap()),
+            ),
+            ("issued_at".into(), time_value(grant.issued_at)),
+            ("expires_at".into(), time_value(grant.expires_at)),
+        ]),
+    );
 
     let report = run(&pool, Some(PASSPHRASE)).unwrap();
     assert_eq!(report.consent_grants.resigned, vec![grant.grant_id.clone()]);
@@ -431,21 +435,19 @@ fn a_consent_grant_re_sign_does_not_write_over_a_newer_signature() {
     let user = common::data_factory::create_user(&pool, &HashMap::new());
     let id = uuid::Uuid::now_v7().to_string();
     let issued = liblinkkeys::timestamp::now_whole_seconds();
-    let claims = vec!["email".to_string()];
-    pool.upsert_consent_grant(
-        &id,
-        &user.id,
-        &domain(),
-        "rp.example",
-        None,
-        &claims,
-        &claims,
-        b"read-by-upgrade",
-        None,
-        issued,
-        issued + time::Duration::days(30),
-    )
-    .unwrap();
+    common::data_factory::create_consent_grant(
+        &pool,
+        &HashMap::from([
+            ("id".into(), serde_json::json!(id)),
+            ("user_id".into(), serde_json::json!(user.id)),
+            ("subject_domain".into(), serde_json::json!(domain())),
+            ("audience".into(), serde_json::json!("rp.example")),
+            ("application".into(), serde_json::Value::Null),
+            ("claim_types".into(), serde_json::json!(["email"])),
+            ("signed_grant".into(), serde_json::json!("read-by-upgrade")),
+            ("issued_at".into(), common::data_factory::time_value(issued)),
+        ]),
+    );
     let stored = |pool: &DbPool| {
         pool.find_active_consent_grant(&user.id, "rp.example", None)
             .unwrap()

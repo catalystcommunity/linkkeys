@@ -330,6 +330,177 @@ fn restore_refuses_nonempty_db_without_force() {
     .is_err());
 }
 
+fn sqlite_count(pool: &DbPool, sql: &str) -> i64 {
+    use diesel::prelude::*;
+    #[derive(diesel::QueryableByName)]
+    struct RowCount {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        n: i64,
+    }
+    let DbPool::Sqlite(p) = pool else {
+        unreachable!("sqlite only")
+    };
+    let mut conn = p.get().unwrap();
+    diesel::sql_query(sql)
+        .get_result::<RowCount>(&mut conn)
+        .expect("count query")
+        .n
+}
+
+/// Rows of foreign keys that point at nothing. The test transaction never
+/// commits, so a deferred violation does not fail the restore here; this
+/// check finds the rows that would make the real commit fail.
+fn foreign_key_violations(pool: &DbPool) -> i64 {
+    use diesel::prelude::*;
+    #[derive(diesel::QueryableByName)]
+    struct Violation {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        table: String,
+    }
+    let DbPool::Sqlite(p) = pool else {
+        unreachable!("sqlite only")
+    };
+    let mut conn = p.get().unwrap();
+    let rows: Vec<Violation> = diesel::sql_query("PRAGMA foreign_key_check")
+        .load(&mut conn)
+        .expect("foreign key check");
+    for row in &rows {
+        eprintln!("foreign key violation in {}", row.table);
+    }
+    rows.len() as i64
+}
+
+fn add_ephemeral_rows(pool: &DbPool, user_id: &str, tag: u8) {
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let outcome = pool
+        .insert_device_enrollment_token_within_limits(
+            user_id,
+            &[tag; 32],
+            Some("restore test"),
+            None,
+            now,
+            now + time::Duration::minutes(10),
+            linkkeys::db::devices::TokenLimits {
+                max_unused_tokens: 10,
+                max_live_devices: 10,
+            },
+        )
+        .expect("insert enrollment token");
+    assert!(
+        matches!(
+            outcome,
+            linkkeys::db::devices::TokenInsertOutcome::Stored(_)
+        ),
+        "token stored"
+    );
+    pool.insert_rp_login_nonce(user_id, &[tag; 16], now + time::Duration::hours(1))
+        .expect("insert login nonce");
+}
+
+/// A forced restore removes every ephemeral row: the rows of an account that
+/// the backup holds (they must not survive) and the rows of an account that
+/// the backup does not hold (they would point at a removed account).
+#[test]
+fn restore_removes_every_ephemeral_row() {
+    let Some(pool) = sqlite_pool() else { return };
+    create_domain_key(&pool);
+    let in_backup = create_user(&pool, &DataMap::new());
+    let backup = create_backup(
+        &pool,
+        PASS,
+        BackupOptions {
+            rotate: false,
+            include_passphrase: false,
+        },
+    )
+    .expect("backup");
+    let key = backup.new_key.expect("first backup generates a key");
+
+    let not_in_backup = create_user(&pool, &DataMap::new());
+    add_ephemeral_rows(&pool, &in_backup.id, 1);
+    add_ephemeral_rows(&pool, &not_in_backup.id, 2);
+    assert_eq!(
+        sqlite_count(&pool, "SELECT COUNT(*) AS n FROM device_enrollment_tokens"),
+        2
+    );
+    assert_eq!(
+        sqlite_count(&pool, "SELECT COUNT(*) AS n FROM rp_login_nonces"),
+        2
+    );
+
+    restore_backup(
+        &pool,
+        &backup.ciphertext,
+        RestoreOptions { key, force: true },
+    )
+    .expect("restore");
+
+    for table in excluded_ephemeral_table_names() {
+        assert_eq!(
+            sqlite_count(&pool, &format!("SELECT COUNT(*) AS n FROM {table}")),
+            0,
+            "{table} is empty after a restore"
+        );
+    }
+    assert_eq!(
+        foreign_key_violations(&pool),
+        0,
+        "no row points at an account that the restore removed"
+    );
+}
+
+/// An ephemeral row alone makes the database not empty, so a restore without
+/// --force refuses.
+#[test]
+fn ephemeral_rows_alone_make_the_database_not_empty() {
+    use diesel::prelude::*;
+    let Some(source) = sqlite_pool() else { return };
+    create_domain_key(&source);
+    let backup = create_backup(
+        &source,
+        PASS,
+        BackupOptions {
+            rotate: false,
+            include_passphrase: false,
+        },
+    )
+    .expect("backup");
+    let key = backup.new_key.expect("first backup generates a key");
+
+    // A second in-memory database that holds one login nonce and nothing
+    // else. The nonce names no account row, so the foreign key check waits
+    // for a commit that the test transaction never makes.
+    let Some(target) = sqlite_pool() else { return };
+    {
+        let DbPool::Sqlite(p) = &target else {
+            unreachable!()
+        };
+        let mut conn = p.get().unwrap();
+        diesel::sql_query("PRAGMA defer_foreign_keys = ON")
+            .execute(&mut conn)
+            .unwrap();
+    }
+    target
+        .insert_rp_login_nonce(
+            &uuid::Uuid::now_v7().to_string(),
+            &[9; 16],
+            liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::hours(1),
+        )
+        .expect("insert login nonce");
+
+    let Err(err) = restore_backup(
+        &target,
+        &backup.ciphertext,
+        RestoreOptions { key, force: false },
+    ) else {
+        panic!("a database with a login nonce is not empty");
+    };
+    assert!(
+        err.to_string().contains("not empty"),
+        "refused as not empty: {err}"
+    );
+}
+
 /// Drift guard: every application table in the database must be covered by the
 /// snapshot registry, or a future table would be silently omitted from backups.
 #[test]

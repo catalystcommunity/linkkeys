@@ -402,7 +402,7 @@ describe("settings", () => {
 describe("account devices and application details", () => {
   const adminRelation = { id: "r1", subjectType: "user", subjectId: "u2", relation: "admin", objectType: "domain", objectId: "example.test", createdAt: new Date() };
 
-  it("shows both blocks for a person who holds the admin permission on a personal account", async () => {
+  it("shows both blocks for a person who holds the admin permission on a human account", async () => {
     admin.getUser.mockResolvedValue({ user: { ...human, isAdminAccount: false } });
     admin.listRelations.mockResolvedValue({ relations: [adminRelation] });
     const page = await mount("/app/admin/users/u2");
@@ -410,7 +410,7 @@ describe("account devices and application details", () => {
     expect(page.querySelector("#account-application-details")).not.toBeNull();
   });
 
-  it("shows both blocks for a personal account and neither for an administrator account", async () => {
+  it("shows both blocks for a human account and neither for an administrator account", async () => {
     admin.getUser.mockResolvedValue({ user: human });
     let page = await mount("/app/admin/users/u2");
     expect(page.querySelector("#account-devices")).not.toBeNull();
@@ -473,7 +473,7 @@ describe("account devices and application details", () => {
     expect(admin.setApplicationClaim).toHaveBeenCalledWith({ subjectUserId: "u2", applicationId: "chat", claimType: "verified", claimValue: new TextEncoder().encode("false") });
   });
 
-  it("shows both blocks for a disabled personal account, so an administrator can revoke its devices", async () => {
+  it("shows both blocks for a disabled human account, so an administrator can revoke its devices", async () => {
     admin.getUser.mockResolvedValue({ user: { ...human, isActive: false } });
     admin.listUserDevices.mockResolvedValue({ devices: [tablet] });
     const page = await mount("/app/admin/users/u2");
@@ -626,6 +626,26 @@ describe("account devices and application details", () => {
     expect(block.querySelector("[data-device-compromise]")).toBeNull();
     expect(buttonNamed(block, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
     expect(admin.revokeUserDevice).not.toHaveBeenCalled();
+  });
+
+  it("removes an application claim and keeps the keyboard focus in the block", async () => {
+    const claim = { claimId: "c1", application: { subjectUserId: "u2", subjectDomain: "example.test", applicationId: "chat" }, claimType: "homepage_url", claimValue: new TextEncoder().encode("https://chat.example"), signatures: [], attestedAt: new Date(), expiresAt: new Date() };
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listApplicationClaims.mockResolvedValueOnce({ claims: [claim] }).mockResolvedValue({ claims: [] });
+    admin.removeApplicationClaim.mockResolvedValue({ removed: true });
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-application-details")!;
+    const remove = buttonNamed(block, t("app.common.remove"));
+    remove.focus();
+    remove.click();
+    await settle();
+    expect(confirm).toHaveBeenCalledWith(t("app.app_claims.admin_remove_confirm", { label: "Homepage", application: "chat" }));
+    expect(admin.removeApplicationClaim).toHaveBeenCalledWith({ subjectUserId: "u2", applicationId: "chat", claimType: "homepage_url" });
+    expect(block.querySelector("tbody")).toBeNull();
+    expect(block.querySelector('[role="status"].notice')?.textContent).toBe(t("app.app_claims.removed", { label: "Homepage", application: "chat" }));
+    expect(document.activeElement).toBe(block.querySelector("h2"));
   });
 
   it("keeps the rest of the page when the device list fails", async () => {

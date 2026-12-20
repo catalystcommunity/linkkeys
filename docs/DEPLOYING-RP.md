@@ -21,7 +21,7 @@ applications — but doesn't serve a login UI or manage human user accounts.
 │  │              │    │  Decrypts tokens       │  │
 │  └──────────────┘    └────────────────────────┘  │
 │                                                  │
-│  Web app calls RP via CSIL-RPC with an API key.  │
+│  Web app calls RP with CSIL-RPC and an API key.  │
 │  Web app NEVER touches private keys.             │
 └──────────────────────────────────────────────────┘
 ```
