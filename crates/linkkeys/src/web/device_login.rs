@@ -31,6 +31,9 @@
 //! device that is revoked or not enrolled stops at the first or third step
 //! and never gets a typed refusal.
 //!
+//! Finalize reads the device again after the key fetch of the application,
+//! so a device revoked during the fetch gets no assertion.
+//!
 //! The rest is the same code as the browser path: the signed request check,
 //! the app access policies, and `finalize_login_url` (nonce burn, assertion,
 //! and encryption for the application).
@@ -145,7 +148,7 @@ pub(crate) async fn authorize(
 
     let policy = domain_policy_for(pool, &request.relying_party)
         .map_err(|_| error(500, "Could not load the release policy"))?;
-    let Some(authorized) = silent_authorization(pool, &policy, &fresh_user.id, &request) else {
+    let Some(silent) = silent_authorization(pool, &policy, &fresh_user.id, &request) else {
         return Ok(Err(consent_required()));
     };
     let requested = request
@@ -153,11 +156,17 @@ pub(crate) async fn authorize(
         .as_ref()
         .map(requested_types)
         .unwrap_or_default();
-    // A device sign-in never changes the claims of the approval.
+    // A device sign-in never changes the claims of the approval. Finalize
+    // renews or checks only the approval that the claims came from.
     let approval = if standing == DeviceSignInStanding::Renew {
-        SavedApprovalUse::Renew(RenewedClaims::KeepStored)
+        SavedApprovalUse::Renew {
+            grant_id: silent.grant_id,
+            claims: RenewedClaims::KeepStored,
+        }
     } else {
-        SavedApprovalUse::UseOnly
+        SavedApprovalUse::UseOnly {
+            grant_id: silent.grant_id,
+        }
     };
 
     let finalized = finalize_login_url(LoginFinalization {
@@ -166,22 +175,26 @@ pub(crate) async fn authorize(
         nonces,
         user: &fresh_user,
         browser_session_digest: None,
+        device: Some(auth),
         api_actor_id: None,
         api_credential_id: None,
         request: &request,
-        authorized_claims: authorized,
+        authorized_claims: silent.claims,
         requested,
         approval,
     })
     .await;
     let redirect_url = match finalized {
         Ok(url) => url,
-        // The approval was revoked or expired while the sign-in ran. The
-        // user corrects this in a browser, so it is the typed refusal, the
-        // same as when no approval was there at the start.
+        // The approval was revoked, expired or replaced while the sign-in
+        // ran. The user corrects this in a browser, so it is the typed
+        // refusal, the same as when no approval was there at the start.
         Err(FinalizeError::SavedApprovalLost) => {
             return Ok(Err(consent_required()));
         }
+        // The device was revoked while the sign-in ran: the same answer as
+        // a device that is not enrolled, never a typed refusal.
+        Err(FinalizeError::DeviceLost(e)) => return Err(e),
         Err(e) => {
             return Err(error(
                 e.http_status().code as i32,

@@ -500,7 +500,17 @@ export class AdminUserPage extends AdminPage {
   private revokeDevice(device: DeviceSummary): void {
     const name = deviceName(device);
     if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
-    void this.blockAct(this.deviceMessages, () => api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId: device.deviceKeyId }), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+    void this.blockAct(this.deviceMessages, () => this.revokeDeviceById(device.deviceKeyId), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
+  }
+
+  /** After a failure, read the list again, so that it shows the state on the server. */
+  private async revokeDeviceById(deviceKeyId: string): Promise<void> {
+    try {
+      await api.admin.revokeUserDevice({ userId: this.userId, deviceKeyId });
+    } catch (cause) {
+      if (this.isActive()) await this.loadDevices();
+      throw cause;
+    }
   }
 
   private openCompromise(device: DeviceSummary): void {
@@ -537,8 +547,12 @@ export class AdminUserPage extends AdminPage {
       // Read the list again, so that it shows the state on the server.
       await this.loadDevices();
       const problem = message(cause, t("app.devices.revoke_failed"));
-      // A failed load closes the panel. Then show the problem in the section.
-      if (this.isActive() && this.compromise.deviceKeyId !== device.deviceKeyId) this.deviceMessages.fail(problem);
+      // A failed load closes the panel, and the focus with it. Then show the
+      // problem in the section and put the focus on the section heading.
+      if (this.isActive() && this.compromise.deviceKeyId !== device.deviceKeyId) {
+        this.deviceMessages.fail(problem);
+        this.devicesHeading.focus();
+      }
       return problem;
     } finally {
       if (this.isActive()) this.busy.set(false);

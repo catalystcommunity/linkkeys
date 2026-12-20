@@ -856,11 +856,15 @@ pub struct CompromiseArgs {
     /// Use this when another person possibly had the device key. Also
     /// revoke each device that this device enrolled at or after this time,
     /// and each device that those devices enrolled. An RFC 3339 time, for
-    /// example 2026-12-12T09:00:00Z. It cannot be in the future.
+    /// example 2026-12-12T09:00:00Z. The server refuses a time more than 5
+    /// minutes after now. Devices enrolled before the device enrolled-by
+    /// migration (2026-12-19) are not found: examine `list-devices` and
+    /// revoke each device that you do not know, one at a time.
     #[arg(long, value_name = "RFC3339", value_parser = parse_compromised_since)]
     pub compromised_since: Option<time::OffsetDateTime>,
     /// The same as --compromised-since, as a time before now. A number and a
     /// unit: m (minutes), h (hours), d (days), or w (weeks). For example 7d.
+    /// The largest value is 3660d. The same limit for old devices applies.
     #[arg(
         long,
         value_name = "DURATION",

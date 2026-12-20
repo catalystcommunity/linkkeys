@@ -2,8 +2,8 @@
 //! application): `upsert` replaces any existing grant for that key within a
 //! transaction (a new decision of the user, a new id), `renew` gives the
 //! active grant a new expiry and signature in place (a sign-in from the saved
-//! approval, the same id), and `find_active` returns the current non-revoked, non-expired
-//! grant if any.
+//! approval, the same id), and `find_active` returns the current
+//! non-revoked, non-expired grant if any.
 //!
 //! `app` is `(subject_user_id, application_id)` of the audience's application,
 //! or `None` for a grant that covers requests with no application. `None`
@@ -159,7 +159,9 @@ pub mod pg {
     /// offered terms, the signed grant (signed over these lists and this
     /// id), the issue time and the expiry. The id does not change. One
     /// guarded `UPDATE`: it changes the row only when the grant is not
-    /// revoked and not expired at `now`. `false`: no such active grant, and
+    /// revoked and not expired at `now`, and, with `expected_signed_grant`,
+    /// only when the stored signed grant is still those bytes (a
+    /// compare-and-swap for a renewal that keeps the lists it read). `false`:
     /// nothing changed.
     ///
     /// The lists and the signature are written together, so the stored lists
@@ -181,13 +183,20 @@ pub mod pg {
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
         now: time::OffsetDateTime,
+        expected_signed_grant: Option<&[u8]>,
     ) -> QueryResult<bool> {
+        let any_signed_grant = expected_signed_grant.is_none();
         let updated = diesel::update(
             consent_grants::table
                 .filter(consent_grants::id.eq(id))
                 .filter(consent_grants::user_id.eq(user_id))
                 .filter(consent_grants::revoked_at.is_null())
-                .filter(consent_grants::expires_at.gt(now)),
+                .filter(consent_grants::expires_at.gt(now))
+                .filter(
+                    consent_grants::signed_grant
+                        .eq(expected_signed_grant.unwrap_or_default().to_vec())
+                        .or(any_signed_grant.into_sql::<diesel::sql_types::Bool>()),
+                ),
         )
         .set((
             consent_grants::claim_types.eq(claim_types_json),
@@ -380,9 +389,10 @@ pub mod sqlite {
         })
     }
 
-    /// Renew grant `id` of `user_id` in place with one guarded `UPDATE`. See
-    /// the PostgreSQL `renew`. SQLite has one writer at a time, so the guard
-    /// and the write are one step. `now` is an RFC3339 string.
+    /// Renew grant `id` of `user_id` in place with one guarded `UPDATE`, with
+    /// the same optional compare-and-swap on the signed grant. See the
+    /// PostgreSQL `renew`. SQLite has one writer at a time, so the guard and
+    /// the write are one step. `now` is an RFC3339 string.
     #[allow(clippy::too_many_arguments)]
     pub fn renew(
         conn: &mut diesel::SqliteConnection,
@@ -395,13 +405,20 @@ pub mod sqlite {
         issued_at: &str,
         expires_at: &str,
         now: &str,
+        expected_signed_grant: Option<&[u8]>,
     ) -> QueryResult<bool> {
+        let any_signed_grant = expected_signed_grant.is_none();
         let updated = diesel::update(
             consent_grants::table
                 .filter(consent_grants::id.eq(id))
                 .filter(consent_grants::user_id.eq(user_id))
                 .filter(consent_grants::revoked_at.is_null())
-                .filter(consent_grants::expires_at.gt(now)),
+                .filter(consent_grants::expires_at.gt(now))
+                .filter(
+                    consent_grants::signed_grant
+                        .eq(expected_signed_grant.unwrap_or_default().to_vec())
+                        .or(any_signed_grant.into_sql::<diesel::sql_types::Bool>()),
+                ),
         )
         .set((
             consent_grants::claim_types.eq(claim_types_json),

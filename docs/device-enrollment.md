@@ -107,6 +107,10 @@ wire status `Forbidden` (4). The message tells the user to sign in to the
 home domain in a browser. Thus a copied device key cannot enroll new devices
 without end.
 
+When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, this check is off. A device
+can then make tokens at all times. Thus a copied device key can enroll new
+devices with no limit until a person revokes it.
+
 The device list shows `enrolled_by_device_key_id` for each device that an
 enrolled device enrolled. The field is not present when the account made the
 token in a browser session or with an API key.
@@ -240,6 +244,8 @@ When `DEVICE_APPROVAL_RENEWAL_SECONDS` is `0`, the renewal period check is
 off: no device sign-in gets `sign_in_required`, and no device sign-in gives a
 saved approval a new expiry. A device then works until the saved approval
 expires (default one year after the last browser sign-in to the application).
+Also, each device can make enrollment tokens at all times. Thus a copied
+device key can enroll new devices with no limit until a person revokes it.
 
 A browser sign-in to the application always gives the saved approval a new
 expiry. When an approval expires, the device gets `consent_required`.
@@ -336,8 +342,8 @@ transaction:
 1. The device of the request.
 2. Each device that this device enrolled at or after the time. A device
    enrolled exactly at the time is included.
-3. Each device that a device of step 2 or step 3 enrolled, at any time. Nobody
-   trusted these devices.
+3. Each device that a device of step 2 or step 3 enrolled, at any time. These
+   devices come from the compromised device.
 
 The cascade stays in the account of the device. It goes through devices that
 are already revoked. It deletes the unused tokens of each revoked device.
@@ -348,8 +354,19 @@ this for a healthy device that you retire. Its devices stay.
 The response has `also_revoked`: the `device_key_id` of each other device
 that the request revoked. A device that was revoked before is not in it.
 
-A time later than now plus 5 minutes is refused. The wire status is
-`MalformedEnvelope` (1).
+The home domain refuses a time that is more than 5 minutes after now. The
+wire status is `MalformedEnvelope` (1). The 5 minutes permit a clock
+difference.
+
+Each revoke that succeeds writes an audit record. The record has the account
+that asked, the account of the device, the device, the "compromised since"
+time, and the other revoked devices. It has IDs and times only. The event is
+`device.revoked`. A `Device/unenroll` writes `device.unenrolled`.
+
+Devices enrolled before the migration `2026-12-19-000001_device_enrolled_by`
+have no record of the device that enrolled them. A revoke with a time does
+not find them. After you revoke a stolen device, examine the device list.
+Revoke each device that you do not know, one at a time.
 
 You can revoke a device that is already revoked again, with a time. The
 cascade then runs. The first `revoked_at` does not change. Thus, if you
@@ -498,10 +515,10 @@ message is for people and can change. Use the status in code.
 
 | Wire status | Number | When |
 | --- | --- | --- |
-| `Forbidden` | 4 | Authentication or permission is refused. Examples: a token that is not valid, a proof that is not valid or was used, a device that is not enrolled, an account that cannot use devices, a token request outside the renewal period, a caller without the relation. |
+| `Forbidden` | 4 | Authentication or permission is refused. Examples: a token that is not valid, a device proof that decodes but is refused (bad signature, wrong audience or challenge, expired, or used before), a device that is not enrolled, an account that cannot use devices, a token request outside the renewal period, a caller without the relation. |
 | `Unavailable` | 7 | Wait and try again. Examples: the public-read rate limit, an account with 5 unused tokens. |
 | `Internal` | 6 | A server error. |
-| `MalformedEnvelope` | 1 | Each other request error. Examples: a payload that does not decode, a label that is too long, a `compromised_since` time in the future, a device or account that does not exist, a device key that is already enrolled. |
+| `MalformedEnvelope` | 1 | Each other request error. Examples: a payload that does not decode, a device proof that does not decode, an enrollment request that is not valid (for example a bad signature, another domain, another token, or a request time outside the clock difference), a label that is too long, a `compromised_since` time more than 5 minutes after now, a device or account that does not exist, a device key that is already enrolled. |
 
 `MalformedEnvelope` is the same status for a bad request and for "not
 found". The status does not tell these cases apart. Only the message tells
@@ -514,7 +531,7 @@ them apart.
 | `DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS` | `600` | How long an enrollment token stays usable. |
 | `DEVICE_CLOCK_SKEW_SECONDS` | `300` | The permitted clock difference for the enrollment request time and the proof issue time. |
 | `DEVICE_PROOF_MAX_LIFETIME_SECONDS` | `120` | The longest device proof life that the home domain accepts. |
-| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period: how long after a browser sign-in to the home domain a device of a person account can sign in, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`. `0`: the check is off; no refusal and no renewal. The largest value is `31622400`. See "Renewal period". |
+| `DEVICE_APPROVAL_RENEWAL_SECONDS` | `2592000` | The renewal period: how long after a browser sign-in to the home domain a device of a person account can sign in, make enrollment tokens, and give a saved approval a new expiry. Outside it, the device gets `sign_in_required`, and a token request is refused. `0`: the check is off; no refusal and no renewal. With `0`, a copied device key can enroll new devices with no limit. The largest value is `31622400`. See "Renewal period". |
 
 The server refuses to start when a value is not a whole number, when a value
 is less than 0, or when the token life or the proof life is less than 1. The
@@ -640,7 +657,8 @@ linkkeys account revoke-device <device key id> [--compromised-since <time> | --c
 `--compromised-since` takes an RFC 3339 time, for example
 `2026-12-12T09:00:00Z`. `--compromised-for` takes a time before now: a number
 and a unit, `m` (minutes), `h` (hours), `d` (days), or `w` (weeks). For
-example, `7d` is 7 days before now. Do not give the two flags together. Each
+example, `7d` is 7 days before now. The largest value is 3660 days. Do not
+give the two flags together. Each
 `revoke-device` command takes these flags. See "Revoke a stolen device". The
 command writes the other devices that it revoked.
 
@@ -669,9 +687,8 @@ linkkeys user revoke-device-local <username or uuid> <device key id> [--compromi
 ```
 
 The local commands use the same rules as the `Admin` operations.
-`revoke-device-local` also writes an audit record. With a "compromised
-since" time, the record also has the time and the other revoked devices (IDs
-only).
+`revoke-device-local` writes the same audit record as the `Admin`
+operation. The actor is `local-cli`.
 
 Example: revoke a lost laptop of the account `alice` on a server with no
 browser:
@@ -700,7 +717,7 @@ enrollment at the home domain and stops with an error. To enroll again, use
 
 | Page | What you can do |
 | --- | --- |
-| Account page (`/app/account`), "Devices" | List your devices, make an enrollment token, and revoke a device. The page shows the token one time. |
-| Administrator account page (`/app/admin/users/<id>`), "Devices" | List the devices of a human account and revoke one. The page also shows the devices of a human account that is disabled. |
+| Account page (`/app/account`), "Devices" | List your devices, make an enrollment token, and revoke a device. The page shows the token one time. "Report as compromised" revokes a device with a "compromised since" time (see "Revoke a stolen device"). |
+| Administrator account page (`/app/admin/users/<id>`), "Devices" | List the devices of a human account and revoke one. The page also shows the devices of a human account that is disabled. "Report as compromised" works as on the account page. |
 
 There is no rename. Revocation is permanent.

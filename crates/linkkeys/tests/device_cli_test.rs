@@ -783,12 +783,18 @@ fn cli_revoke_local_with_compromised_for_revokes_the_devices_it_enrolled() {
 
     // The audit record has the cascade: ids and times only.
     let audit = db.pool.list_audit(10).unwrap();
-    let entry = audit
+    let records: Vec<_> = audit
         .iter()
-        .find(|e| e.event == "device.revoked.local")
-        .expect("audit record");
-    let detail = entry.detail.as_deref().unwrap();
-    assert!(detail.starts_with(&a), "{detail}");
+        .filter(|e| e.event == linkkeys::services::device::AUDIT_DEVICE_REVOKED)
+        .collect();
+    assert_eq!(records.len(), 1, "one record for one request");
+    assert_eq!(records[0].actor.as_deref(), Some("local-cli"));
+    assert_eq!(records[0].subject.as_deref(), Some(user.id.as_str()));
+    let detail = records[0].detail.as_deref().unwrap();
+    assert!(
+        detail.starts_with(&format!("device_key_id={a} ")),
+        "{detail}"
+    );
     assert!(detail.contains("compromised_since="), "{detail}");
     assert!(detail.contains(&c) && detail.contains(&d), "{detail}");
 }

@@ -12,7 +12,7 @@ fn invalid_payload(e: impl std::fmt::Display) -> Vec<u8> {
 }
 
 /// `Admin` operations for devices. `None` when `op` is not one of them.
-pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, _caller: &User) -> Option<Vec<u8>> {
+pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, caller: &User) -> Option<Vec<u8>> {
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
     let response = match op {
         "list-user-devices" => match codec::decode_list_user_devices_request(payload) {
@@ -23,7 +23,12 @@ pub(super) fn admin(op: &str, payload: &[u8], db_pool: &DbPool, _caller: &User) 
             Err(e) => invalid_payload(e),
         },
         "revoke-user-device" => match codec::decode_revoke_user_device_request(payload) {
-            Ok(request) => match svc::admin_revoke_user_device(db_pool, request, now) {
+            Ok(request) => match svc::admin_revoke_user_device(
+                db_pool,
+                &svc::RevokeActor::Account(&caller.id),
+                request,
+                now,
+            ) {
                 Ok(resp) => ok_response(codec::encode_revoke_device_response(&resp)),
                 Err(e) => service_error_response(e),
             },

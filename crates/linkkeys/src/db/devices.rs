@@ -241,7 +241,12 @@ pub mod pg {
 
     /// Lock the account row. Each write that must see a revoke takes this
     /// lock first: token insert, enrollment, and revoke. Thus they run one at
-    /// a time for one account, and always take the locks in the same order.
+    /// a time for one account. The account purge (`DbPool::
+    /// purge_user_tombstone`) also locks the account row before it changes
+    /// the device tables. So each transaction that changes more than one
+    /// device row takes the account lock first, and two of them cannot
+    /// deadlock. The other writers (`touch`, `delete_expired_tokens`) are one
+    /// statement each and do not wait for the account lock.
     /// `None` when the account does not exist.
     fn lock_account(conn: &mut PgConnection, user_uuid: uuid::Uuid) -> QueryResult<Option<()>> {
         crate::schema::pg::users::table
@@ -633,9 +638,10 @@ pub mod sqlite {
         Ok(live > 0)
     }
 
-    /// See the Postgres function. SQLite runs one writing transaction at a
-    /// time, so a revoke cannot commit between the check and the insert: the
-    /// insert waits, or fails when its read is stale.
+    /// See the Postgres function. The first statement is the insert, so this
+    /// is the writing transaction from the start: no other write commits
+    /// between the checks and the insert, and a read is never stale (no
+    /// `SQLITE_BUSY_SNAPSHOT` under WAL). A refusal rolls the insert back.
     #[allow(clippy::too_many_arguments)]
     pub fn insert_token_within_limit(
         conn: &mut SqliteConnection,
@@ -648,21 +654,8 @@ pub mod sqlite {
         max_unused: i64,
     ) -> QueryResult<TokenInsertOutcome> {
         let created = created_at.to_db_text();
-        conn.transaction(|conn| {
-            if let Some(maker) = created_by_device_key_id {
-                if !is_live(conn, user_id, maker)? {
-                    return Ok(TokenInsertOutcome::CreatorNotEnrolled);
-                }
-            }
-            let unused: i64 = device_enrollment_tokens::table
-                .filter(device_enrollment_tokens::user_id.eq(user_id))
-                .filter(device_enrollment_tokens::used_at.is_null())
-                .filter(device_enrollment_tokens::expires_at.gt(&created))
-                .count()
-                .get_result(conn)?;
-            if unused >= max_unused {
-                return Ok(TokenInsertOutcome::AtLimit);
-            }
+        let mut refused = None;
+        let result = conn.transaction(|conn| {
             let id = uuid::Uuid::now_v7().to_string();
             diesel::insert_into(device_enrollment_tokens::table)
                 .values((
@@ -675,12 +668,33 @@ pub mod sqlite {
                     device_enrollment_tokens::expires_at.eq(expires_at.to_db_text()),
                 ))
                 .execute(conn)?;
+            if let Some(maker) = created_by_device_key_id {
+                if !is_live(conn, user_id, maker)? {
+                    refused = Some(TokenInsertOutcome::CreatorNotEnrolled);
+                    return Err(diesel::result::Error::RollbackTransaction);
+                }
+            }
+            // The count includes the new token.
+            let unused: i64 = device_enrollment_tokens::table
+                .filter(device_enrollment_tokens::user_id.eq(user_id))
+                .filter(device_enrollment_tokens::used_at.is_null())
+                .filter(device_enrollment_tokens::expires_at.gt(&created))
+                .count()
+                .get_result(conn)?;
+            if unused > max_unused {
+                refused = Some(TokenInsertOutcome::AtLimit);
+                return Err(diesel::result::Error::RollbackTransaction);
+            }
             device_enrollment_tokens::table
                 .find(&id)
                 .select(TokenRow::as_select())
                 .first(conn)
                 .map(|row| TokenInsertOutcome::Stored(row.into()))
-        })
+        });
+        match (result, refused) {
+            (Err(diesel::result::Error::RollbackTransaction), Some(outcome)) => Ok(outcome),
+            (result, _) => result,
+        }
     }
 
     pub fn delete_expired_tokens(

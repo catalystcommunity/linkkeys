@@ -265,8 +265,8 @@ domain does not call Alice's.
     day before. A deposit that read its clock just before the expiry thus
     still finds the row of an earlier deposit.
   - The `claim_id` must be a UUID in lowercase hyphenated form. The claim id
-    is signed, and PostgreSQL stores it in a `uuid` column, so other text
-    would give a different stored id on the two backends.
+    is signed, and PostgreSQL stores it in a `uuid` column. Other text would
+    give a different stored id on the two backends.
 
   Still planned: a `signing_requests` table at the requester (status,
   withdraw), `responder_policy`, a `max_responses` value from the request,

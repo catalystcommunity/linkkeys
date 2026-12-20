@@ -3067,30 +3067,21 @@ fn user_revoke_device_local(
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
     let compromised_since = compromise.since(liblinkkeys::timestamp::whole_seconds(now));
     let req = liblinkkeys::generated::types::RevokeUserDeviceRequest {
-        user_id: user_id.clone(),
+        user_id,
         device_key_id: device_key_id.to_string(),
         compromised_since,
     };
-    let resp = linkkeys::services::device::admin_revoke_user_device(&db_pool, req, now)
-        .unwrap_or_else(|e| {
-            eprintln!("Failed to revoke device: {}", e.message);
-            std::process::exit(1);
-        });
-    // Ids and times only: a device key id is a public key fingerprint.
-    let detail = match compromised_since {
-        Some(since) => format!(
-            "{device_key_id} compromised_since={} also_revoked=[{}]",
-            since.to_rfc3339(),
-            resp.also_revoked.join(",")
-        ),
-        None => device_key_id.to_string(),
-    };
-    let _ = db_pool.write_audit(
-        "device.revoked.local",
-        Some(&user_id),
-        Some("local-cli"),
-        Some(&detail),
-    );
+    // The service writes the audit record, with the cascade.
+    let resp = linkkeys::services::device::admin_revoke_user_device(
+        &db_pool,
+        &linkkeys::services::device::RevokeActor::LocalCli,
+        req,
+        now,
+    )
+    .unwrap_or_else(|e| {
+        eprintln!("Failed to revoke device: {}", e.message);
+        std::process::exit(1);
+    });
     print_revoked(&resp);
 }
 

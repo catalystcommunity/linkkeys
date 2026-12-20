@@ -755,6 +755,20 @@ fn device_makes_a_token_for_a_new_device_and_unenrolls_itself() {
         .unwrap()
         .unwrap();
     assert_eq!(row.revoked_at, Some(revoked_at));
+    // Unenroll has no cascade: the device that it enrolled stays enrolled.
+    let second_row = env
+        .pool
+        .find_device_enrollment(&second.key_id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(second_row.enrolled_by_device_key_id, Some(device.key_id()));
+    assert_eq!(second_row.revoked_at, None);
+    // The unenroll has its own audit event.
+    assert!(env.pool.list_audit(50).unwrap().iter().any(|e| {
+        e.event == svc::AUDIT_DEVICE_UNENROLLED
+            && e.subject.as_deref() == Some(user.id.as_str())
+            && e.detail.as_deref() == Some(format!("device_key_id={}", device.key_id()).as_str())
+    }));
 
     // The device cannot act after it unenrolled.
     let request = DeviceUnenrollRequest {
@@ -2188,4 +2202,149 @@ fn enroll_through_dispatch_with_a_token_of_an_inactive_account_is_refused() {
         .unwrap()
         .unwrap();
     assert_eq!(stored.used_at, None);
+}
+
+/// The audit records of `event` for the account `subject`.
+fn audit_records(env: &Env, event: &str, subject: &str) -> Vec<linkkeys::db::models::AuditEntry> {
+    env.pool
+        .list_audit(500)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.event == event && e.subject.as_deref() == Some(subject))
+        .collect()
+}
+
+#[test]
+fn an_account_revoke_from_a_browser_session_writes_an_audit_record() {
+    let env = setup();
+    let f = family(&env);
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let request = codec::encode_revoke_device_request(&RevokeDeviceRequest {
+        device_key_id: f.b.key_id(),
+        compromised_since: None,
+    })
+    .unwrap();
+    let reply = reply_of(&linkkeys::tcp::dispatch_envelope_with_browser(
+        &envelope("Account", "revoke-device", request, None),
+        &ready,
+        &env.pool,
+        Some(&f.user),
+        "audit-test-peer",
+    ));
+    assert_eq!(reply.status, 0, "{}", error_text(&reply.payload));
+
+    let records = audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id);
+    assert_eq!(records.len(), 1, "one record for one request");
+    assert_eq!(records[0].actor.as_deref(), Some(f.user.id.as_str()));
+    assert_eq!(
+        records[0].detail.as_deref(),
+        Some(format!("device_key_id={}", f.b.key_id()).as_str())
+    );
+}
+
+#[test]
+fn an_account_revoke_with_a_time_records_the_cascade() {
+    let env = setup();
+    let f = family(&env);
+    let api_key = api_key_for(&env.pool, &f.user.id);
+    let since = f.base - Duration::seconds(100);
+
+    let (status, body) = call_authed(
+        "Account",
+        "revoke-device",
+        codec::encode_revoke_device_request(&RevokeDeviceRequest {
+            device_key_id: f.a.key_id(),
+            compromised_since: Some(since),
+        })
+        .unwrap(),
+        Some(&api_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+    let also = codec::decode_revoke_device_response(&body)
+        .unwrap()
+        .also_revoked;
+
+    let records = audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id);
+    assert_eq!(records.len(), 1, "one record for one request");
+    assert_eq!(records[0].actor.as_deref(), Some(f.user.id.as_str()));
+    use liblinkkeys::timestamp::Rfc3339 as _;
+    assert_eq!(
+        records[0].detail.as_deref(),
+        Some(
+            format!(
+                "device_key_id={} compromised_since={} also_revoked=[{}]",
+                f.a.key_id(),
+                since.to_rfc3339_secs_z(),
+                also.join(",")
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(key_set(&also), key_set(&[f.c.key_id(), f.d.key_id()]));
+}
+
+#[test]
+fn an_administrator_revoke_with_a_time_is_recorded_with_the_administrator() {
+    let env = setup();
+    let admin = env
+        .pool
+        .create_admin_account("audit-admin", "Admin", "fakehash")
+        .unwrap();
+    let admin_key = api_key_for(&env.pool, &admin.id);
+    let f = family(&env);
+    let since = f.base - Duration::days(1);
+
+    let (status, body) = call_authed(
+        "Admin",
+        "revoke-user-device",
+        codec::encode_revoke_user_device_request(&RevokeUserDeviceRequest {
+            user_id: f.user.id.clone(),
+            device_key_id: f.a.key_id(),
+            compromised_since: Some(since),
+        })
+        .unwrap(),
+        Some(&admin_key),
+        &env.pool,
+        None,
+    );
+    assert_eq!(status, 0, "{}", error_text(&body));
+
+    let records = audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id);
+    assert_eq!(records.len(), 1, "one record for one request");
+    assert_eq!(records[0].actor.as_deref(), Some(admin.id.as_str()));
+    let detail = records[0].detail.as_deref().unwrap();
+    use liblinkkeys::timestamp::Rfc3339 as _;
+    assert!(
+        detail.starts_with(&format!(
+            "device_key_id={} compromised_since={} also_revoked=[",
+            f.a.key_id(),
+            since.to_rfc3339_secs_z()
+        )),
+        "{detail}"
+    );
+    for device in [&f.b, &f.c, &f.d] {
+        assert!(detail.contains(&device.key_id()), "{detail}");
+    }
+
+    // A refused request (a time in the future) writes no record.
+    let (status, _) = call_authed(
+        "Admin",
+        "revoke-user-device",
+        codec::encode_revoke_user_device_request(&RevokeUserDeviceRequest {
+            user_id: f.user.id.clone(),
+            device_key_id: f.b.key_id(),
+            compromised_since: Some(now() + Duration::days(1)),
+        })
+        .unwrap(),
+        Some(&admin_key),
+        &env.pool,
+        None,
+    );
+    assert_ne!(status, 0);
+    assert_eq!(
+        audit_records(&env, svc::AUDIT_DEVICE_REVOKED, &f.user.id).len(),
+        1
+    );
 }

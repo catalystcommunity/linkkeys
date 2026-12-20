@@ -397,6 +397,57 @@ describe("devices", () => {
     }
   });
 
+  it("sends one request when Revoke devices is used again while the first runs", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValue({ devices: [laptop] });
+    let finish = (_value: unknown) => {};
+    account.revokeDevice.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#devices")!;
+    buttonNamed(section, t("app.devices.compromise")).click();
+    const panel = section.querySelector<HTMLElement>("[data-device-compromise]")!;
+    const form = panel.querySelector("form")!;
+    submit(form);
+    await settle();
+    expect(buttonNamed(panel, t("app.devices.compromise_submit")).disabled).toBe(true);
+    submit(form);
+    buttonNamed(panel, t("app.devices.compromise_submit")).click();
+    await settle();
+    expect(account.revokeDevice).toHaveBeenCalledTimes(1);
+    finish({ revokedAt: new Date(), alsoRevoked: [] });
+    await settle();
+    expect(account.revokeDevice).toHaveBeenCalledTimes(1);
+    expect(section.querySelector("[data-device-compromise]")).toBeNull();
+  });
+
+  it("closes the panel with Escape and puts the focus on the button of the row", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValue({ devices: [laptop] });
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#devices")!;
+    buttonNamed(section, t("app.devices.compromise")).click();
+    const heading = section.querySelector<HTMLElement>("[data-device-compromise] h3")!;
+    expect(document.activeElement).toBe(heading);
+    heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(section.querySelector("[data-device-compromise]")).toBeNull();
+    expect(buttonNamed(section, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
+    expect(account.revokeDevice).not.toHaveBeenCalled();
+  });
+
+  it("puts the focus on the heading when the revoke and the reload both fail", async () => {
+    asPerson();
+    account.listDevices.mockResolvedValueOnce({ devices: [laptop] }).mockRejectedValue(new CsilTransportError(2, "boom"));
+    account.revokeDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
+    const page = await mount();
+    const section = page.querySelector<HTMLElement>("#devices")!;
+    buttonNamed(section, t("app.devices.compromise")).click();
+    submit(section.querySelector<HTMLFormElement>("[data-device-compromise] form")!);
+    await settle();
+    expect(section.querySelector("[data-device-compromise]")).toBeNull();
+    expect(document.activeElement).toBe(section.querySelector("h2"));
+    expect([...section.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual([t("app.devices.load_failed"), t("app.devices.revoke_failed")]);
+  });
+
   it("says when no other device was revoked, and Cancel puts the focus back", async () => {
     asPerson();
     account.listDevices.mockResolvedValue({ devices: [laptop] });

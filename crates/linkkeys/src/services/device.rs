@@ -36,6 +36,7 @@ use crate::db::devices::{
 };
 use crate::db::models::User;
 use crate::db::DbPool;
+use crate::services::errors::error;
 
 // ---------------------------------------------------------------------------
 // Operation names
@@ -171,13 +172,8 @@ pub fn validate_configuration() -> Result<(), String> {
 // Errors
 // ---------------------------------------------------------------------------
 
-/// A `ServiceError`. Also used by `services::saved_approvals`.
-pub(crate) fn error(code: i32, message: impl Into<String>) -> ServiceError {
-    ServiceError {
-        code,
-        message: message.into(),
-    }
-}
+/// The area name in the log line of an internal error.
+const AREA: &str = "device enrollment";
 
 fn bad_request(message: impl Into<String>) -> ServiceError {
     error(400, message)
@@ -187,11 +183,9 @@ fn forbidden(message: impl Into<String>) -> ServiceError {
     error(403, message)
 }
 
-/// Log the cause, answer with a flat message. The log record names the
-/// module. Also used by `services::saved_approvals`.
-pub(crate) fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
-    log::error!("{context}: {cause}");
-    error(500, "internal error")
+/// Log the cause, answer with a flat message.
+fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
+    crate::services::errors::internal(AREA, context, cause)
 }
 
 /// One answer for a token that is wrong, expired, or used.
@@ -620,8 +614,8 @@ pub enum DeviceSignInStanding {
 /// - Else (a person account, also one with no interactive authentication on
 ///   record): `SignInRequired`.
 ///
-/// The rule does not apply only to [`User::is_application`]. Any other
-/// account kind gets the refusal, so an unknown kind fails closed. Today
+/// The rule applies to every account kind except [`User::is_application`].
+/// Thus an unknown account kind gets the refusal: it fails closed. Today
 /// [`account_can_use_devices`] refuses an application account before this
 /// rule; the exception keeps the rule correct if that changes.
 pub fn device_sign_in_standing(
@@ -671,6 +665,7 @@ pub fn unenroll(
 ) -> Result<DeviceUnenrollResponse, ServiceError> {
     let revoked = revoke(
         pool,
+        &RevokeActor::Device,
         &auth.user.id,
         &auth.enrollment.device_key_id,
         None,
@@ -799,8 +794,13 @@ const COMPROMISED_SINCE_TOLERANCE: Duration = Duration::minutes(5);
 /// second call with `compromised_since` on a device that is already revoked
 /// runs the cascade. Thus an owner who revoked first and learned of the theft
 /// later can still remove the devices that the thief enrolled.
+///
+/// Each revoke that succeeds writes one audit record (see [`audit_revoke`]).
+/// Every path (API key, browser session, local command, unenroll) comes
+/// through here, so there is one record for each request.
 fn revoke(
     pool: &DbPool,
+    actor: &RevokeActor<'_>,
     user_id: &str,
     device_key_id: &str,
     compromised_since: Option<OffsetDateTime>,
@@ -816,10 +816,69 @@ fn revoke(
         .revoke_device_enrollment(user_id, device_key_id, now, compromised_since)
         .map_err(|e| internal("revoking the device", e))?
         .ok_or_else(|| error(404, "No such device for this account."))?;
+    audit_revoke(
+        pool,
+        actor,
+        user_id,
+        device_key_id,
+        compromised_since,
+        &outcome.also_revoked,
+    );
     Ok(RevokeDeviceResponse {
         revoked_at: outcome.revoked_at,
         also_revoked: outcome.also_revoked,
     })
+}
+
+/// Who asked for a revoke. It goes into the audit record.
+pub enum RevokeActor<'a> {
+    /// The account itself (`Account/revoke-device`), or an administrator
+    /// (`Admin/revoke-user-device`): the id of the calling account.
+    Account(&'a str),
+    /// The device itself (`Device/unenroll`).
+    Device,
+    /// `linkkeys user revoke-device-local` on the server.
+    LocalCli,
+}
+
+/// Audit event of a revoke by an account, an administrator, or the local
+/// command.
+pub const AUDIT_DEVICE_REVOKED: &str = "device.revoked";
+/// Audit event of `Device/unenroll`.
+pub const AUDIT_DEVICE_UNENROLLED: &str = "device.unenrolled";
+
+/// Write the audit record of a revoke. Ids and times only: a device key id
+/// is a public key fingerprint. The subject is the account of the device.
+/// The detail is `device_key_id=<id>`, then, with a time,
+/// ` compromised_since=<RFC 3339> also_revoked=[<id>,...]`.
+///
+/// Best effort, like the other audit records: a failed write is logged and
+/// does not undo the revoke.
+fn audit_revoke(
+    pool: &DbPool,
+    actor: &RevokeActor<'_>,
+    user_id: &str,
+    device_key_id: &str,
+    compromised_since: Option<OffsetDateTime>,
+    also_revoked: &[String],
+) {
+    use liblinkkeys::timestamp::Rfc3339 as _;
+    let (event, actor) = match actor {
+        RevokeActor::Account(id) => (AUDIT_DEVICE_REVOKED, *id),
+        RevokeActor::Device => (AUDIT_DEVICE_UNENROLLED, "device"),
+        RevokeActor::LocalCli => (AUDIT_DEVICE_REVOKED, "local-cli"),
+    };
+    let mut detail = format!("device_key_id={device_key_id}");
+    if let Some(since) = compromised_since {
+        detail.push_str(&format!(
+            " compromised_since={} also_revoked=[{}]",
+            since.to_rfc3339_secs_z(),
+            also_revoked.join(",")
+        ));
+    }
+    if let Err(e) = pool.write_audit(event, Some(user_id), Some(actor), Some(&detail)) {
+        log::warn!("{AREA}: could not write the audit record of a revoke: {e}");
+    }
 }
 
 /// `Account/list-devices`: the devices of the caller.
@@ -837,6 +896,7 @@ pub fn revoke_device(
 ) -> Result<RevokeDeviceResponse, ServiceError> {
     revoke(
         pool,
+        &RevokeActor::Account(&user.id),
         &user.id,
         &request.device_key_id,
         request.compromised_since,
@@ -844,14 +904,8 @@ pub fn revoke_device(
     )
 }
 
-/// `Ok` when `user_id` names an account. Also used by
-/// `services::saved_approvals`.
-pub(crate) fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
-    match pool.find_user_by_id(user_id) {
-        Ok(_) => Ok(()),
-        Err(diesel::result::Error::NotFound) => Err(error(404, "No such user.")),
-        Err(e) => Err(internal("reading the account", e)),
-    }
+fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
+    crate::services::errors::require_user(pool, user_id, AREA)
 }
 
 /// `Admin/list-user-devices`. The dispatcher checks the permission.
@@ -864,14 +918,17 @@ pub fn admin_list_user_devices(
 }
 
 /// `Admin/revoke-user-device`. The dispatcher checks the permission.
+/// `actor` is the administrator, or [`RevokeActor::LocalCli`].
 pub fn admin_revoke_user_device(
     pool: &DbPool,
+    actor: &RevokeActor<'_>,
     request: RevokeUserDeviceRequest,
     now: OffsetDateTime,
 ) -> Result<RevokeDeviceResponse, ServiceError> {
     require_user(pool, &request.user_id)?;
     revoke(
         pool,
+        actor,
         &request.user_id,
         &request.device_key_id,
         request.compromised_since,
