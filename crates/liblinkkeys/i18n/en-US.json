@@ -415,7 +415,7 @@
   "app.devices.protection_checked": "{kind} (checked by this site)",
   "app.devices.protection_hardware": "Hardware key store",
   "app.devices.protection_os_keystore": "Operating system key store",
-  "app.devices.protection_software": "Encrypted key file",
+  "app.devices.protection_software": "Key file on the device",
   "app.devices.protection_stated": "{kind} (the device says this)",
   "app.devices.revoke": "Revoke",
   "app.devices.revoke_confirm": "Revoke {name}? The device cannot sign in again.",
