@@ -1,7 +1,7 @@
 // App access: policies that allow or deny sign-in to apps, by domain
 // pattern and by who signs in, and a test of one account against them.
 import { api } from "../../transport";
-import { claimTypeLabel, t } from "../../i18n";
+import { claimTypeLabel, listText, t } from "../../i18n";
 import { button, comboBox, fill, form, h, textArea, textButton, type Child } from "../../dom";
 import { AppAccessMode, AppAccessTargetKind, ClaimOperator, type AdminUser, type AppAccessPolicy, type AppAccessTarget, type ClaimTypePolicy, type PreviewAppAccessResponse } from "../../generated/types.gen";
 import { patternList, serviceMessage as message } from "../../ui-logic";
@@ -279,8 +279,8 @@ export class AdminAccessPage extends AdminPage {
 
   private testView(result: PreviewAppAccessResponse): HTMLElement {
     return h("div", { class: result.allowed ? "notice good" : "notice bad" },
-      h("p", null, result.allowed ? t("app.access.test_allowed") : t("app.access.test_blocked", { policies: result.blockingPolicies.join(", ") })),
-      h("p", null, h("small", null, t("app.access.test_applied", { policies: result.appliedPolicies.join(", ") || "—" }))),
+      h("p", null, result.allowed ? t("app.access.test_allowed") : t("app.access.test_blocked", { policies: listText(result.blockingPolicies) })),
+      h("p", null, h("small", null, t("app.access.test_applied", { policies: listText(result.appliedPolicies) || "—" }))),
       ...result.messages.map((text) => h("p", null, h("small", null, text))));
   }
 }

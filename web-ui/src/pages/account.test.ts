@@ -99,6 +99,15 @@ function submit(element: HTMLFormElement): void {
   element.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
+/** The text of `section` at each focus on its heading. A test asserts that
+ * the result message is not there yet: the focus moves first, because a focus
+ * move after the message can stop a screen reader from reading the message. */
+function textAtHeadingFocus(section: Element): string[] {
+  const seen: string[] = [];
+  section.querySelector("h2")!.addEventListener("focus", () => seen.push(section.textContent ?? ""));
+  return seen;
+}
+
 function field(page: HTMLElement, name: string): ZestTextField {
   return page.querySelector<ZestTextField>(`text-field[name="${name}"]`)!;
 }
@@ -331,10 +340,15 @@ describe("devices", () => {
     account.revokeDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
     vi.stubGlobal("confirm", vi.fn(() => true));
     const page = await mount();
+    const seen = textAtHeadingFocus(page.querySelector("#devices")!);
     buttonNamed(page.querySelector("#devices tbody")!, t("app.devices.revoke")).click();
     await settle();
     expect(account.listDevices).toHaveBeenCalledTimes(2);
     expect(page.querySelector('#devices [role="alert"]')?.textContent).toBe(t("app.devices.revoke_failed"));
+    // The redraw removed the revoke button. The focus goes to the heading before the problem shows.
+    expect(document.activeElement).toBe(page.querySelector("#devices h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoke_failed"));
     expect(page.querySelector("#devices tbody")!.textContent).toContain(t("app.devices.state_revoked", { when: revokedAt.toLocaleString() }));
     vi.unstubAllGlobals();
   });
@@ -389,8 +403,11 @@ describe("devices", () => {
       expect(panel.querySelector('[role="alert"]')?.textContent).toBe(t("app.devices.compromise_future"));
 
       picker.value = "2026-12-05T07:15";
+      const seen = textAtHeadingFocus(section);
       submit(panel.querySelector("form")!);
       await settle();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).not.toContain(t("app.devices.compromise_done.other", { name: "Laptop", count: 2, names: "Phone, 3333333333333333…" }));
       expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId, compromisedSince: new Date(2026, 11, 5, 7, 15) });
       expect(section.querySelector("[data-device-compromise]")).toBeNull();
       expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.devices.compromise_done.other", { name: "Laptop", count: 2, names: "Phone, 3333333333333333…" }));
@@ -444,10 +461,13 @@ describe("devices", () => {
     const page = await mount();
     const section = page.querySelector<HTMLElement>("#devices")!;
     buttonNamed(section, t("app.devices.compromise")).click();
+    const seen = textAtHeadingFocus(section);
     submit(section.querySelector<HTMLFormElement>("[data-device-compromise] form")!);
     await settle();
     expect(section.querySelector("[data-device-compromise]")).toBeNull();
     expect(document.activeElement).toBe(section.querySelector("h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoke_failed"));
     expect([...section.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual([t("app.devices.load_failed"), t("app.devices.revoke_failed")]);
   });
 
@@ -484,11 +504,15 @@ describe("devices", () => {
     expect(account.revokeDevice).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
+    const seen = textAtHeadingFocus(page.querySelector("#devices")!);
     revoke.click();
     await settle();
     expect(account.revokeDevice).toHaveBeenCalledWith({ deviceKeyId: laptop.deviceKeyId });
     expect([...page.querySelectorAll("#devices tbody push-button")].map((element) => element.textContent?.trim())).toEqual([t("app.devices.compromise")]);
     expect(page.querySelector('#devices [role="status"].notice')?.textContent).toBe(t("app.devices.revoked", { name: "Laptop" }));
+    expect(document.activeElement).toBe(page.querySelector("#devices h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoked", { name: "Laptop" }));
     vi.unstubAllGlobals();
   });
 
@@ -583,8 +607,11 @@ describe("saved approvals", () => {
     expect(account.revokeSavedApproval).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
+    const seen = textAtHeadingFocus(section);
     revoke.click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.saved_approvals.revoked", { name: "notes at drive.example" }));
     expect(account.revokeSavedApproval).toHaveBeenCalledWith({ approvalId: "g1" });
     expect(section.querySelector('tr[data-approval="g1"]')).toBeNull();
     expect(section.querySelectorAll("tbody tr")).toHaveLength(1);
@@ -600,9 +627,14 @@ describe("saved approvals", () => {
     vi.stubGlobal("confirm", vi.fn(() => true));
     const page = await mount();
     const section = page.querySelector("#saved-approvals")!;
+    const seen = textAtHeadingFocus(section);
     section.querySelector<ZestPushButton>("tbody push-button")!.click();
     await settle();
     expect(section.querySelector('[role="alert"]')?.textContent).toBe(t("app.saved_approvals.revoke_failed"));
+    // The list is read again and drawn again. The focus goes to the heading before the problem shows.
+    expect(document.activeElement).toBe(section.querySelector("h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.saved_approvals.revoke_failed"));
     expect(section.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(section.querySelector<ZestPushButton>("tbody push-button")!.disabled).toBe(false);
     vi.unstubAllGlobals();
@@ -732,8 +764,11 @@ describe("application details", () => {
     const section = page.querySelector<HTMLElement>("#application-details")!;
     const remove = section.querySelector<ZestPushButton>("tbody push-button")!;
     remove.focus();
+    const seen = textAtHeadingFocus(section);
     remove.click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.app_claims.removed", { label: "Homepage", application: "chat" }));
     expect(section.querySelector("tbody")).toBeNull();
     expect(section.querySelector('[role="status"].notice')?.textContent).toBe(t("app.app_claims.removed", { label: "Homepage", application: "chat" }));
     expect(document.activeElement).toBe(section.querySelector("h2"));

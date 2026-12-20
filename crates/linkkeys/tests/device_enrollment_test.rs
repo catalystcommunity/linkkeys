@@ -2450,11 +2450,16 @@ fn live_devices(env: &Env, user: &User) -> usize {
         .count()
 }
 
-/// One place below the limit, four enrollments at the same time: one
-/// enrolls. Then the account cannot make a token and cannot enroll, until a
-/// revoke frees a place. Revoked devices do not count.
+/// One place below the limit, four overlapping enrollments: one enrolls.
+/// Then the account cannot make a token and cannot enroll, until a revoke
+/// frees a place. Revoked devices do not count.
+///
+/// This proves the limit, and that a refused enrollment leaves its token
+/// unused. It does not prove the database lock under real concurrency: the
+/// test pool has one connection inside a test transaction, so the four
+/// threads run one after another.
 #[test]
-fn the_device_limit_holds_under_concurrent_enrollments() {
+fn the_device_limit_holds_for_overlapping_enrollments() {
     let env = setup();
     let user = create_user(&env.pool, &DataMap::new());
     let max = svc::config().max_devices_per_account;
@@ -2623,24 +2628,95 @@ fn the_storage_refuses_at_the_device_limit_and_changes_nothing() {
     ));
 }
 
+/// The value of the setting `name` in `config`.
+fn setting_of(config: &svc::DeviceConfig, name: &str) -> i64 {
+    match name {
+        "DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS" => config.token_ttl_seconds,
+        "DEVICE_CLOCK_SKEW_SECONDS" => config.clock_skew_seconds,
+        "DEVICE_PROOF_MAX_LIFETIME_SECONDS" => config.proof_max_lifetime_seconds,
+        "DEVICE_APPROVAL_RENEWAL_SECONDS" => config.approval_renewal_seconds,
+        "DEVICE_MAX_PER_ACCOUNT" => config.max_devices_per_account,
+        other => panic!("unknown setting {other}"),
+    }
+}
+
+/// A configuration from explicit values (no environment change): `name` is
+/// `raw`, and each other setting has its default.
+fn config_with(name: &str, raw: &str) -> Result<svc::DeviceConfig, String> {
+    svc::DeviceConfig::from_values(|n| (n == name).then_some(raw))
+}
+
+/// Each setting: each bound, just inside and just outside.
 #[test]
-fn the_device_limit_setting_is_checked() {
-    let valid = svc::DeviceConfig::default();
-    assert_eq!(valid.max_devices_per_account, 50);
-    assert!(valid.validate().is_ok());
-    for (value, ok) in [(0, false), (1, true), (1_000, true), (1_001, false)] {
-        let config = svc::DeviceConfig {
-            max_devices_per_account: value,
-            ..svc::DeviceConfig::default()
-        };
-        assert_eq!(config.validate().is_ok(), ok, "{value}");
-        if !ok {
-            assert!(
-                config
-                    .validate()
-                    .unwrap_err()
-                    .contains("DEVICE_MAX_PER_ACCOUNT"),
-                "{value}"
+fn each_device_setting_is_checked_at_its_bounds() {
+    let defaults = svc::DeviceConfig::from_values(|_| None).expect("the defaults are valid");
+    assert_eq!(defaults.token_ttl_seconds, 600);
+    assert_eq!(defaults.clock_skew_seconds, 300);
+    assert_eq!(defaults.approval_renewal_seconds, 30 * 86_400);
+    assert_eq!(defaults.max_devices_per_account, 50);
+    assert!(svc::DeviceConfig::default().validate().is_ok());
+
+    let renewal_max = 366 * 86_400;
+    // (setting, lowest valid, highest valid). A lowest valid value of 0 has
+    // no value below it that parses.
+    let table: [(&str, i64, i64); 5] = [
+        ("DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS", 1, 86_400),
+        ("DEVICE_PROOF_MAX_LIFETIME_SECONDS", 1, 3_600),
+        ("DEVICE_CLOCK_SKEW_SECONDS", 0, 3_600),
+        ("DEVICE_APPROVAL_RENEWAL_SECONDS", 0, renewal_max),
+        ("DEVICE_MAX_PER_ACCOUNT", 1, 1_000),
+    ];
+    assert_eq!(
+        table
+            .map(|(name, _, _)| name)
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        svc::SETTING_NAMES.iter().collect(),
+        "the table covers every setting"
+    );
+    for (name, low, high) in table {
+        let mut cases = vec![(low, true), (low + 1, true), (high - 1, true), (high, true)];
+        cases.push((high + 1, false));
+        if low > 0 {
+            cases.push((low - 1, false));
+        }
+        for (value, ok) in cases {
+            let result = config_with(name, &value.to_string());
+            match result {
+                Ok(config) => {
+                    assert!(ok, "{name}={value} must be refused");
+                    assert_eq!(setting_of(&config, name), value, "{name}");
+                    assert!(config.validate().is_ok(), "{name}={value}");
+                }
+                Err(message) => {
+                    assert!(!ok, "{name}={value} must be accepted: {message}");
+                    assert!(message.contains(name), "{name}={value}: {message}");
+                }
+            }
+        }
+    }
+}
+
+/// Text that is not an integer of zero or more is refused for each setting,
+/// with the name of the setting in the message.
+#[test]
+fn each_device_setting_refuses_text_that_is_not_a_number() {
+    for name in svc::SETTING_NAMES {
+        for raw in [
+            "",
+            "ten",
+            "-1",
+            "1.5",
+            "1e3",
+            " 5",
+            "5s",
+            "99999999999999999999",
+        ] {
+            let message = config_with(name, raw).expect_err(&format!("{name}={raw:?}"));
+            assert_eq!(
+                message,
+                format!("{name} must be an integer of zero or more"),
+                "{name}={raw:?}"
             );
         }
     }
@@ -2683,6 +2759,41 @@ fn the_prune_removes_used_and_expired_tokens_only() {
     }
     assert_eq!(
         env.pool.delete_stale_device_enrollment_tokens(at).unwrap(),
+        0
+    );
+}
+
+/// The start-up prune (`main` calls it) removes used and expired tokens at
+/// the time now and keeps a live token.
+#[test]
+fn the_startup_prune_removes_used_and_expired_tokens() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let at = liblinkkeys::timestamp::now_whole_milliseconds();
+    let make = |overrides: Vec<(&str, serde_json::Value)>| {
+        let mut map = DataMap::from([("user_id".to_string(), json!(user.id))]);
+        for (k, v) in overrides {
+            map.insert(k.to_string(), v);
+        }
+        create_device_enrollment_token(&env.pool, &map).0
+    };
+    let live = make(vec![("created_at", rfc3339(at))]);
+    let used = make(vec![("created_at", rfc3339(at)), ("used_at", rfc3339(at))]);
+    let expired = make(vec![
+        ("created_at", rfc3339(at - Duration::hours(1))),
+        ("expires_at", rfc3339(at - Duration::seconds(1))),
+    ]);
+
+    assert_eq!(
+        linkkeys::db::devices::prune_stale_tokens_on_startup(&env.pool),
+        2
+    );
+
+    assert!(token_exists(&env, &live));
+    assert!(!token_exists(&env, &used));
+    assert!(!token_exists(&env, &expired));
+    assert_eq!(
+        linkkeys::db::devices::prune_stale_tokens_on_startup(&env.pool),
         0
     );
 }

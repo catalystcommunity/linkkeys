@@ -372,26 +372,12 @@ fn foreign_key_violations(pool: &DbPool) -> i64 {
 
 fn add_ephemeral_rows(pool: &DbPool, user_id: &str, tag: u8) {
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
-    let outcome = pool
-        .insert_device_enrollment_token_within_limits(
-            user_id,
-            &[tag; 32],
-            Some("restore test"),
-            None,
-            now,
-            now + time::Duration::minutes(10),
-            linkkeys::db::devices::TokenLimits {
-                max_unused_tokens: 10,
-                max_live_devices: 10,
-            },
-        )
-        .expect("insert enrollment token");
-    assert!(
-        matches!(
-            outcome,
-            linkkeys::db::devices::TokenInsertOutcome::Stored(_)
-        ),
-        "token stored"
+    common::device_factory::create_device_enrollment_token(
+        pool,
+        &DataMap::from([
+            ("user_id".to_string(), serde_json::json!(user_id)),
+            ("label".to_string(), serde_json::json!("restore test")),
+        ]),
     );
     pool.insert_rp_login_nonce(user_id, &[tag; 16], now + time::Duration::hours(1))
         .expect("insert login nonce");

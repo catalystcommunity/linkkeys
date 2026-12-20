@@ -42,8 +42,8 @@ export function plural(key: string, count: number, vars: Record<string, string |
   return t(chosen, { ...vars, count });
 }
 
-/** Items as one list, with the separators of the served locale and no word
- * such as "and": `a, b, c` in en-US. */
+/** Items as one list, with the separators of the served locale: `a, b, c` in
+ * en-US. Some locales put a word between the last two items ("und" in de-DE). */
 export function listText(items: string[]): string {
   return new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(items);
 }

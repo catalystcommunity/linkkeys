@@ -898,6 +898,7 @@ fn the_description_shows_the_fields_of_the_request() {
     assert_eq!(d.application_id, "device-cli-app");
     assert_eq!(d.application_domain, DOMAIN);
     assert_eq!(d.callback_host, DOMAIN);
+    assert!(!d.callback_host_is_unusual);
     assert_eq!(d.required_claims, vec!["email".to_string()]);
     assert!(d.optional_claims.is_empty());
     assert_eq!(d.claims_not_shown, 0);
@@ -938,12 +939,70 @@ fn the_description_makes_hostile_text_safe() {
     );
     assert!(d.application_name.ends_with('…'));
     assert_eq!(d.callback_host, "evil.example");
+    assert!(!d.callback_host_is_unusual);
     assert_eq!(d.required_claims.len(), linkkeys_device::MAX_CLAIMS_SHOWN);
     assert_eq!(d.required_claims[0], "claim0");
     assert_eq!(d.optional_claims.len(), 3);
     assert_eq!(d.claims_not_shown, 40 - linkkeys_device::MAX_CLAIMS_SHOWN);
     for text in d.required_claims.iter().chain([&d.application_name]) {
         assert!(!text.chars().any(liblinkkeys::display_text::is_unsafe_char));
+    }
+}
+
+/// Invisible characters cannot pad or join the application name, and a
+/// callback host with a look-alike letter is escaped and flagged.
+#[test]
+fn the_description_shows_invisible_text_and_look_alike_hosts() {
+    let env = setup();
+    let mut application = rp_application();
+    application.display_name = format!(
+        "Notes\u{200B}\u{2060}App{}\u{3000}\u{00A0}(by\u{E0041}\u{FEFF} you)",
+        "\u{3164}".repeat(200)
+    );
+    let request = signed_request_with(
+        &env,
+        "describe-3",
+        "https://\u{0430}pp.example/cb",
+        application,
+        None,
+    );
+    let d = linkkeys_device::describe_sign_in_request(&request).unwrap();
+    assert_eq!(d.application_name, "NotesApp (by you)");
+    assert_eq!(d.callback_host, "\\u{0430}pp.example");
+    assert!(d.callback_host_is_unusual);
+}
+
+/// The command prints a warning when the callback host is not plain ASCII.
+/// With no terminal and no `--yes`, it stops (exit code 4) after the
+/// description, with no network use.
+#[cfg(unix)]
+#[test]
+fn cli_authorize_warns_about_a_host_that_is_not_ascii() {
+    let env = setup();
+    let user = user_with_email(&env);
+    let dir = TempDir::new("authorize-idn");
+    enroll_into(&env, &dir, &user);
+    let home = HomeServer::new();
+    for (callback, warned) in [
+        ("https://\u{0430}pp.example/cb", true),
+        ("https://%61pp.example/cb", true),
+        ("https://app.example/cb", false),
+    ] {
+        let request = signed_request_with(&env, "device-cli-idn", callback, rp_application(), None);
+        let output = run_authorize(&dir, &home.addr(), &home.fingerprint, &request, &[]);
+        assert_eq!(
+            output.status.code(),
+            Some(4),
+            "{callback}: {}",
+            stderr(&output)
+        );
+        let text = stderr(&output);
+        assert_eq!(
+            text.contains("WARNING: the callback host name has characters that are not ASCII"),
+            warned,
+            "{callback}: {text}"
+        );
+        assert!(!home.has_pending_connection(), "nothing was sent");
     }
 }
 
@@ -1001,6 +1060,189 @@ fn run_authorize(
         .write_all(signed_request.as_bytes())
         .unwrap();
     child.wait_with_output().unwrap()
+}
+
+/// A pseudo-terminal pair. `master` is the side of the test; the child opens
+/// `slave_path` and makes it its controlling terminal.
+#[cfg(target_os = "linux")]
+struct Pty {
+    master: std::fs::File,
+    slave_path: std::ffi::CString,
+}
+
+#[cfg(target_os = "linux")]
+fn open_pty() -> Pty {
+    use std::os::fd::FromRawFd as _;
+    let os_error = std::io::Error::last_os_error;
+    // SAFETY: each call gets a descriptor that this function owns, and
+    // `ptsname_r` writes at most `name.len()` bytes, with a terminating NUL
+    // on success.
+    unsafe {
+        let fd = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+        assert!(fd >= 0, "posix_openpt: {}", os_error());
+        let master = std::fs::File::from_raw_fd(fd);
+        // Other tests start children at the same time; they must not get
+        // the master side.
+        assert_ne!(
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC),
+            -1,
+            "fcntl: {}",
+            os_error()
+        );
+        assert_eq!(libc::grantpt(fd), 0, "grantpt: {}", os_error());
+        assert_eq!(libc::unlockpt(fd), 0, "unlockpt: {}", os_error());
+        let mut name = [0 as libc::c_char; 128];
+        assert_eq!(
+            libc::ptsname_r(fd, name.as_mut_ptr(), name.len()),
+            0,
+            "ptsname_r: {}",
+            os_error()
+        );
+        let slave_path = std::ffi::CStr::from_ptr(name.as_ptr()).to_owned();
+        Pty { master, slave_path }
+    }
+}
+
+/// The result of `linkkeys device authorize` on a pseudo-terminal.
+#[cfg(target_os = "linux")]
+struct TerminalRun {
+    output: std::process::Output,
+    /// All that the command wrote to the terminal, with the echo of the
+    /// answer.
+    terminal: String,
+}
+
+/// The longest time that a test waits for the command. A slow machine needs
+/// much less; the limit only stops a hang.
+#[cfg(target_os = "linux")]
+const CHILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Run `linkkeys device authorize` with a pseudo-terminal as its controlling
+/// terminal (so `/dev/tty` is that terminal), the store of `dir`, and
+/// `signed_request` on stdin. When the question `[y/N] ` shows on the
+/// terminal, the test types `answer` and Enter. stdout and stderr are pipes.
+/// The child is killed if it does not stop in `CHILD_TIMEOUT`.
+#[cfg(target_os = "linux")]
+fn run_authorize_on_terminal(
+    dir: &TempDir,
+    server: &str,
+    fingerprint: &str,
+    signed_request: &str,
+    answer: &str,
+) -> TerminalRun {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+    let pty = open_pty();
+    let slave_path = pty.slave_path.clone();
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_linkkeys"));
+    command
+        .args([
+            "device",
+            "authorize",
+            "--domain",
+            DOMAIN,
+            "--server",
+            server,
+        ])
+        .env("LINKKEYS_DEVICE_DIR", dir.0.join("devices"))
+        .env("LINKKEYS_FINGERPRINTS", fingerprint)
+        .env("LINKKEYS_ALLOW_PRIVATE_PEERS", "true")
+        .env_remove("LINKKEYS_DEVICE_PASSPHRASE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: `setsid`, `open` and `ioctl` are async-signal-safe, and the
+    // path was made before the fork. The child starts a new session with no
+    // terminal, then makes the pseudo-terminal its controlling terminal. The
+    // descriptor stays open in the child (no close-on-exec), so the terminal
+    // side stays open while the command runs.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let fd = libc::open(slave_path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+            if fd == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::ioctl(fd, libc::TIOCSCTTY, 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().unwrap();
+
+    // Read the terminal; type the answer when the question shows. The read
+    // ends with an error (EIO) when the child closes the terminal side.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut master = pty.master;
+    let typed = format!("{answer}\n");
+    std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        let mut answered = false;
+        let mut buf = [0u8; 1024];
+        loop {
+            match master.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    seen.extend_from_slice(&buf[..n]);
+                    if !answered && String::from_utf8_lossy(&seen).contains("[y/N] ") {
+                        answered = true;
+                        if master.write_all(typed.as_bytes()).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        let _ = sender.send(String::from_utf8_lossy(&seen).into_owned());
+    });
+
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(signed_request.as_bytes()).unwrap();
+    drop(stdin);
+
+    let deadline = std::time::Instant::now() + CHILD_TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("`linkkeys device authorize` did not stop in {CHILD_TIMEOUT:?}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut stdout)
+        .unwrap();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_end(&mut stderr)
+        .unwrap();
+    let terminal = receiver
+        .recv_timeout(CHILD_TIMEOUT)
+        .expect("the terminal closed when the command stopped");
+    TerminalRun {
+        output: std::process::Output {
+            status,
+            stdout,
+            stderr,
+        },
+        terminal,
+    }
 }
 
 /// A TLS server of the home domain for the binary: it pins to the returned
@@ -1137,8 +1379,8 @@ fn cli_authorize_with_yes_signs_with_no_terminal() {
     assert!(!text.contains("[y/N]"), "{text}");
 }
 
-/// With no terminal and no `--yes`, the command refuses with exit code 2 and
-/// sends nothing: the home domain gets no connection.
+/// With no terminal and no `--yes`, the command refuses with exit code 4 (not
+/// 2, the usage-error code of clap) and sends nothing: the home domain gets no connection.
 #[cfg(unix)]
 #[test]
 fn cli_authorize_with_no_terminal_and_no_yes_refuses_and_sends_nothing() {
@@ -1156,7 +1398,7 @@ fn cli_authorize_with_no_terminal_and_no_yes_refuses_and_sends_nothing() {
         &[],
     );
 
-    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
     assert!(stdout(&output).is_empty(), "{}", stdout(&output));
     let text = stderr(&output);
     assert!(
@@ -1184,13 +1426,119 @@ fn cli_authorize_with_no_terminal_and_no_yes_refuses_and_sends_nothing() {
     assert!(!home.has_pending_connection(), "nothing was sent");
 }
 
+/// An answer on the terminal that is not `y` or `yes` (an empty line is the
+/// default, no) stops the command with exit code 1. It sends nothing: the home
+/// domain gets no connection.
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_authorize_answer_that_is_not_yes_sends_nothing() {
+    let env = setup();
+    let user = user_with_email(&env);
+    let dir = TempDir::new("authorize-tty-no");
+    enroll_into(&env, &dir, &user);
+    let home = HomeServer::new();
+
+    for (i, answer) in ["n", "", "no", "N", "yess", "y y", "ja"]
+        .into_iter()
+        .enumerate()
+    {
+        let run = run_authorize_on_terminal(
+            &dir,
+            &home.addr(),
+            &home.fingerprint,
+            &signed_request(&env, &format!("device-cli-tty-no-{i}")),
+            answer,
+        );
+        let text = stderr(&run.output);
+        assert_eq!(run.output.status.code(), Some(1), "{answer:?}: {text}");
+        assert!(
+            text.contains("Not signed in. Nothing was sent to the home domain."),
+            "{answer:?}: {text}"
+        );
+        assert!(stdout(&run.output).is_empty(), "{answer:?}");
+        // stderr is not the terminal, so the question repeats the facts on
+        // the terminal.
+        assert!(
+            run.terminal.contains("Sign in to this application? [y/N] "),
+            "{answer:?}: {}",
+            run.terminal
+        );
+        assert!(
+            run.terminal.contains(&format!("Relying party:   {DOMAIN}")),
+            "{answer:?}: {}",
+            run.terminal
+        );
+        assert!(
+            !home.has_pending_connection(),
+            "{answer:?}: nothing was sent"
+        );
+    }
+}
+
+/// The answer `y` or `yes`, in upper or lower case, signs in: the command
+/// calls the home domain and writes the redirect URL.
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_authorize_answer_y_or_yes_signs_in() {
+    let env = setup();
+    let _rp = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let user = user_with_email(&env);
+    grant_email(&env, &user);
+    let dir = TempDir::new("authorize-tty-yes");
+    enroll_into(&env, &dir, &user);
+    let home = HomeServer::new();
+
+    for (i, answer) in ["y", "Y", "yes", "YES", "Yes", " y "]
+        .into_iter()
+        .enumerate()
+    {
+        let request = signed_request(&env, &format!("device-cli-tty-yes-{i}"));
+        let (run, served) = std::thread::scope(|scope| {
+            let server = scope.spawn(|| home.serve_one(&env.pool));
+            let run =
+                run_authorize_on_terminal(&dir, &home.addr(), &home.fingerprint, &request, answer);
+            (run, server.join().unwrap())
+        });
+        assert!(
+            run.output.status.success(),
+            "{answer:?}: {}",
+            stderr(&run.output)
+        );
+        assert!(
+            stdout(&run.output).starts_with(&format!("https://{DOMAIN}/cb?encrypted_token=")),
+            "{answer:?}: {}",
+            stdout(&run.output)
+        );
+        let served = served.expect("the command called the home domain");
+        assert_eq!(
+            (served.service.as_str(), served.op.as_str()),
+            ("Device", "authorize"),
+            "{answer:?}"
+        );
+        assert!(
+            run.terminal.contains("[y/N] "),
+            "{answer:?}: {}",
+            run.terminal
+        );
+    }
+}
+
 #[test]
 fn cli_authorize_help_documents_the_confirmation() {
     let db = CliDb::new("authorize-help");
     let out = db.run(&["device", "authorize", "--help"]);
     assert!(out.status.success());
     let text = stdout(&out);
-    for part in ["--yes", "[y/N]", "Exit code 2", "--server", "--account"] {
+    for part in [
+        "--yes",
+        "[y/N]",
+        "y or yes, in upper or lower case",
+        "Exit code 1",
+        "Exit code 3",
+        "Exit code 4",
+        "--server",
+        "--account",
+    ] {
         assert!(text.contains(part), "{part} not in {text}");
     }
 }

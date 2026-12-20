@@ -1018,9 +1018,10 @@ async fn a_silent_local_completion_covered_by_admin_policy_works() {
 /// burns.
 #[rocket::async_test]
 async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
-    use linkkeys::web::approval_renewal::{self, ApprovalKey, Renewal, RenewalError};
+    use linkkeys::web::approval_renewal::{self, ApprovalKey, ReadApproval, Renewal, RenewalError};
     let pool = setup();
     let (_client, user, fx, id) = approved_both(&pool).await;
+    let read = ReadApproval::of(&local_approval(&pool, &user, &fx).expect("approval"));
     let now = liblinkkeys::timestamp::now_whole_milliseconds();
     let revoked_at = pool
         .revoke_consent_grant_for_user(&user.id, &id, now)
@@ -1039,7 +1040,7 @@ async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
             authorized: &handle,
             requested: &handle,
             offered: None,
-            read_grant: b"read",
+            read: &read,
         },
     ] {
         assert_eq!(
@@ -1054,4 +1055,134 @@ async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
             .map(|r| (r.revoked_at, r.revoked_now)),
         Some((revoked_at, false))
     );
+}
+
+/// The key of the saved approval of `user` for the local app of `fx`.
+fn local_key<'a>(
+    user: &'a linkkeys::db::models::User,
+    fx: &'a LocalRpFixture,
+) -> linkkeys::web::approval_renewal::ApprovalKey<'a> {
+    linkkeys::web::approval_renewal::ApprovalKey {
+        user_id: &user.id,
+        audience: &fx.fingerprint,
+        application: None,
+    }
+}
+
+/// An approval of `email` for a local app. Then an administrator forces
+/// `handle` and the app asks for both, so the silent completion authorizes
+/// a claim that the approval does not list. Between the read of the silent
+/// check and the renewal, an overlapping sign-in with no claims (`KeepStored`)
+/// writes a new signature and keeps the lists. That is not a narrowing: the
+/// check before the nonce burns and the renewal both succeed, and the
+/// approval ends with the lists of the request.
+#[rocket::async_test]
+async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim() {
+    use linkkeys::web::approval_renewal::{self, ReadApproval, Renewal};
+    let pool = setup();
+    let user = seed_idp_and_user(&pool);
+    let fx = build_fixture(
+        "http://127.0.0.1:9999/callback",
+        vec![liblinkkeys::crypto::AeadSuite::Aes256Gcm],
+        strings(&["email", "handle"]),
+        Vec::new(),
+    );
+    approve(&pool, &fx, "Test Jukebox");
+    let client = build_client(&pool).await;
+    sign_in(&client, &user).await;
+    redirect_url(&complete(&client, &fx.signed_request, &["email"], false).await);
+    let approval = local_approval(&pool, &user, &fx).expect("the consent is saved");
+    assert_eq!(approval.claim_types, strings(&["email"]));
+    common::data_factory::create_release_rule(&pool, &fx.fingerprint, "handle", "forced_allow");
+
+    // The full path, with no overlap: the forced claim is authorized.
+    let both_request = resigned_with_claims(&fx, &["email", "handle"]);
+    assert_eq!(
+        inspected(&inspect(&client, &both_request).await).authorized_claims,
+        Some(strings(&["email", "handle"]))
+    );
+
+    // The overlap, on the shared renewal that the completion uses.
+    let key = local_key(&user, &fx);
+    let email = strings(&["email"]);
+    let both = strings(&["email", "handle"]);
+    let read = ReadApproval::of(&approval);
+    approval_renewal::renew(&pool, key, &approval.id, Renewal::KeepStored, &email).unwrap();
+    let overlapped = local_approval(&pool, &user, &fx).unwrap();
+    assert_ne!(
+        overlapped.signed_grant, read.signed_grant,
+        "a new signature"
+    );
+    assert_eq!(overlapped.claim_types, email, "the lists stay");
+    let renewal = Renewal::FromRequest {
+        authorized: &both,
+        requested: &both,
+        offered: None,
+        read: &read,
+    };
+    assert_eq!(
+        approval_renewal::check(&pool, key, &approval.id, renewal, &both),
+        Ok(())
+    );
+    assert_eq!(
+        approval_renewal::renew(&pool, key, &approval.id, renewal, &both),
+        Ok(())
+    );
+    let stored = local_approval(&pool, &user, &fx).unwrap();
+    assert_eq!(stored.id, approval.id);
+    assert_eq!(stored.claim_types, both);
+    assert_eq!(stored.requested_types, both);
+
+    // The completion itself also succeeds after that.
+    redirect_url(&complete(&client, &both_request, &[], true).await);
+    assert_eq!(local_approval(&pool, &user, &fx).unwrap().id, approval.id);
+}
+
+/// A real narrowing on the local path: the silent check read an approval of
+/// `email` and `handle`, admin policy also forces `display_name`, and another
+/// sign-in narrows the approval in place to `email` before the renewal. The
+/// check and the renewal both give `Lost`, and the narrowing stays.
+#[rocket::async_test]
+async fn a_narrowing_of_a_read_claim_ends_a_local_sign_in_with_a_forced_claim() {
+    use linkkeys::web::approval_renewal::{self, ReadApproval, Renewal, RenewalError};
+    let pool = setup();
+    let (_client, user, fx, id) = approved_both(&pool).await;
+    let key = local_key(&user, &fx);
+    let read = ReadApproval::of(&local_approval(&pool, &user, &fx).unwrap());
+    let email = strings(&["email"]);
+    approval_renewal::renew(
+        &pool,
+        key,
+        &id,
+        Renewal::FromRequest {
+            authorized: &email,
+            requested: &email,
+            offered: None,
+            read: &read,
+        },
+        &email,
+    )
+    .unwrap();
+    let narrowed = local_approval(&pool, &user, &fx).unwrap();
+
+    let wanted = strings(&["email", "handle", "display_name"]);
+    let renewal = Renewal::FromRequest {
+        authorized: &wanted,
+        requested: &wanted,
+        offered: None,
+        read: &read,
+    };
+    assert_eq!(
+        approval_renewal::check(&pool, key, &id, renewal, &wanted),
+        Err(RenewalError::Lost)
+    );
+    assert_eq!(
+        approval_renewal::renew(&pool, key, &id, renewal, &wanted),
+        Err(RenewalError::Lost)
+    );
+    let stored = local_approval(&pool, &user, &fx).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email, "the narrowing stays");
+    assert_eq!(stored.requested_types, email);
+    assert_eq!(stored.signed_grant, narrowed.signed_grant, "not written");
 }

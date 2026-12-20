@@ -104,11 +104,7 @@ impl ApplicationClaimConfig {
     ) -> Result<Self, String> {
         let lifetime_seconds = match raw_lifetime {
             None => DEFAULT_LIFETIME_SECONDS,
-            Some(raw) => raw
-                .parse::<i64>()
-                .ok()
-                .filter(|value| *value >= 0)
-                .ok_or_else(|| format!("{LIFETIME_ENV} must be an integer of zero or more"))?,
+            Some(raw) => crate::config::parse_nonneg_i64(LIFETIME_ENV, raw)?,
         };
         let config = Self { lifetime_seconds };
         config.validate(clock_skew_seconds)?;

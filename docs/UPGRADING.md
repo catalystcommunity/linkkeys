@@ -145,8 +145,19 @@ The account owner operations `Account/set-my-application-claim` and
   relying party, the application, the callback host, and the claims. Then it
   asks `Sign in to this application? [y/N]` on the terminal, before the
   device signs. A script with no terminal must give `--yes`. Without `--yes`
-  and without a terminal, the command stops with exit code 2 and sends
-  nothing. An answer that is not `y` stops the command with exit code 1.
+  and without a terminal, the command stops with exit code 4 and sends
+  nothing. Exit code 2 stays a usage error. Only the answer `y` or `yes`, in
+  upper or lower case, signs in. Another answer, or an empty line, stops the
+  command with exit code 1. A callback host with a character that is not
+  ASCII, or with a percent sign, shows each such character as `\u{XXXX}`,
+  and the command writes a `WARNING:` line.
+- Names that another party chose are cleaned more. This applies to account
+  display names that an administrator sets, device labels, the application
+  name on the consent page, and the texts that `linkkeys device authorize`
+  shows. The server and the CLI now also remove invisible format characters
+  (for example U+200B, U+200D, U+FEFF, and the tag characters) and the Hangul
+  fillers. They change each other space character to a plain space, and make
+  each run of spaces one space. Names that are stored already do not change.
 - A browser sign-in that asks for claims and uses the saved approval writes
   the approval only if the approval did not change after the sign-in read
   it. If a different sign-in removed a claim from the approval during this

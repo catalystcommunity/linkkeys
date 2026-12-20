@@ -60,9 +60,9 @@ pub enum Commands {
     /// ~/.config/linkkeys/devices).
     ///
     /// Exit codes: 0, success. 1, an error. 2, a usage error (for example an
-    /// unknown flag), more than one enrollment for the domain (give
-    /// --account), or `authorize` with no terminal and no --yes. 3,
-    /// `authorize` only: a browser sign-in is necessary.
+    /// unknown flag), or more than one enrollment for the domain (give
+    /// --account). 3, `authorize` only: a browser sign-in is necessary. 4,
+    /// `authorize` only: there is no terminal and no --yes.
     #[command(subcommand)]
     Device(DeviceCommands),
 
@@ -996,8 +996,9 @@ fn parse_compromised_for(text: &str) -> Result<time::Duration, String> {
 pub const EXIT_BROWSER_SIGN_IN_REQUIRED: i32 = 3;
 
 /// Exit code of `device authorize` with no terminal to ask on and no
-/// `--yes`. A usage error: the same code as an unknown flag. Nothing is sent.
-pub const EXIT_NO_CONFIRMATION: i32 = 2;
+/// `--yes`. Nothing is sent. Not 2: clap uses 2 for a usage error, and a
+/// script must be able to tell the two causes apart.
+pub const EXIT_NO_CONFIRMATION: i32 = 4;
 
 #[derive(Subcommand)]
 pub enum DeviceCommands {
@@ -1054,17 +1055,19 @@ pub enum DeviceCommands {
     /// Before the device signs, the command shows on stderr what the request
     /// asks for: the relying party, the application, the callback host, and
     /// the claims. Then it asks "Sign in to this application? [y/N]" on the
-    /// terminal. Sign in only to an application that you started a sign-in
-    /// at. A person who gives you a signed request can get a sign-in to that
-    /// application as your account.
+    /// terminal. Only the answer y or yes, in upper or lower case, signs in.
+    /// Sign in only to an application that you started a sign-in at. A person
+    /// who gives you a signed request can get a sign-in to that application
+    /// as your account.
     ///
-    /// Exit code 1: the answer is not y; the command sends nothing. Exit code
-    /// 2: there is no terminal and no --yes; the command sends nothing. Exit
-    /// code 3: the home domain needs a browser sign-in first. Either at this
-    /// application (to approve the application, or because the application
-    /// needs more sign-in factors than a device gives), or at the home domain
-    /// (no person signed in for this account in the renewal period). The
-    /// message of the server and the reason code go to stderr.
+    /// Exit code 1: the answer is not y or yes; the command sends nothing.
+    /// Exit code 3: the home domain needs a browser sign-in first. Either at
+    /// this application (to approve the application, or because the
+    /// application needs more sign-in factors than a device gives), or at the
+    /// home domain (no person signed in for this account in the renewal
+    /// period). The message of the server and the reason code go to stderr.
+    /// Exit code 4: there is no terminal and no --yes; the command sends
+    /// nothing.
     Authorize {
         /// The home domain of the account.
         #[arg(long)]

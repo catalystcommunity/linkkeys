@@ -19,9 +19,13 @@
 //!   and the signature, as a compare-and-swap on the signed grant that the
 //!   sign-in read. So it never undoes a change that another sign-in made
 //!   after that read (for example a narrowing of the lists). When the write
-//!   misses, it reads the approval again: when the approval is still active
-//!   and lists every authorized claim, it tries the compare-and-swap once
-//!   more against the bytes it just read. Else the renewal fails.
+//!   misses, it reads the approval again. The approval must still be
+//!   active, and it must not be narrowed: a claim that was in a list the
+//!   sign-in read, and that the request writes to that list again, must
+//!   still be in that list. Then the renewal tries the compare-and-swap once
+//!   more against the bytes it just read. Else the renewal fails. A claim
+//!   that admin policy adds (it was not in the list that the sign-in read)
+//!   does not have to be in the stored list.
 //!
 //! Either way, the approval lists every claim the sign-in releases when the
 //! renewal step ends.
@@ -53,6 +57,46 @@ pub enum RenewalError {
     Signing(String),
 }
 
+/// The saved approval as a sign-in read it, when it chose the claims to
+/// release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadApproval {
+    /// The stored signed grant. A `FromRequest` write is a compare-and-swap
+    /// on these bytes.
+    pub signed_grant: Vec<u8>,
+    /// The approved claims.
+    pub claim_types: Vec<String>,
+    /// The requested claims.
+    pub requested_types: Vec<String>,
+}
+
+impl ReadApproval {
+    pub fn of(row: &ConsentGrantRow) -> Self {
+        ReadApproval {
+            signed_grant: row.signed_grant.clone(),
+            claim_types: row.claim_types.clone(),
+            requested_types: row.requested_types.clone(),
+        }
+    }
+
+    /// True when `row` (the approval read again) no longer lists a claim
+    /// that was in a list of this read and that the renewal writes to that
+    /// list again: another sign-in narrowed the approval after this read.
+    fn narrowed_in(
+        &self,
+        row: &ConsentGrantRow,
+        authorized: &[String],
+        requested: &[String],
+    ) -> bool {
+        fn dropped(read: &[String], written: &[String], now: &[String]) -> bool {
+            read.iter()
+                .any(|claim| written.contains(claim) && !now.contains(claim))
+        }
+        dropped(&self.claim_types, authorized, &row.claim_types)
+            || dropped(&self.requested_types, requested, &row.requested_types)
+    }
+}
+
 /// The claim lists a renewal writes.
 #[derive(Debug, Clone, Copy)]
 pub enum Renewal<'a> {
@@ -64,10 +108,9 @@ pub enum Renewal<'a> {
         authorized: &'a [String],
         requested: &'a [String],
         offered: Option<&'a [u8]>,
-        /// The stored signed grant of the approval as the sign-in read it,
-        /// when it chose the claims to release. The write is a
-        /// compare-and-swap on these bytes.
-        read_grant: &'a [u8],
+        /// The approval as the sign-in read it, when it chose the claims to
+        /// release.
+        read: &'a ReadApproval,
     },
 }
 
@@ -133,10 +176,10 @@ pub(crate) fn pinned(
 
 /// The check before the nonce burns: the pinned approval is active and,
 /// for `KeepStored`, lists every claim in `released`. For `FromRequest`, an
-/// approval that changed after the sign-in read it must still list every
-/// authorized claim: the same rule as the retry of [`renew_read`], so the
-/// common case fails while the login request can still be used again.
-pub(crate) fn check(
+/// approval that changed after the sign-in read it must not be narrowed:
+/// the same rule as the retry of [`renew_read`], so the common case fails
+/// while the login request can still be used again.
+pub fn check(
     pool: &DbPool,
     key: ApprovalKey<'_>,
     grant_id: &str,
@@ -146,11 +189,12 @@ pub(crate) fn check(
     let row = pinned(pool, key, grant_id, renewal.must_cover(released))?;
     if let Renewal::FromRequest {
         authorized,
-        read_grant,
+        requested,
+        read,
         ..
     } = renewal
     {
-        if row.signed_grant != read_grant && !covers(&row, authorized) {
+        if row.signed_grant != read.signed_grant && read.narrowed_in(&row, authorized, requested) {
             return Err(RenewalError::Lost);
         }
     }
@@ -225,7 +269,7 @@ pub fn renew_read(
             authorized,
             requested,
             offered,
-            read_grant,
+            read,
         } => {
             let grant_bytes =
                 sign_grant(pool, key, &current.id, authorized, issued_at, expires_at)?;
@@ -243,13 +287,17 @@ pub fn renew_read(
                 )
                 .map_err(storage)
             };
-            if write(read_grant)? {
+            if write(&read.signed_grant)? {
                 return Ok(());
             }
-            // A miss: the approval changed after the sign-in read it. Write
-            // again only when it still lists every authorized claim, so a
-            // narrowing made in the meantime is never undone.
-            let row = pinned(pool, key, &current.id, authorized)?;
+            // A miss: the approval changed after the sign-in read it (for
+            // example another renewal wrote a new signature). Write again
+            // only when nothing narrowed it, so a narrowing made in the
+            // meantime is never undone. One retry, no loop.
+            let row = pinned(pool, key, &current.id, &[])?;
+            if read.narrowed_in(&row, authorized, requested) {
+                return Err(RenewalError::Lost);
+            }
             if write(&row.signed_grant)? {
                 Ok(())
             } else {
