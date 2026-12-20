@@ -1872,8 +1872,10 @@ BrowserAuthorizationInspectResponse = {
     ;; empty and the other optional fields are absent.
     ? access_denied: AppAccessDenial,
     ;; The application principal that started this login, from the signed
-    ;; request. The server removes control and bidirectional characters from
-    ;; its display_name and shortens it to the display name limit.
+    ;; request. The server cleans its display_name (it removes control,
+    ;; format, and other invisible characters, limits runs of combining
+    ;; marks, and makes the spaces plain and single) and shortens it to the
+    ;; display name limit.
     ? application: RelyingPartyApplication,
     ;; The callback host, present only when it is not the RP domain or a
     ;; subdomain of it. The browser returns to this host after sign-in.

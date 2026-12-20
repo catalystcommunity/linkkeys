@@ -972,12 +972,62 @@ fn the_description_shows_invisible_text_and_look_alike_hosts() {
     assert!(d.callback_host_is_unusual);
 }
 
-/// The command prints a warning when the callback host is not plain ASCII.
+/// The shown callback host is the host that the home domain and a browser
+/// use (a WHATWG URL parser), or the description flags it. Each URL here is
+/// one that the home domain accepts.
+#[test]
+fn the_description_shows_the_host_that_the_home_domain_uses() {
+    let env = setup();
+    // 249 characters: under the limit of 253, so it shows in full.
+    let label = format!("{}.", "a".repeat(55));
+    let long_host = format!("bank.example.{}evil.example", label.repeat(4));
+    assert_eq!(long_host.len(), 249);
+    // (callback URL, flagged, shown as the home domain writes it). A numeric
+    // host is shown as written; the home domain writes the dotted-decimal
+    // form. The flag covers that case.
+    for (n, (callback, unusual, same_text)) in [
+        ("https://app.example:8443/cb".to_string(), false, true),
+        ("https://127.0.0.1/cb".to_string(), false, true),
+        ("https://[::1]:8443/cb".to_string(), false, true),
+        ("https:///evil.example/cb".to_string(), true, true),
+        ("https:////evil.example/".to_string(), true, true),
+        ("https://\\evil.example/".to_string(), true, true),
+        ("https://ev\til.example/".to_string(), true, true),
+        ("https://ev\nil.example/".to_string(), true, true),
+        ("https://2130706433/".to_string(), true, false),
+        ("https://0x7f.1/".to_string(), true, false),
+        (format!("https://{long_host}/cb"), false, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let server_host = linkkeys::services::callback_url::callback_host(&callback)
+            .unwrap_or_else(|e| panic!("{callback:?}: the home domain refuses it: {e:?}"));
+        let request = signed_request_with(
+            &env,
+            &format!("describe-host-{n}"),
+            &callback,
+            rp_application(),
+            None,
+        );
+        let d = linkkeys_device::describe_sign_in_request(&request).unwrap();
+        assert_eq!(d.callback_host_is_unusual, unusual, "{callback:?}");
+        let shown = d.callback_host.trim_end_matches(":8443");
+        if same_text {
+            assert_eq!(shown, server_host, "{callback:?}");
+        } else {
+            assert_eq!(server_host, "127.0.0.1", "{callback:?}");
+        }
+    }
+}
+
+/// The command prints a warning when the callback host is not a plain host
+/// name.
 /// With no terminal and no `--yes`, it stops (exit code 4) after the
 /// description, with no network use.
 #[cfg(unix)]
 #[test]
-fn cli_authorize_warns_about_a_host_that_is_not_ascii() {
+fn cli_authorize_warns_about_a_host_that_is_not_plain() {
     let env = setup();
     let user = user_with_email(&env);
     let dir = TempDir::new("authorize-idn");
@@ -986,6 +1036,8 @@ fn cli_authorize_warns_about_a_host_that_is_not_ascii() {
     for (callback, warned) in [
         ("https://\u{0430}pp.example/cb", true),
         ("https://%61pp.example/cb", true),
+        ("https:///evil.example/cb", true),
+        ("https://0x7f.1/cb", true),
         ("https://app.example/cb", false),
     ] {
         let request = signed_request_with(&env, "device-cli-idn", callback, rp_application(), None);
@@ -998,7 +1050,11 @@ fn cli_authorize_warns_about_a_host_that_is_not_ascii() {
         );
         let text = stderr(&output);
         assert_eq!(
-            text.contains("WARNING: the callback host name has characters that are not ASCII"),
+            text.contains(
+                "WARNING: The callback host is not a plain host name. It can look like a \
+                 different name. The command shows each character that is not printable \
+                 ASCII as \\u{code point}."
+            ),
             warned,
             "{callback}: {text}"
         );
@@ -1533,6 +1589,8 @@ fn cli_authorize_help_documents_the_confirmation() {
         "--yes",
         "[y/N]",
         "y or yes, in upper or lower case",
+        "ignores spaces before and after the answer",
+        "An empty line or any other answer does not sign in",
         "Exit code 1",
         "Exit code 3",
         "Exit code 4",

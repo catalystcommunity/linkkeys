@@ -1056,9 +1056,10 @@ pub enum DeviceCommands {
     /// asks for: the relying party, the application, the callback host, and
     /// the claims. Then it asks "Sign in to this application? [y/N]" on the
     /// terminal. Only the answer y or yes, in upper or lower case, signs in.
-    /// Sign in only to an application that you started a sign-in at. A person
-    /// who gives you a signed request can get a sign-in to that application
-    /// as your account.
+    /// The command ignores spaces before and after the answer. An empty line
+    /// or any other answer does not sign in. Sign in only to an application
+    /// that you started a sign-in at. A person who gives you a signed request
+    /// can get a sign-in to that application as your account.
     ///
     /// Exit code 1: the answer is not y or yes; the command sends nothing.
     /// Exit code 3: the home domain needs a browser sign-in first. Either at

@@ -190,28 +190,30 @@ Rules:
 - Two sign-ins can renew the same approval at the same time. Each renewal
   writes only when the stored signature is the signature that the sign-in
   read. When the stored signature changed, the renewal reads the approval
-  again.
+  again. It does the steps below after each changed signature. A renewal
+  tries the write at most 4 times. If the fourth write does not occur, the
+  sign-in fails.
 - A renewal that keeps the stored claims writes only the signature and the
   times. After a changed signature, the approval must still list every
   claim that the sign-in releases. If it does not, the sign-in fails. If
   the stored expiry is already the new expiry (60 seconds of difference are
   permitted), another renewal extended the approval. The sign-in succeeds
   and writes nothing. If the stored expiry is earlier, the renewal writes
-  one more time over the signature that it read last. The startup re-sign
-  of old signatures keeps the expiry, so this second write extends it.
+  again over the signature that it read last. The startup re-sign of old
+  signatures keeps the expiry, so this write extends it.
 - A browser sign-in that asks for claims writes the claims of its request.
   After a changed signature, the renewal compares the approval with the
   approval that the sign-in read. Each claim that was in a list that the
   sign-in read, and that the request writes to that list again, must still
-  be in that list. If this is true, the renewal writes one more time over
-  the signature that it read last. If it is not true, another sign-in
+  be in that list. If this is true, the renewal writes again over the
+  signature that it read last. If it is not true, another sign-in
   removed a claim. The sign-in fails and the approval stays as it is. Thus a
   sign-in never writes back a claim that a later sign-in removed from the
   approval. A claim that admin policy added (it was not in the approval that
   the sign-in read) does not have to be in the approval.
 - The same comparison occurs before the sign-in uses its login request. If
-  it fails there, the login request is not used, and the person can use it
-  again.
+  it fails there, the sign-in does not use the login request. The person
+  can use it again.
 - When the renewal step ends, the approval lists every claim that the
   sign-in releases.
 - A sign-in that uses the saved approval checks the approval again when it

@@ -788,7 +788,7 @@ async fn a_narrowing_during_a_silent_sign_in_leaves_the_login_request_usable() {
 /// all succeed: no `Lost`. Each sign-in reads the approval before any of
 /// them renews it, then each runs the check and the renewal in turn. Every
 /// write after the first misses its compare-and-swap, finds no narrowing,
-/// and tries once more. The test pool has one connection and the steps run
+/// and tries again. The test pool has one connection and the steps run
 /// one after the other, so this proves the interleavings, not the locking
 /// of the database.
 #[test]
@@ -884,7 +884,7 @@ fn overlapping_same_list_renewals_all_succeed() {
 
 /// A `FromRequest` renewal whose write misses because the approval changed
 /// after the read, but still lists every authorized claim: the renewal
-/// tries once more against the bytes it reads now, and records the lists of
+/// tries again against the bytes it reads now, and records the lists of
 /// the request.
 #[test]
 fn a_from_request_renewal_retries_when_the_approval_still_covers() {
@@ -986,6 +986,220 @@ fn a_from_request_renewal_does_not_undo_a_narrowing() {
     assert_eq!(stored.claim_types, email, "the narrowing stays");
     assert_eq!(stored.signed_grant, narrowed.signed_grant);
     assert_eq!(stored.expires_at, narrowed.expires_at);
+}
+
+/// An approval of `claims` for the application of `user`, and the approval
+/// as a sign-in read it. Then another renewal writes a new signature, so the
+/// first write of a renewal that uses the read misses.
+fn approval_read_then_changed(env: &Env, user: &User, claims: &[&str]) -> (String, ReadApproval) {
+    let id = create_consent_grant(
+        &env.pool,
+        &DataMap::from([
+            ("user_id".into(), json!(user.id)),
+            ("audience".into(), json!(DOMAIN)),
+            ("claim_types".into(), json!(claims)),
+        ]),
+    )
+    .id;
+    let read = ReadApproval::of(&stored_app_approval(&env.pool, user).unwrap());
+    assert!(env
+        .pool
+        .update_consent_grant_signature(&id, b"other-renewal", &read.signed_grant)
+        .unwrap());
+    (id, read)
+}
+
+/// Write `bytes` as the signature of the approval of `user`, over the
+/// signature that is stored now. The lists and times stay.
+fn write_other_signature(env: &Env, user: &User, id: &str, bytes: &[u8]) {
+    let stored = stored_app_approval(&env.pool, user).unwrap();
+    assert!(env
+        .pool
+        .update_consent_grant_signature(id, bytes, &stored.signed_grant)
+        .unwrap());
+}
+
+/// Three overlapping sign-ins with the same lists: a `FromRequest` renewal
+/// misses, reads the approval again, and a different renewal writes before
+/// the retry. Nothing narrowed the approval, so the renewal reads again and
+/// writes.
+#[test]
+fn a_from_request_renewal_retries_after_a_write_between_its_read_and_its_retry() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let email = strings(&["email"]);
+    let (id, read) = approval_read_then_changed(&env, &user, &["email", "nickname"]);
+    let current = stored_app_approval(&env.pool, &user).unwrap();
+    let mut calls = 0;
+    let result = approval_renewal::renew_read_with_retry_hook(
+        &env.pool,
+        app_key(&user),
+        &current,
+        Renewal::FromRequest {
+            authorized: &email,
+            requested: &email,
+            offered: None,
+            read: &read,
+        },
+        &email,
+        &mut || {
+            calls += 1;
+            if calls == 1 {
+                write_other_signature(&env, &user, &id, b"third-renewal");
+            }
+        },
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(calls, 2, "one retry missed, the next one wrote");
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email);
+    assert_eq!(stored.requested_types, email);
+    assert_ne!(stored.signed_grant, b"third-renewal".to_vec());
+}
+
+/// A narrowing that lands between the read after a miss and the retry
+/// write: the retry misses, the next read finds the narrowing, and the
+/// renewal is lost. The narrowed approval stays as it is.
+#[test]
+fn a_narrowing_between_the_read_and_the_retry_still_ends_the_renewal() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = app_key(&user);
+    let both = strings(&["email", "nickname"]);
+    let email = strings(&["email"]);
+    let (id, read) = approval_read_then_changed(&env, &user, &["email", "nickname"]);
+    let current = stored_app_approval(&env.pool, &user).unwrap();
+    let mut narrowed = None;
+    let result = approval_renewal::renew_read_with_retry_hook(
+        &env.pool,
+        key,
+        &current,
+        Renewal::FromRequest {
+            authorized: &both,
+            requested: &both,
+            offered: None,
+            read: &read,
+        },
+        &both,
+        &mut || {
+            if narrowed.is_some() {
+                return;
+            }
+            // Another sign-in narrows the approval in place to `email`.
+            let now_read = ReadApproval::of(&stored_app_approval(&env.pool, &user).unwrap());
+            approval_renewal::renew(
+                &env.pool,
+                key,
+                &id,
+                Renewal::FromRequest {
+                    authorized: &email,
+                    requested: &email,
+                    offered: None,
+                    read: &now_read,
+                },
+                &email,
+            )
+            .unwrap();
+            narrowed = stored_app_approval(&env.pool, &user);
+        },
+    );
+    assert_eq!(result, Err(RenewalError::Lost));
+    let narrowed = narrowed.expect("the hook ran");
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, email, "the narrowing stays");
+    assert_eq!(stored.requested_types, email);
+    assert_eq!(stored.signed_grant, narrowed.signed_grant, "not written");
+    assert_eq!(stored.expires_at, narrowed.expires_at);
+}
+
+/// Writes that keep landing before each retry: the renewal stops after
+/// [`approval_renewal::MAX_RENEWAL_ATTEMPTS`] writes and is lost. It does
+/// not loop without end.
+#[test]
+fn a_from_request_renewal_stops_after_the_attempt_limit() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let email = strings(&["email"]);
+    let (id, read) = approval_read_then_changed(&env, &user, &["email"]);
+    let current = stored_app_approval(&env.pool, &user).unwrap();
+    let mut calls = 0;
+    let result = approval_renewal::renew_read_with_retry_hook(
+        &env.pool,
+        app_key(&user),
+        &current,
+        Renewal::FromRequest {
+            authorized: &email,
+            requested: &email,
+            offered: None,
+            read: &read,
+        },
+        &email,
+        &mut || {
+            calls += 1;
+            write_other_signature(&env, &user, &id, format!("renewal-{calls}").as_bytes());
+        },
+    );
+    assert_eq!(result, Err(RenewalError::Lost));
+    assert_eq!(calls, approval_renewal::MAX_RENEWAL_ATTEMPTS - 1);
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.signed_grant, format!("renewal-{calls}").into_bytes());
+}
+
+/// A `KeepStored` renewal after two re-signs that keep the expiry (one
+/// before its first write, one between its read and its retry): it reads
+/// again, writes, and extends the expiry. With writes that keep landing, it
+/// stops after [`approval_renewal::MAX_RENEWAL_ATTEMPTS`] writes.
+#[test]
+fn a_keep_stored_renewal_retries_within_the_attempt_limit() {
+    let env = setup();
+    let email = strings(&["email"]);
+    for keep_landing in [false, true] {
+        let user = create_user(&env.pool, &DataMap::new());
+        let key = app_key(&user);
+        let id = create_consent_grant(
+            &env.pool,
+            &DataMap::from([
+                ("user_id".into(), json!(user.id)),
+                ("audience".into(), json!(DOMAIN)),
+                ("claim_types".into(), json!(email)),
+                ("issued_at".into(), time_value(now() - Duration::days(28))),
+                ("expires_at".into(), time_value(now() + Duration::days(2))),
+            ]),
+        )
+        .id;
+        let stale = stored_app_approval(&env.pool, &user).unwrap();
+        assert_eq!(stale.id, id);
+        write_other_signature(&env, &user, &id, b"re-signed");
+        let mut calls = 0;
+        let result = approval_renewal::renew_read_with_retry_hook(
+            &env.pool,
+            key,
+            &stale,
+            Renewal::KeepStored,
+            &email,
+            &mut || {
+                calls += 1;
+                if keep_landing || calls == 1 {
+                    write_other_signature(&env, &user, &id, format!("re-sign-{calls}").as_bytes());
+                }
+            },
+        );
+        let stored = stored_app_approval(&env.pool, &user).unwrap();
+        if keep_landing {
+            assert_eq!(result, Err(RenewalError::Lost));
+            assert_eq!(calls, approval_renewal::MAX_RENEWAL_ATTEMPTS - 1);
+            assert!(stored.expires_at < now() + Duration::days(3));
+        } else {
+            assert_eq!(result, Ok(()));
+            assert_eq!(calls, 2);
+            assert!(
+                stored.expires_at > now() + Duration::days(29),
+                "the retry extended the expiry"
+            );
+        }
+    }
 }
 
 /// A renewal changes only the approval it names. Two live approvals of one

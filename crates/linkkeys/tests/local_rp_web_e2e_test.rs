@@ -1076,6 +1076,10 @@ fn local_key<'a>(
 /// writes a new signature and keeps the lists. That is not a narrowing: the
 /// check before the nonce burns and the renewal both succeed, and the
 /// approval ends with the lists of the request.
+///
+/// The test calls `approval_renewal` directly with the local key. The local
+/// completion has no point between its read and its renewal where a test
+/// can interleave a different sign-in.
 #[rocket::async_test]
 async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim() {
     use linkkeys::web::approval_renewal::{self, ReadApproval, Renewal};
@@ -1091,8 +1095,16 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
     let client = build_client(&pool).await;
     sign_in(&client, &user).await;
     redirect_url(&complete(&client, &fx.signed_request, &["email"], false).await);
-    let approval = local_approval(&pool, &user, &fx).expect("the consent is saved");
-    assert_eq!(approval.claim_types, strings(&["email"]));
+    let signed = local_approval(&pool, &user, &fx).expect("the consent is saved");
+    assert_eq!(signed.claim_types, strings(&["email"]));
+    // The signature is deterministic over the lists, the id and the times in
+    // whole seconds. A renewal in the same second as the consent writes the
+    // same bytes. Store other bytes, so the overlap below always changes
+    // the signature.
+    assert!(pool
+        .update_consent_grant_signature(&signed.id, b"other-renewal", &signed.signed_grant)
+        .unwrap());
+    let approval = local_approval(&pool, &user, &fx).unwrap();
     common::data_factory::create_release_rule(&pool, &fx.fingerprint, "handle", "forced_allow");
 
     // The full path, with no overlap: the forced claim is authorized.
@@ -1139,14 +1151,27 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
 }
 
 /// A real narrowing on the local path: the silent check read an approval of
-/// `email` and `handle`, admin policy also forces `display_name`, and another
-/// sign-in narrows the approval in place to `email` before the renewal. The
-/// check and the renewal both give `Lost`, and the narrowing stays.
+/// `email` and `handle`, a forced-allow release rule of admin policy also
+/// forces `display_name`, and another sign-in narrows the approval in place
+/// to `email` before the renewal. The completion authorizes a forced claim
+/// with no entry in the approval, so the test gives `display_name` in
+/// `authorized`, as the completion does. The check and the renewal both give `Lost`, and the
+/// narrowing stays.
+///
+/// The test calls `approval_renewal` directly with the local key. The local
+/// completion has no point between its read and its renewal where a test
+/// can interleave a different sign-in.
 #[rocket::async_test]
 async fn a_narrowing_of_a_read_claim_ends_a_local_sign_in_with_a_forced_claim() {
     use linkkeys::web::approval_renewal::{self, ReadApproval, Renewal, RenewalError};
     let pool = setup();
     let (_client, user, fx, id) = approved_both(&pool).await;
+    common::data_factory::create_release_rule(
+        &pool,
+        &fx.fingerprint,
+        "display_name",
+        "forced_allow",
+    );
     let key = local_key(&user, &fx);
     let read = ReadApproval::of(&local_approval(&pool, &user, &fx).unwrap());
     let email = strings(&["email"]);

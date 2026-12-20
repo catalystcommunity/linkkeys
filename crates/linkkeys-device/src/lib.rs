@@ -62,6 +62,7 @@ pub use error::{Error, TransportError};
 pub use liblinkkeys::generated::types::DeviceAuthorizeRefusalCode;
 pub use sign_in_request::{
     describe_sign_in_request, SignInRequestDescription, MAX_CLAIMS_SHOWN, MAX_FIELD_CHARS,
+    MAX_HOST_CHARS,
 };
 pub use store::{normalize_domain, DeviceStore, Enrollment, DEVICE_DIR_ENV};
 

@@ -147,21 +147,40 @@ The account owner operations `Account/set-my-application-claim` and
   device signs. A script with no terminal must give `--yes`. Without `--yes`
   and without a terminal, the command stops with exit code 4 and sends
   nothing. Exit code 2 stays a usage error. Only the answer `y` or `yes`, in
-  upper or lower case, signs in. Another answer, or an empty line, stops the
-  command with exit code 1. A callback host with a character that is not
-  ASCII, or with a percent sign, shows each such character as `\u{XXXX}`,
-  and the command writes a `WARNING:` line.
-- Names that another party chose are cleaned more. This applies to account
-  display names that an administrator sets, device labels, the application
-  name on the consent page, and the texts that `linkkeys device authorize`
-  shows. The server and the CLI now also remove invisible format characters
-  (for example U+200B, U+200D, U+FEFF, and the tag characters) and the Hangul
-  fillers. They change each other space character to a plain space, and make
-  each run of spaces one space. Names that are stored already do not change.
-- A browser sign-in that asks for claims and uses the saved approval writes
-  the approval only if the approval did not change after the sign-in read
-  it. If a different sign-in removed a claim from the approval during this
-  time, the sign-in fails. The user signs in again.
+  upper or lower case, signs in. The command ignores spaces before and after
+  the answer. An empty line or any other answer does not sign in. The
+  command then stops with exit code 1.
+- `linkkeys device authorize` shows the callback host that a browser uses.
+  It removes tabs and line breaks, skips all `/` and `\` after `https:`, and
+  ignores the user information. Each character of the host that is not
+  printable ASCII, also the space, shows as `\u{XXXX}`. A host longer than
+  253 characters keeps its right end, after `…`. The command writes a
+  `WARNING:` line after the claim lines when the callback URL is not a plain
+  `https://host[:port]/...` with a plain host name. Examples: a character
+  that is not printable ASCII or a percent sign in the host, tabs or line
+  breaks, other separators than `//`, an empty or shortened host, an IPv4
+  address that is not in dotted decimal form, or a port that is not a number
+  from 0 to 65535. A library client gets the flag `callback_host_is_unusual`.
+- The server and the CLI remove more characters from names that another
+  party chose. This applies to account display names that an administrator
+  sets, device labels, the application name on the consent page, and the
+  texts that `linkkeys device authorize` shows. They now also remove
+  invisible format characters (for example U+200B, U+200D, U+FEFF, and the
+  tag characters), the Hangul fillers, the variation selectors, the
+  combining grapheme joiner, the Mongolian free variation selectors, the
+  Khmer inherent vowels, and the object replacement character. They keep at
+  most 4 combining marks in a run. Each space character that is not U+0020,
+  and the braille pattern blank, becomes U+0020. Each run of spaces becomes
+  one space. Names that are stored already do not change.
+- A browser or local-application sign-in that asks for claims and uses the
+  saved approval writes the claims of its request. If another sign-in
+  changed the approval after this sign-in read it, the renewal compares the
+  two approvals. If no claim that this sign-in read and writes again was
+  removed, the renewal writes again, with at most 4 writes in total. If
+  another sign-in removed such a claim, the sign-in fails and the approval
+  stays as it is. The same comparison occurs before the sign-in uses its
+  login request. If it fails there, the sign-in does not use the login
+  request. The person can use it again.
 - The first sign-in to an application now always shows the consent page, also
   when the application asks for no claims. The page asks the user to sign in
   to the application. The server saves the answer as a saved approval with no
