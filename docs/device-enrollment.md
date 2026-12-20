@@ -678,23 +678,43 @@ This request signs you in to an application:
   Callback host:   app.example
   Required claims: email
   Optional claims: (none)
+Your home domain checks the signature of the application. Sign in only to an application that you started a sign-in at.
 ```
 
 Then the command asks `Sign in to this application? [y/N]`. It reads the
 answer from the terminal (`/dev/tty`), because stdin carries the request.
-Examine the facts. Answer `y` only for an application where you started a
-sign-in. A person who gives you a signed request can get a sign-in to that
+Examine the facts. Answer `y` or `yes` only for an application where you
+started a sign-in. A person who gives you a signed request can get a sign-in to that
 application as your account.
 
-- Answer `y`: the device signs. The command writes `redirect_url` to stdout.
-  Give it to the application.
-- Another answer: the command stops with exit code 1. It sends nothing.
-- No terminal and no `--yes`: the command stops with exit code 2. It sends
+- Answer `y` or `yes`, in upper or lower case: the device signs. The command
+  writes `redirect_url` to stdout. Give it to the application.
+- Another answer, or an empty line: the command writes `Not signed in.
+  Nothing was sent to the home domain.` and stops with exit code 1. It sends
+  nothing.
+- No terminal and no `--yes`: the command stops with exit code 4. It sends
   nothing.
 
-The command shows texts from the request without control characters, and it
-shortens each text. The device does not verify these values. The home domain
-verifies the signature of the application.
+The command cleans each text from the request before it shows the text. It
+removes control characters, bidirectional controls, other invisible format
+characters (general category Cf, for example U+200B and the tag characters),
+and the Hangul fillers. It changes each other space character to a plain
+space, and makes each run of spaces one space. Then it shortens the text. The
+device does not verify these values. The home domain verifies the signature
+of the application.
+
+The callback host has its ASCII letters in lower case. Each character of the
+host that is not printable ASCII shows as `\u{XXXX}`, for example
+`\u{0430}pp.example` for a host with a Cyrillic `а`. When the host has such a
+character or a percent sign, the command also writes this line after the
+callback host:
+
+```text
+  WARNING: the callback host name has characters that are not ASCII, or a percent sign. It can look like a different name. Each character that is not ASCII is shown as \u{code point}.
+```
+
+The home domain uses a different form of such a name. Do not sign in unless
+you know the application uses this name.
 
 For unattended use, give `--yes`. The command then shows the facts and signs
 with no question. Use `--yes` only when your own program got the signed
@@ -709,9 +729,10 @@ printf '%s' "$SIGNED_REQUEST" | linkkeys device authorize --domain example.com -
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. |
-| 1 | An error. The message is on stderr. For `authorize`, also an answer that is not `y`. |
-| 2 | A usage error (for example an unknown flag or a bad value), or the store has more than one enrollment for the domain. For more than one enrollment, give `--account`. For `authorize`, also no terminal and no `--yes`. |
+| 1 | An error. The message is on stderr. For `authorize`, also an answer that is not `y` or `yes`. |
+| 2 | A usage error (for example an unknown flag or a bad value), or the store has more than one enrollment for the domain. For more than one enrollment, give `--account`. |
 | 3 | `authorize` only: the home domain sent a `DeviceAuthorizeRefusal`. A browser sign-in is necessary. The `reason:` on stderr tells where to sign in. For `consent_required` and `more_factors_required`, sign in to this application. For `sign_in_required`, sign in to your home domain. Then try again. See "Typed refusals". |
+| 4 | `authorize` only: there is no terminal to ask on, and no `--yes`. The command sends nothing. |
 
 For exit code 3, the command writes the message of the server to stderr, then
 one line with the instruction and `(reason: <code>)`. The command uses only

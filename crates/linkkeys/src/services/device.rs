@@ -108,33 +108,62 @@ impl Default for DeviceConfig {
     }
 }
 
+/// The names of the device enrollment settings.
+pub const SETTING_NAMES: [&str; 5] = [
+    "DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS",
+    "DEVICE_CLOCK_SKEW_SECONDS",
+    "DEVICE_PROOF_MAX_LIFETIME_SECONDS",
+    "DEVICE_APPROVAL_RENEWAL_SECONDS",
+    "DEVICE_MAX_PER_ACCOUNT",
+];
+
 impl DeviceConfig {
-    fn from_env() -> Result<Self, String> {
-        use crate::config::nonneg_i64_env;
+    /// The settings from explicit values. `get` gives the raw text of a
+    /// setting (a name in [`SETTING_NAMES`]), or `None` for the default. Each
+    /// value must be an integer of zero or more, and the result must pass
+    /// [`DeviceConfig::validate`]. `from_env` calls this.
+    pub fn from_values<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Result<Self, String> {
+        let read = |name: &str, default: i64| match get(name) {
+            None => Ok(default),
+            Some(raw) => crate::config::parse_nonneg_i64(name, raw),
+        };
         let config = Self {
-            token_ttl_seconds: nonneg_i64_env(
+            token_ttl_seconds: read(
                 "DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS",
                 DEFAULT_TOKEN_TTL_SECONDS,
             )?,
-            clock_skew_seconds: nonneg_i64_env(
-                "DEVICE_CLOCK_SKEW_SECONDS",
-                DEFAULT_CLOCK_SKEW_SECONDS,
-            )?,
-            proof_max_lifetime_seconds: nonneg_i64_env(
+            clock_skew_seconds: read("DEVICE_CLOCK_SKEW_SECONDS", DEFAULT_CLOCK_SKEW_SECONDS)?,
+            proof_max_lifetime_seconds: read(
                 "DEVICE_PROOF_MAX_LIFETIME_SECONDS",
                 dev::DEFAULT_PROOF_LIFETIME_SECONDS,
             )?,
-            approval_renewal_seconds: nonneg_i64_env(
+            approval_renewal_seconds: read(
                 "DEVICE_APPROVAL_RENEWAL_SECONDS",
                 DEFAULT_APPROVAL_RENEWAL_SECONDS,
             )?,
-            max_devices_per_account: nonneg_i64_env(
+            max_devices_per_account: read(
                 "DEVICE_MAX_PER_ACCOUNT",
                 DEFAULT_MAX_DEVICES_PER_ACCOUNT,
             )?,
         };
         config.validate()?;
         Ok(config)
+    }
+
+    fn from_env() -> Result<Self, String> {
+        let mut values = std::collections::HashMap::new();
+        for name in SETTING_NAMES {
+            match std::env::var(name) {
+                Ok(raw) => {
+                    values.insert(name, raw);
+                }
+                Err(std::env::VarError::NotPresent) => {}
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    return Err(format!("{name} must contain text"))
+                }
+            }
+        }
+        Self::from_values(|name| values.get(name).map(String::as_str))
     }
 
     /// Refuse a value that makes the feature unusable.

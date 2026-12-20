@@ -172,6 +172,14 @@ export class Feedback {
   }
 }
 
+/** Put the focus on `heading` when it is no longer in `container`, for example
+ * when a redraw removed the focused button. Call it before the status or the
+ * problem is shown: a focus move after the message can stop a screen reader
+ * from reading the message. */
+export function keepFocusIn(container: HTMLElement | undefined, heading: HTMLElement): void {
+  if (container && !container.contains(document.activeElement)) heading.focus();
+}
+
 /** A form that calls `submit` with the native submit event prevented. Each
  * Zest control in it is form associated, so the browser checks `required`
  * and the other rules before the event. Enter in a `text-field` submits the

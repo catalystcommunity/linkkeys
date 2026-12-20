@@ -34,7 +34,7 @@ pub fn nonzero_u64_env(name: &str, default: u64) -> Result<u64, String> {
     }
 }
 
-fn parse_nonneg_i64(name: &str, value: &str) -> Result<i64, String> {
+pub(crate) fn parse_nonneg_i64(name: &str, value: &str) -> Result<i64, String> {
     value
         .parse::<i64>()
         .ok()

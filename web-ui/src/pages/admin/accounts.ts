@@ -1,7 +1,7 @@
 // The account list, and the page for one account.
 import { api } from "../../transport";
 import { claimTypeLabel, listText, t } from "../../i18n";
-import { button, comboBox, fill, form, h, hiddenUsername, link, nodes, textButton, textField, type Child } from "../../dom";
+import { button, comboBox, fill, form, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
 import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
 import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, humanAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
@@ -81,7 +81,7 @@ export class AdminAccountsPage extends AdminPage {
       this.busy.control(button(t("app.admin.create"), { type: "submit" }))));
     const headings = [t("app.admin.col_username"), t("app.admin.col_display_name"), t("app.admin.col_status"), t("app.admin.col_created"), t("app.admin.col_action")].map((text) => h("th", null, text));
     this.content = nodes([
-      failures.length > 0 && h("p", { class: "operator-warning", role: "status" }, t("app.admin.extension_failures", { names: failures.join(", ") })),
+      failures.length > 0 && h("p", { class: "operator-warning", role: "status" }, t("app.admin.extension_failures", { names: listText(failures) })),
       createForm,
       h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, ...headings)), this.rows)),
       this.moreSlot.anchor,
@@ -502,9 +502,8 @@ export class AdminUserPage extends AdminPage {
   private async revokeDevice(device: DeviceSummary): Promise<void> {
     const name = deviceName(device);
     if (!window.confirm(t("app.devices.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
-    await this.blockAct(this.deviceMessages, () => this.revokeDeviceById(device.deviceKeyId), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")));
     // The table is drawn again and its buttons are gone. Keep the keyboard focus in this block.
-    if (this.isActive() && this.devicesCard && !this.devicesCard.contains(document.activeElement)) this.devicesHeading.focus();
+    await this.blockAct(this.deviceMessages, () => this.revokeDeviceById(device.deviceKeyId), () => this.loadDevices(), t("app.devices.revoked", { name }), (cause) => message(cause, t("app.devices.revoke_failed")), () => keepFocusIn(this.devicesCard, this.devicesHeading));
   }
 
   /** After a failure, read the list again, so that it shows the state on the server. */
@@ -606,9 +605,8 @@ export class AdminUserPage extends AdminPage {
   private async revokeApproval(approval: SavedApproval): Promise<void> {
     const name = savedApprovalName(approval);
     if (!window.confirm(t("app.saved_approvals.admin_revoke_confirm", { name, username: this.user?.username ?? "" }))) return;
-    const done = await this.blockAct(this.approvalMessages, () => this.revokeApprovalById(approval.approvalId), () => this.loadApprovals(), t("app.saved_approvals.revoked", { name }), (cause) => message(cause, t("app.saved_approvals.revoke_failed")));
     // The row and its button are gone. Keep the keyboard focus in this block.
-    if (done && this.approvalsCard && !this.approvalsCard.contains(document.activeElement)) this.approvalsHeading.focus();
+    await this.blockAct(this.approvalMessages, () => this.revokeApprovalById(approval.approvalId), () => this.loadApprovals(), t("app.saved_approvals.revoked", { name }), (cause) => message(cause, t("app.saved_approvals.revoke_failed")), () => keepFocusIn(this.approvalsCard, this.approvalsHeading));
   }
 
   /** The id of an approval changes at each sign-in. After a failure, read the list again, so the next try uses the current id. */
@@ -704,14 +702,15 @@ export class AdminUserPage extends AdminPage {
   private async removeAppClaim(claim: ApplicationClaim, label: string): Promise<void> {
     const application = claim.application.applicationId;
     if (!window.confirm(t("app.app_claims.admin_remove_confirm", { label, application }))) return;
-    const done = await this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
     // The row and its button are gone. Keep the keyboard focus in this block.
-    if (done && this.appCard && !this.appCard.contains(document.activeElement)) this.appHeading.focus();
+    await this.blockAct(this.appMessages, () => api.admin.removeApplicationClaim({ subjectUserId: this.userId, applicationId: application, claimType: claim.claimType }), () => this.loadAppClaims(), t("app.app_claims.removed", { label, application }), (cause) => applicationClaimFailure(cause, t("app.app_claims.remove_failed")), () => keepFocusIn(this.appCard, this.appHeading));
   }
 
   /** Run one change of a block, load that block again, and tell the result
-   * in the block. The load shows its own problem, so it does not throw. */
-  private async blockAct(messages: Messages, work: () => Promise<unknown>, reload: () => Promise<void>, done: string, failed: (cause: unknown) => string): Promise<boolean> {
+   * in the block. The load shows its own problem, so it does not throw.
+   * `keepFocus` runs before the result is shown: a focus move after the
+   * message can stop a screen reader from reading the message. */
+  private async blockAct(messages: Messages, work: () => Promise<unknown>, reload: () => Promise<void>, done: string, failed: (cause: unknown) => string, keepFocus?: () => void): Promise<boolean> {
     this.busy.set(true);
     messages.clear();
     try {
@@ -719,10 +718,14 @@ export class AdminUserPage extends AdminPage {
       if (!this.isActive()) return false;
       await reload();
       if (!this.isActive()) return false;
+      keepFocus?.();
       messages.status(done);
       return true;
     } catch (cause) {
-      if (this.isActive()) messages.fail(failed(cause));
+      if (this.isActive()) {
+        keepFocus?.();
+        messages.fail(failed(cause));
+      }
       return false;
     } finally {
       if (this.isActive()) this.busy.set(false);

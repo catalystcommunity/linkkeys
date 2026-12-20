@@ -86,6 +86,15 @@ function submit(element: Element): void {
   element.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
+/** The text of `section` at each focus on its heading. A test asserts that
+ * the result message is not there yet: the focus moves first, because a focus
+ * move after the message can stop a screen reader from reading the message. */
+function textAtHeadingFocus(section: Element): string[] {
+  const seen: string[] = [];
+  section.querySelector("h2")!.addEventListener("focus", () => seen.push(section.textContent ?? ""));
+  return seen;
+}
+
 function control<T extends Element>(root: Element, selector: string, label: string): T {
   const found = [...root.querySelectorAll<T>(selector)].find((element) => element.getAttribute("label") === label);
   if (!found) throw new Error(`No ${selector} labelled ${label}`);
@@ -448,8 +457,11 @@ describe("account devices and application details", () => {
     expect(confirm).toHaveBeenCalledWith(t("app.devices.admin_revoke_confirm", { name: "Tablet", username: "bob" }));
     expect(admin.revokeUserDevice).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
+    const seen = textAtHeadingFocus(page.querySelector("#account-devices")!);
     buttonNamed(row, t("app.devices.revoke")).click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoked", { name: "Tablet" }));
     expect(admin.revokeUserDevice).toHaveBeenCalledWith({ userId: "u2", deviceKeyId: tablet.deviceKeyId });
     const buttons = [...page.querySelectorAll("#account-devices tbody push-button")].map((element) => element.textContent?.trim());
     expect(buttons).toEqual([t("app.devices.compromise")]);
@@ -522,8 +534,11 @@ describe("account devices and application details", () => {
       expect(alertText(panel)).toBe(t("app.devices.compromise_future"));
 
       picker.value = "2026-12-10T08:30";
+      const seen = textAtHeadingFocus(block);
       submit(panel.querySelector("form")!);
       await settle();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).not.toContain(t("app.devices.compromise_done.one", { name: "Tablet", names: "Phone" }));
       expect(admin.revokeUserDevice).toHaveBeenCalledWith({ userId: "u2", deviceKeyId: tablet.deviceKeyId, compromisedSince: new Date(2026, 11, 10, 8, 30) });
       expect(block.querySelector("[data-device-compromise]")).toBeNull();
       expect(block.querySelector('[role="status"].notice')?.textContent).toBe(t("app.devices.compromise_done.one", { name: "Tablet", names: "Phone" }));
@@ -580,10 +595,13 @@ describe("account devices and application details", () => {
     const page = await mount("/app/admin/users/u2");
     const block = page.querySelector<HTMLElement>("#account-devices")!;
     buttonNamed(block, t("app.devices.compromise")).click();
+    const seen = textAtHeadingFocus(block);
     submit(block.querySelector<HTMLFormElement>("[data-device-compromise] form")!);
     await settle();
     expect(block.querySelector("[data-device-compromise]")).toBeNull();
     expect(document.activeElement).toBe(block.querySelector("h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoke_failed"));
   });
 
   it("reads the device list again after a failed plain revoke", async () => {
@@ -593,8 +611,11 @@ describe("account devices and application details", () => {
     admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
     const page = await mount("/app/admin/users/u2");
     const block = page.querySelector<HTMLElement>("#account-devices")!;
+    const seen = textAtHeadingFocus(block);
     buttonNamed(block, t("app.devices.revoke")).click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.error.no_permission"));
     expect(admin.listUserDevices).toHaveBeenCalledTimes(2);
     expect(alertText(block)).toBe(t("app.error.no_permission"));
     expect(block.querySelector("tbody")!.textContent).toContain(t("app.devices.state_revoked", { when: revokedAt.toLocaleString() }));
@@ -607,8 +628,11 @@ describe("account devices and application details", () => {
     admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
     const page = await mount("/app/admin/users/u2");
     const block = page.querySelector<HTMLElement>("#account-devices")!;
+    const seen = textAtHeadingFocus(block);
     buttonNamed(block, t("app.devices.revoke")).click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.devices.revoke_failed"));
     expect(block.querySelector("table")).toBeNull();
     expect([...block.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual([t("app.devices.load_failed"), t("app.devices.revoke_failed")]);
     expect(document.activeElement).toBe(block.querySelector("h2"));
@@ -639,8 +663,11 @@ describe("account devices and application details", () => {
     const block = page.querySelector<HTMLElement>("#account-application-details")!;
     const remove = buttonNamed(block, t("app.common.remove"));
     remove.focus();
+    const seen = textAtHeadingFocus(block);
     remove.click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.app_claims.removed", { label: "Homepage", application: "chat" }));
     expect(confirm).toHaveBeenCalledWith(t("app.app_claims.admin_remove_confirm", { label: "Homepage", application: "chat" }));
     expect(admin.removeApplicationClaim).toHaveBeenCalledWith({ subjectUserId: "u2", applicationId: "chat", claimType: "homepage_url" });
     expect(block.querySelector("tbody")).toBeNull();
@@ -688,8 +715,11 @@ describe("account saved approvals", () => {
     expect(question).toContain("does not end a session");
     expect(admin.revokeUserSavedApproval).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
+    const seen = textAtHeadingFocus(block);
     buttonNamed(row, t("app.saved_approvals.revoke")).click();
     await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.saved_approvals.revoked", { name: "chat at chat.example" }));
     expect(admin.revokeUserSavedApproval).toHaveBeenCalledWith({ userId: "u2", approvalId: "g1" });
     expect(block.querySelector("tbody")).toBeNull();
     expect(block.textContent).toContain(t("app.saved_approvals.admin_empty"));
@@ -703,9 +733,14 @@ describe("account saved approvals", () => {
     admin.revokeUserSavedApproval.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
     const page = await mount("/app/admin/users/u2");
     const block = page.querySelector("#account-saved-approvals")!;
+    const seen = textAtHeadingFocus(block);
     buttonNamed(block, t("app.saved_approvals.revoke")).click();
     await settle();
     expect(block.querySelector('[role="alert"]')?.textContent).toBe(t("app.error.no_permission"));
+    // The list is read again and drawn again. The focus goes to the heading before the problem shows.
+    expect(document.activeElement).toBe(block.querySelector("h2"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain(t("app.error.no_permission"));
     expect(block.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(buttonNamed(block, t("app.saved_approvals.revoke")).disabled).toBe(false);
   });

@@ -365,6 +365,13 @@ fn describe(d: &SignInRequestDescription) -> String {
         list(&d.required_claims),
         list(&d.optional_claims),
     );
+    if d.callback_host_is_unusual {
+        text.push_str(
+            "  WARNING: the callback host name has characters that are not ASCII, or a \
+             percent sign. It can look like a different name. Each character that is not \
+             ASCII is shown as \\u{code point}.\n",
+        );
+    }
     if d.claims_not_shown > 0 {
         text.push_str(&format!(
             "  And {} more claim type(s).\n",

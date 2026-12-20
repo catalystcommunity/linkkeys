@@ -1,7 +1,7 @@
 // Domain policy: the claim type registry, translated names, trusted issuers,
 // release rules, and the two policy previews.
 import { api } from "../../transport";
-import { t } from "../../i18n";
+import { listText, t } from "../../i18n";
 import { button, comboBox, fill, form, h, textButton, type Child } from "../../dom";
 import { ApplicationClaimSetter, ClaimValueType, ReleaseDisposition, SetRule, SigningRule, type ApplicationClaimTypePolicy, type ClaimTypeLabel, type ClaimTypePolicy, type PreviewIssuerPolicyResponse, type PreviewReleasePolicyResponse, type ReleaseRule, type TrustedIssuer } from "../../generated/types.gen";
 import { serviceMessage as message } from "../../ui-logic";
@@ -37,7 +37,7 @@ function table(headings: string[], rows: HTMLTableRowElement[]): HTMLElement {
 }
 
 function dash(values: string[]): string {
-  return values.join(", ") || "—";
+  return listText(values) || "—";
 }
 
 export class AdminPolicyPage extends AdminPage {
@@ -285,7 +285,7 @@ export class AdminPolicyPage extends AdminPage {
   }
 
   private flags(type: ClaimTypePolicy): string {
-    return [type.userSettable && t("app.policy.flag_user_settable"), type.defaultAutoSign && t("app.policy.flag_auto_sign"), type.requiresApproval && t("app.policy.flag_approval"), type.suggested && t("app.policy.flag_suggested")].filter(Boolean).join(", ");
+    return listText([type.userSettable && t("app.policy.flag_user_settable"), type.defaultAutoSign && t("app.policy.flag_auto_sign"), type.requiresApproval && t("app.policy.flag_approval"), type.suggested && t("app.policy.flag_suggested")].filter((flag): flag is string => Boolean(flag)));
   }
 
   private removeButton(control: <T extends { disabled: boolean }>(item: T) => T, name: string, work: () => Promise<unknown>): ZestPushButton {

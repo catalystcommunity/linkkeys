@@ -3,8 +3,8 @@
 // loads and saves on its own. The page builds its elements one time and then
 // changes only the parts that change.
 import { api } from "../transport";
-import { claimTypeLabel, t } from "../i18n";
-import { button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
+import { claimTypeLabel, listText, t } from "../i18n";
+import { button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, keepFocusIn, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
 import { createPage, Page } from "../page";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../shared";
 import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type MyClaimSetting, type Profile, type SavedApproval, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
@@ -135,7 +135,7 @@ class ActAsGrantList extends Section {
     const stopping = this.busy === grant.grantId;
     const stop = textButton(stopping ? t("app.act_as_list.stopping") : t("app.act_as_list.stop"), () => void this.revoke(grant.grantId), { disabled: stopping });
     this.stopButtons.set(grant.grantId, stop);
-    const text = formatted("app.act_as_list.item", { grantee, audience: applicationLabel(grant.audience), scopes: grant.approvedScope.join(", ") });
+    const text = formatted("app.act_as_list.item", { grantee, audience: applicationLabel(grant.audience), scopes: listText(grant.approvedScope) });
     return h("li", null, text, " ", h("small", null, until), " ", stop);
   }
 }
@@ -567,14 +567,18 @@ class DeviceList extends Section {
       if (!this.active()) return;
       await this.load();
       if (!this.active()) return;
+      // The revoke button of the row is gone. Keep the keyboard focus in this
+      // section, and move it before the status is shown.
+      keepFocusIn(this.element, this.heading);
       this.feedback.status(t("app.devices.revoked", { name }));
-      // The revoke button of the row is gone. Keep the keyboard focus in this section.
-      if (!this.element.contains(document.activeElement)) this.heading.focus();
     } catch (cause) {
       if (this.active() && !this.signedOut(cause)) {
         // Read the list again, so that it shows the state on the server.
         await this.load();
-        if (this.active()) this.feedback.error(message(cause, t("app.devices.revoke_failed")));
+        if (this.active()) {
+          keepFocusIn(this.element, this.heading);
+          this.feedback.error(message(cause, t("app.devices.revoke_failed")));
+        }
       }
     } finally {
       if (this.active()) this.setBusyState(false);
@@ -644,14 +648,18 @@ class SavedApprovalList extends Section {
       if (!this.active()) return;
       await this.load();
       if (!this.active()) return;
+      // The row and its button are gone. Keep the keyboard focus in this
+      // section, and move it before the status is shown.
+      keepFocusIn(this.element, this.heading);
       this.feedback.status(t("app.saved_approvals.revoked", { name }));
-      // The row and its button are gone. Keep the keyboard focus in this section.
-      if (!this.element.contains(document.activeElement)) this.heading.focus();
     } catch (cause) {
       if (this.active() && !this.signedOut(cause)) {
         // The id of an approval changes at each sign-in. Read the list again, so the next try uses the current id.
         await this.load();
-        if (this.active()) this.feedback.error(message(cause, t("app.saved_approvals.revoke_failed")));
+        if (this.active()) {
+          keepFocusIn(this.element, this.heading);
+          this.feedback.error(message(cause, t("app.saved_approvals.revoke_failed")));
+        }
       }
     } finally {
       if (this.active()) this.setBusyState(false);
@@ -804,11 +812,15 @@ class ApplicationDetails extends Section {
       if (!this.active()) return;
       await this.load();
       if (!this.active()) return;
+      // The row and its button are gone. Keep the keyboard focus in this
+      // section, and move it before the status is shown.
+      keepFocusIn(this.element, this.heading);
       this.feedback.status(t("app.app_claims.removed", { label, application }));
-      // The row and its button are gone. Keep the keyboard focus in this section.
-      if (!this.element.contains(document.activeElement)) this.heading.focus();
     } catch (cause) {
-      if (this.active() && !this.signedOut(cause)) this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+      if (this.active() && !this.signedOut(cause)) {
+        keepFocusIn(this.element, this.heading);
+        this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+      }
     } finally {
       if (this.active()) this.setBusyState(false);
     }

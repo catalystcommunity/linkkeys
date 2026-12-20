@@ -591,8 +591,8 @@ pub(crate) fn silent_authorization(
         // Sign-in only. The grant is the user's earlier "yes" to this
         // application; it releases nothing.
         return Some(SilentAuthorization {
+            read: approval_renewal::ReadApproval::of(&prior),
             grant_id: prior.id,
-            signed_grant: prior.signed_grant,
             claims: Vec::new(),
         });
     };
@@ -621,8 +621,8 @@ pub(crate) fn silent_authorization(
         return None;
     }
     Some(SilentAuthorization {
+        read: approval_renewal::ReadApproval::of(&prior),
         grant_id: prior.id,
-        signed_grant: prior.signed_grant,
         claims: active,
     })
 }
@@ -632,10 +632,10 @@ pub(crate) struct SilentAuthorization {
     /// The id of the saved approval that the claims come from. Finalize
     /// renews or checks only this approval: if it is gone, the sign-in fails.
     pub(crate) grant_id: String,
-    /// The stored signed grant of that approval as this read found it. A
-    /// renewal that writes the claim lists of the request is a
-    /// compare-and-swap on these bytes.
-    pub(crate) signed_grant: Vec<u8>,
+    /// That approval as this read found it. A renewal that writes the claim
+    /// lists of the request is a compare-and-swap on its signed grant, and
+    /// fails when another sign-in narrowed its lists after this read.
+    pub(crate) read: approval_renewal::ReadApproval,
     /// The claims to release.
     pub(crate) claims: Vec<String>,
 }
@@ -1306,9 +1306,7 @@ async fn complete_browser_authorization(
         let claims = if requested.is_empty() {
             RenewedClaims::KeepStored
         } else {
-            RenewedClaims::FromRequest {
-                read_grant: silent.signed_grant,
-            }
+            RenewedClaims::FromRequest { read: silent.read }
         };
         (
             silent.claims,
@@ -1417,10 +1415,12 @@ enum RenewedClaims {
     /// this request. A browser sign-in whose request asks for claims: the
     /// approval follows the smaller set of the application, so a claim the
     /// application dropped and asks for again later is new, and the user is
-    /// asked again. `read_grant`: the stored signed grant that the sign-in
-    /// read. The write is a compare-and-swap on it, so a narrowing that
+    /// asked again. `read`: the approval as the sign-in read it. The write
+    /// is a compare-and-swap on its signed grant, so a narrowing that
     /// another sign-in wrote after the read is never undone.
-    FromRequest { read_grant: Vec<u8> },
+    FromRequest {
+        read: approval_renewal::ReadApproval,
+    },
 }
 
 /// Same as `finalize_login` but returns the callback redirect URL instead of a
@@ -1530,11 +1530,11 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
     ) -> Renewal<'r> {
         match claims {
             RenewedClaims::KeepStored => Renewal::KeepStored,
-            RenewedClaims::FromRequest { read_grant } => Renewal::FromRequest {
+            RenewedClaims::FromRequest { read } => Renewal::FromRequest {
                 authorized,
                 requested,
                 offered,
-                read_grant,
+                read,
             },
         }
     }

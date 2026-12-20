@@ -28,7 +28,7 @@ use liblinkkeys::generated::types::{
 use linkkeys::db::models::{ConsentGrantRow, DomainKey, User};
 use linkkeys::db::DbPool;
 use linkkeys::services::device as device_svc;
-use linkkeys::web::approval_renewal::{self, ApprovalKey, Renewal, RenewalError};
+use linkkeys::web::approval_renewal::{self, ApprovalKey, ReadApproval, Renewal, RenewalError};
 use rocket::http::{ContentType, Header, Status};
 use rocket::local::asynchronous::Client;
 use serde_json::{json, Value};
@@ -523,7 +523,7 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
                 authorized: &email,
                 requested: &email,
                 offered: None,
-                read_grant: &stored_app_approval(&env.pool, &user).unwrap().signed_grant,
+                read: &ReadApproval::of(&stored_app_approval(&env.pool, &user).unwrap()),
             },
             &email,
         )
@@ -719,6 +719,169 @@ async fn a_narrowing_in_place_during_a_silent_browser_sign_in_with_claims_ends_i
     assert_eq!((stored.issued_at, stored.expires_at), (issued, expires));
 }
 
+/// The check before the nonce burns. A narrowing in place during a silent
+/// browser sign-in with claims makes finalize refuse before it records the
+/// nonce, so the login request can be used again: after the approval is
+/// restored, the same signed request signs in.
+#[rocket::async_test]
+async fn a_narrowing_during_a_silent_sign_in_leaves_the_login_request_usable() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let (client, user) = signed_in_browser_with(&env, net).await;
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    let approval = save_foreign_approval(&env.pool, &user, &["email", "nickname"]);
+
+    let pool = env.pool.clone();
+    let user_id = user.id.clone();
+    let approval_id = approval.clone();
+    let email = strings(&["email"]);
+    // The first fetch is the request check, the second is finalize.
+    rpc.arm(1, move || {
+        assert!(pool
+            .renew_consent_grant(
+                &approval_id,
+                &user_id,
+                &email,
+                &email,
+                b"narrowed",
+                None,
+                now(),
+                now() + Duration::days(20),
+                b"grant",
+            )
+            .unwrap());
+    });
+    let request = signed_request_to(&env, FOREIGN_RP, "narrow-reuse-1", &["email", "nickname"]);
+    assert_ne!(complete(&client, &request, true).await, RpcStatus::Ok);
+    assert!(rpc.hook_ran());
+    assert_eq!(
+        foreign_approval(&env.pool, &user).unwrap().signed_grant,
+        b"narrowed".to_vec(),
+        "not written"
+    );
+
+    // Restore the wider lists. The nonce did not burn, so the same request
+    // signs in now.
+    let both = strings(&["email", "nickname"]);
+    assert!(env
+        .pool
+        .renew_consent_grant(
+            &approval,
+            &user.id,
+            &both,
+            &both,
+            b"restored",
+            None,
+            now(),
+            now() + Duration::days(20),
+            b"narrowed",
+        )
+        .unwrap());
+    assert_eq!(complete(&client, &request, true).await, RpcStatus::Ok);
+    let stored = foreign_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, approval);
+    assert_eq!(stored.claim_types, both);
+}
+
+/// Overlapping silent sign-ins that use one approval with the same lists
+/// all succeed: no `Lost`. Each sign-in reads the approval before any of
+/// them renews it, then each runs the check and the renewal in turn. Every
+/// write after the first misses its compare-and-swap, finds no narrowing,
+/// and tries once more. The test pool has one connection and the steps run
+/// one after the other, so this proves the interleavings, not the locking
+/// of the database.
+#[test]
+fn overlapping_same_list_renewals_all_succeed() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let key = app_key(&user);
+    let both = strings(&["email", "nickname"]);
+    let fresh = || {
+        create_consent_grant(
+            &env.pool,
+            &DataMap::from([
+                ("user_id".into(), json!(user.id)),
+                ("audience".into(), json!(DOMAIN)),
+                ("claim_types".into(), json!(both)),
+            ]),
+        )
+        .id
+    };
+    fn same_lists<'a>(both: &'a [String], read: &'a ReadApproval) -> Renewal<'a> {
+        Renewal::FromRequest {
+            authorized: both,
+            requested: both,
+            offered: None,
+            read,
+        }
+    }
+    let assert_lists = |id: &str| {
+        let stored = stored_app_approval(&env.pool, &user).unwrap();
+        assert_eq!(stored.id, id);
+        assert_eq!(stored.claim_types, both);
+        assert_eq!(stored.requested_types, both);
+    };
+
+    // 2 and 8 `FromRequest` sign-ins.
+    for count in [2, 8] {
+        let id = fresh();
+        let reads: Vec<ReadApproval> = (0..count)
+            .map(|_| ReadApproval::of(&stored_app_approval(&env.pool, &user).unwrap()))
+            .collect();
+        for (n, read) in reads.iter().enumerate() {
+            let renewal = same_lists(&both, read);
+            assert_eq!(
+                approval_renewal::check(&env.pool, key, &id, renewal, &both),
+                Ok(()),
+                "check {n} of {count}"
+            );
+            assert_eq!(
+                approval_renewal::renew(&env.pool, key, &id, renewal, &both),
+                Ok(()),
+                "renewal {n} of {count}"
+            );
+        }
+        assert_lists(&id);
+    }
+
+    // `KeepStored` first, then `FromRequest`.
+    let id = fresh();
+    let stale = stored_app_approval(&env.pool, &user).unwrap();
+    let read = ReadApproval::of(&stale);
+    assert_eq!(
+        approval_renewal::renew_read(&env.pool, key, &stale, Renewal::KeepStored, &both),
+        Ok(())
+    );
+    assert_eq!(
+        approval_renewal::check(&env.pool, key, &id, same_lists(&both, &read), &both),
+        Ok(())
+    );
+    assert_eq!(
+        approval_renewal::renew(&env.pool, key, &id, same_lists(&both, &read), &both),
+        Ok(())
+    );
+    assert_lists(&id);
+
+    // `FromRequest` first, then `KeepStored`.
+    let id = fresh();
+    let stale = stored_app_approval(&env.pool, &user).unwrap();
+    let read = ReadApproval::of(&stale);
+    assert_eq!(
+        approval_renewal::renew(&env.pool, key, &id, same_lists(&both, &read), &both),
+        Ok(())
+    );
+    assert_eq!(
+        approval_renewal::check(&env.pool, key, &id, Renewal::KeepStored, &both),
+        Ok(())
+    );
+    assert_eq!(
+        approval_renewal::renew_read(&env.pool, key, &stale, Renewal::KeepStored, &both),
+        Ok(())
+    );
+    assert_lists(&id);
+}
+
 /// A `FromRequest` renewal whose write misses because the approval changed
 /// after the read, but still lists every authorized claim: the renewal
 /// tries once more against the bytes it reads now, and records the lists of
@@ -738,11 +901,11 @@ fn a_from_request_renewal_retries_when_the_approval_still_covers() {
         ]),
     )
     .id;
-    let read = stored_app_approval(&env.pool, &user).unwrap().signed_grant;
+    let read = ReadApproval::of(&stored_app_approval(&env.pool, &user).unwrap());
     // Another renewal came first and kept the lists.
     assert!(env
         .pool
-        .update_consent_grant_signature(&id, b"other-renewal", &read)
+        .update_consent_grant_signature(&id, b"other-renewal", &read.signed_grant)
         .unwrap());
 
     assert_eq!(
@@ -754,7 +917,7 @@ fn a_from_request_renewal_retries_when_the_approval_still_covers() {
                 authorized: &email,
                 requested: &email,
                 offered: None,
-                read_grant: &read,
+                read: &read,
             },
             &email,
         ),
@@ -786,7 +949,7 @@ fn a_from_request_renewal_does_not_undo_a_narrowing() {
         ]),
     )
     .id;
-    let read = stored_app_approval(&env.pool, &user).unwrap().signed_grant;
+    let read = ReadApproval::of(&stored_app_approval(&env.pool, &user).unwrap());
     // The second sign-in narrows the approval in place.
     approval_renewal::renew(
         &env.pool,
@@ -796,7 +959,7 @@ fn a_from_request_renewal_does_not_undo_a_narrowing() {
             authorized: &email,
             requested: &email,
             offered: None,
-            read_grant: &read,
+            read: &read,
         },
         &email,
     )
@@ -812,7 +975,7 @@ fn a_from_request_renewal_does_not_undo_a_narrowing() {
                 authorized: &both,
                 requested: &both,
                 offered: None,
-                read_grant: &read,
+                read: &read,
             },
             &both,
         ),
@@ -2023,7 +2186,7 @@ async fn a_narrower_decision_during_a_silent_browser_sign_in_ends_it() {
     assert_eq!(stored.signed_grant, b"grant".to_vec(), "not signed again");
 }
 
-/// A person account with a recent browser sign-in, an enrolled device, and
+/// A human account with a recent browser sign-in, an enrolled device, and
 /// an approval with no claims for the application of [`FOREIGN_RP`].
 fn device_user_for_foreign_rp(env: &Env) -> (User, Device, SignedDeviceEnrollment, String) {
     let user = create_user(&env.pool, &DataMap::new());

@@ -994,6 +994,27 @@ pub mod sqlite {
     }
 }
 
+/// Remove used and expired enrollment tokens of every account. Run at
+/// start-up. Token issue also removes them; this covers a domain where no
+/// account makes a token for a long time. The result is the number of rows
+/// removed (0 on an error, which is logged).
+pub fn prune_stale_tokens_on_startup(pool: &DbPool) -> usize {
+    match pool
+        .delete_stale_device_enrollment_tokens(liblinkkeys::timestamp::now_whole_milliseconds())
+    {
+        Ok(n) => {
+            if n > 0 {
+                log::info!("removed {n} used or expired device enrollment token(s)");
+            }
+            n
+        }
+        Err(e) => {
+            log::error!("pruning device enrollment tokens failed: {e}");
+            0
+        }
+    }
+}
+
 impl DbPool {
     /// Store a new enrollment token for `user_id`, in one transaction, unless
     /// the device in `created_by_device_key_id` is not enrolled for the

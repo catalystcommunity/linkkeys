@@ -200,11 +200,18 @@ Rules:
   one more time over the signature that it read last. The startup re-sign
   of old signatures keeps the expiry, so this second write extends it.
 - A browser sign-in that asks for claims writes the claims of its request.
-  After a changed signature, the approval must still list every claim of
-  the request. If it does, the renewal writes one more time over the
-  signature that it read last. If it does not, the sign-in fails and the
-  approval stays as it is. Thus a sign-in never writes back a claim that a
-  later sign-in removed from the approval.
+  After a changed signature, the renewal compares the approval with the
+  approval that the sign-in read. Each claim that was in a list that the
+  sign-in read, and that the request writes to that list again, must still
+  be in that list. If this is true, the renewal writes one more time over
+  the signature that it read last. If it is not true, another sign-in
+  removed a claim. The sign-in fails and the approval stays as it is. Thus a
+  sign-in never writes back a claim that a later sign-in removed from the
+  approval. A claim that admin policy added (it was not in the approval that
+  the sign-in read) does not have to be in the approval.
+- The same comparison occurs before the sign-in uses its login request. If
+  it fails there, the login request is not used, and the person can use it
+  again.
 - When the renewal step ends, the approval lists every claim that the
   sign-in releases.
 - A sign-in that uses the saved approval checks the approval again when it
