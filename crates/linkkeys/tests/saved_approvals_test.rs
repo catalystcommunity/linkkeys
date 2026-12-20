@@ -577,6 +577,20 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
     approval_renewal::renew(&env.pool, key, &id, Renewal::KeepStored, &both).unwrap();
     let extended = stored_app_approval(&env.pool, &user).unwrap();
     assert_ne!(extended.signed_grant, stale.signed_grant);
+    // Move the times of the extended row back, with its bytes kept. A second
+    // write would set them to now again, so they prove that no write occurs.
+    let (old_issued, old_expires) = (now() - Duration::days(20), now() + Duration::days(10));
+    assert!(env
+        .pool
+        .renew_consent_grant_signature(
+            &id,
+            &user.id,
+            &extended.signed_grant,
+            old_issued,
+            old_expires,
+            &extended.signed_grant,
+        )
+        .unwrap());
     assert_eq!(
         approval_renewal::renew_read(&env.pool, key, &stale, Renewal::KeepStored, &both),
         Ok(())
@@ -586,6 +600,11 @@ fn a_keep_stored_renewal_after_another_renewal_of_the_same_approval() {
     assert_eq!(stored.claim_types, both);
     assert_eq!(
         stored.signed_grant, extended.signed_grant,
+        "no second write"
+    );
+    assert_eq!(
+        (stored.issued_at, stored.expires_at),
+        (old_issued, old_expires),
         "no second write"
     );
 
@@ -718,7 +737,7 @@ fn assert_revoke_record(
 }
 
 #[test]
-fn each_revoke_path_writes_one_audit_record() {
+fn each_revoke_that_changes_an_approval_writes_one_audit_record() {
     use linkkeys::services::saved_approvals as svc;
     let env = setup();
     let admin = env
@@ -780,6 +799,28 @@ fn each_revoke_path_writes_one_audit_record() {
     let records = revoke_records(&env.pool, &user.id);
     assert_eq!(records.len(), 3);
     assert_revoke_record(&records, "local-cli", &approval);
+
+    // A repeat revoke changes nothing, so it writes nothing: the record does
+    // not name a second caller for a change that it did not make.
+    let first = env
+        .pool
+        .revoke_consent_grant_for_user(&user.id, &approval, now())
+        .unwrap()
+        .expect("revoked");
+    assert!(!first.revoked_now);
+    let (status, body) = revoke_own(&env.pool, &user_key, &approval);
+    assert_eq!(status, 0, "{}", error_text(&body));
+    assert_eq!(revoked_at(&body), first.revoked_at);
+    assert!(svc::local_revoke_user_saved_approval(
+        &env.pool,
+        RevokeUserSavedApprovalRequest {
+            user_id: user.id.clone(),
+            approval_id: approval.clone(),
+        },
+        now(),
+    )
+    .is_ok());
+    assert_eq!(revoke_records(&env.pool, &user.id).len(), 3);
 
     // A refused local request writes nothing.
     assert!(svc::local_revoke_user_saved_approval(
@@ -1754,6 +1795,60 @@ fn a_revoke_during_a_device_sign_in_gives_consent_required() {
         foreign_approval(&env.pool, &user).is_none(),
         "the revoke stays"
     );
+}
+
+/// The approval is narrowed in place (same id) during a device sign-in, so
+/// it no longer lists a claim that the sign-in releases.
+#[test]
+fn a_narrowing_in_place_during_a_device_sign_in_gives_consent_required() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    env.pool
+        .record_user_authentication(&user.id, now() - Duration::hours(1), &["password"])
+        .unwrap();
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    let approval = save_foreign_approval(&env.pool, &user, &["email", "nickname"]);
+
+    let pool = env.pool.clone();
+    let user_id = user.id.clone();
+    let approval_id = approval.clone();
+    let email = strings(&["email"]);
+    let (issued, expires) = (now() - Duration::days(1), now() + Duration::days(20));
+    rpc.arm(1, move || {
+        assert!(pool
+            .renew_consent_grant(
+                &approval_id,
+                &user_id,
+                &email,
+                &email,
+                b"narrowed",
+                None,
+                issued,
+                expires,
+            )
+            .unwrap());
+    });
+    let reply = device_authorize_with_net(
+        &env,
+        &device,
+        &enrollment,
+        signed_request_to(&env, FOREIGN_RP, "narrow-mid-1", &["email", "nickname"]),
+        &net,
+    );
+    assert!(rpc.hook_ran());
+    assert_eq!(
+        device_refusal_code(&reply),
+        DeviceAuthorizeRefusalCode::ConsentRequired
+    );
+    let stored = foreign_approval(&env.pool, &user).expect("the narrowed approval");
+    assert_eq!(stored.id, approval);
+    assert_eq!(stored.claim_types, strings(&["email"]));
+    assert_eq!(stored.requested_types, strings(&["email"]));
+    assert_eq!(stored.signed_grant, b"narrowed".to_vec(), "not renewed");
+    assert_eq!((stored.issued_at, stored.expires_at), (issued, expires));
 }
 
 #[test]

@@ -358,8 +358,9 @@ The home domain refuses a time that is more than 5 minutes after now. The
 wire status is `MalformedEnvelope` (1). The 5 minutes permit a clock
 difference.
 
-Each revoke that succeeds writes one audit record. It has IDs and times
-only:
+Each revoke that changes a device writes one audit record. A revoke changes
+a device when it revokes the device of the request or, with a time, one or
+more other devices. The record has IDs and times only:
 
 - Event: `device.revoked` for `Account/revoke-device`,
   `Admin/revoke-user-device`, and `user revoke-device-local`.
@@ -370,7 +371,8 @@ only:
 - Detail: `device_key_id=<id>`. When the request gave a time, the detail also
   has ` compromised_since=<time> also_revoked=[<id>,...]`.
 
-A refused request writes no record.
+A refused request writes no record. A repeat revoke that changes no device
+writes no record.
 
 Devices enrolled before the migration `2026-12-19-000001_device_enrolled_by`
 have no record of the device that enrolled them. A revoke with a time does

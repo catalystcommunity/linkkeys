@@ -972,7 +972,8 @@ async fn a_silent_local_completion_does_not_bring_back_a_revoked_approval() {
     let revoked_at = pool
         .revoke_consent_grant_for_user(&user.id, &id, now)
         .unwrap()
-        .expect("revoked");
+        .expect("revoked")
+        .revoked_at;
 
     let resp = complete(&client, &request, &[], true).await;
     assert_ne!(resp.status, RpcStatus::Ok, "the completion is refused");
@@ -980,8 +981,9 @@ async fn a_silent_local_completion_does_not_bring_back_a_revoked_approval() {
     // The row is still the revoked one: a second revoke keeps the first time.
     assert_eq!(
         pool.revoke_consent_grant_for_user(&user.id, &id, now + time::Duration::seconds(5))
-            .unwrap(),
-        Some(revoked_at)
+            .unwrap()
+            .map(|r| (r.revoked_at, r.revoked_now)),
+        Some((revoked_at, false))
     );
 }
 
@@ -1021,7 +1023,8 @@ async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
     let revoked_at = pool
         .revoke_consent_grant_for_user(&user.id, &id, now)
         .unwrap()
-        .expect("revoked");
+        .expect("revoked")
+        .revoked_at;
     let key = ApprovalKey {
         user_id: &user.id,
         audience: &fx.fingerprint,
@@ -1044,7 +1047,8 @@ async fn a_local_renewal_of_a_revoked_pinned_approval_is_refused() {
     assert!(local_approval(&pool, &user, &fx).is_none());
     assert_eq!(
         pool.revoke_consent_grant_for_user(&user.id, &id, now + time::Duration::seconds(5))
-            .unwrap(),
-        Some(revoked_at)
+            .unwrap()
+            .map(|r| (r.revoked_at, r.revoked_now)),
+        Some((revoked_at, false))
     );
 }

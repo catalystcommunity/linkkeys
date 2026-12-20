@@ -198,7 +198,8 @@ registry needs `admin`; application claim values need `manage_claims`;
   (needs `manage_users`), and `Admin/revoke-user-saved-approval` (needs
   `admin`). A revoke makes the next sign-in to that application ask the
   person again, also a device sign-in. It does not end sessions and does not
-  revoke devices. No migration. See
+  revoke devices. Each revoke that changes an approval writes the audit
+  event `saved_approval.revoked`. No migration. See
   [Saved approvals](claim-policy-and-consent.md#saved-approvals).
 
 A purge now also deletes the application claims of the account, deletes its

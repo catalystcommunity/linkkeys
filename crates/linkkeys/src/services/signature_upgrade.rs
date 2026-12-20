@@ -459,13 +459,16 @@ fn upgrade_consent_grants(
         resigned.signatures.extend(foreign);
         let bytes = liblinkkeys::generated::encode_signed_consent_grant(&resigned)
             .map_err(|e| format!("re-encoding the re-signed record failed: {e}"))?;
-        if let Err(e) = pool.update_consent_grant_signature(&row.id, &bytes) {
-            report
+        match pool.update_consent_grant_signature(&row.id, &bytes, &row.signed_grant) {
+            Ok(true) => report.resigned.push(row.id.clone()),
+            // A sign-in renewed the grant after the list above (a serving
+            // replica during a rolling deploy). Its newer signature stays;
+            // the next pass checks it. The row is no longer stale here.
+            Ok(false) => report.stale.retain(|id| id != &row.id),
+            Err(e) => report
                 .failed
-                .push((row.id.clone(), format!("could not store grant: {e}")));
-            continue;
+                .push((row.id.clone(), format!("could not store grant: {e}"))),
         }
-        report.resigned.push(row.id.clone());
     }
     Ok(report)
 }

@@ -631,6 +631,10 @@ pub fn device_sign_in_standing(
     if last_interactive_authenticated_at.is_some_and(|last| now - last <= period) {
         DeviceSignInStanding::Renew
     } else if user.is_application() {
+        // Cannot run today: `account_can_use_devices` refuses application
+        // accounts first. Kept as the fail-safe reading of the owner's rule
+        // "service accounts never expire", if application accounts get
+        // devices later.
         DeviceSignInStanding::KeepExpiry
     } else {
         DeviceSignInStanding::SignInRequired
@@ -795,9 +799,12 @@ const COMPROMISED_SINCE_TOLERANCE: Duration = Duration::minutes(5);
 /// runs the cascade. Thus an owner who revoked first and learned of the theft
 /// later can still remove the devices that the thief enrolled.
 ///
-/// Each revoke that succeeds writes one audit record (see [`audit_revoke`]).
-/// Every path (API key, browser session, local command, unenroll) comes
-/// through here, so there is one record for each request.
+/// Each revoke that changes a device writes one audit record (see
+/// [`audit_revoke`]): this call revoked the device of the request, or the
+/// cascade revoked one or more other devices. A repeat revoke that changes
+/// nothing writes no record. Every path (API key, browser session, local
+/// command, unenroll) comes through here, so there is at most one record for
+/// each request.
 fn revoke(
     pool: &DbPool,
     actor: &RevokeActor<'_>,
@@ -810,22 +817,25 @@ fn revoke(
         return Err(bad_request("device_key_id is not valid"));
     }
     if compromised_since.is_some_and(|since| since > now + COMPROMISED_SINCE_TOLERANCE) {
-        return Err(bad_request(
-            "compromised_since cannot be more than 5 minutes in the future.",
-        ));
+        return Err(bad_request(format!(
+            "compromised_since cannot be more than {} minutes in the future.",
+            COMPROMISED_SINCE_TOLERANCE.whole_minutes()
+        )));
     }
     let outcome = pool
         .revoke_device_enrollment(user_id, device_key_id, now, compromised_since)
         .map_err(|e| internal("revoking the device", e))?
         .ok_or_else(|| error(404, "No such device for this account."))?;
-    audit_revoke(
-        pool,
-        actor,
-        user_id,
-        device_key_id,
-        compromised_since,
-        &outcome.also_revoked,
-    );
+    if outcome.revoked_now || !outcome.also_revoked.is_empty() {
+        audit_revoke(
+            pool,
+            actor,
+            user_id,
+            device_key_id,
+            compromised_since,
+            &outcome.also_revoked,
+        );
+    }
     Ok(RevokeDeviceResponse {
         revoked_at: outcome.revoked_at,
         also_revoked: outcome.also_revoked,
