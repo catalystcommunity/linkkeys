@@ -45,6 +45,14 @@ enrollment token of a device. The server records it for new enrollments
 only. Devices that exist get NULL. A device that the account enrolled in a
 browser session or with an API key also gets NULL.
 
+A device enrolled before the migration `2026-12-19-000001_device_enrolled_by`
+has no record of the device that enrolled it. Thus a revoke with a
+"compromised since" time does not reach it through the device that enrolled
+it. Revoke such devices one at a time.
+
+`Account/revoke-device` and `Admin/revoke-user-device` now write an audit
+record.
+
 Sign-in consent changes:
 
 - The first sign-in to an application now always shows the consent page, also
@@ -112,8 +120,8 @@ Changes on `POST /csil/v1/rpc`:
     The window starts at `issued_at` and ends at `expires_at`, with 5 minutes
     more on each side for clock differences. The issuer signs the claim after
     it gets the request, so a real deposit is in the window. This rule stops
-    a caller that deposits an older claim of the same issuer to use the
-    request first.
+    a caller who uses the request first with an older claim from the same
+    issuer.
   - Each failure of the request, and an account that does not exist, gets one
     reply. The status is `Forbidden` (code 4). The message is `Deposit
     refused: the claim does not answer a valid signing request of its
@@ -194,8 +202,8 @@ device enrollment tokens, and revokes its devices.
 The portable backup includes the new tables `application_claim_types`,
 `application_claims`, `device_enrollments`, `used_signing_requests`, and
 `completed_seeds`, and the new columns. It does not include
-`device_enrollment_tokens`. A backup from before this release restores as
-the migrations change an upgraded database:
+`device_enrollment_tokens`. When you restore a backup from before this
+release, the server sets these values, as the migrations do:
 
 - The tables that the backup does not have are empty.
 - `last_authentication_methods` is `password`.
@@ -647,8 +655,8 @@ If your own code still uses `chrono`, convert at the call:
 A request with an API key is charged to the rate limit of its network source
 only when the key is refused. Before, each request was charged. A busy
 application with a valid key is no longer limited by this check. A source
-that is limited now gets status `Unavailable` (6) over CSIL-RPC, and HTTP 429
-on the bearer-token HTTP routes. Before, it got `Forbidden` (5). Retry
+that is limited now gets status `Unavailable` (7) over CSIL-RPC, and HTTP 429
+on the bearer-token HTTP routes. Before, it got `Forbidden` (4). Retry
 `Unavailable` later. Do not treat it as a refused key.
 
 The API key of a deactivated or purged account is refused on every carrier.
@@ -850,7 +858,7 @@ records on a relying party that do not decode are fetched again.
   passphrase resets the counts). A new user over `max_distinct_users` gets
   `RpError { code: application_user_limit }`; a user already in the window
   continues to work.
-- An account over its request rate gets transport status Unavailable (6).
+- An account over its request rate gets transport status Unavailable (7).
 - `Admin/get-application-usage` returns the distinct-user count, the limit,
   and daily `Rp` operation counts. Counts are kept in memory and written
   about once a minute.

@@ -325,7 +325,7 @@ fn silent_authorization(
     fingerprint: &str,
     req: &ClaimRequest,
     policy: &liblinkkeys::consent::DomainPolicy,
-) -> Option<Vec<String>> {
+) -> Option<LocalSilentAuthorization> {
     if request.flow_context.as_ref().is_some_and(|context| {
         context.flow == liblinkkeys::generated::types::AuthFlow::ClaimsUpdate
     }) {
@@ -361,7 +361,57 @@ fn silent_authorization(
     {
         return None;
     }
-    super::filter_authorized_to_active_values(pool, user_id, &authorized).ok()
+    let claims = super::filter_authorized_to_active_values(pool, user_id, &authorized).ok()?;
+    Some(LocalSilentAuthorization {
+        grant_id: prior.map(|grant| grant.id),
+        claims,
+    })
+}
+
+/// The answer of the local-application [`silent_authorization`].
+struct LocalSilentAuthorization {
+    /// The saved approval that the claims come from. `None`: admin policy
+    /// alone covers the request and there is no saved approval.
+    grant_id: Option<String>,
+    /// The claims to release.
+    claims: Vec<String>,
+}
+
+/// How a local-application completion relates to the saved approval.
+enum LocalApproval {
+    /// A decision of the user on the consent page, or a silent completion
+    /// that admin policy alone covers. A request with claims stores a new
+    /// approval (a new id) with the claims of this completion.
+    Store,
+    /// A silent completion from the saved approval `grant_id`. That approval
+    /// gets a new expiry in place, with the same id. A request with no claims
+    /// keeps the stored claim lists; a request with claims records its own
+    /// lists. If the approval is no longer active (revoked, expired or
+    /// replaced), the completion fails: its claims came from it.
+    Renew { grant_id: String },
+}
+
+/// The refusal when the saved approval that a silent completion used is
+/// gone.
+fn saved_approval_lost() -> ServiceError {
+    ServiceError {
+        code: 400,
+        message: "The saved approval no longer covers this request".to_string(),
+    }
+}
+
+/// The saved approval `grant_id`, when it is still the active approval of
+/// `user_id` for the local application `fingerprint`.
+fn active_local_approval(
+    pool: &DbPool,
+    user_id: &str,
+    fingerprint: &str,
+    grant_id: &str,
+) -> Result<crate::db::models::ConsentGrantRow, ServiceError> {
+    pool.find_active_consent_grant(user_id, fingerprint, None)
+        .map_err(|_| refused(500, reason::INTERNAL))?
+        .filter(|row| row.id == grant_id)
+        .ok_or_else(saved_approval_lost)
 }
 
 // ---------------------------------------------------------------------
@@ -463,7 +513,8 @@ pub(super) fn inspect(
         &descriptor.fingerprint,
         &req,
         &policy,
-    );
+    )
+    .map(|silent| silent.claims);
     Ok(BrowserLocalRpInspectResponse {
         admission: LocalRpAdmission::Consent,
         claims: super::consent_claims(pool, &user.id, &descriptor.fingerprint, None, &req, &policy),
@@ -516,11 +567,11 @@ pub(super) fn complete(
     let req = build_claim_request(pool, &request.requested_claims, &request.required_claims);
     let policy = super::domain_policy_for(pool, &descriptor.fingerprint)
         .map_err(|_| refused(500, reason::INTERNAL))?;
-    let authorized = if value.use_standing_grant == Some(true) {
+    let (authorized, approval) = if value.use_standing_grant == Some(true) {
         if !value.claim_types_to_set.is_empty() || !value.claim_values_to_set.is_empty() {
             return Err(refused(400, reason::MALFORMED));
         }
-        silent_authorization(
+        let silent = silent_authorization(
             pool,
             &user.id,
             &request,
@@ -528,17 +579,19 @@ pub(super) fn complete(
             &req,
             &policy,
         )
-        .ok_or_else(|| ServiceError {
-            code: 400,
-            message: "The saved approval no longer covers this request".to_string(),
-        })?
+        .ok_or_else(saved_approval_lost)?;
+        let approval = match silent.grant_id {
+            Some(grant_id) => LocalApproval::Renew { grant_id },
+            None => LocalApproval::Store,
+        };
+        (silent.claims, approval)
     } else {
         let authorized = liblinkkeys::consent::compute_authorized_claims(
             &req,
             &value.authorized_claims,
             &policy,
         );
-        super::store_inline_claim_values(
+        let authorized = super::store_inline_claim_values(
             pool,
             &user.id,
             &req,
@@ -546,7 +599,8 @@ pub(super) fn complete(
             &value.claim_types_to_set,
             &value.claim_values_to_set,
         )
-        .map_err(|message| ServiceError { code: 400, message })?
+        .map_err(|message| ServiceError { code: 400, message })?;
+        (authorized, LocalApproval::Store)
     };
     let redirect_url = finalize_local_rp_login(
         pool,
@@ -558,14 +612,83 @@ pub(super) fn complete(
         suite,
         &req,
         &authorized,
+        approval,
     )?;
     Ok(BrowserLocalRpCompleteResponse { redirect_url })
+}
+
+/// Renew the saved approval `grant_id` of `user_id` for the local
+/// application `fingerprint` in place: a new expiry and signature, the same
+/// id. A request with no claims keeps the stored lists; a request with
+/// claims records `authorized` and `requested`. The write is guarded (not
+/// revoked, not expired); when it changes nothing, the approval is lost. A
+/// write that keeps the stored lists is also a compare-and-swap on the
+/// signed grant it read, retried (bounded) while `grant_id` stays active, as
+/// in `renew_saved_approval` of the domain path.
+fn renew_local_approval(
+    pool: &DbPool,
+    user_id: &str,
+    fingerprint: &str,
+    grant_id: &str,
+    authorized: &[String],
+    requested: &[String],
+) -> Result<(), ServiceError> {
+    let keep_stored = requested.is_empty();
+    for _ in 0..3 {
+        let current = active_local_approval(pool, user_id, fingerprint, grant_id)?;
+        let (claim_types, requested_types, expected) = if keep_stored {
+            (
+                current.claim_types.as_slice(),
+                current.requested_types.as_slice(),
+                Some(current.signed_grant.as_slice()),
+            )
+        } else {
+            (authorized, requested, None)
+        };
+        // Both times are signed, so whole seconds.
+        let issued_at = liblinkkeys::timestamp::now_whole_seconds();
+        let expires_at = issued_at + time::Duration::seconds(super::consent_ttl_seconds());
+        let signed = super::sign_consent_grant_for_user(
+            pool,
+            grant_id,
+            user_id,
+            fingerprint,
+            None,
+            claim_types,
+            issued_at,
+            expires_at,
+        )
+        .map_err(|_| refused(500, reason::INTERNAL))?;
+        let grant_bytes = liblinkkeys::generated::encode_signed_consent_grant(&signed)
+            .map_err(|_| refused(500, reason::INTERNAL))?;
+        let renewed = pool
+            .renew_consent_grant(
+                grant_id,
+                user_id,
+                claim_types,
+                requested_types,
+                &grant_bytes,
+                current.offered_claims.as_deref(),
+                issued_at,
+                expires_at,
+                expected,
+            )
+            .map_err(|_| refused(500, reason::INTERNAL))?;
+        if renewed {
+            return Ok(());
+        }
+        if !keep_stored {
+            break;
+        }
+    }
+    Err(saved_approval_lost())
 }
 
 /// Complete an approved local-RP sign-in: enforce the required-claims gate
 /// (a missing/declined required claim is an error, no redirect), burn the
 /// request's single-use nonce, persist a standing consent grant (audience =
-/// the local RP fingerprint, so a repeat sign-in can skip consent), issue a
+/// the local RP fingerprint, so a repeat sign-in can skip consent) or renew
+/// the saved approval that a silent completion used (`approval`), issue a
 /// claim-get ticket, build and sign the callback payload, seal it with the
 /// negotiated AEAD suite, and produce the callback redirect URL.
 #[allow(clippy::too_many_arguments)]
@@ -579,6 +702,7 @@ fn finalize_local_rp_login(
     suite: AeadSuite,
     req: &ClaimRequest,
     authorized_claims: &[String],
+    approval: LocalApproval,
 ) -> Result<String, ServiceError> {
     let internal = |_| refused(500, reason::INTERNAL);
     if !request
@@ -601,6 +725,12 @@ fn finalize_local_rp_login(
     if let Some(denial) = crate::services::app_access::denial_for(pool, &user.id, None)? {
         return Err(crate::services::app_access::denial_error(&denial));
     }
+    // The saved approval can be revoked or replaced after the silent check.
+    // Check it before the nonce burns; the guarded write below is the real
+    // guard.
+    if let LocalApproval::Renew { grant_id } = &approval {
+        active_local_approval(pool, &user.id, &descriptor.fingerprint, grant_id)?;
+    }
 
     // Single-use: burn the nonce now, at ticket issuance, so an abandoned
     // consent screen does not consume the request early. Scoped to the
@@ -616,7 +746,16 @@ fn finalize_local_rp_login(
     }
 
     let requested = super::requested_types(req);
-    if !requested.is_empty() {
+    if let LocalApproval::Renew { grant_id } = &approval {
+        renew_local_approval(
+            pool,
+            &user.id,
+            &descriptor.fingerprint,
+            grant_id,
+            authorized_claims,
+            &requested,
+        )?;
+    } else if !requested.is_empty() {
         // Both times are signed, so whole seconds.
         let issued_at = liblinkkeys::timestamp::now_whole_seconds();
         let expires_at = issued_at + time::Duration::seconds(super::consent_ttl_seconds());

@@ -396,6 +396,7 @@
   "app.devices.compromise_done.other": "{name} is revoked. {count} other devices are also revoked: {names}.",
   "app.devices.compromise_effect": "This revokes {name}. It also revokes each device that {name} enrolled at or after this time, and each device that those devices enrolled.",
   "app.devices.compromise_future": "The time cannot be in the future.",
+  "app.devices.compromise_invalid": "This date and time does not exist. Choose another time.",
   "app.devices.compromise_intro": "Use this when a device is lost or stolen. Choose the earliest time that another person could have used {name}.",
   "app.devices.compromise_label": "Report {name} as compromised",
   "app.devices.compromise_missing": "Choose a date and time.",

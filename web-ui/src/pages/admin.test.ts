@@ -550,6 +550,55 @@ describe("account devices and application details", () => {
     expect(buttonNamed(block, t("app.devices.compromise")).contains(document.activeElement)).toBe(true);
   });
 
+  it("sends one compromise request when Revoke devices is used again while the first runs", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValue({ devices: [tablet] });
+    let finish = (_value: unknown) => {};
+    admin.revokeUserDevice.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.compromise")).click();
+    const panel = block.querySelector<HTMLElement>("[data-device-compromise]")!;
+    const form = panel.querySelector("form")!;
+    submit(form);
+    await settle();
+    submit(form);
+    buttonNamed(panel, t("app.devices.compromise_submit")).click();
+    await settle();
+    expect(admin.revokeUserDevice).toHaveBeenCalledTimes(1);
+    finish({ revokedAt: new Date(), alsoRevoked: [] });
+    await settle();
+    expect(admin.revokeUserDevice).toHaveBeenCalledTimes(1);
+    expect(block.querySelector("[data-device-compromise]")).toBeNull();
+  });
+
+  it("puts the focus on the heading when the compromise revoke and the reload both fail", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    admin.listUserDevices.mockResolvedValueOnce({ devices: [tablet] }).mockRejectedValue(new CsilTransportError(2, "boom"));
+    admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(2, "boom"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.compromise")).click();
+    submit(block.querySelector<HTMLFormElement>("[data-device-compromise] form")!);
+    await settle();
+    expect(block.querySelector("[data-device-compromise]")).toBeNull();
+    expect(document.activeElement).toBe(block.querySelector("h2"));
+  });
+
+  it("reads the device list again after a failed plain revoke", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    const revokedAt = new Date("2026-12-01T00:00:00Z");
+    admin.listUserDevices.mockResolvedValueOnce({ devices: [tablet] }).mockResolvedValue({ devices: [{ ...tablet, revokedAt }] });
+    admin.revokeUserDevice.mockRejectedValue(new CsilTransportError(CsilStatus.forbidden, "no"));
+    const page = await mount("/app/admin/users/u2");
+    const block = page.querySelector<HTMLElement>("#account-devices")!;
+    buttonNamed(block, t("app.devices.revoke")).click();
+    await settle();
+    expect(admin.listUserDevices).toHaveBeenCalledTimes(2);
+    expect(alertText(block)).toBe(t("app.error.no_permission"));
+    expect(block.querySelector("tbody")!.textContent).toContain(t("app.devices.state_revoked", { when: revokedAt.toLocaleString() }));
+  });
+
   it("keeps the rest of the page when the device list fails", async () => {
     admin.getUser.mockResolvedValue({ user: human });
     admin.listUserDevices.mockRejectedValue(new CsilTransportError(2, "Unknown operation"));

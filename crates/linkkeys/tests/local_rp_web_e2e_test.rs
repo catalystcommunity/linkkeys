@@ -870,3 +870,120 @@ async fn new_optional_claim_reopens_local_rp_consent_once() {
     );
     assert_eq!(screen.authorized_claims, Some(vec!["handle".to_string()]));
 }
+
+// ---------------------------------------------------------------------
+// Silent completion and the saved approval
+// ---------------------------------------------------------------------
+
+/// The active saved approval of `user` for the local app of `fx`.
+fn local_approval(
+    pool: &linkkeys::db::DbPool,
+    user: &linkkeys::db::models::User,
+    fx: &LocalRpFixture,
+) -> Option<linkkeys::db::models::ConsentGrantRow> {
+    pool.find_active_consent_grant(&user.id, &fx.fingerprint, None)
+        .unwrap()
+}
+
+fn strings(claims: &[&str]) -> Vec<String> {
+    claims.iter().map(|c| c.to_string()).collect()
+}
+
+/// An approved local app that asks for optional `email` and `handle`, and a
+/// signed-in user who approved both. Returns the id of the approval.
+async fn approved_both(
+    pool: &linkkeys::db::DbPool,
+) -> (Client, linkkeys::db::models::User, LocalRpFixture, String) {
+    let user = seed_idp_and_user(pool);
+    let fx = build_fixture(
+        "http://127.0.0.1:9999/callback",
+        vec![liblinkkeys::crypto::AeadSuite::Aes256Gcm],
+        strings(&["email", "handle"]),
+        Vec::new(),
+    );
+    approve(pool, &fx, "Test Jukebox");
+    let client = build_client(pool).await;
+    sign_in(&client, &user).await;
+    redirect_url(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
+    let approval = local_approval(pool, &user, &fx).expect("the consent is saved");
+    assert_eq!(approval.claim_types, strings(&["email", "handle"]));
+    let id = approval.id;
+    (client, user, fx, id)
+}
+
+/// A silent completion renews the approval in place: the same id. A request
+/// with no claims keeps the stored lists; a request with claims records its
+/// own lists.
+#[rocket::async_test]
+async fn a_silent_local_completion_keeps_the_approval_id() {
+    let pool = setup();
+    let (client, user, fx, id) = approved_both(&pool).await;
+    let expiry = local_approval(&pool, &user, &fx).unwrap().expires_at;
+
+    let no_claims = resigned_with_claims(&fx, &[]);
+    redirect_url(&complete(&client, &no_claims, &[], true).await);
+    let stored = local_approval(&pool, &user, &fx).unwrap();
+    assert_eq!(stored.id, id, "a renewal keeps the id");
+    assert_eq!(stored.claim_types, strings(&["email", "handle"]));
+    assert_eq!(stored.requested_types, strings(&["email", "handle"]));
+    assert!(stored.expires_at >= expiry);
+
+    let subset = resigned_with_claims(&fx, &["handle"]);
+    redirect_url(&complete(&client, &subset, &[], true).await);
+    let stored = local_approval(&pool, &user, &fx).unwrap();
+    assert_eq!(stored.id, id, "a renewal keeps the id");
+    assert_eq!(stored.claim_types, strings(&["handle"]));
+    assert_eq!(stored.requested_types, strings(&["handle"]));
+}
+
+/// An approval revoked after the consent screen showed it is not brought
+/// back by the completion.
+#[rocket::async_test]
+async fn a_silent_local_completion_does_not_bring_back_a_revoked_approval() {
+    let pool = setup();
+    let (client, user, fx, id) = approved_both(&pool).await;
+
+    let request = resigned_with_claims(&fx, &["handle"]);
+    assert_eq!(
+        inspected(&inspect(&client, &request).await).already_consented,
+        Some(true)
+    );
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let revoked_at = pool
+        .revoke_consent_grant_for_user(&user.id, &id, now)
+        .unwrap()
+        .expect("revoked");
+
+    let resp = complete(&client, &request, &[], true).await;
+    assert_ne!(resp.status, RpcStatus::Ok, "the completion is refused");
+    assert!(local_approval(&pool, &user, &fx).is_none());
+    // The row is still the revoked one: a second revoke keeps the first time.
+    assert_eq!(
+        pool.revoke_consent_grant_for_user(&user.id, &id, now + time::Duration::seconds(5))
+            .unwrap(),
+        Some(revoked_at)
+    );
+}
+
+/// When admin policy alone covers every required claim, a silent completion
+/// works with no saved approval and saves one.
+#[rocket::async_test]
+async fn a_silent_local_completion_covered_by_admin_policy_works() {
+    let pool = setup();
+    let user = seed_idp_and_user(&pool);
+    let fx = build_fixture(
+        "http://127.0.0.1:9999/callback",
+        vec![liblinkkeys::crypto::AeadSuite::Aes256Gcm],
+        strings(&["handle"]),
+        strings(&["handle"]),
+    );
+    approve(&pool, &fx, "Test Jukebox");
+    common::data_factory::create_release_rule(&pool, &fx.fingerprint, "handle", "forced_allow");
+    let client = build_client(&pool).await;
+    sign_in(&client, &user).await;
+    assert!(local_approval(&pool, &user, &fx).is_none());
+
+    redirect_url(&complete(&client, &fx.signed_request, &[], true).await);
+    let stored = local_approval(&pool, &user, &fx).expect("an approval is saved");
+    assert_eq!(stored.claim_types, strings(&["handle"]));
+}

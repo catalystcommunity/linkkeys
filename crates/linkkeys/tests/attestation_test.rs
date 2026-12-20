@@ -479,7 +479,13 @@ fn a_deposit_held_past_the_request_expiry_is_refused() {
     pool.cache_peer_key(&peer).unwrap();
     let signed = signed_request(&pool, &uid, &["age_over_21"], time::Duration::seconds(1));
     let request = attestation::verify_deposit_request(&pool, &claim, &signed).expect("live");
-    std::thread::sleep(std::time::Duration::from_millis(2100));
+    // The store reads the real clock (it takes no `now`, on purpose), so
+    // wait until the request is just past its expiry.
+    let wait = request.expires_at() - liblinkkeys::timestamp::now_whole_milliseconds()
+        + time::Duration::milliseconds(20);
+    if wait.is_positive() {
+        std::thread::sleep(wait.unsigned_abs());
+    }
     let err = attestation::verify_and_store_attested(&pool, &claim, &request).unwrap_err();
     assert_eq!(err.code, 403);
     assert_eq!(err.message, attestation::DEPOSIT_REFUSED);

@@ -12,6 +12,7 @@ pub mod browser_session;
 pub mod callback_url;
 pub mod device;
 pub mod domain_keys;
+pub(crate) mod errors;
 pub mod handshake;
 pub mod hello;
 pub mod local_rp;

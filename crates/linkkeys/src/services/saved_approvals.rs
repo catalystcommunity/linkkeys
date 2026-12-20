@@ -26,7 +26,18 @@ use time::OffsetDateTime;
 
 use crate::db::models::{ConsentGrantRow, User};
 use crate::db::DbPool;
-use crate::services::device::{error, internal, require_user};
+use crate::services::errors::error;
+
+/// The area name in the log line of an internal error.
+const AREA: &str = "saved approvals";
+
+fn internal(context: &str, cause: impl std::fmt::Display) -> ServiceError {
+    crate::services::errors::internal(AREA, context, cause)
+}
+
+fn require_user(pool: &DbPool, user_id: &str) -> Result<(), ServiceError> {
+    crate::services::errors::require_user(pool, user_id, AREA)
+}
 
 /// Longest `approval_id` accepted, in bytes. A real id is a 36-byte UUID.
 const MAX_APPROVAL_ID_BYTES: usize = 256;

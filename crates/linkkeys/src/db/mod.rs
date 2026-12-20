@@ -4068,6 +4068,12 @@ impl DbPool {
     /// with this function, so a revocation made during the sign-in is kept,
     /// and an id that a list gave before the renewal still revokes the grant
     /// after it.
+    ///
+    /// `expected_signed_grant`: write only when the stored signed grant is
+    /// still these bytes (a compare-and-swap). A renewal that keeps the lists
+    /// it read passes the bytes it read, so it never writes over lists that
+    /// another renewal of the same grant changed in the meantime. `Ok(false)`
+    /// then also means that the grant changed: read it again.
     #[allow(clippy::too_many_arguments)]
     pub fn renew_consent_grant(
         &self,
@@ -4079,6 +4085,7 @@ impl DbPool {
         offered_claims: Option<&[u8]>,
         issued_at: time::OffsetDateTime,
         expires_at: time::OffsetDateTime,
+        expected_signed_grant: Option<&[u8]>,
     ) -> QueryResult<bool> {
         let now = liblinkkeys::timestamp::now_whole_milliseconds();
         let claim_types_json = serde_json::to_string(claim_types)
@@ -4105,6 +4112,7 @@ impl DbPool {
                     issued_at,
                     expires_at,
                     now,
+                    expected_signed_grant,
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -4119,6 +4127,7 @@ impl DbPool {
                 &db_time::store(&issued_at),
                 &db_time::store(&expires_at),
                 &now.to_db_text(),
+                expected_signed_grant,
             ),
         }
     }

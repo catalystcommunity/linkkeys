@@ -178,8 +178,14 @@ A copy that the application already holds stays valid until its `expires_at`.
 account. The claims of the old application ID stay in storage, but the server
 does not serve them and does not let anyone set them. A read does not delete
 them. When an administrator changes the application ID back, the server
-serves the claims again. To delete them, use `Admin/remove-application-claim`
-with the old application ID.
+serves the claims again.
+
+`Admin/list-application-claims` does not show the claims of an old
+application ID. To delete them, you must know the old application ID and
+the claim type. The audit log has them: `user.application_id_set` records
+each new application ID, and `application_claim.set` records
+`application_id/claim_type` for each claim that an administrator set. Then
+use `Admin/remove-application-claim` with the old application ID.
 
 A copy that the application already holds stays valid until its `expires_at`.
 
@@ -238,8 +244,8 @@ true:
   for two times the clock skew plus 60 seconds.
 
 Each refusal gets the same answer: "the application claims request was
-refused", with the wire status `Forbidden` (4). Thus a caller cannot find which applications and instances
-exist. The public-read rate limit applies.
+refused", with the wire status `Forbidden` (4). Thus a caller cannot find
+which applications and instances exist. The public-read rate limit applies.
 
 The Go SDK has `SignApplicationClaimsRequest`. Send the request with the
 generated `ApplicationClaimsClient`.

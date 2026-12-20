@@ -482,8 +482,12 @@ class DeviceList extends Section {
       // Read the list again, so that it shows the state on the server.
       await this.load();
       const problem = message(cause, t("app.devices.revoke_failed"));
-      // A failed load closes the panel. Then show the problem in the section.
-      if (this.active() && this.compromise.deviceKeyId !== device.deviceKeyId) this.feedback.error(problem);
+      // A failed load closes the panel, and the focus with it. Then show the
+      // problem in the section and put the focus on the section heading.
+      if (this.active() && this.compromise.deviceKeyId !== device.deviceKeyId) {
+        this.feedback.error(problem);
+        this.heading.focus();
+      }
       return problem;
     } finally {
       if (this.active()) this.setBusyState(false);

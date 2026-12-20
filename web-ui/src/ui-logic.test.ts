@@ -361,8 +361,31 @@ describe("compromised device time", () => {
   });
 
   it("refuses an empty or unreadable value", () => {
-    for (const text of ["", "2026-12-12", "yesterday", "2026-02-30T10:00", "2026-13-01T10:00"]) {
+    for (const text of ["", "2026-12-12", "yesterday"]) {
       expect(compromisedSince(text, now)).toEqual({ problem: "missing" });
+    }
+  });
+
+  it("refuses a date that does not exist", () => {
+    for (const text of ["2026-02-30T10:00", "2026-13-01T10:00"]) {
+      expect(compromisedSince(text, now)).toEqual({ problem: "invalid" });
+    }
+  });
+
+  // Node reads process.env.TZ again when it changes, so a test can use a time
+  // zone with a daylight saving gap without a mock of Date. A mock would test
+  // the mock, not the way the code builds the local time.
+  it("refuses a local time inside a daylight saving gap", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // On 2026-03-08 the clocks in New York go from 02:00 to 03:00.
+      expect(new Date(2026, 2, 8, 2, 30).getHours()).toBe(3);
+      expect(compromisedSince("2026-03-08T02:30", now)).toEqual({ problem: "invalid" });
+      expect(compromisedSince("2026-03-08T03:30", now)).toEqual({ since: new Date(2026, 2, 8, 3, 30) });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
     }
   });
 });

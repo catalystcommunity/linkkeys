@@ -665,6 +665,58 @@ fn a_read_after_an_application_id_change_deletes_no_claims() {
     assert_eq!(listed[0].claim_value, b"Billing");
 }
 
+/// The claims of a former application id are not served, not even in the
+/// administrator list, until an administrator removes them by the old id.
+#[test]
+fn an_admin_removes_a_claim_of_a_former_application_id() {
+    let env = setup();
+    let app = application_account(&env.pool, "billing");
+    admin_set(&env, &app.id, "billing", "display_name", b"Billing").unwrap();
+    let app = set_application_id(&env, &app, "invoicing");
+    admin_set(&env, &app.id, "invoicing", "display_name", b"Invoicing").unwrap();
+
+    let served = |app: &User| -> Vec<String> {
+        let mut ids: Vec<String> = admin_list(&env, &app.id, now())
+            .into_iter()
+            .map(|c| c.application.application_id)
+            .collect();
+        ids.extend(
+            svc::list_my_claims(
+                &env.pool,
+                app,
+                ListMyApplicationClaimsRequest {
+                    application_id: Some("billing".to_string()),
+                },
+                now(),
+            )
+            .unwrap()
+            .claims
+            .into_iter()
+            .map(|c| c.application.application_id),
+        );
+        ids
+    };
+    assert_eq!(served(&app), vec!["invoicing".to_string()]);
+
+    let removed = svc::admin_remove_claim(
+        &env.pool,
+        &env.admin,
+        RemoveApplicationClaimRequest {
+            subject_user_id: app.id.clone(),
+            application_id: "billing".to_string(),
+            claim_type: "display_name".to_string(),
+        },
+    )
+    .unwrap();
+    assert!(removed.removed);
+    let stored = env.pool.list_application_claims(&app.id, None).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].application_id, "invoicing");
+    // Changing the id back serves nothing of the removed claim.
+    let app = set_application_id(&env, &app, "billing");
+    assert!(admin_list(&env, &app.id, now()).is_empty());
+}
+
 /// The web UI (`web-ui/src/ui-logic.ts`, `applicationClaimFailure`) finds
 /// the "no such application" case by the lowercase text
 /// `no such application` in the message, because its wire status is the

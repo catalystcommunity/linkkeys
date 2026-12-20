@@ -202,10 +202,14 @@ pub enum FinalizeError {
     Storage(String),
     /// An app access policy blocks this account from the relying party.
     AppAccessDenied(liblinkkeys::generated::types::AppAccessDenial),
-    /// The sign-in used the saved approval, and the approval was revoked or
-    /// expired before the sign-in ended. The device path answers this with
-    /// the typed `consent_required` refusal.
+    /// The sign-in used a saved approval, and that approval was revoked,
+    /// expired, or replaced by a new decision before the sign-in ended. The
+    /// device path answers this with the typed `consent_required` refusal.
     SavedApprovalLost,
+    /// A device sign-in, and the device was revoked (or the account can no
+    /// longer use it) while the sign-in ran. The device path answers with
+    /// the same error as a device that is not enrolled.
+    DeviceLost(liblinkkeys::generated::services::ServiceError),
 }
 
 impl FinalizeError {
@@ -221,6 +225,7 @@ impl FinalizeError {
             FinalizeError::Storage(_) => ApiErrorCode::StorageFailed,
             FinalizeError::AppAccessDenied(_) => ApiErrorCode::Forbidden,
             FinalizeError::SavedApprovalLost => ApiErrorCode::Forbidden,
+            FinalizeError::DeviceLost(_) => ApiErrorCode::Forbidden,
         }
     }
 
@@ -231,6 +236,7 @@ impl FinalizeError {
             FinalizeError::ApiAuthorizationLost => Status::Forbidden,
             FinalizeError::AppAccessDenied(_) => Status::Forbidden,
             FinalizeError::SavedApprovalLost => Status::Forbidden,
+            FinalizeError::DeviceLost(_) => Status::Forbidden,
             // The RP side is unreachable/untrustworthy, not this server.
             FinalizeError::RpKeyFetch(_) | FinalizeError::RpEncryptKeyUntrusted => {
                 Status::BadGateway
@@ -275,6 +281,7 @@ impl FinalizeError {
                  again and approve the application."
                     .to_string()
             }
+            FinalizeError::DeviceLost(error) => error.message.clone(),
         }
     }
 
@@ -308,9 +315,12 @@ impl FinalizeError {
                 log::warn!("finalize for {relying_party}: blocked by an app access policy")
             }
             FinalizeError::SavedApprovalLost => log::warn!(
-                "finalize for {relying_party}: the saved approval was revoked or expired \
-                 during the sign-in"
+                "finalize for {relying_party}: the saved approval was revoked, expired or \
+                 replaced during the sign-in"
             ),
+            FinalizeError::DeviceLost(_) => {
+                log::warn!("finalize for {relying_party}: the device is no longer valid")
+            }
         }
     }
 }
@@ -538,7 +548,8 @@ pub(super) fn filter_authorized_to_active_values(
 /// flow and the headless `/rp/authorize/validate` API so the two paths cannot
 /// drift.
 ///
-/// Returns `Some(authorized_claims)` when a silent finalize would succeed:
+/// Returns `Some` (the claims to release, and the id of the saved approval
+/// they come from) when a silent finalize would succeed:
 /// the request is not a `claims_update`, the user has an active grant for the
 /// application, the RP requests no claim type the user has not seen for this
 /// audience (required or optional), the grant covers every required claim, no
@@ -554,7 +565,7 @@ pub(crate) fn silent_authorization(
     policy: &DomainPolicy,
     user_id: &str,
     request: &AuthRequest,
-) -> Option<Vec<String>> {
+) -> Option<SilentAuthorization> {
     if is_claims_update(request) {
         return None;
     }
@@ -565,7 +576,10 @@ pub(crate) fn silent_authorization(
     let Some(req) = request.requested_claims.as_ref() else {
         // Sign-in only. The grant is the user's earlier "yes" to this
         // application; it releases nothing.
-        return Some(Vec::new());
+        return Some(SilentAuthorization {
+            grant_id: prior.id,
+            claims: Vec::new(),
+        });
     };
     // A claim the user has never been shown reopens consent once, even when
     // optional. Without this, an optional claim added after the first consent
@@ -591,7 +605,19 @@ pub(crate) fn silent_authorization(
     {
         return None;
     }
-    Some(active)
+    Some(SilentAuthorization {
+        grant_id: prior.id,
+        claims: active,
+    })
+}
+
+/// The answer of [`silent_authorization`].
+pub(crate) struct SilentAuthorization {
+    /// The id of the saved approval that the claims come from. Finalize
+    /// renews or checks only this approval: if it is gone, the sign-in fails.
+    pub(crate) grant_id: String,
+    /// The claims to release.
+    pub(crate) claims: Vec<String>,
 }
 
 /// The requested claim types `user_id` has not seen for this audience, for a
@@ -1126,9 +1152,9 @@ async fn inspect_browser_authorization(
     })?;
     // Also for a request with no claims: the first sign-in to an application
     // shows the consent page, and a saved approval makes the next ones silent.
-    if let Some(authorized) = silent_authorization(pool, &policy, &user.id, &request) {
+    if let Some(silent) = silent_authorization(pool, &policy, &user.id, &request) {
         already_consented = Some(true);
-        authorized_claims = Some(authorized);
+        authorized_claims = Some(silent.claims);
     }
     let claims = if let Some(claim_request) = &request.requested_claims {
         consent_claims(
@@ -1238,7 +1264,9 @@ async fn complete_browser_authorization(
         .as_ref()
         .map(requested_types)
         .unwrap_or_default();
-    let authorized = if request_value.use_standing_grant == Some(true) {
+    // A silent sign-in with no claims never changes what the user approved.
+    // One with claims records the requested set of the application.
+    let (authorized, approval) = if request_value.use_standing_grant == Some(true) {
         // Also for a request with no claims: the saved approval must exist.
         if !request_value.claim_types_to_set.is_empty()
             || !request_value.claim_values_to_set.is_empty()
@@ -1248,16 +1276,29 @@ async fn complete_browser_authorization(
                 message: "A standing grant cannot set claim values".to_string(),
             });
         }
-        silent_authorization(pool, &policy, &fresh_user.id, &request).ok_or_else(|| {
-            ServiceError {
-                code: 400,
-                message: "The saved approval no longer covers this request".to_string(),
-            }
-        })?
+        let silent =
+            silent_authorization(pool, &policy, &fresh_user.id, &request).ok_or_else(|| {
+                ServiceError {
+                    code: 400,
+                    message: "The saved approval no longer covers this request".to_string(),
+                }
+            })?;
+        let claims = if requested.is_empty() {
+            RenewedClaims::KeepStored
+        } else {
+            RenewedClaims::FromRequest
+        };
+        (
+            silent.claims,
+            SavedApprovalUse::Renew {
+                grant_id: silent.grant_id,
+                claims,
+            },
+        )
     } else if let Some(claim_request) = &request.requested_claims {
         let policy_authorized =
             compute_authorized_claims(claim_request, &request_value.authorized_claims, &policy);
-        store_inline_claim_values(
+        let authorized = store_inline_claim_values(
             pool,
             &fresh_user.id,
             claim_request,
@@ -1265,19 +1306,10 @@ async fn complete_browser_authorization(
             &request_value.claim_types_to_set,
             &request_value.claim_values_to_set,
         )
-        .map_err(|message| ServiceError { code: 400, message })?
+        .map_err(|message| ServiceError { code: 400, message })?;
+        (authorized, SavedApprovalUse::NewDecision)
     } else {
-        Vec::new()
-    };
-    // A silent sign-in with no claims never changes what the user approved.
-    // One with claims records the requested set of the application.
-    let approval = match (
-        request_value.use_standing_grant == Some(true),
-        requested.is_empty(),
-    ) {
-        (false, _) => SavedApprovalUse::NewDecision,
-        (true, true) => SavedApprovalUse::Renew(RenewedClaims::KeepStored),
-        (true, false) => SavedApprovalUse::Renew(RenewedClaims::FromRequest),
+        (Vec::new(), SavedApprovalUse::NewDecision)
     };
     let redirect_url = finalize_login_url(LoginFinalization {
         pool,
@@ -1285,6 +1317,7 @@ async fn complete_browser_authorization(
         nonces,
         user: &fresh_user,
         browser_session_digest: Some(&session.token_digest),
+        device: None,
         api_actor_id: None,
         api_credential_id: None,
         request: &request,
@@ -1311,6 +1344,9 @@ struct LoginFinalization<'a> {
     nonces: &'a nonce_store::NonceStore,
     user: &'a crate::db::models::User,
     browser_session_digest: Option<&'a str>,
+    /// The checked device proof of a device sign-in. Finalize checks again
+    /// that the device is still enrolled, after the network wait.
+    device: Option<&'a crate::services::device::DeviceAuth>,
     api_actor_id: Option<&'a str>,
     api_credential_id: Option<&'a str>,
     request: &'a AuthRequest,
@@ -1323,23 +1359,28 @@ struct LoginFinalization<'a> {
 
 /// How a sign-in relates to the saved approval (standing consent grant) of
 /// the user for the application.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum SavedApprovalUse {
     /// A new decision of the user (the consent page, or an app's own consent
     /// UI through the authorize API). It replaces the saved approval with a
     /// new one: new id, the claims of this decision, a new expiry.
     NewDecision,
-    /// A silent sign-in from the saved approval (a browser sign-in with
-    /// `use_standing_grant`, or a device sign-in with the standing `Renew`).
-    /// The approval gets a new expiry and signature in place, with the same
-    /// id. [`RenewedClaims`] says which claim lists it keeps.
-    Renew(RenewedClaims),
+    /// A silent sign-in from the saved approval `grant_id` (a browser sign-in
+    /// with `use_standing_grant`, or a device sign-in with the standing
+    /// `Renew`). That approval gets a new expiry and signature in place, with
+    /// the same id. `claims` says which claim lists it keeps. If that
+    /// approval is no longer active (revoked, expired, or replaced by a new
+    /// decision of the user), the sign-in fails: its claims came from it.
+    Renew {
+        grant_id: String,
+        claims: RenewedClaims,
+    },
     /// A silent sign-in from the saved approval that leaves its expiry as it
     /// is: a device sign-in with the standing `KeepExpiry` (the setting
     /// `DEVICE_APPROVAL_RENEWAL_SECONDS` is 0, or an application account
-    /// outside its renewal period). The approval is not written, but it must
-    /// still be active when the sign-in ends.
-    UseOnly,
+    /// outside its renewal period). The approval `grant_id` is not written,
+    /// but it must still be the active approval when the sign-in ends.
+    UseOnly { grant_id: String },
 }
 
 /// The claim lists a renewal of the saved approval writes.
@@ -1379,6 +1420,7 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         nonces,
         user,
         browser_session_digest,
+        device,
         api_actor_id,
         api_credential_id,
         request,
@@ -1435,6 +1477,10 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
             return Err(FinalizeError::AuthenticationLost);
         }
     }
+    // The device can be revoked while the key fetch waits.
+    if let Some(device) = device {
+        crate::services::device::still_valid(pool, device).map_err(FinalizeError::DeviceLost)?;
+    }
     // Every sign-in to a domain RP issues its assertion here, so this is the
     // check that cannot be skipped. It runs before the nonce burns.
     if let Some(denial) =
@@ -1442,6 +1488,14 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
             .map_err(|e| FinalizeError::Storage(format!("app access check: {}", e.message)))?
     {
         return Err(FinalizeError::AppAccessDenied(denial));
+    }
+    // The saved approval can be revoked or replaced while the key fetch
+    // waits. Check it before the nonce burns, so this common case leaves the
+    // login request retryable. The guarded write below is the real guard.
+    if let SavedApprovalUse::Renew { grant_id, .. } | SavedApprovalUse::UseOnly { grant_id } =
+        &approval
+    {
+        active_saved_approval(pool, &fresh_user.id, request, grant_id)?;
     }
 
     // Single-use: burn the trusted CBOR nonce now, at token issuance, so an
@@ -1457,9 +1511,9 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
     //
     // A sign-in from the saved approval keeps the id of the approval. It
     // changes the claim lists only as `RenewedClaims` says; the assertion
-    // below releases only what this request asks for. A revocation made
-    // during the sign-in stays: the approval must still be active when the
-    // sign-in ends.
+    // below releases only what this request asks for. The approval that the
+    // claims came from must still be active when the sign-in ends, so a
+    // revocation or a new decision made during the sign-in ends it.
     match approval {
         SavedApprovalUse::NewDecision => {
             // Both times are signed, so whole seconds.
@@ -1491,26 +1545,17 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
             )
             .map_err(|e| FinalizeError::Storage(format!("consent grant upsert: {e}")))?;
         }
-        SavedApprovalUse::Renew(claims) => renew_saved_approval(
+        SavedApprovalUse::Renew { grant_id, claims } => renew_saved_approval(
             pool,
             &fresh_user.id,
             request,
+            &grant_id,
             claims,
             &authorized_claims,
             &requested,
         )?,
-        SavedApprovalUse::UseOnly => {
-            if pool
-                .find_active_consent_grant(
-                    &fresh_user.id,
-                    &request.relying_party,
-                    request_app(request),
-                )
-                .map_err(|e| FinalizeError::Storage(format!("consent grant read: {e}")))?
-                .is_none()
-            {
-                return Err(FinalizeError::SavedApprovalLost);
-            }
+        SavedApprovalUse::UseOnly { grant_id } => {
+            active_saved_approval(pool, &fresh_user.id, request, &grant_id)?;
         }
     }
 
@@ -1537,11 +1582,6 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
         request.callback_url, separator, encrypted
     ))
 }
-
-/// How many times a renewal reads the saved approval again after its write
-/// found the approval gone. Each retry needs a new decision of the user that
-/// replaced the approval in the meantime, so a small bound is enough.
-const SAVED_APPROVAL_RENEWAL_ATTEMPTS: usize = 3;
 
 /// CBOR-record the claims the RP asserted about itself: the non-repudiable
 /// evidence of what it offered, recorded even when no user data is released.
@@ -1580,21 +1620,47 @@ fn signed_grant_bytes(
         .map_err(|e| FinalizeError::Signing(format!("encoding consent grant: {e}")))
 }
 
-/// Give the active saved approval of `user_id` for the application of
-/// `request` a new expiry, in place: the id does not change. `claims` picks
-/// the lists: the stored ones (with the stored offered terms), or
-/// `authorized`/`requested` of this request (with its offered terms). The
-/// grant is signed again over the approved claims that are written and over
-/// its own id.
+/// The saved approval `grant_id`, when it is still the active approval of
+/// `user_id` for the application of `request`. Else `SavedApprovalLost`.
+fn active_saved_approval(
+    pool: &DbPool,
+    user_id: &str,
+    request: &AuthRequest,
+    grant_id: &str,
+) -> Result<crate::db::models::ConsentGrantRow, FinalizeError> {
+    pool.find_active_consent_grant(user_id, &request.relying_party, request_app(request))
+        .map_err(|e| FinalizeError::Storage(format!("consent grant read: {e}")))?
+        .filter(|row| row.id == grant_id)
+        .ok_or(FinalizeError::SavedApprovalLost)
+}
+
+/// How many times a `KeepStored` renewal reads its pinned approval again
+/// after another renewal of the same approval changed it in the meantime.
+const KEEP_STORED_RENEWAL_ATTEMPTS: usize = 3;
+
+/// Give the saved approval `grant_id` of `user_id` a new expiry, in place:
+/// the id does not change. `claims` picks the lists: the stored ones (with
+/// the stored offered terms), or `authorized`/`requested` of this request
+/// (with its offered terms). The grant is signed again over the approved
+/// claims that are written and over its own id.
 ///
-/// The write is guarded (not revoked, not expired). When it changes nothing,
-/// a revocation or an expiry came first, or a new decision of the user
-/// replaced the approval with a new row. Read again: renew the new row if
-/// there is one, else the approval is lost.
+/// Only `grant_id` is renewed: the claims of this sign-in came from it. The
+/// write is guarded (not revoked, not expired). When it changes nothing, a
+/// revocation, an expiry or a new decision of the user came first, and the
+/// approval is lost: the user starts the sign-in again.
+///
+/// A `KeepStored` write is also a compare-and-swap on the signed grant it
+/// read, so it never writes stale lists over a concurrent `FromRequest`
+/// renewal of the same approval. On a miss while `grant_id` is still the
+/// active approval, it reads that approval again and signs over the lists
+/// that are stored now (bounded). A `FromRequest` write is plain: the last
+/// request wins, and its lists and signature are written together.
+#[allow(clippy::too_many_arguments)]
 fn renew_saved_approval(
     pool: &DbPool,
     user_id: &str,
     request: &AuthRequest,
+    grant_id: &str,
     claims: RenewedClaims,
     authorized: &[String],
     requested: &[String],
@@ -1603,36 +1669,32 @@ fn renew_saved_approval(
         RenewedClaims::KeepStored => None,
         RenewedClaims::FromRequest => offered_terms(request)?,
     };
-    for _ in 0..SAVED_APPROVAL_RENEWAL_ATTEMPTS {
-        let Some(current) = pool
-            .find_active_consent_grant(user_id, &request.relying_party, request_app(request))
-            .map_err(|e| FinalizeError::Storage(format!("consent grant read: {e}")))?
-        else {
-            return Err(FinalizeError::SavedApprovalLost);
-        };
-        // Both times are signed, so whole seconds.
-        let issued_at = liblinkkeys::timestamp::now_whole_seconds();
-        let expires_at = issued_at + time::Duration::seconds(consent_ttl_seconds());
-        let (claim_types, requested_types, offered) = match claims {
+    for _ in 0..KEEP_STORED_RENEWAL_ATTEMPTS {
+        let current = active_saved_approval(pool, user_id, request, grant_id)?;
+        let (claim_types, requested_types, offered, expected) = match claims {
             RenewedClaims::KeepStored => (
                 current.claim_types.as_slice(),
                 current.requested_types.as_slice(),
                 current.offered_claims.as_deref(),
+                Some(current.signed_grant.as_slice()),
             ),
-            RenewedClaims::FromRequest => (authorized, requested, request_offered.as_deref()),
+            RenewedClaims::FromRequest => (authorized, requested, request_offered.as_deref(), None),
         };
+        // Both times are signed, so whole seconds.
+        let issued_at = liblinkkeys::timestamp::now_whole_seconds();
+        let expires_at = issued_at + time::Duration::seconds(consent_ttl_seconds());
         let grant_bytes = signed_grant_bytes(
             pool,
-            &current.id,
+            grant_id,
             user_id,
             request,
             claim_types,
             issued_at,
             expires_at,
         )?;
-        if pool
+        let renewed = pool
             .renew_consent_grant(
-                &current.id,
+                grant_id,
                 user_id,
                 claim_types,
                 requested_types,
@@ -1640,11 +1702,17 @@ fn renew_saved_approval(
                 offered,
                 issued_at,
                 expires_at,
+                expected,
             )
-            .map_err(|e| FinalizeError::Storage(format!("consent grant renewal: {e}")))?
-        {
+            .map_err(|e| FinalizeError::Storage(format!("consent grant renewal: {e}")))?;
+        if renewed {
             return Ok(());
         }
+        if claims == RenewedClaims::FromRequest {
+            // Only the guard can miss: the approval is gone.
+            break;
+        }
+        // KeepStored: the next read tells a change (retry) from a loss.
     }
     Err(FinalizeError::SavedApprovalLost)
 }
@@ -1751,11 +1819,9 @@ async fn rp_authorize_validate(
                 Some(&validated.relying_party),
             ) {
                 access_denied = Some(denial);
-            } else if let Some(authorized) =
-                silent_authorization(pool, &policy, &user.id, &validated)
-            {
+            } else if let Some(silent) = silent_authorization(pool, &policy, &user.id, &validated) {
                 already_consented = Some(true);
-                authorized_claims = Some(authorized);
+                authorized_claims = Some(silent.claims);
             } else {
                 newly_requested_claims =
                     newly_requested_for_user(pool, &policy, &user.id, &validated);
@@ -1849,6 +1915,7 @@ async fn rp_authorize_finalize(
         nonces,
         user: &user,
         browser_session_digest: None,
+        device: None,
         api_actor_id: Some(&auth.0.id),
         api_credential_id: Some(&auth.1),
         request: &request,

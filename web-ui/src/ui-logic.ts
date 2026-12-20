@@ -366,12 +366,14 @@ export function wallClock(date: Date): string {
 /** Read the time since when a device was possibly out of the owner's
  * control: wall clock text in local time. A time in the future is not
  * allowed. */
-export function compromisedSince(text: string, now: Date): { since: Date } | { problem: "missing" | "future" } {
+export function compromisedSince(text: string, now: Date): { since: Date } | { problem: "missing" | "invalid" | "future" } {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());
   if (!match) return { problem: "missing" };
   const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0));
   const since = new Date(year, month - 1, day, hour, minute, second);
-  if (Number.isNaN(since.getTime()) || since.getMonth() !== month - 1 || since.getDate() !== day) return { problem: "missing" };
+  // A day that does not exist rolls over, and a time in a daylight saving
+  // gap moves by the gap. Refuse both: the window must be the one entered.
+  if (Number.isNaN(since.getTime()) || since.getMonth() !== month - 1 || since.getDate() !== day || since.getHours() !== hour || since.getMinutes() !== minute) return { problem: "invalid" };
   if (since.getTime() > now.getTime()) return { problem: "future" };
   return { since };
 }

@@ -170,9 +170,9 @@ Rules:
   a revoke also makes a new approval.
 - A sign-in that uses the saved approval (a device sign-in, or a browser
   sign-in with no consent page) renews the approval in place. The approval
-  gets a new expiry and a new signature. The `approval_id` does not change.
-  An `approval_id` from a list that you read before the renewal revokes the
-  approval after it.
+  gets a new expiry and a new signature. The renewal does not change the
+  `approval_id`. You can use an `approval_id` from an older list to revoke
+  the approval.
 - A sign-in that uses the saved approval releases only the claims that its
   request asks for.
 - A device sign-in never changes the approved claims, the requested claims,
@@ -189,8 +189,12 @@ Rules:
 - A sign-in that uses the saved approval checks the approval again when it
   ends. If the approval was revoked or expired during the sign-in, the
   sign-in fails and the revocation stays. A device gets `consent_required`.
-  If a new decision of the person replaced the approval during the sign-in,
-  the sign-in renews the new approval.
+- A decision of the person on the consent page during a sign-in that uses
+  the saved approval ends that sign-in. The new decision stays as the person
+  made it. The person starts the sign-in again.
+- A device sign-in checks the device again after it gets the keys of the
+  relying party. A device that was revoked during the sign-in gets no
+  assertion.
 - A purge deletes all approvals of the account.
 
 CLI (TCP commands read the API key from `LINKKEYS_API_KEY`):

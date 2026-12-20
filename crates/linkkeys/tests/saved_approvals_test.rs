@@ -83,10 +83,15 @@ fn api_key_for(pool: &DbPool, user_id: &str) -> String {
 /// The application of the relying party. This domain is its own relying
 /// party, so its keys are local and the tests need no network.
 fn rp_application() -> RelyingPartyApplication {
+    rp_application_of(DOMAIN)
+}
+
+/// The application `approval-app` of the relying party `rp`.
+fn rp_application_of(rp: &str) -> RelyingPartyApplication {
     RelyingPartyApplication {
         application: ApplicationRef {
             subject_user_id: "00000000-0000-0000-0000-0000000000ef".to_string(),
-            subject_domain: DOMAIN.to_string(),
+            subject_domain: rp.to_string(),
             application_id: "approval-app".to_string(),
         },
         display_name: "Approval App".to_string(),
@@ -423,6 +428,7 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
             None,
             now(),
             now() + Duration::days(60),
+            None,
         )
         .unwrap()
     };
@@ -471,6 +477,68 @@ fn a_renewal_does_not_write_over_a_revoked_or_expired_approval() {
     );
     assert!(!renew(&env.pool, &bob, &expired));
     assert!(stored_app_approval(&env.pool, &bob).is_none());
+}
+
+/// A renewal that keeps the stored lists passes the signed grant it read. If
+/// a renewal that narrows the lists wrote in between, the stale write changes
+/// nothing; read again and sign over the lists that are stored now.
+#[test]
+fn a_renewal_that_keeps_the_lists_does_not_write_over_a_narrowing() {
+    let env = setup();
+    let user = create_user(&env.pool, &DataMap::new());
+    let id = save_approval(
+        &env.pool,
+        &user,
+        DOMAIN,
+        Some(&rp_application().application),
+        &["email", "nickname"],
+        now(),
+        now() + Duration::days(30),
+    );
+    let strings =
+        |claims: &[&str]| -> Vec<String> { claims.iter().map(|c| c.to_string()).collect() };
+    let renew = |claims: &[&str], bytes: &[u8], expected: Option<&[u8]>| {
+        env.pool
+            .renew_consent_grant(
+                &id,
+                &user.id,
+                &strings(claims),
+                &strings(claims),
+                bytes,
+                None,
+                now(),
+                now() + Duration::days(60),
+                expected,
+            )
+            .unwrap()
+    };
+
+    // A KeepStored renewal reads the row.
+    let read = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(read.signed_grant, b"grant".to_vec());
+
+    // A FromRequest renewal narrows the lists (a plain guarded write).
+    assert!(renew(&["email"], b"narrowed", None));
+
+    // The KeepStored write with the stale lists and bytes misses.
+    assert!(!renew(
+        &["email", "nickname"],
+        b"stale",
+        Some(&read.signed_grant)
+    ));
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, strings(&["email"]));
+    assert_eq!(stored.signed_grant, b"narrowed".to_vec());
+
+    // The retry reads again and signs over the narrowed lists.
+    let claims: Vec<&str> = stored.claim_types.iter().map(String::as_str).collect();
+    assert!(renew(&claims, b"kept", Some(&stored.signed_grant)));
+    let stored = stored_app_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, id);
+    assert_eq!(stored.claim_types, strings(&["email"]));
+    assert_eq!(stored.requested_types, strings(&["email"]));
+    assert_eq!(stored.signed_grant, b"kept".to_vec());
 }
 
 #[test]
@@ -719,6 +787,12 @@ fn signed_request(env: &Env, nonce: &str) -> String {
 /// A login request of [`rp_application`] that requires `claims` (none: the
 /// request has no claim request).
 fn signed_request_for(env: &Env, nonce: &str, claims: &[&str]) -> String {
+    signed_request_to(env, DOMAIN, nonce, claims)
+}
+
+/// A login request of the application of [`rp_application_of`] `rp`, signed
+/// with the domain key of this domain (see [`HookedRpc`]).
+fn signed_request_to(env: &Env, rp: &str, nonce: &str, claims: &[&str]) -> String {
     let sk =
         crypto::decrypt_private_key(&env.domain_key.private_key_encrypted, PASSPHRASE).unwrap();
     let claim_request = (!claims.is_empty()).then(|| ClaimRequest {
@@ -733,13 +807,13 @@ fn signed_request_for(env: &Env, nonce: &str, claims: &[&str]) -> String {
         optional: Vec::new(),
     });
     let mut request = build_auth_request(
-        DOMAIN,
-        &format!("https://{DOMAIN}/cb"),
+        rp,
+        &format!("https://{rp}/cb"),
         nonce,
         &env.domain_key.id,
         claim_request,
         None,
-        rp_application(),
+        rp_application_of(rp),
     );
     request.relying_party_claims = None;
     let signed =
@@ -762,15 +836,30 @@ fn device_authorize_request(
     enrollment: &SignedDeviceEnrollment,
     signed_request: String,
 ) -> Reply {
+    device_authorize_with_net(
+        env,
+        device,
+        enrollment,
+        signed_request,
+        &common::net::offline_net(),
+    )
+}
+
+fn device_authorize_with_net(
+    env: &Env,
+    device: &Device,
+    enrollment: &SignedDeviceEnrollment,
+    signed_request: String,
+    net: &linkkeys::net::Net,
+) -> Reply {
     let request = DeviceAuthorizeRequest {
         proof: device.proof(enrollment, signed_request.as_bytes()),
         signed_request,
     };
     let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let net = common::net::offline_net();
     let outbound = linkkeys::tcp::OutboundCtx {
-        net: &net,
+        net,
         rt: runtime.handle(),
     };
     reply_of(&linkkeys::tcp::dispatch_web_envelope(
@@ -927,6 +1016,11 @@ async fn browser_list(client: &Client) -> Vec<SavedApproval> {
 /// A web server on the test pool and a browser client that signed in to it
 /// with a password, as the user `approver`.
 async fn signed_in_browser(env: &Env) -> (Client, User) {
+    signed_in_browser_with(env, common::net::offline_net()).await
+}
+
+/// [`signed_in_browser`] with the network seam `net`.
+async fn signed_in_browser_with(env: &Env, net: linkkeys::net::Net) -> (Client, User) {
     env.pool.seed_default_policies().expect("seed policies");
     let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
     let mut overrides = DataMap::new();
@@ -942,7 +1036,7 @@ async fn signed_in_browser(env: &Env) -> (Client, User) {
     let rocket = linkkeys::web::build_rocket(
         env.pool.clone(),
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        common::net::offline_net(),
+        net,
         config,
     );
     let client = Client::tracked(rocket).await.expect("rocket client");
@@ -1172,4 +1266,297 @@ async fn a_browser_sign_in_from_the_saved_approval_keeps_the_id() {
     assert!(stored_app_approval(&env.pool, &user).is_none());
     let request = signed_request_for(&env, "browser-keep-5", &[]);
     assert_ne!(complete(&client, &request, true).await, RpcStatus::Ok);
+}
+
+#[rocket::async_test]
+async fn a_consent_page_decision_over_an_active_approval_makes_a_new_id() {
+    let env = setup();
+    let (client, user) = signed_in_browser(&env).await;
+    let old = save_app_approval(&env.pool, &user);
+
+    let request = signed_request(&env, "decision-1");
+    assert_eq!(complete(&client, &request, false).await, RpcStatus::Ok);
+    let approvals = browser_list(&client).await;
+    assert_eq!(approvals.len(), 1);
+    assert_ne!(
+        approvals[0].approval_id, old,
+        "a decision makes a new approval"
+    );
+    assert_eq!(
+        stored_app_approval(&env.pool, &user).unwrap().id,
+        approvals[0].approval_id
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Changes made while finalize waits for the keys of the relying party
+// ---------------------------------------------------------------------------
+
+/// A relying party in another domain, so finalize fetches its keys through
+/// the network seam. It serves the keys of this domain (the same signing key
+/// signs its login requests), so the trust checks pass.
+const FOREIGN_RP: &str = "foreign-rp.test";
+
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// A CSIL-RPC fake that serves `DomainKeys/get-domain-keys` of
+/// [`FOREIGN_RP`]. After [`HookedRpc::arm`], it lets `skip` calls through and
+/// runs the hook in the next call, before it answers. Finalize fetches the
+/// keys before any database write, so the hook changes the database at the
+/// moment a slow relying party would give.
+struct HookedRpc {
+    keys: Vec<u8>,
+    armed: Mutex<Option<(usize, Hook)>>,
+}
+
+impl std::fmt::Debug for HookedRpc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HookedRpc")
+    }
+}
+
+impl HookedRpc {
+    fn arm(&self, skip: usize, hook: impl FnOnce() + Send + 'static) {
+        *self.armed.lock().unwrap() = Some((skip, Box::new(hook)));
+    }
+
+    fn hook_ran(&self) -> bool {
+        self.armed.lock().unwrap().is_none()
+    }
+}
+
+#[rocket::async_trait]
+impl linkkeys::net::DomainRpc for HookedRpc {
+    async fn call(
+        &self,
+        _addr: &str,
+        hostname: &str,
+        _fingerprints: Vec<String>,
+        _client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        service: &str,
+        op: &str,
+        _payload: Vec<u8>,
+        _auth: Option<String>,
+    ) -> Result<Vec<u8>, linkkeys::net::NetError> {
+        if (hostname, service, op) != (FOREIGN_RP, "DomainKeys", "get-domain-keys") {
+            return Err(linkkeys::net::NetError(format!(
+                "unexpected call {hostname} {service}/{op}"
+            )));
+        }
+        let hook = {
+            let mut armed = self.armed.lock().unwrap();
+            match armed.take() {
+                Some((0, hook)) => Some(hook),
+                Some((skip, hook)) => {
+                    *armed = Some((skip - 1, hook));
+                    None
+                }
+                None => None,
+            }
+        };
+        if let Some(hook) = hook {
+            hook();
+        }
+        Ok(self.keys.clone())
+    }
+}
+
+/// A network seam for [`FOREIGN_RP`]. Call after the encryption key of this
+/// domain exists.
+fn foreign_rp_net(env: &Env) -> (linkkeys::net::Net, std::sync::Arc<HookedRpc>) {
+    use liblinkkeys::generated::types::{DomainPublicKey, GetDomainKeysResponse};
+    let keys: Vec<DomainPublicKey> = env
+        .pool
+        .list_active_domain_keys()
+        .unwrap()
+        .iter()
+        .map(Into::into)
+        .collect();
+    let fingerprint = DomainPublicKey::from(&env.domain_key).fingerprint;
+    let dns = common::net::StaticDns::new()
+        .with(
+            &liblinkkeys::dns::linkkeys_dns_name(FOREIGN_RP),
+            &[&format!("v=lk1 fp={fingerprint}")],
+        )
+        .with(
+            &liblinkkeys::dns::linkkeys_apis_dns_name(FOREIGN_RP),
+            &[&format!("v=lk1 tcp={FOREIGN_RP}")],
+        );
+    let rpc = std::sync::Arc::new(HookedRpc {
+        keys: liblinkkeys::generated::encode_get_domain_keys_response(&GetDomainKeysResponse {
+            domain: FOREIGN_RP.to_string(),
+            keys,
+            recent_revocations_available: None,
+        })
+        .unwrap(),
+        armed: Mutex::new(None),
+    });
+    let net = linkkeys::net::Net {
+        dns: std::sync::Arc::new(dns),
+        http: std::sync::Arc::new(common::net::CannedHttp::new()),
+        rpc: rpc.clone(),
+    };
+    (net, rpc)
+}
+
+/// The active saved approval of `user` for the application of
+/// [`FOREIGN_RP`], if any.
+fn foreign_approval(pool: &DbPool, user: &User) -> Option<ConsentGrantRow> {
+    pool.find_active_consent_grant(
+        &user.id,
+        FOREIGN_RP,
+        Some(&rp_application_of(FOREIGN_RP).application),
+    )
+    .unwrap()
+}
+
+/// Save an approval of `claims` for the application of [`FOREIGN_RP`].
+fn save_foreign_approval(pool: &DbPool, user: &User, claims: &[&str]) -> String {
+    save_approval(
+        pool,
+        user,
+        FOREIGN_RP,
+        Some(&rp_application_of(FOREIGN_RP).application),
+        claims,
+        now(),
+        now() + Duration::days(30),
+    )
+}
+
+#[rocket::async_test]
+async fn a_narrower_decision_during_a_silent_browser_sign_in_ends_it() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let (client, user) = signed_in_browser_with(&env, net).await;
+    give_claims(&env.pool, &user, &["email", "nickname"]);
+    save_foreign_approval(&env.pool, &user, &["email", "nickname"]);
+
+    // While finalize fetches the keys of the relying party, the user makes a
+    // narrower decision in another tab: no `nickname`.
+    let pool = env.pool.clone();
+    let user_for_hook = user.clone();
+    let narrower = std::sync::Arc::new(Mutex::new(String::new()));
+    let narrower_id = narrower.clone();
+    // The first fetch is the request check, the second is finalize.
+    rpc.arm(1, move || {
+        *narrower_id.lock().unwrap() = save_foreign_approval(&pool, &user_for_hook, &["email"]);
+    });
+    let request = signed_request_to(&env, FOREIGN_RP, "narrower-1", &["email", "nickname"]);
+    let status = complete(&client, &request, true).await;
+    assert!(rpc.hook_ran());
+
+    // The sign-in fails, so no assertion is issued. The new decision stays
+    // as the user made it.
+    assert_ne!(status, RpcStatus::Ok);
+    let narrower = narrower.lock().unwrap().clone();
+    let stored = foreign_approval(&env.pool, &user).expect("the new decision");
+    assert_eq!(stored.id, narrower);
+    assert_eq!(stored.claim_types, vec!["email".to_string()]);
+    assert_eq!(stored.requested_types, vec!["email".to_string()]);
+    assert_eq!(stored.signed_grant, b"grant".to_vec(), "not signed again");
+}
+
+/// A person account with a recent browser sign-in, an enrolled device, and
+/// an approval with no claims for the application of [`FOREIGN_RP`].
+fn device_user_for_foreign_rp(env: &Env) -> (User, Device, SignedDeviceEnrollment, String) {
+    let user = create_user(&env.pool, &DataMap::new());
+    let (device, enrollment) = enrolled(&env.pool, &user);
+    env.pool
+        .record_user_authentication(&user.id, now() - Duration::hours(1), &["password"])
+        .unwrap();
+    let approval = save_foreign_approval(&env.pool, &user, &[]);
+    (user, device, enrollment, approval)
+}
+
+#[test]
+fn a_revoke_during_a_device_sign_in_gives_consent_required() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let (user, device, enrollment, approval) = device_user_for_foreign_rp(&env);
+
+    let pool = env.pool.clone();
+    let user_id = user.id.clone();
+    let approval_id = approval.clone();
+    rpc.arm(1, move || {
+        pool.revoke_consent_grant_for_user(&user_id, &approval_id, now())
+            .unwrap()
+            .expect("revoked");
+    });
+    let reply = device_authorize_with_net(
+        &env,
+        &device,
+        &enrollment,
+        signed_request_to(&env, FOREIGN_RP, "revoke-mid-1", &[]),
+        &net,
+    );
+    assert!(rpc.hook_ran());
+    assert_eq!(
+        device_refusal_code(&reply),
+        DeviceAuthorizeRefusalCode::ConsentRequired
+    );
+    assert!(
+        foreign_approval(&env.pool, &user).is_none(),
+        "the revoke stays"
+    );
+}
+
+#[test]
+fn a_device_revoked_during_its_sign_in_is_refused() {
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, rpc) = foreign_rp_net(&env);
+    let (user, device, enrollment, approval) = device_user_for_foreign_rp(&env);
+    let expiry = foreign_approval(&env.pool, &user).unwrap().expires_at;
+
+    let pool = env.pool.clone();
+    let hook_user = user.clone();
+    let key_id = device.key_id();
+    rpc.arm(1, move || {
+        device_svc::revoke_device(
+            &pool,
+            &hook_user,
+            &liblinkkeys::generated::types::RevokeDeviceRequest {
+                device_key_id: key_id,
+                compromised_since: None,
+            },
+            now(),
+        )
+        .expect("device revoked");
+    });
+    let reply = device_authorize_with_net(
+        &env,
+        &device,
+        &enrollment,
+        signed_request_to(&env, FOREIGN_RP, "device-mid-1", &[]),
+        &net,
+    );
+    assert!(rpc.hook_ran());
+    // The answer of a device that is not enrolled, not a typed refusal.
+    assert_eq!(reply.status, FORBIDDEN, "{}", error_text(&reply.payload));
+    assert_ne!(reply.variant.as_deref(), Some("DeviceAuthorizeResponse"));
+    assert_ne!(reply.variant.as_deref(), Some("DeviceAuthorizeRefusal"));
+    // Nothing was renewed.
+    let stored = foreign_approval(&env.pool, &user).unwrap();
+    assert_eq!(stored.id, approval);
+    assert_eq!(stored.expires_at, expiry);
+}
+
+#[test]
+fn a_device_sign_in_to_a_foreign_relying_party_works_without_a_change() {
+    // The control for the two tests above: the same set-up signs in.
+    let env = setup();
+    let _ = common::data_factory::create_domain_encryption_key(&env.pool, &env.domain_key);
+    let (net, _rpc) = foreign_rp_net(&env);
+    let (user, device, enrollment, approval) = device_user_for_foreign_rp(&env);
+    let reply = device_authorize_with_net(
+        &env,
+        &device,
+        &enrollment,
+        signed_request_to(&env, FOREIGN_RP, "control-1", &[]),
+        &net,
+    );
+    assert_device_signed_in(&reply);
+    assert_eq!(foreign_approval(&env.pool, &user).unwrap().id, approval);
 }

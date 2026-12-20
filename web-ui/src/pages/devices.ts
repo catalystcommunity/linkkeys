@@ -97,7 +97,6 @@ export class CompromisePanel {
     const heading = h("h3", { id: headingId, tabindex: "-1" }, t("app.devices.compromise_label", { name }));
     const picker = h("date-time-picker", {
       mode: "datetime", name: "compromised-since", required: true,
-      label: t("app.devices.compromise_since"),
       value: wallClock(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)),
       max: wallClock(now),
       "aria-describedby": effectId,
@@ -141,7 +140,10 @@ export class CompromisePanel {
     if (!device || this.busy) return;
     this.feedback.clear();
     const read = compromisedSince(picker.value ?? "", new Date());
-    if ("problem" in read) return this.feedback.error(read.problem === "future" ? t("app.devices.compromise_future") : t("app.devices.compromise_missing"));
+    if ("problem" in read) {
+      const problem = read.problem === "future" ? t("app.devices.compromise_future") : read.problem === "invalid" ? t("app.devices.compromise_invalid") : t("app.devices.compromise_missing");
+      return this.feedback.error(problem);
+    }
     this.setBusyState(true);
     const problem = await this.props.submit(device, read.since);
     // The owner can close the panel, or open it for another device, while the revoke runs.
