@@ -151,11 +151,15 @@ The account owner operations `Account/set-my-application-claim` and
   the answer. An empty line or any other answer does not sign in. The
   command then stops with exit code 1.
 - `linkkeys device authorize` shows the callback host that a browser uses.
-  It removes tabs and line breaks, skips all `/` and `\` after `https:`, and
-  ignores the user information. Each character of the host that is not
-  printable ASCII shows as `\u{XXXX}`. This includes the space. A host that
-  is longer than 253 characters as shown (each `\u{XXXX}` counts as 8
-  characters) keeps its right end, after `…`. The command writes a
+  It removes tabs and line breaks, and the spaces and C0 control characters
+  (U+0000 to U+001F) at the start and end. It skips the run of `/` and `\`
+  directly after `https:`, and ignores the user information. Each character
+  of the host that is not printable ASCII shows as `\u{XXXX}`. This includes
+  the space. A host that is longer than 253 characters as shown (each
+  `\u{...}` counts as its length, 8 to 10 characters) keeps its right end,
+  after `…`. The port shows such characters in the same way. A port that is
+  longer than 8 characters as shown keeps its left end, before `…`. An empty
+  port and the port 443 do not show. The command writes a
   `WARNING:` line after the claim lines when the callback URL is not a plain
   `https://host[:port]/...` with a plain host name. A library client gets
   the flag `callback_host_is_unusual`. Examples of such a URL:
@@ -168,7 +172,8 @@ The account owner operations `Account/set-my-application-claim` and
     for example `[0:0:0:0:0:0:0:1]` instead of `[::1]`, or a host with no
     closing `]`.
   - A port that is not a number from 0 to 65535, a port with a leading
-    zero, or a port that the command shortens.
+    zero, or a port that the command shortens. An empty port and the port
+    443 do not show and do not cause the line.
 - The server and the CLI remove more characters from names that another
   party chose. This applies to account display names that an administrator
   sets, device labels, the application name on the consent page, and the
@@ -184,11 +189,11 @@ The account owner operations `Account/set-my-application-claim` and
   - the object replacement character;
   - each combining mark after the first 4 combining marks on one base
     character. The marks of the main combining blocks and the main marks of
-    the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
-    Japanese kana count together.
+    the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and the kana
+    voicing marks count together.
 
-  Each space character that is not U+0020, and the braille pattern blank,
-  becomes U+0020. Each run of spaces becomes one space. Names that are
+  Each space character that is not U+0020, the tab, and the braille pattern
+  blank become U+0020. Each run of spaces becomes one space. Names that are
   stored already do not change.
 - A browser or local-application sign-in that asks for claims and uses the
   saved approval writes the claims of its request. If another sign-in

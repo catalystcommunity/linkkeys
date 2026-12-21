@@ -972,9 +972,9 @@ fn the_description_shows_invisible_text_and_look_alike_hosts() {
     assert!(d.callback_host_is_unusual);
 }
 
-/// The shown callback host is the host that the home domain and a browser
-/// use (a WHATWG URL parser), or the description flags it. Each URL here is
-/// one that the home domain accepts.
+/// The shown callback host and port are the host and port that the home
+/// domain and a browser use (a WHATWG URL parser), or the description flags
+/// them. Each URL here is one that the home domain accepts.
 #[test]
 fn the_description_shows_the_host_that_the_home_domain_uses() {
     let env = setup();
@@ -982,15 +982,18 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
     let label = format!("{}.", "a".repeat(55));
     let long_host = format!("bank.example.{}evil.example", label.repeat(4));
     assert_eq!(long_host.len(), 249);
-    // (callback URL, flagged, the host as the home domain writes it when the
-    // shown host is different). A numeric host, an IPv6 address, and a port
-    // show as written; the home domain writes their canonical forms. The
-    // flag covers those cases.
+    // (callback URL, flagged, the host and port as the home domain writes
+    // them when the shown text is different). A numeric host and an IPv6
+    // address show as written; the home domain writes their canonical forms.
+    // The flag covers those cases.
     for (n, (callback, unusual, server_form)) in [
         ("https://app.example:8443/cb".to_string(), false, None),
         ("https://127.0.0.1/cb".to_string(), false, None),
         ("https://[::1]:8443/cb".to_string(), false, None),
         ("https://[::ffff:102:304]/cb".to_string(), false, None),
+        // The home domain writes no port for these.
+        ("https://app.example:443/cb".to_string(), false, None),
+        ("https://app.example:/cb".to_string(), false, None),
         ("https:///evil.example/cb".to_string(), true, None),
         ("https:////evil.example/".to_string(), true, None),
         ("https://\\evil.example/".to_string(), true, None),
@@ -1008,13 +1011,15 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
             true,
             Some("[::ffff:102:304]"),
         ),
-        // The home domain does not show the port. The shown host is the same;
-        // the flag is for the port.
-        ("https://app.example:08443/cb".to_string(), true, None),
+        (
+            "https://app.example:08443/cb".to_string(),
+            true,
+            Some("app.example:8443"),
+        ),
         (
             "https://app.example:000000000443/cb".to_string(),
             true,
-            None,
+            Some("app.example"),
         ),
         (format!("https://{long_host}/cb"), false, None),
     ]
@@ -1023,6 +1028,13 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
     {
         let server_host = linkkeys::services::callback_url::callback_host(&callback)
             .unwrap_or_else(|e| panic!("{callback:?}: the home domain refuses it: {e:?}"));
+        let server_port = reqwest::Url::parse(&callback)
+            .unwrap_or_else(|e| panic!("{callback:?}: {e}"))
+            .port();
+        let server = match server_port {
+            Some(port) => format!("{server_host}:{port}"),
+            None => server_host,
+        };
         let request = signed_request_with(
             &env,
             &format!("describe-host-{n}"),
@@ -1032,25 +1044,18 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
         );
         let d = linkkeys_device::describe_sign_in_request(&request).unwrap();
         assert_eq!(d.callback_host_is_unusual, unusual, "{callback:?}");
-        // The shown host without its port. A colon after the last `]` starts
-        // the port.
-        let shown = &d.callback_host;
-        let host_end = shown.rfind(']').unwrap_or(0);
-        let shown = shown[host_end..]
-            .find(':')
-            .map_or(shown.as_str(), |colon| &shown[..host_end + colon]);
         match server_form {
-            None => assert_eq!(shown, server_host, "{callback:?}"),
+            None => assert_eq!(d.callback_host, server, "{callback:?}"),
             Some(form) => {
-                assert_eq!(server_host, form, "{callback:?}");
-                assert_ne!(shown, server_host, "{callback:?}");
+                assert_eq!(server, form, "{callback:?}");
+                assert_ne!(d.callback_host, server, "{callback:?}");
             }
         }
     }
 }
 
-/// The command prints a warning when the callback host is not a plain host
-/// name.
+/// The command prints a warning when the callback URL is not a plain https
+/// URL with a plain host name.
 /// With no terminal and no `--yes`, it stops (exit code 4) after the
 /// description, with no network use.
 #[cfg(unix)]
@@ -1083,9 +1088,9 @@ fn cli_authorize_warns_about_a_host_that_is_not_plain() {
                 "WARNING: The callback URL is not a plain https URL with a plain host name. \
                  The host can look like a different name. The command removes tabs, line \
                  breaks, and the spaces and control characters at the start and end of the \
-                 URL. In the host and the port, the command shows each remaining character \
-                 that is not a printable ASCII character, and each remaining space, as \
-                 \\u{code point}."
+                 URL. In the host and the port, the command shows each remaining space as \
+                 \\u{code point}. It shows each other character that is not printable \
+                 ASCII in the same form."
             ),
             warned,
             "{callback}: {text}"

@@ -29,17 +29,21 @@
 //! The limit of 4 applies to all marks in the two lists together. Only a
 //! character that is not in the lists, and that the function keeps, starts a
 //! new count. Ordinary text has fewer marks on one base: decomposed
-//! Vietnamese has 2, and pointed Hebrew and vocalised Arabic have 2 or 3. Such
-//! text keeps all its marks.
+//! Vietnamese has 2, and pointed Hebrew and Arabic with vowel marks have 2 or
+//! 3. Such text keeps all its marks. Text with more than 4 marks on one base
+//! (for example Hebrew with cantillation marks, Quranic Arabic, or Vedic
+//! Devanagari) loses the marks after the fourth.
 //!
-//! It changes each space character that is not U+0020, and the braille
-//! pattern blank, to U+0020. Then it makes each run of spaces one space, and
-//! removes the spaces at the start and at the end.
+//! It changes each space character that is not U+0020, the tab, and the
+//! braille pattern blank to U+0020. Then it makes each run of spaces one
+//! space, and removes the spaces at the start and at the end.
 //!
 //! What this does not do: it does not find look-alike letters from different
-//! scripts, and it does not know combining marks outside the two lists. Such
-//! a mark is not counted, and it starts a new count, as a base character
-//! does. A name can still look like a different name.
+//! scripts, and it does not know combining marks outside the two lists. The
+//! function does not count such a mark. The mark starts a new count, as a
+//! base character does. Thus a mark outside the lists lets a name carry more
+//! marks: the limit is a hint, not a guarantee. A name can still look like a
+//! different name.
 //!
 //! A known cost: zero width joiners and non-joiners are removed too. An emoji
 //! sequence then shows as its parts, and some scripts (for example Persian)

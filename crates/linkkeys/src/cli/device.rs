@@ -370,8 +370,8 @@ fn describe(d: &SignInRequestDescription) -> String {
             "  WARNING: The callback URL is not a plain https URL with a plain host name. The \
              host can look like a different name. The command removes tabs, line breaks, and \
              the spaces and control characters at the start and end of the URL. In the host \
-             and the port, the command shows each remaining character that is not a printable \
-             ASCII character, and each remaining space, as \\u{code point}.\n",
+             and the port, the command shows each remaining space as \\u{code point}. It shows \
+             each other character that is not printable ASCII in the same form.\n",
         );
     }
     if d.claims_not_shown > 0 {
