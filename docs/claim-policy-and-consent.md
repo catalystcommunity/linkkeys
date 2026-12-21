@@ -191,8 +191,10 @@ Rules:
   writes only when the stored signature is the signature that the sign-in
   read. When the stored signature changed, the renewal reads the approval
   again. It does the steps below after each changed signature. A renewal
-  tries the write at most 4 times. If the fourth write misses and no other
-  renewal extended the approval, the sign-in fails.
+  tries the write at most 4 times. After the fourth miss, a renewal that
+  keeps the stored claims reads the approval again. The sign-in succeeds
+  only if another renewal extended the approval. A renewal that writes the
+  claims of its request fails after the fourth miss.
 - A renewal that keeps the stored claims writes only the signature and the
   times. After a changed signature, the approval must still list every
   claim that the sign-in releases. If it does not, the sign-in fails. If

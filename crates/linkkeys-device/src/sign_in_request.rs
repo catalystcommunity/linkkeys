@@ -43,17 +43,20 @@ pub struct SignInRequestDescription {
     pub application_domain: String,
     /// The host (and port, if the URL has one) of the callback URL. The home
     /// domain sends the sign-in to this URL. The host is the host that a
-    /// browser uses. The function first removes tabs and line breaks. Then it
-    /// skips each `/` and `\` after the scheme and ignores the user
-    /// information (`name@`). ASCII letters are in lower case. Each character
-    /// of the host and port that is not printable ASCII shows as `\u{XXXX}`
-    /// (its code point). This includes the space. Thus a look-alike letter
-    /// from a different script cannot look like a Latin letter. A host that
-    /// is longer than [`MAX_HOST_CHARS`] characters as shown (each
-    /// `\u{XXXX}` counts as 8 characters) keeps its right end, after `…`. A
-    /// port that is longer than 8 characters as shown keeps its left end,
-    /// before `…`. Thus the text is printable ASCII, with a possible `…` at
-    /// the start of the host and at the end of the port.
+    /// browser uses. The function first removes tabs and line breaks, and the
+    /// spaces and C0 control characters (U+0000 to U+001F) at the start and
+    /// end. Then it skips the run of `/` and `\` directly after the scheme and
+    /// ignores the user information (`name@`). ASCII letters are in lower
+    /// case. Each character of the host that is not printable ASCII shows as
+    /// `\u{XXXX}` (its code point). This includes the space. Thus a
+    /// look-alike letter from a different script cannot look like a Latin
+    /// letter. A host that is longer than [`MAX_HOST_CHARS`] characters as
+    /// shown (each `\u{...}` counts as its length, 8 to 10 characters) keeps
+    /// its right end, after `…`. The port shows such characters in the same
+    /// way. A port that is longer than 8 characters as shown keeps its left
+    /// end, before `…`. An empty port and the port 443 do not show: the home
+    /// domain writes no port for them. Thus the text is printable ASCII, with
+    /// a possible `…` at the start of the host and at the end of the port.
     pub callback_host: String,
     /// True when the callback URL is not a plain `https://host[:port]/...`
     /// with a plain host name. Then the name that the user reads can look
@@ -66,17 +69,18 @@ pub struct SignInRequestDescription {
     /// - The scheme is not exactly `https` (in lower case), or the URL has
     ///   no scheme.
     /// - The separator after the scheme is not exactly `//`.
-    /// - The URL has tabs or line breaks, or spaces or control characters at
-    ///   the start or at the end.
+    /// - The URL has tabs or line breaks, or spaces and C0 control characters
+    ///   (U+0000 to U+001F) at the start and end.
     /// - The host is empty or shortened.
     /// - The host is an IPv4 address that is not in the dotted decimal form
     ///   (`0x7f.1`, `2130706433`).
     /// - The host starts with `[` and is not an IPv6 address in brackets in
-    ///   the form that the home domain writes (`[0:0:0:0:0:0:0:1]` instead
-    ///   of `[::1]`, `[::ffff:1.2.3.4]` instead of `[::ffff:102:304]`, no
-    ///   closing `]`, or an address that is not valid).
+    ///   the form that the home domain writes. Examples:
+    ///   `[0:0:0:0:0:0:0:1]` (the home domain writes `[::1]`),
+    ///   `[::ffff:1.2.3.4]`, no closing `]`, or an address that is not valid.
     /// - The port is not a number from 0 to 65535, has a leading zero, or is
-    ///   shortened.
+    ///   shortened. An empty port and the port 443 do not show and do not set
+    ///   the flag.
     pub callback_host_is_unusual: bool,
     /// The claim types that the application requires. At most
     /// [`MAX_CLAIMS_SHOWN`].
@@ -137,14 +141,15 @@ const MAX_PORT_CHARS: usize = 8;
 /// [`liblinkkeys::display_text::for_display`].
 const SHORTENED: char = '…';
 
-/// The host of `url`, with the port if the URL has one, and a flag. The host
-/// is the host that a browser (a WHATWG URL parser) uses:
+/// The host of `url`, with the port if the URL has one that shows, and a
+/// flag. The host is the host that a browser (a WHATWG URL parser) uses:
 ///
 /// - It removes the spaces and C0 controls at the start and at the end, and
 ///   each tab, line feed, and carriage return. Thus `https://ev<tab>il.example/`
 ///   goes to `evil.example`.
-/// - After `scheme:`, it skips all `/` and `\`. Thus `https:///evil.example/`
-///   and `https://\evil.example/` go to `evil.example`.
+/// - It skips the run of `/` and `\` directly after `scheme:`. Thus
+///   `https:///evil.example/` and `https://\evil.example/` go to
+///   `evil.example`.
 /// - The user information (`name@`) is not part of the host: in
 ///   `https://bank.example@evil.example/`, the host is `evil.example`.
 ///
@@ -154,7 +159,8 @@ const SHORTENED: char = '…';
 /// `\u{XXXX}`. This includes the space. A host that is longer than
 /// [`MAX_HOST_CHARS`] as shown keeps its right end: the registrable domain
 /// is at the right. A port that is longer than 8 characters as shown keeps
-/// its left end. Neither cut splits a `\u{XXXX}`.
+/// its left end. Neither cut splits a `\u{XXXX}`. An empty port and the
+/// port 443 do not show, because the home domain writes no port for them.
 ///
 /// The flag is true when the URL is not in the plain form
 /// `https://host[:port]/...` (see
@@ -211,9 +217,11 @@ fn callback_host(url: &str) -> (String, bool) {
         format!("{SHORTENED}{}", kept.concat())
     };
 
-    if let Some(port) = port {
+    // The home domain writes no port for an empty port or the default port
+    // 443. The destination is the same, so the port does not show.
+    if let Some(port) = port.filter(|p| !p.is_empty() && *p != "443") {
         let valid = port.bytes().all(|b| b.is_ascii_digit())
-            && (port.is_empty() || port.parse::<u32>().is_ok_and(|n| n <= 65_535));
+            && port.parse::<u32>().is_ok_and(|n| n <= 65_535);
         // The home domain writes a port with no leading zero.
         let leading_zero = port.len() > 1 && port.starts_with('0');
         unusual |= !valid || leading_zero;
@@ -267,8 +275,8 @@ fn split_port(host_and_port: &str) -> (&str, Option<&str>) {
 
 /// True when `host` is `[` and an IPv6 address and `]`, and the address (in
 /// lower case) is written as a WHATWG URL parser writes it. The parser writes
-/// each piece in hex with no leading zero, puts `::` in place of the first
-/// longest run of two or more zero pieces, and never uses the dotted IPv4
+/// each piece in hex with no leading zero. It puts `::` in place of the first
+/// longest run of two or more zero pieces. It never uses the dotted IPv4
 /// form. Thus `[0:0:0:0:0:0:0:1]` (the parser writes `[::1]`) and
 /// `[::ffff:1.2.3.4]` (the parser writes `[::ffff:102:304]`) are not
 /// canonical.
@@ -376,7 +384,7 @@ mod tests {
             ("https://[::1]:8443/cb", "[::1]:8443"),
             ("https://[FE80::1]/cb", "[fe80::1]"),
             ("https://app.example./cb", "app.example."),
-            ("https://user:pass@app.example:443/", "app.example:443"),
+            ("https://user:pass@app.example:443/", "app.example"),
             ("https://[2001:db8::1:0:0:1]/", "[2001:db8::1:0:0:1]"),
             ("https://[::ffff:102:304]/", "[::ffff:102:304]"),
             ("https://[1:0:0:2::3]/", "[1:0:0:2::3]"),
@@ -393,8 +401,8 @@ mod tests {
         }
     }
 
-    /// A WHATWG URL parser (a browser, `reqwest::Url`) skips each `/` and
-    /// `\\` after `https:`, so the real host comes after them.
+    /// A WHATWG URL parser (a browser, `reqwest::Url`) skips the run of `/`
+    /// and `\\` directly after `https:`, so the real host comes after them.
     #[test]
     fn other_separators_than_two_slashes_are_skipped_and_flagged() {
         for (url, host) in [
@@ -418,7 +426,7 @@ mod tests {
             ("https://", ""),
             ("https:///", ""),
             ("https://user@/cb", ""),
-            ("https://:443/", ":443"),
+            ("https://:443/", ""),
             ("app.example/cb", "app.example"),
             ("//app.example/cb", ""),
         ] {
@@ -545,8 +553,11 @@ mod tests {
         }
         for (url, host) in [
             ("https://a.example:0/", "a.example:0"),
-            ("https://a.example:/", "a.example:"),
             ("https://a.example:65535/", "a.example:65535"),
+            // The home domain writes no port for these.
+            ("https://a.example:/", "a.example"),
+            ("https://a.example:443/", "a.example"),
+            ("https://[::1]:443/", "[::1]"),
         ] {
             assert_eq!(callback_host(url), (host.to_string(), false), "{url}");
         }

@@ -172,20 +172,24 @@ characters. The cleaning removes these characters:
 - the object replacement character;
 - each combining mark after the first 4 combining marks on one base
   character. The marks of the main combining blocks and the main marks of
-  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
-  Japanese kana count together.
+  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and the kana
+  voicing marks count together.
 
-Each space character that is not U+0020, and the braille pattern blank,
-becomes U+0020. Each run of spaces becomes one space. Each claim list has at
-most 32 entries.
+Each space character that is not U+0020, the tab, and the braille pattern
+blank become U+0020. Each run of spaces becomes one space. Each claim list
+has at most 32 entries.
 
 The callback host has different rules. It is the host that a browser uses:
-the function removes tabs and line breaks, skips all `/` and `\` after the
-scheme, and ignores the user information (`name@`). ASCII letters are in
-lower case. Each character of the host that is not printable ASCII shows as
-`\u{XXXX}`. This includes the space. A host that is longer than 253
-characters as shown (each `\u{XXXX}` counts as 8 characters) keeps its right
-end, after `…`. The function sets `callback_host_is_unusual` when the URL is
+the function removes tabs and line breaks, and the spaces and C0 control
+characters (U+0000 to U+001F) at the start and end. It skips the run of `/`
+and `\` directly after the scheme, and ignores the user information
+(`name@`). ASCII letters are in lower case. Each character of the host that
+is not printable ASCII shows as `\u{XXXX}`. This includes the space. A host
+that is longer than 253 characters as shown (each `\u{...}` counts as its
+length, 8 to 10 characters) keeps its right end, after `…`. The port shows
+such characters in the same way. A port that is longer than 8 characters as
+shown keeps its left end, before `…`. An empty port and the port 443 do not
+show. The function sets `callback_host_is_unusual` when the URL is
 not a plain `https://host[:port]/...` with a plain host name. "Example: sign
 in at an application" below gives the full list of cases. When
 `callback_host_is_unusual` is true, show a warning.
@@ -741,42 +745,44 @@ removes these characters:
 - the object replacement character;
 - each combining mark after the first 4 combining marks on one base
   character. The marks of the main combining blocks and the main marks of
-  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
-  Japanese kana count together.
+  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and the kana
+  voicing marks count together.
 
-Each space character that is not U+0020, and the braille pattern blank,
-becomes U+0020. Each run of spaces becomes one space. Then the command
+Each space character that is not U+0020, the tab, and the braille pattern
+blank become U+0020. Each run of spaces becomes one space. Then the command
 shortens the text. The device does not verify these values. The home
 domain verifies the signature of the application.
 
 The callback host is the host that a browser uses. The command removes tabs
-and line breaks, and the spaces and control characters at the start and end
-of the URL. It skips all `/` and `\` after `https:`, and ignores the user
+and line breaks, and the spaces and C0 control characters (U+0000 to U+001F)
+at the start and end of the URL. It skips the run of `/` and `\` directly
+after `https:`, and ignores the user
 information (`name@`). Thus `https:///evil.example/` shows as
 `evil.example`. ASCII letters are in lower case. Each character of the host
 that is not printable ASCII shows as `\u{XXXX}`. This includes the space.
 For example, `\u{0430}pp.example` is a host with a Cyrillic `а`. A host that
-is longer than 253 characters as shown (each `\u{XXXX}` counts as 8
-characters) keeps its right end, after `…`. The port shows such characters
-in the same way. A port that is longer than 8 characters as shown keeps its
-left end, before `…`.
+is longer than 253 characters as shown (each `\u{...}` counts as its
+length, 8 to 10 characters) keeps its right end, after `…`. The port shows
+such characters in the same way. A port that is longer than 8 characters as
+shown keeps its left end, before `…`. An empty port and the port 443 do not
+show, because the home domain writes no port for them.
 
 When the callback URL is not a plain `https://host[:port]/...` with a plain
 host name, the command writes this line after the claim lines:
 
 ```text
-  WARNING: The callback URL is not a plain https URL with a plain host name. The host can look like a different name. The command removes tabs, line breaks, and the spaces and control characters at the start and end of the URL. In the host and the port, the command shows each remaining character that is not a printable ASCII character, and each remaining space, as \u{code point}.
+  WARNING: The callback URL is not a plain https URL with a plain host name. The host can look like a different name. The command removes tabs, line breaks, and the spaces and control characters at the start and end of the URL. In the host and the port, the command shows each remaining space as \u{code point}. It shows each other character that is not printable ASCII in the same form.
 ```
 
 The command writes the line for these hosts and URLs:
 
 - A character in the host that is not printable ASCII, or a percent sign.
   The home domain uses a different form of such a name.
-- Tabs or line breaks in the URL, or spaces or control characters at its
-  start or end. A browser removes them.
+- Tabs or line breaks in the URL, or spaces and C0 control characters
+  (U+0000 to U+001F) at its start and end. A browser removes them.
 - No scheme, or a scheme that is not exactly `https`, for example `http` or
   `HTTPS`. The home domain accepts only a URL that starts with `https://`.
-- Other separators than `//` after the scheme.
+- Separators other than `//` after the scheme.
 - An empty host, or a host that the command shortens.
 - An IPv4 address that is not in dotted decimal form, for example `0x7f.1`
   or `2130706433`. A browser reads both as `127.0.0.1`.
@@ -786,7 +792,8 @@ The command writes the line for these hosts and URLs:
   writes, for example `[0:0:0:0:0:0:0:1]` instead of `[::1]`, or
   `[::ffff:1.2.3.4]` instead of `[::ffff:102:304]`.
 - A port that is not a number from 0 to 65535, or a port with a leading
-  zero, for example `0443`.
+  zero, for example `0443`. An empty port and the port 443 do not show, and
+  the command does not write the line for them.
 - A port that the command shortens.
 
 Sign in only if you know that the application uses this name.
