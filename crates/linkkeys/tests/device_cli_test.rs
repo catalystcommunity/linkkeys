@@ -982,21 +982,41 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
     let label = format!("{}.", "a".repeat(55));
     let long_host = format!("bank.example.{}evil.example", label.repeat(4));
     assert_eq!(long_host.len(), 249);
-    // (callback URL, flagged, shown as the home domain writes it). A numeric
-    // host is shown as written; the home domain writes the dotted-decimal
-    // form. The flag covers that case.
-    for (n, (callback, unusual, same_text)) in [
-        ("https://app.example:8443/cb".to_string(), false, true),
-        ("https://127.0.0.1/cb".to_string(), false, true),
-        ("https://[::1]:8443/cb".to_string(), false, true),
-        ("https:///evil.example/cb".to_string(), true, true),
-        ("https:////evil.example/".to_string(), true, true),
-        ("https://\\evil.example/".to_string(), true, true),
-        ("https://ev\til.example/".to_string(), true, true),
-        ("https://ev\nil.example/".to_string(), true, true),
-        ("https://2130706433/".to_string(), true, false),
-        ("https://0x7f.1/".to_string(), true, false),
-        (format!("https://{long_host}/cb"), false, true),
+    // (callback URL, flagged, the host as the home domain writes it when the
+    // shown host is different). A numeric host, an IPv6 address, and a port
+    // show as written; the home domain writes their canonical forms. The
+    // flag covers those cases.
+    for (n, (callback, unusual, server_form)) in [
+        ("https://app.example:8443/cb".to_string(), false, None),
+        ("https://127.0.0.1/cb".to_string(), false, None),
+        ("https://[::1]:8443/cb".to_string(), false, None),
+        ("https://[::ffff:102:304]/cb".to_string(), false, None),
+        ("https:///evil.example/cb".to_string(), true, None),
+        ("https:////evil.example/".to_string(), true, None),
+        ("https://\\evil.example/".to_string(), true, None),
+        ("https://ev\til.example/".to_string(), true, None),
+        ("https://ev\nil.example/".to_string(), true, None),
+        ("https://2130706433/".to_string(), true, Some("127.0.0.1")),
+        ("https://0x7f.1/".to_string(), true, Some("127.0.0.1")),
+        (
+            "https://[0:0:0:0:0:0:0:1]/cb".to_string(),
+            true,
+            Some("[::1]"),
+        ),
+        (
+            "https://[::ffff:1.2.3.4]/cb".to_string(),
+            true,
+            Some("[::ffff:102:304]"),
+        ),
+        // The home domain does not show the port. The shown host is the same;
+        // the flag is for the port.
+        ("https://app.example:08443/cb".to_string(), true, None),
+        (
+            "https://app.example:000000000443/cb".to_string(),
+            true,
+            None,
+        ),
+        (format!("https://{long_host}/cb"), false, None),
     ]
     .into_iter()
     .enumerate()
@@ -1012,11 +1032,19 @@ fn the_description_shows_the_host_that_the_home_domain_uses() {
         );
         let d = linkkeys_device::describe_sign_in_request(&request).unwrap();
         assert_eq!(d.callback_host_is_unusual, unusual, "{callback:?}");
-        let shown = d.callback_host.trim_end_matches(":8443");
-        if same_text {
-            assert_eq!(shown, server_host, "{callback:?}");
-        } else {
-            assert_eq!(server_host, "127.0.0.1", "{callback:?}");
+        // The shown host without its port. A colon after the last `]` starts
+        // the port.
+        let shown = &d.callback_host;
+        let host_end = shown.rfind(']').unwrap_or(0);
+        let shown = shown[host_end..]
+            .find(':')
+            .map_or(shown.as_str(), |colon| &shown[..host_end + colon]);
+        match server_form {
+            None => assert_eq!(shown, server_host, "{callback:?}"),
+            Some(form) => {
+                assert_eq!(server_host, form, "{callback:?}");
+                assert_ne!(shown, server_host, "{callback:?}");
+            }
         }
     }
 }
@@ -1038,6 +1066,7 @@ fn cli_authorize_warns_about_a_host_that_is_not_plain() {
         ("https://%61pp.example/cb", true),
         ("https:///evil.example/cb", true),
         ("https://0x7f.1/cb", true),
+        ("https://app.example:0443/cb", true),
         ("https://app.example/cb", false),
     ] {
         let request = signed_request_with(&env, "device-cli-idn", callback, rp_application(), None);
@@ -1051,9 +1080,12 @@ fn cli_authorize_warns_about_a_host_that_is_not_plain() {
         let text = stderr(&output);
         assert_eq!(
             text.contains(
-                "WARNING: The callback host is not a plain host name. It can look like a \
-                 different name. The command shows each character that is not printable \
-                 ASCII as \\u{code point}."
+                "WARNING: The callback URL is not a plain https URL with a plain host name. \
+                 The host can look like a different name. The command removes tabs, line \
+                 breaks, and the spaces and control characters at the start and end of the \
+                 URL. In the host and the port, the command shows each remaining character \
+                 that is not a printable ASCII character, and each remaining space, as \
+                 \\u{code point}."
             ),
             warned,
             "{callback}: {text}"

@@ -153,31 +153,50 @@ The account owner operations `Account/set-my-application-claim` and
 - `linkkeys device authorize` shows the callback host that a browser uses.
   It removes tabs and line breaks, skips all `/` and `\` after `https:`, and
   ignores the user information. Each character of the host that is not
-  printable ASCII, also the space, shows as `\u{XXXX}`. A host longer than
-  253 characters keeps its right end, after `…`. The command writes a
+  printable ASCII shows as `\u{XXXX}`. This includes the space. A host that
+  is longer than 253 characters as shown (each `\u{XXXX}` counts as 8
+  characters) keeps its right end, after `…`. The command writes a
   `WARNING:` line after the claim lines when the callback URL is not a plain
-  `https://host[:port]/...` with a plain host name. Examples: a character
-  that is not printable ASCII or a percent sign in the host, tabs or line
-  breaks, other separators than `//`, an empty or shortened host, an IPv4
-  address that is not in dotted decimal form, or a port that is not a number
-  from 0 to 65535. A library client gets the flag `callback_host_is_unusual`.
+  `https://host[:port]/...` with a plain host name. A library client gets
+  the flag `callback_host_is_unusual`. Examples of such a URL:
+  - A character that is not printable ASCII, or a percent sign, in the host.
+  - A scheme that is not exactly `https`, for example `http` or `HTTPS`.
+  - Tabs or line breaks, or separators other than `//`.
+  - An empty or shortened host.
+  - An IPv4 address that is not in dotted decimal form.
+  - A host in brackets that is not an IPv6 address in its canonical form,
+    for example `[0:0:0:0:0:0:0:1]` instead of `[::1]`, or a host with no
+    closing `]`.
+  - A port that is not a number from 0 to 65535, a port with a leading
+    zero, or a port that the command shortens.
 - The server and the CLI remove more characters from names that another
   party chose. This applies to account display names that an administrator
   sets, device labels, the application name on the consent page, and the
-  texts that `linkkeys device authorize` shows. They now also remove
-  invisible format characters (for example U+200B, U+200D, U+FEFF, and the
-  tag characters), the Hangul fillers, the variation selectors, the
-  combining grapheme joiner, the Mongolian free variation selectors, the
-  Khmer inherent vowels, and the object replacement character. They keep at
-  most 4 combining marks in a run. Each space character that is not U+0020,
-  and the braille pattern blank, becomes U+0020. Each run of spaces becomes
-  one space. Names that are stored already do not change.
+  texts that `linkkeys device authorize` shows. They now also remove these
+  characters:
+  - invisible format characters, for example U+200B, U+200D, U+FEFF, and
+    the tag characters;
+  - the Hangul fillers;
+  - the variation selectors;
+  - the combining grapheme joiner;
+  - the Mongolian free variation selectors;
+  - the Khmer inherent vowels;
+  - the object replacement character;
+  - each combining mark after the first 4 combining marks on one base
+    character. The marks of the main combining blocks and the main marks of
+    the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
+    Japanese kana count together.
+
+  Each space character that is not U+0020, and the braille pattern blank,
+  becomes U+0020. Each run of spaces becomes one space. Names that are
+  stored already do not change.
 - A browser or local-application sign-in that asks for claims and uses the
   saved approval writes the claims of its request. If another sign-in
   changed the approval after this sign-in read it, the renewal compares the
-  two approvals. If no claim that this sign-in read and writes again was
-  removed, the renewal writes again, with at most 4 writes in total. If
-  another sign-in removed such a claim, the sign-in fails and the approval
+  two approvals. If no other sign-in removed a claim that this sign-in read
+  and writes again, the renewal writes again. A renewal makes at most 4
+  writes. If all 4 writes miss, the sign-in fails. If another sign-in
+  removed such a claim, the sign-in fails and the approval
   stays as it is. The same comparison occurs before the sign-in uses its
   login request. If it fails there, the sign-in does not use the login
   request. The person can use it again.

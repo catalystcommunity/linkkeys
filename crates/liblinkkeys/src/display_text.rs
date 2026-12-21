@@ -14,22 +14,38 @@
 //! - other characters that show as nothing: the variation selectors, the
 //!   combining grapheme joiner, the Mongolian free variation selectors, the
 //!   Khmer inherent vowels, and the object replacement character;
-//! - each combining mark after the first 4 marks of a run, for the combining
-//!   blocks that [`is_combining_mark`] lists.
+//! - each combining mark after the first 4 combining marks that follow one
+//!   base character.
+//!
+//! A combining mark here is a mark (general category Mn or Me) in one of
+//! these lists:
+//!
+//! - the main combining blocks: Combining Diacritical Marks, Combining
+//!   Diacritical Marks Extended, Combining Diacritical Marks Supplement,
+//!   Combining Diacritical Marks for Symbols, and Combining Half Marks;
+//! - the main marks of other scripts: Cyrillic, Hebrew, Arabic, Thai,
+//!   Devanagari, and the Japanese kana voicing marks.
+//!
+//! The limit of 4 applies to all marks in the two lists together. Only a
+//! character that is not in the lists, and that the function keeps, starts a
+//! new count. Ordinary text has fewer marks on one base: decomposed
+//! Vietnamese has 2, and pointed Hebrew and vocalised Arabic have 2 or 3. Such
+//! text keeps all its marks.
 //!
 //! It changes each space character that is not U+0020, and the braille
 //! pattern blank, to U+0020. Then it makes each run of spaces one space, and
 //! removes the spaces at the start and at the end.
 //!
 //! What this does not do: it does not find look-alike letters from different
-//! scripts, and it does not know combining marks outside the listed blocks.
-//! A name can still look like a different name.
+//! scripts, and it does not know combining marks outside the two lists. Such
+//! a mark is not counted, and it starts a new count, as a base character
+//! does. A name can still look like a different name.
 //!
 //! A known cost: zero width joiners and non-joiners are removed too. An emoji
 //! sequence then shows as its parts, and some scripts (for example Persian)
 //! show other letter joins. Variation selectors are removed, so an emoji can
-//! show in its text form. A display name is only a hint, so this is
-//! acceptable.
+//! show in its text form, and a CJK ideograph can show in its default glyph
+//! form. A display name is only a hint, so this is acceptable.
 
 /// The default maximum length of a display name, in Unicode scalar values.
 pub const DEFAULT_MAX_DISPLAY_NAME_CHARS: usize = 256;
@@ -86,8 +102,8 @@ fn is_invisible_char(c: char) -> bool {
 }
 
 /// True for a combining mark (general category Mn or Me) in one of the main
-/// combining blocks. Other combining marks are not in this list.
-pub fn is_combining_mark(c: char) -> bool {
+/// combining blocks.
+fn is_combining_mark(c: char) -> bool {
     matches!(
         c,
         '\u{0300}'..='\u{036F}'   // Combining Diacritical Marks
@@ -98,9 +114,42 @@ pub fn is_combining_mark(c: char) -> bool {
     )
 }
 
-/// The most combining marks (see [`is_combining_mark`]) in a run that a
-/// cleaned name keeps. The rest of the run is removed.
-pub const MAX_COMBINING_MARKS: usize = 4;
+/// True for one of the main combining marks (general category Mn or Me) of
+/// other scripts. The ranges are from `DerivedGeneralCategory.txt`, Unicode
+/// 16.0.
+fn is_other_script_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0483}'..='\u{0489}'   // Cyrillic
+        | '\u{0591}'..='\u{05BD}' // Hebrew
+        | '\u{05BF}'
+        | '\u{05C1}'..='\u{05C2}'
+        | '\u{05C4}'..='\u{05C5}'
+        | '\u{05C7}'
+        | '\u{0610}'..='\u{061A}' // Arabic
+        | '\u{064B}'..='\u{065F}'
+        | '\u{0670}'
+        | '\u{06D6}'..='\u{06DC}'
+        | '\u{06DF}'..='\u{06E4}'
+        | '\u{06E7}'..='\u{06E8}'
+        | '\u{06EA}'..='\u{06ED}'
+        | '\u{0E31}'               // Thai
+        | '\u{0E34}'..='\u{0E3A}'
+        | '\u{0E47}'..='\u{0E4E}'
+        | '\u{0900}'..='\u{0902}' // Devanagari
+        | '\u{093A}'
+        | '\u{093C}'
+        | '\u{0941}'..='\u{0948}'
+        | '\u{094D}'
+        | '\u{0951}'..='\u{0957}'
+        | '\u{3099}'..='\u{309A}' // kana voicing marks
+    )
+}
+
+/// The most combining marks (the two lists of the module documentation) after
+/// one base character that a cleaned name keeps. The function removes the
+/// other marks.
+const MAX_COMBINING_MARKS: usize = 4;
 
 /// True for a character that becomes a plain space: the space separators
 /// (category Zs, from `DerivedGeneralCategory.txt`, Unicode 16.0) other than
@@ -117,8 +166,9 @@ fn is_other_space(c: char) -> bool {
 /// control characters, line and paragraph separators, format characters
 /// (Cf), Hangul fillers, the other invisible characters that the module
 /// documentation lists, and space characters other than U+0020 (they become
-/// U+0020). A cleaned name can contain combining marks, but not more than
-/// [`MAX_COMBINING_MARKS`] in a run.
+/// U+0020). This function does not look at combining marks. [`strip_unsafe`]
+/// also removes each combining mark after the first 4 that follow one base
+/// character (see the module documentation).
 pub fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{2028}' | '\u{2029}')
@@ -129,9 +179,12 @@ pub fn is_unsafe_char(c: char) -> bool {
 }
 
 /// Clean a name: change each other space character to a plain space, remove
-/// each other unsafe character (see [`is_unsafe_char`]), keep at most
-/// [`MAX_COMBINING_MARKS`] combining marks of each run, make each run of
-/// spaces one space, and remove leading and trailing spaces.
+/// each other unsafe character (see [`is_unsafe_char`]), keep at most 4
+/// combining marks after each base character, make each run of spaces one
+/// space, and remove leading and trailing spaces. The module documentation
+/// lists the combining marks that count. All of them count together toward
+/// the limit of 4. Each other character that the function keeps starts a new
+/// count. A removed character does not start a new count.
 pub fn strip_unsafe(name: &str) -> String {
     let mut cleaned = String::with_capacity(name.len());
     let mut marks = 0;
@@ -140,7 +193,7 @@ pub fn strip_unsafe(name: &str) -> String {
         if is_unsafe_char(c) || (c == ' ' && cleaned.ends_with(' ')) {
             continue;
         }
-        if is_combining_mark(c) {
+        if is_combining_mark(c) || is_other_script_mark(c) {
             marks += 1;
             if marks > MAX_COMBINING_MARKS {
                 continue;
@@ -370,6 +423,59 @@ mod tests {
             '\u{2100}', '\u{FE1F}', '\u{FE30}',
         ] {
             assert!(!is_combining_mark(c), "{:04X}", c as u32);
+        }
+    }
+
+    /// A mark of another script does not start a new count, so it cannot
+    /// carry an unlimited stack of marks.
+    #[test]
+    fn marks_of_other_scripts_do_not_reset_the_limit() {
+        let attack = format!("e{}", "\u{0301}\u{0301}\u{0301}\u{0301}\u{0489}".repeat(20));
+        assert_eq!(strip_unsafe(&attack), "e\u{0301}\u{0301}\u{0301}\u{0301}");
+        let hebrew = format!("\u{05E9}{}", "\u{05BC}".repeat(30));
+        assert_eq!(
+            strip_unsafe(&hebrew),
+            format!("\u{05E9}{}", "\u{05BC}".repeat(4))
+        );
+        for (first, last) in [
+            ('\u{0483}', '\u{0489}'),
+            ('\u{0591}', '\u{05BD}'),
+            ('\u{0610}', '\u{061A}'),
+            ('\u{064B}', '\u{065F}'),
+            ('\u{0E34}', '\u{0E3A}'),
+            ('\u{0E47}', '\u{0E4E}'),
+            ('\u{0900}', '\u{0902}'),
+            ('\u{0951}', '\u{0957}'),
+            ('\u{3099}', '\u{309A}'),
+        ] {
+            assert!(is_other_script_mark(first) && is_other_script_mark(last));
+            let run: String = [first, last].iter().cycle().take(9).collect();
+            assert_eq!(
+                char_len(&strip_unsafe(&format!("x{run}"))),
+                1 + MAX_COMBINING_MARKS,
+                "{:04X}",
+                first as u32
+            );
+        }
+        // A character that is not a mark in the lists starts a new count.
+        let two = format!("a{0}b{0}", "\u{0301}".repeat(4));
+        assert_eq!(strip_unsafe(&two), two);
+    }
+
+    /// Real words keep all their marks.
+    #[test]
+    fn keeps_the_marks_of_real_words() {
+        // Decomposed Vietnamese, Arabic with shadda and fatha, pointed
+        // Hebrew, Thai, Devanagari, and kana with a voicing mark.
+        for word in [
+            "Nguye\u{0302}\u{0303}n",
+            "\u{0645}\u{064E}\u{062D}\u{064E}\u{0645}\u{0651}\u{064E}\u{062F}",
+            "\u{05E9}\u{05BC}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}",
+            "\u{0E19}\u{0E49}\u{0E33}\u{0E17}\u{0E35}\u{0E48}",
+            "\u{0939}\u{093F}\u{0902}\u{0926}\u{0940}",
+            "\u{304B}\u{3099}",
+        ] {
+            assert_eq!(strip_unsafe(word), word, "{word}");
         }
     }
 

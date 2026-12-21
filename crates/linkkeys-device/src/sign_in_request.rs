@@ -26,11 +26,11 @@ pub const MAX_CLAIMS_SHOWN: usize = 32;
 /// the user in. A request with a bad signature fails there.
 ///
 /// Each text is safe to show. The callback host has its own rules (see
-/// [`Self::callback_host`]). Each other text is cleaned with
+/// [`Self::callback_host`]). The function cleans each other text with
 /// [`liblinkkeys::display_text::for_display`] (see
 /// [`liblinkkeys::display_text::strip_unsafe`] for the characters that it
-/// removes or changes), and has at most [`MAX_FIELD_CHARS`] characters. A
-/// text can be empty.
+/// removes or changes). Each other text has at most [`MAX_FIELD_CHARS`]
+/// characters. A text can be empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignInRequestDescription {
     /// The domain of the relying party that signed the request.
@@ -43,25 +43,40 @@ pub struct SignInRequestDescription {
     pub application_domain: String,
     /// The host (and port, if the URL has one) of the callback URL. The home
     /// domain sends the sign-in to this URL. The host is the host that a
-    /// browser uses: a run of `/` and `\` after `https:` is skipped, user
-    /// information (`name@`) is not part of the host, and tabs and line
-    /// breaks are removed first. ASCII letters are in lower case. Each
-    /// character that is not printable ASCII (also the space) is shown as
-    /// `\u{XXXX}` (its code point), so that a look-alike letter from a
-    /// different script cannot look like a Latin letter. The text never
-    /// loses its right end: a host longer than [`MAX_HOST_CHARS`] as shown
-    /// keeps its right part, after `…`. Thus the text is printable ASCII,
-    /// with a possible `…` at the start of the host.
+    /// browser uses. The function first removes tabs and line breaks. Then it
+    /// skips each `/` and `\` after the scheme and ignores the user
+    /// information (`name@`). ASCII letters are in lower case. Each character
+    /// of the host and port that is not printable ASCII shows as `\u{XXXX}`
+    /// (its code point). This includes the space. Thus a look-alike letter
+    /// from a different script cannot look like a Latin letter. A host that
+    /// is longer than [`MAX_HOST_CHARS`] characters as shown (each
+    /// `\u{XXXX}` counts as 8 characters) keeps its right end, after `…`. A
+    /// port that is longer than 8 characters as shown keeps its left end,
+    /// before `…`. Thus the text is printable ASCII, with a possible `…` at
+    /// the start of the host and at the end of the port.
     pub callback_host: String,
     /// True when the callback URL is not a plain `https://host[:port]/...`
-    /// with a plain host name: the host has a character that is not printable
-    /// ASCII, or a percent sign (the home domain uses a different form of
-    /// such a name, the IDNA form or the decoded form); the URL has no
-    /// scheme, or other separators than exactly `//` after the scheme, or tabs or line breaks;
-    /// the host is empty or shortened; the host is an IPv4 address that is
-    /// not in the dotted decimal form (`0x7f.1`, `2130706433`); or the port
-    /// is not a number from 0 to 65535. The name that the user reads can
-    /// then look like a different name. A client must show a warning.
+    /// with a plain host name. Then the name that the user reads can look
+    /// like a different name, and a client must show a warning. The flag is
+    /// true in these cases:
+    ///
+    /// - The host has a character that is not printable ASCII, or a percent
+    ///   sign. The home domain uses a different form of such a name (the
+    ///   IDNA form or the decoded form).
+    /// - The scheme is not exactly `https` (in lower case), or the URL has
+    ///   no scheme.
+    /// - The separator after the scheme is not exactly `//`.
+    /// - The URL has tabs or line breaks, or spaces or control characters at
+    ///   the start or at the end.
+    /// - The host is empty or shortened.
+    /// - The host is an IPv4 address that is not in the dotted decimal form
+    ///   (`0x7f.1`, `2130706433`).
+    /// - The host starts with `[` and is not an IPv6 address in brackets in
+    ///   the form that the home domain writes (`[0:0:0:0:0:0:0:1]` instead
+    ///   of `[::1]`, `[::ffff:1.2.3.4]` instead of `[::ffff:102:304]`, no
+    ///   closing `]`, or an address that is not valid).
+    /// - The port is not a number from 0 to 65535, has a leading zero, or is
+    ///   shortened.
     pub callback_host_is_unusual: bool,
     /// The claim types that the application requires. At most
     /// [`MAX_CLAIMS_SHOWN`].
@@ -135,17 +150,15 @@ const SHORTENED: char = '…';
 ///
 /// ASCII letters become lower case. This crate has no IDNA code, so it does
 /// not show the name in the form that the home domain uses. Instead, each
-/// character that is not printable ASCII becomes `\u{XXXX}`. A host that is
-/// longer than [`MAX_HOST_CHARS`] as shown keeps its right end: the
-/// registrable domain is at the right.
+/// character of the host and port that is not printable ASCII becomes
+/// `\u{XXXX}`. This includes the space. A host that is longer than
+/// [`MAX_HOST_CHARS`] as shown keeps its right end: the registrable domain
+/// is at the right. A port that is longer than 8 characters as shown keeps
+/// its left end. Neither cut splits a `\u{XXXX}`.
 ///
 /// The flag is true when the URL is not in the plain form
-/// `scheme://host[:port]/...`: a character that is not printable ASCII, a
-/// percent sign (the home domain decodes it), removed characters, other
-/// separators than exactly `//`, no scheme, an empty host, a shortened host,
-/// an IPv4 address in a form that is not dotted decimal (a browser reads
-/// `0x7f.1` and `2130706433` as `127.0.0.1`), or a port that is not a
-/// number from 0 to 65535.
+/// `https://host[:port]/...` (see
+/// [`SignInRequestDescription::callback_host_is_unusual`]).
 fn callback_host(url: &str) -> (String, bool) {
     let trimmed = url.trim_matches(|c: char| c <= ' ');
     let cleaned: String = trimmed
@@ -155,6 +168,7 @@ fn callback_host(url: &str) -> (String, bool) {
     let mut unusual = cleaned.len() != url.len();
     let rest = match scheme_end(&cleaned) {
         Some(colon) => {
+            unusual |= &cleaned[..colon] != "https";
             let after = &cleaned[colon + 1..];
             let body = after.trim_start_matches(['/', '\\']);
             unusual |= &after[..after.len() - body.len()] != "//";
@@ -173,7 +187,7 @@ fn callback_host(url: &str) -> (String, bool) {
 
     unusual |= host.is_empty();
     if host.starts_with('[') {
-        unusual |= !host.ends_with(']');
+        unusual |= !is_canonical_ipv6(host);
     } else {
         unusual |= is_unusual_ipv4(&host.to_ascii_lowercase());
     }
@@ -200,13 +214,24 @@ fn callback_host(url: &str) -> (String, bool) {
     if let Some(port) = port {
         let valid = port.bytes().all(|b| b.is_ascii_digit())
             && (port.is_empty() || port.parse::<u32>().is_ok_and(|n| n <= 65_535));
-        unusual |= !valid;
-        let port: String = port.chars().map(|c| shown_char(c, &mut unusual)).collect();
+        // The home domain writes a port with no leading zero.
+        let leading_zero = port.len() > 1 && port.starts_with('0');
+        unusual |= !valid || leading_zero;
+        let pieces: Vec<String> = port.chars().map(|c| shown_char(c, &mut unusual)).collect();
         shown.push(':');
-        if port.len() <= MAX_PORT_CHARS {
-            shown.push_str(&port);
+        if pieces.iter().map(String::len).sum::<usize>() <= MAX_PORT_CHARS {
+            shown.push_str(&pieces.concat());
         } else {
-            shown.push_str(&port[..MAX_PORT_CHARS - 1]);
+            unusual = true;
+            // Keep whole pieces from the left, so an escape is never cut.
+            let mut len = 1; // the marker
+            for piece in &pieces {
+                if len + piece.len() > MAX_PORT_CHARS {
+                    break;
+                }
+                len += piece.len();
+                shown.push_str(piece);
+            }
             shown.push(SHORTENED);
         }
     }
@@ -240,6 +265,58 @@ fn split_port(host_and_port: &str) -> (&str, Option<&str>) {
     (host_and_port, None)
 }
 
+/// True when `host` is `[` and an IPv6 address and `]`, and the address (in
+/// lower case) is written as a WHATWG URL parser writes it. The parser writes
+/// each piece in hex with no leading zero, puts `::` in place of the first
+/// longest run of two or more zero pieces, and never uses the dotted IPv4
+/// form. Thus `[0:0:0:0:0:0:0:1]` (the parser writes `[::1]`) and
+/// `[::ffff:1.2.3.4]` (the parser writes `[::ffff:102:304]`) are not
+/// canonical.
+fn is_canonical_ipv6(host: &str) -> bool {
+    let Some(inner) = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    else {
+        return false;
+    };
+    let Ok(address) = inner.parse::<std::net::Ipv6Addr>() else {
+        return false;
+    };
+    whatwg_ipv6(&address) == inner.to_ascii_lowercase()
+}
+
+/// `address` as a WHATWG URL parser writes it, with no brackets.
+fn whatwg_ipv6(address: &std::net::Ipv6Addr) -> String {
+    let pieces = address.segments();
+    // The first longest run of two or more zero pieces: (start, length).
+    let mut best: Option<(usize, usize)> = None;
+    let mut i = 0;
+    while i < pieces.len() {
+        if pieces[i] != 0 {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < pieces.len() && pieces[i] == 0 {
+            i += 1;
+        }
+        let len = i - start;
+        if len >= 2 && best.is_none_or(|(_, best_len)| len > best_len) {
+            best = Some((start, len));
+        }
+    }
+    let hex = |part: &[u16]| {
+        part.iter()
+            .map(|p| format!("{p:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    };
+    match best {
+        Some((start, len)) => format!("{}::{}", hex(&pieces[..start]), hex(&pieces[start + len..])),
+        None => hex(&pieces),
+    }
+}
+
 /// True when a browser reads `host` (in lower case) as an IPv4 address, and
 /// `host` is not in the ordinary form of four decimal numbers from 0 to 255
 /// with no leading zero. The test for an address follows the WHATWG URL
@@ -269,8 +346,9 @@ fn is_unusual_ipv4(host: &str) -> bool {
     !(labels.len() == 4 && labels.iter().all(|l| plain_octet(l)))
 }
 
-/// One character of a host as shown: a printable ASCII character in lower
-/// case (a percent sign sets `unusual`), or `\u{XXXX}` (sets `unusual`).
+/// One character of a host or port as shown: a printable ASCII character
+/// other than the space, in lower case (a percent sign sets `unusual`), or
+/// `\u{XXXX}` (sets `unusual`).
 fn shown_char(c: char, unusual: &mut bool) -> String {
     if c.is_ascii_graphic() {
         *unusual |= c == '%';
@@ -299,7 +377,9 @@ mod tests {
             ("https://[FE80::1]/cb", "[fe80::1]"),
             ("https://app.example./cb", "app.example."),
             ("https://user:pass@app.example:443/", "app.example:443"),
-            ("HTTPS://app.example/", "app.example"),
+            ("https://[2001:db8::1:0:0:1]/", "[2001:db8::1:0:0:1]"),
+            ("https://[::ffff:102:304]/", "[::ffff:102:304]"),
+            ("https://[1:0:0:2::3]/", "[1:0:0:2::3]"),
             // Ordinary dotted-decimal IPv4 addresses are not unusual.
             ("https://127.0.0.1:9999/cb", "127.0.0.1:9999"),
             ("https://10.0.255.0/", "10.0.255.0"),
@@ -396,6 +476,79 @@ mod tests {
             ("https://[::1]x/", "[::1]x"),
         ] {
             assert_eq!(callback_host(url), (host.to_string(), true), "{url}");
+        }
+    }
+
+    /// The home domain requires the literal prefix `https://`.
+    #[test]
+    fn a_scheme_that_is_not_https_is_flagged() {
+        for (url, host) in [
+            ("HTTPS://app.example/", "app.example"),
+            ("Https://app.example/", "app.example"),
+            ("http://app.example/", "app.example"),
+            ("ftp://app.example/", "app.example"),
+        ] {
+            assert_eq!(callback_host(url), (host.to_string(), true), "{url}");
+        }
+    }
+
+    /// The home domain writes an IPv6 address in its canonical form. A host
+    /// in a different form shows as written, and is flagged.
+    #[test]
+    fn an_ipv6_address_that_is_not_canonical_is_flagged() {
+        for (url, host) in [
+            ("https://[0:0:0:0:0:0:0:1]/", "[0:0:0:0:0:0:0:1]"),
+            ("https://[::ffff:1.2.3.4]/", "[::ffff:1.2.3.4]"),
+            ("https://[::0001]/", "[::0001]"),
+            ("https://[1::0:1]/", "[1::0:1]"),
+            ("https://[2001:db8:0:0:1::1]/", "[2001:db8:0:0:1::1]"),
+            ("https://[fe80::1%25eth0]/", "[fe80::1%25eth0]"),
+            ("https://[]/", "[]"),
+            ("https://[app.example]/", "[app.example]"),
+            ("https://[/", "["),
+        ] {
+            assert_eq!(callback_host(url), (host.to_string(), true), "{url}");
+        }
+    }
+
+    #[test]
+    fn whatwg_ipv6_writes_the_canonical_form() {
+        for (address, text) in [
+            ("::1", "::1"),
+            ("::", "::"),
+            ("1::", "1::"),
+            ("::ffff:1.2.3.4", "::ffff:102:304"),
+            ("1:0:2:0:0:3:0:0", "1:0:2::3:0:0"),
+            ("1:0:0:2:0:0:3:4", "1::2:0:0:3:4"),
+            ("1:0:2:3:4:5:6:7", "1:0:2:3:4:5:6:7"),
+            ("ABCD:0:0:0:0:0:0:EF", "abcd::ef"),
+        ] {
+            let parsed: std::net::Ipv6Addr = address.parse().unwrap();
+            assert_eq!(whatwg_ipv6(&parsed), text, "{address}");
+        }
+    }
+
+    /// The home domain writes a port as a number with no leading zero. A port
+    /// that is cut, or that has a leading zero, is flagged.
+    #[test]
+    fn a_cut_port_or_a_leading_zero_is_flagged() {
+        for (url, host) in [
+            ("https://a.example:000000000443/", "a.example:0000000…"),
+            ("https://a.example:0443/", "a.example:0443"),
+            ("https://a.example:00/", "a.example:00"),
+            // An escape is never cut in half.
+            ("https://a.example:\u{00E9}/", "a.example:\\u{00E9}"),
+            ("https://a.example:12\u{00E9}/", "a.example:12…"),
+            ("https://a.example:1\u{00E9}/", "a.example:1…"),
+        ] {
+            assert_eq!(callback_host(url), (host.to_string(), true), "{url}");
+        }
+        for (url, host) in [
+            ("https://a.example:0/", "a.example:0"),
+            ("https://a.example:/", "a.example:"),
+            ("https://a.example:65535/", "a.example:65535"),
+        ] {
+            assert_eq!(callback_host(url), (host.to_string(), false), "{url}");
         }
     }
 
