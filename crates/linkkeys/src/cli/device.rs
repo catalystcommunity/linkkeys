@@ -367,9 +367,11 @@ fn describe(d: &SignInRequestDescription) -> String {
     );
     if d.callback_host_is_unusual {
         text.push_str(
-            "  WARNING: The callback host is not a plain host name. It can look like a \
-             different name. The command shows each character that is not printable ASCII \
-             as \\u{code point}.\n",
+            "  WARNING: The callback URL is not a plain https URL with a plain host name. The \
+             host can look like a different name. The command removes tabs, line breaks, and \
+             the spaces and control characters at the start and end of the URL. In the host \
+             and the port, the command shows each remaining character that is not a printable \
+             ASCII character, and each remaining space, as \\u{code point}.\n",
         );
     }
     if d.claims_not_shown > 0 {

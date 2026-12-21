@@ -817,7 +817,12 @@ class ApplicationDetails extends Section {
       keepFocusIn(this.element, this.heading);
       this.feedback.status(t("app.app_claims.removed", { label, application }));
     } catch (cause) {
-      if (this.active() && !this.signedOut(cause)) this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+      if (this.active() && !this.signedOut(cause)) {
+        // The busy state disables the focused button, and a browser can then
+        // move the focus to the body. Keep it in this section.
+        keepFocusIn(this.element, this.heading);
+        this.feedback.error(applicationClaimFailure(cause, t("app.app_claims.remove_failed")));
+      }
     } finally {
       if (this.active()) this.setBusyState(false);
     }

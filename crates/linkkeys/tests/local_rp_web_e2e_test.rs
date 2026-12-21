@@ -1150,13 +1150,14 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
     assert_eq!(local_approval(&pool, &user, &fx).unwrap().id, approval.id);
 }
 
-/// A real narrowing on the local path: the silent check read an approval of
-/// `email` and `handle`, a forced-allow release rule of admin policy also
-/// forces `display_name`, and another sign-in narrows the approval in place
-/// to `email` before the renewal. The completion authorizes a forced claim
-/// with no entry in the approval, so the test gives `display_name` in
-/// `authorized`, as the completion does. The check and the renewal both give `Lost`, and the
-/// narrowing stays.
+/// A real narrowing on the local path: the user approved `email` and
+/// `handle` and declined `display_name`. Then a forced-allow release rule of
+/// admin policy forces `display_name`. The inspect path shows that the
+/// silent sign-in authorizes `display_name`, a claim that the approval does
+/// not list. The silent check read that approval, and another sign-in
+/// narrows it in place to `email` before the renewal. The test gives
+/// `display_name` in `authorized`, as the completion does. The check and the
+/// renewal both give `Lost`, and the narrowing stays.
 ///
 /// The test calls `approval_renewal` directly with the local key. The local
 /// completion has no point between its read and its renewal where a test
@@ -1165,12 +1166,41 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
 async fn a_narrowing_of_a_read_claim_ends_a_local_sign_in_with_a_forced_claim() {
     use linkkeys::web::approval_renewal::{self, ReadApproval, Renewal, RenewalError};
     let pool = setup();
-    let (_client, user, fx, id) = approved_both(&pool).await;
+    let user = seed_idp_and_user(&pool);
+    let fx = build_fixture(
+        "http://127.0.0.1:9999/callback",
+        vec![liblinkkeys::crypto::AeadSuite::Aes256Gcm],
+        strings(&["email", "handle", "display_name"]),
+        Vec::new(),
+    );
+    approve(&pool, &fx, "Test Jukebox");
+    let client = build_client(&pool).await;
+    sign_in(&client, &user).await;
+    redirect_url(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
+    let approval = local_approval(&pool, &user, &fx).expect("the consent is saved");
+    assert_eq!(approval.claim_types, strings(&["email", "handle"]));
+    let id = approval.id;
     common::data_factory::create_release_rule(
         &pool,
         &fx.fingerprint,
         "display_name",
         "forced_allow",
+    );
+    // The full path, with no narrowing: the forced claim is authorized.
+    let all_request = resigned_with_claims(&fx, &["email", "handle", "display_name"]);
+    let authorized = inspected(&inspect(&client, &all_request).await)
+        .authorized_claims
+        .expect("a silent sign-in");
+    assert!(
+        !local_approval(&pool, &user, &fx)
+            .unwrap()
+            .claim_types
+            .contains(&"display_name".to_string()),
+        "the approval does not list display_name"
+    );
+    assert!(
+        authorized.iter().any(|c| c == "display_name"),
+        "the rule forces display_name: {authorized:?}"
     );
     let key = local_key(&user, &fx);
     let read = ReadApproval::of(&local_approval(&pool, &user, &fx).unwrap());

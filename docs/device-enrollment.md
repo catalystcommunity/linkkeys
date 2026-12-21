@@ -159,30 +159,38 @@ the `linkkeys-device` crate. It gives the relying party domain, the name, id,
 and domain of the application, the callback host, and the claim types.
 Each text is safe to show. The function cleans each text with
 `liblinkkeys::display_text::strip_unsafe`, then it shortens the text to 128
-characters. The cleaning removes control characters, line and paragraph
-separators, format characters (general category Cf, for example the
-bidirectional controls, U+200B, and the tag characters), the Hangul fillers,
-the variation selectors, the combining grapheme joiner, the Mongolian free
-variation selectors, the Khmer inherent vowels, and the object replacement
-character. It keeps at most 4 combining marks in a run. Each space character
-that is not U+0020, and the braille pattern blank, becomes U+0020. Each run
-of spaces becomes one space. Each claim list has at most 32 entries.
+characters. The cleaning removes these characters:
+
+- control characters, and line and paragraph separators;
+- format characters (general category Cf), for example the bidirectional
+  controls, U+200B, and the tag characters;
+- the Hangul fillers;
+- the variation selectors;
+- the combining grapheme joiner;
+- the Mongolian free variation selectors;
+- the Khmer inherent vowels;
+- the object replacement character;
+- each combining mark after the first 4 combining marks on one base
+  character. The marks of the main combining blocks and the main marks of
+  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
+  Japanese kana count together.
+
+Each space character that is not U+0020, and the braille pattern blank,
+becomes U+0020. Each run of spaces becomes one space. Each claim list has at
+most 32 entries.
 
 The callback host has different rules. It is the host that a browser uses:
 the function removes tabs and line breaks, skips all `/` and `\` after the
 scheme, and ignores the user information (`name@`). ASCII letters are in
-lower case. Each character that is not printable ASCII, also the space,
-shows as `\u{XXXX}`. A host of at most 253 characters shows in full. A longer
-host keeps its right end, after `…`. The function sets
-`callback_host_is_unusual` when the URL is not a plain
-`https://host[:port]/...` with a plain host name. Examples: a character that
-is not printable ASCII, a percent sign, tabs or line breaks, no scheme, other
-separators than `//`, an empty or shortened host, an IPv4 address that is not
-in dotted decimal form (for example `0x7f.1`), or a port that is not a
-number from 0 to 65535. When `callback_host_is_unusual` is true, show a
-warning.
+lower case. Each character of the host that is not printable ASCII shows as
+`\u{XXXX}`. This includes the space. A host that is longer than 253
+characters as shown (each `\u{XXXX}` counts as 8 characters) keeps its right
+end, after `…`. The function sets `callback_host_is_unusual` when the URL is
+not a plain `https://host[:port]/...` with a plain host name. "Example: sign
+in at an application" below gives the full list of cases. When
+`callback_host_is_unusual` is true, show a warning.
 
-The values are not verified on the device. The home domain verifies the
+The device does not verify the values. The home domain verifies the
 signature of the application.
 
 ### What `Device/authorize` checks
@@ -720,14 +728,25 @@ to that application as your account.
   nothing.
 
 The command cleans each text from the request before it shows the text. It
-removes control characters, line and paragraph separators, format characters
-(general category Cf, for example the bidirectional controls, U+200B, and the
-tag characters), the Hangul fillers, the variation selectors, the combining
-grapheme joiner, the Mongolian free variation selectors, the Khmer inherent
-vowels, and the object replacement character. It keeps at most 4 combining
-marks in a run. Each space character that is not U+0020, and the braille
-pattern blank, becomes U+0020. Each run of spaces becomes one space. Then the
-command shortens the text. The device does not verify these values. The home
+removes these characters:
+
+- control characters, and line and paragraph separators;
+- format characters (general category Cf), for example the bidirectional
+  controls, U+200B, and the tag characters;
+- the Hangul fillers;
+- the variation selectors;
+- the combining grapheme joiner;
+- the Mongolian free variation selectors;
+- the Khmer inherent vowels;
+- the object replacement character;
+- each combining mark after the first 4 combining marks on one base
+  character. The marks of the main combining blocks and the main marks of
+  the Cyrillic, Hebrew, Arabic, Thai, and Devanagari scripts and of
+  Japanese kana count together.
+
+Each space character that is not U+0020, and the braille pattern blank,
+becomes U+0020. Each run of spaces becomes one space. Then the command
+shortens the text. The device does not verify these values. The home
 domain verifies the signature of the application.
 
 The callback host is the host that a browser uses. The command removes tabs
@@ -735,16 +754,18 @@ and line breaks, and the spaces and control characters at the start and end
 of the URL. It skips all `/` and `\` after `https:`, and ignores the user
 information (`name@`). Thus `https:///evil.example/` shows as
 `evil.example`. ASCII letters are in lower case. Each character of the host
-that is not printable ASCII, also the space, shows as `\u{XXXX}`. For
-example, `\u{0430}pp.example` is a host with a Cyrillic `а`. A host of at
-most 253 characters shows in full. A longer host keeps its right end, after
-`…`.
+that is not printable ASCII shows as `\u{XXXX}`. This includes the space.
+For example, `\u{0430}pp.example` is a host with a Cyrillic `а`. A host that
+is longer than 253 characters as shown (each `\u{XXXX}` counts as 8
+characters) keeps its right end, after `…`. The port shows such characters
+in the same way. A port that is longer than 8 characters as shown keeps its
+left end, before `…`.
 
 When the callback URL is not a plain `https://host[:port]/...` with a plain
 host name, the command writes this line after the claim lines:
 
 ```text
-  WARNING: The callback host is not a plain host name. It can look like a different name. The command shows each character that is not printable ASCII as \u{code point}.
+  WARNING: The callback URL is not a plain https URL with a plain host name. The host can look like a different name. The command removes tabs, line breaks, and the spaces and control characters at the start and end of the URL. In the host and the port, the command shows each remaining character that is not a printable ASCII character, and each remaining space, as \u{code point}.
 ```
 
 The command writes the line for these hosts and URLs:
@@ -753,11 +774,20 @@ The command writes the line for these hosts and URLs:
   The home domain uses a different form of such a name.
 - Tabs or line breaks in the URL, or spaces or control characters at its
   start or end. A browser removes them.
-- No scheme, or other separators than `//` after the scheme.
-- An empty host, or a host that is longer than 253 characters.
+- No scheme, or a scheme that is not exactly `https`, for example `http` or
+  `HTTPS`. The home domain accepts only a URL that starts with `https://`.
+- Other separators than `//` after the scheme.
+- An empty host, or a host that the command shortens.
 - An IPv4 address that is not in dotted decimal form, for example `0x7f.1`
   or `2130706433`. A browser reads both as `127.0.0.1`.
-- A port that is not a number from 0 to 65535.
+- A host that starts with `[` and has no closing `]`, or that is not a
+  valid IPv6 address in brackets.
+- An IPv6 address that is not in the canonical form that the home domain
+  writes, for example `[0:0:0:0:0:0:0:1]` instead of `[::1]`, or
+  `[::ffff:1.2.3.4]` instead of `[::ffff:102:304]`.
+- A port that is not a number from 0 to 65535, or a port with a leading
+  zero, for example `0443`.
+- A port that the command shortens.
 
 Sign in only if you know that the application uses this name.
 

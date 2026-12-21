@@ -1141,6 +1141,12 @@ fn a_from_request_renewal_stops_after_the_attempt_limit() {
             write_other_signature(&env, &user, &id, format!("renewal-{calls}").as_bytes());
         },
     );
+    assert_eq!(
+        approval_renewal::MAX_RENEWAL_ATTEMPTS,
+        4,
+        "docs/claim-policy-and-consent.md and docs/UPGRADING.md state 4 writes; \
+         change them with the limit"
+    );
     assert_eq!(result, Err(RenewalError::Lost));
     assert_eq!(calls, approval_renewal::MAX_RENEWAL_ATTEMPTS - 1);
     let stored = stored_app_approval(&env.pool, &user).unwrap();

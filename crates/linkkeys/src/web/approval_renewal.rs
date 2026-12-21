@@ -229,7 +229,7 @@ pub fn renew_read(
     renewal: Renewal<'_>,
     released: &[String],
 ) -> Result<(), RenewalError> {
-    renew_read_hooked(pool, key, current, renewal, released, &mut || {})
+    renew_read_with_retry_hook(pool, key, current, renewal, released, &mut || {})
 }
 
 /// [`renew_read`], with a test seam: `between_read_and_retry` runs after
@@ -238,24 +238,6 @@ pub fn renew_read(
 /// [`renew`] and [`renew_read`], which give a hook that does nothing.
 #[doc(hidden)]
 pub fn renew_read_with_retry_hook(
-    pool: &DbPool,
-    key: ApprovalKey<'_>,
-    current: &ConsentGrantRow,
-    renewal: Renewal<'_>,
-    released: &[String],
-    between_read_and_retry: &mut dyn FnMut(),
-) -> Result<(), RenewalError> {
-    renew_read_hooked(
-        pool,
-        key,
-        current,
-        renewal,
-        released,
-        between_read_and_retry,
-    )
-}
-
-fn renew_read_hooked(
     pool: &DbPool,
     key: ApprovalKey<'_>,
     current: &ConsentGrantRow,
