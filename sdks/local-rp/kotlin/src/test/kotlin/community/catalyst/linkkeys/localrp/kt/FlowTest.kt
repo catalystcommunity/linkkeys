@@ -1,25 +1,12 @@
 package community.catalyst.linkkeys.localrp.kt
 
 import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.security.KeyStore
-import java.security.PrivateKey
-import java.security.SecureRandom
-import java.security.cert.Certificate
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 import java.time.Duration
 import java.time.Instant
-import java.util.Base64
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -28,19 +15,21 @@ import community.catalyst.linkkeys.localrp.Encoding as JEncoding
 import community.catalyst.linkkeys.localrp.LocalRp as JLocalRp
 import community.catalyst.linkkeys.localrp.crypto.AeadSuite as JAeadSuite
 import community.catalyst.linkkeys.localrp.crypto.Crypto as JCrypto
-import community.catalyst.linkkeys.localrp.crypto.Hex as JHex
 import community.catalyst.linkkeys.localrp.rpc.RpcEnvelope as JRpcEnvelope
+import community.catalyst.linkkeys.localrp.testutil.FakeIdp
 import community.catalyst.linkkeys.localrp.wire.Cbor as JCbor
 import community.catalyst.linkkeys.localrp.wire.Codec as JCodec
 import community.catalyst.linkkeys.localrp.wire.Types as JTypes
 
 /**
  * Flow tests: [completeLocalLogin]'s full verification chain, end to end,
- * against a real (but locally spun up, fake-identity) LinkKeys IDP -- DNS-pinned
- * TLS, CSIL-RPC framing, and all. Only two things are faked: the DNS TXT
+ * against a real (but locally spun up, fake-identity) LinkKeys IDP -- TLS 1.3,
+ * the channel binding to a DNS-pinned key, CSIL-RPC framing, and all (the Java
+ * SDK's `FakeIdp` test fixture). Only two things are faked: the DNS TXT
  * answers ([FakeDnsResolver], so no real network/DNS is touched) and the
- * IDP's identity itself (a throwaway domain signing key generated per test,
- * not a real LinkKeys deployment).
+ * IDP's identity itself (a throwaway ML-DSA-65 domain signing key generated
+ * per test, not a real LinkKeys deployment). By default the callback arrives
+ * as a form POST, as the current IDP sends it.
  *
  * The system under test throughout is this package's own [beginLocalLogin]
  * and [completeLocalLogin] -- the "fake IDP" side necessarily speaks the
@@ -87,110 +76,16 @@ class FlowTest {
     }
 
     // -----------------------------------------------------------------
-    // Fake IDP TLS certificate (minted via the system `openssl` CLI -- JCA
-    // on JDK 17 has no certificate-issuing API, only consuming)
+    // Fake IDP: the Java SDK's test fixture (TCP + TLS 1.3 + channel binding + CSIL-RPC)
     // -----------------------------------------------------------------
-
-    private fun ed25519SeedToPkcs8Pem(seed: ByteArray): String {
-        val prefix = JHex.decode("302e020100300506032b657004220420")
-        val der = prefix + seed
-        val b64 = Base64.getEncoder().encodeToString(der)
-        val sb = StringBuilder("-----BEGIN PRIVATE KEY-----\n")
-        var i = 0
-        while (i < b64.length) {
-            sb.append(b64, i, minOf(i + 64, b64.length)).append('\n')
-            i += 64
-        }
-        sb.append("-----END PRIVATE KEY-----\n")
-        return sb.toString()
-    }
-
-    private fun generateDomainTlsCert(domain: String, seed: ByteArray): X509Certificate {
-        val dir = Files.createTempDirectory("linkkeys-local-rp-kt-flow-test-")
-        val keyPath = dir.resolve("key.pem")
-        val certPath = dir.resolve("cert.pem")
-        Files.writeString(keyPath, ed25519SeedToPkcs8Pem(seed))
-        val proc = ProcessBuilder(
-            "openssl", "req", "-new", "-x509", "-key", keyPath.toString(), "-days", "3", "-subj",
-            "/CN=$domain", "-out", certPath.toString(),
-        ).redirectErrorStream(true).start()
-        val output = String(proc.inputStream.readAllBytes(), StandardCharsets.UTF_8)
-        val exit = proc.waitFor()
-        check(exit == 0) { "openssl req failed (exit $exit): $output" }
-        return Files.newInputStream(certPath).use { CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate }
-    }
-
-    // -----------------------------------------------------------------
-    // Fake IDP: a real TCP+TLS(fp-pinned)+CSIL-RPC server for exactly N requests
-    // -----------------------------------------------------------------
-
-    private fun sendFrame(out: OutputStream, data: ByteArray) {
-        val len = data.size
-        out.write(byteArrayOf((len ushr 24).toByte(), (len ushr 16).toByte(), (len ushr 8).toByte(), len.toByte()))
-        out.write(data)
-        out.flush()
-    }
-
-    private fun readFrame(inp: InputStream): ByteArray {
-        val lenBuf = inp.readNBytes(4)
-        check(lenBuf.size == 4) { "connection closed before length prefix arrived" }
-        val len = ((lenBuf[0].toInt() and 0xff) shl 24) or ((lenBuf[1].toInt() and 0xff) shl 16) or
-            ((lenBuf[2].toInt() and 0xff) shl 8) or (lenBuf[3].toInt() and 0xff)
-        val body = inp.readNBytes(len)
-        check(body.size == len) { "connection closed before frame body arrived" }
-        return body
-    }
 
     /**
-     * Spawns a background thread that accepts [expectedRequests] TLS
-     * connections on a fresh loopback port, presenting a certificate derived
-     * from [domainSeed], and answers each with `dispatch(service, op, payload)`.
-     * Returns the bound address.
+     * Start a fake IDP for [connections] connections that proves [USER_DOMAIN]
+     * with the ML-DSA-65 seed [domainSeed], and answers each request with
+     * `dispatch(service, op, payload)`. Returns the bound address.
      */
-    internal fun spawnFakeIdp(domainSeed: ByteArray, expectedRequests: Int, dispatch: (String, String, ByteArray) -> JRpcEnvelope.Response): String {
-        val privateKey: PrivateKey = JCrypto.importEd25519PrivateKey(domainSeed)
-        val cert = generateDomainTlsCert(USER_DOMAIN, domainSeed)
-
-        val ks = KeyStore.getInstance("PKCS12")
-        ks.load(null, null)
-        ks.setKeyEntry("idp", privateKey, "changeit".toCharArray(), arrayOf<Certificate>(cert))
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        kmf.init(ks, "changeit".toCharArray())
-        val ctx = SSLContext.getInstance("TLS")
-        ctx.init(kmf.keyManagers, null, SecureRandom())
-
-        val serverSocket = ctx.serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
-        val port = serverSocket.localPort
-
-        val thread = Thread({
-            for (i in 0 until expectedRequests) {
-                try {
-                    serverSocket.accept().use { socket ->
-                        val inp = socket.getInputStream()
-                        val out = socket.getOutputStream()
-                        val reqBytes = readFrame(inp)
-                        val resp = try {
-                            val req = JRpcEnvelope.decodeRequest(reqBytes)
-                            dispatch(req.service(), req.op(), req.payload())
-                        } catch (e: RuntimeException) {
-                            JRpcEnvelope.Response.transportError(JRpcEnvelope.Status.MALFORMED_ENVELOPE, e.message.toString())
-                        }
-                        sendFrame(out, resp.encode())
-                    }
-                } catch (e: IOException) {
-                    // A deliberately-bad-pin test aborts the TLS handshake before ever reaching this handler.
-                }
-            }
-            try {
-                serverSocket.close()
-            } catch (ignored: IOException) {
-                // best-effort cleanup only
-            }
-        }, "fake-idp")
-        thread.isDaemon = true
-        thread.start()
-        return "127.0.0.1:$port"
-    }
+    internal fun spawnFakeIdp(domainSeed: ByteArray, connections: Int, dispatch: (String, String, ByteArray) -> JRpcEnvelope.Response): String =
+        FakeIdp.start(USER_DOMAIN, domainSeed, connections, FakeIdp.BindMode.GOOD) { service, op, payload -> dispatch(service, op, payload) }.addr()
 
     // -----------------------------------------------------------------
     // Scenario construction
@@ -219,6 +114,12 @@ class FlowTest {
         /** When true, `get-revocations` answers with a transport error instead of a response. */
         var dropRevocationsResponse: Boolean = false
         var dnsFingerprintOverride: String? = null
+        /** How the fake IDP answers the bind frame of every connection. */
+        var bindMode: FakeIdp.BindMode = FakeIdp.BindMode.GOOD
+        /** True: the callback arrives as a form POST. False: the old GET with a query. */
+        var postCallback: Boolean = true
+        /** Set by runScenario: the requests the fake IDP received after a bind. */
+        var requestsReceived: AtomicInteger? = null
         // get-domain-keys + get-revocations (always fetched) + redeem-claim-ticket.
         var expectedRequests: Int = 3
     }
@@ -237,12 +138,12 @@ class FlowTest {
         )
         val pending = begun.pending
 
-        val domainSigning = JCrypto.generateEd25519KeyPair()
+        val domainSigning = JCrypto.generateMlDsa65KeyPair()
         var domainKey = JTypes.DomainPublicKey(
             DOMAIN_KEY_ID,
             domainSigning.publicKey(),
             JCrypto.fingerprint(domainSigning.publicKey()),
-            "ed25519",
+            "ml_dsa_65",
             "sign",
             secs(now.minus(Duration.ofDays(30))),
             secs(now.plus(Duration.ofDays(365))),
@@ -279,7 +180,6 @@ class FlowTest {
             payload.expiresAt(),
         )
         val encryptedToken = JEncoding.localRpEncryptedCallbackToUrlParam(encrypted)
-        val arrivedUrl = "$CALLBACK_URL?encrypted_token=$encryptedToken"
 
         val claimSpec = JClaims.ClaimSpec(
             "claim-1", "handle", "flowtestuser".toByteArray(StandardCharsets.UTF_8), "user-1", USER_DOMAIN, null, secs(now),
@@ -297,7 +197,7 @@ class FlowTest {
         servedDomainKeys.add(domainKey)
         servedDomainKeys.addAll(scenario.extraDomainKeys)
         val finalRedemptionResponse = redemptionResponse
-        val addr = spawnFakeIdp(domainSigning.privateKeySeed(), scenario.expectedRequests) { service, op, _ ->
+        val server = FakeIdp.start(USER_DOMAIN, domainSigning.privateKeySeed(), scenario.expectedRequests, scenario.bindMode) { service, op, _ ->
             when ("$service/$op") {
                 "DomainKeys/get-domain-keys" -> {
                     val resp = JTypes.GetDomainKeysResponse(USER_DOMAIN, servedDomainKeys, null)
@@ -316,6 +216,8 @@ class FlowTest {
                 else -> JRpcEnvelope.Response.transportError(JRpcEnvelope.Status.UNKNOWN_SERVICE_OR_OP, "fake IDP has no handler for $service/$op")
             }
         }
+        scenario.requestsReceived = server.requestsReceived()
+        val addr = server.addr()
 
         val realFingerprint = JCrypto.fingerprint(domainSigning.publicKey())
         val pinnedFingerprint = scenario.dnsFingerprintOverride ?: realFingerprint
@@ -329,7 +231,12 @@ class FlowTest {
         val dns: DnsResolver = FakeDnsResolver(linkkeysTxt.toString(), "v=lk1 tcp=$addr")
         val transport: Transport = TestTransport()
 
-        return completeLocalLogin(identity, pending, encryptedToken, arrivedUrl, now, transport = transport, dns = dns)
+        return if (scenario.postCallback) {
+            // The IDP posts the form to the callback URL exactly as signed.
+            completeLocalLoginFromFormPost(identity, pending, "encrypted_token=$encryptedToken", CALLBACK_URL, now, transport = transport, dns = dns)
+        } else {
+            completeLocalLogin(identity, pending, encryptedToken, "$CALLBACK_URL?encrypted_token=$encryptedToken", now, transport = transport, dns = dns)
+        }
     }
 
     // -----------------------------------------------------------------
@@ -394,14 +301,59 @@ class FlowTest {
     }
 
     @Test
-    fun dnsFingerprintPinMismatchIsRejected() {
+    fun oldGetCallbackStillCompletes() {
         val s = Scenario()
-        s.dnsFingerprintOverride = "c".repeat(64)
+        s.postCallback = false
+        assertEquals("user-1", runScenario(s).userId)
+    }
+
+    @Test
+    fun callbackFormBodyWithoutTheTokenIsInvalidInput() {
+        for (bad in listOf("", "x=1", "encrypted_token=", "encrypted_token=a&encrypted_token=b")) {
+            assertThrows(LocalRpException.InvalidInput::class.java, { encryptedTokenFromFormBody(bad) }, bad)
+        }
+        assertEquals("a b", encryptedTokenFromFormBody("x=1&encrypted_token=a+b"))
+    }
+
+    // -----------------------------------------------------------------
+    // TCP channel binding: on every failure the client sends no request.
+    // -----------------------------------------------------------------
+
+    private fun assertBindingRefused(s: Scenario) {
         s.expectedRequests = 1
-        // Fails during the TLS handshake's mandatory post-handshake pin
-        // check (the fake IDP's real cert fingerprint no longer matches the
-        // pinned set) -- either way it must never reach a verified result.
-        assertThrows(RuntimeException::class.java) { runScenario(s) }
+        val e = assertThrows(LocalRpException.Network::class.java) { runScenario(s) }
+        assertEquals(NetworkErrorKind.CHANNEL_BINDING, e.kind, e.message)
+        assertEquals(0, s.requestsReceived!!.get(), "a request was sent on an unbound channel")
+    }
+
+    @Test
+    fun bindingKeyNotInDnsFingerprintSetIsRejected() {
+        assertBindingRefused(Scenario().apply { dnsFingerprintOverride = "c".repeat(64) })
+    }
+
+    @Test
+    fun bindingProofOverAnotherExporterIsRejected() {
+        assertBindingRefused(Scenario().apply { bindMode = FakeIdp.BindMode.WRONG_EXPORTER })
+    }
+
+    @Test
+    fun bindingProofWithTheClientRoleIsRejected() {
+        assertBindingRefused(Scenario().apply { bindMode = FakeIdp.BindMode.WRONG_ROLE })
+    }
+
+    @Test
+    fun bindingProofForAnotherDomainIsRejected() {
+        assertBindingRefused(Scenario().apply { bindMode = FakeIdp.BindMode.WRONG_DOMAIN })
+    }
+
+    @Test
+    fun bindingReplyThatConfirmsAnUnprovedClientDomainIsRejected() {
+        assertBindingRefused(Scenario().apply { bindMode = FakeIdp.BindMode.UNEXPECTED_CLIENT_DOMAIN })
+    }
+
+    @Test
+    fun bindingErrorStatusIsRejected() {
+        assertBindingRefused(Scenario().apply { bindMode = FakeIdp.BindMode.ERROR_STATUS })
     }
 
     @Test
@@ -508,16 +460,16 @@ class FlowTest {
     @Test
     fun certificateRevokedSigningKeyIsRejected() {
         val now = Instant.now()
-        val sibling1 = JCrypto.generateEd25519KeyPair()
-        val sibling2 = JCrypto.generateEd25519KeyPair()
+        val sibling1 = JCrypto.generateMlDsa65KeyPair()
+        val sibling2 = JCrypto.generateMlDsa65KeyPair()
         val sibling1KeyId = "sibling-key-1"
         val sibling2KeyId = "sibling-key-2"
         val sibling1Key = JTypes.DomainPublicKey(
-            sibling1KeyId, sibling1.publicKey(), JCrypto.fingerprint(sibling1.publicKey()), "ed25519", "sign",
+            sibling1KeyId, sibling1.publicKey(), JCrypto.fingerprint(sibling1.publicKey()), "ml_dsa_65", "sign",
             secs(now.minus(Duration.ofDays(30))), secs(now.plus(Duration.ofDays(365))), null, null, null,
         )
         val sibling2Key = JTypes.DomainPublicKey(
-            sibling2KeyId, sibling2.publicKey(), JCrypto.fingerprint(sibling2.publicKey()), "ed25519", "sign",
+            sibling2KeyId, sibling2.publicKey(), JCrypto.fingerprint(sibling2.publicKey()), "ml_dsa_65", "sign",
             secs(now.minus(Duration.ofDays(30))), secs(now.plus(Duration.ofDays(365))), null, null, null,
         )
 
@@ -549,8 +501,8 @@ class FlowTest {
                     JCbor.vtext(USER_DOMAIN),
                 ),
             )
-            val sig1 = JCrypto.signEd25519(payload, sibling1.privateKeySeed())
-            val sig2 = JCrypto.signEd25519(payload, sibling2.privateKeySeed())
+            val sig1 = JCrypto.signMlDsa65(payload, sibling1.privateKeySeed())
+            val sig2 = JCrypto.signMlDsa65(payload, sibling2.privateKeySeed())
             s.revocations = listOf(
                 JTypes.RevocationCertificate(
                     k.keyId(), k.fingerprint(), revokedAt,

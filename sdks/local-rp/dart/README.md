@@ -1,81 +1,164 @@
 # linkkeys_local_rp (Dart)
 
-Dart SDK for LinkKeys' DNS-less local RP identity mode. Read
-`dns-less-local-rp-design.md` at the repo root first — this package implements
-its "SDK API Shape" section verbatim, Dart-idiomatically adapted, and follows
-the same wire construction the Rust/Go/TypeScript/Java reference SDKs use.
-Every wire-level claim in this README is verified against the shared
-`sdks/local-rp/conformance/` vector suite, not merely asserted.
+Dart SDK for the DNS-less local RP identity mode of LinkKeys. Read
+`dns-less-local-rp-design.md` at the repository root first. This package
+implements its "SDK API Shape" section in Dart. It uses the same wire
+construction as the Rust, Go, TypeScript, and Java SDKs. The tests verify
+each wire statement in this README against the shared
+`sdks/local-rp/conformance/` vectors.
 
-This mode lets a locally-installed app (a LAN jukebox, a desktop tool, a
-self-hosted service with no public DNS) use LinkKeys for login without
-running its own DNS-pinned relying party. The app's identity is the
-fingerprint of a locally-generated Ed25519 signing key (SSH-host-key style),
-not a domain.
+This mode lets a locally installed app (a LAN jukebox, a desktop tool, a
+self-hosted service with no public DNS) use LinkKeys for login. The app does
+not operate its own DNS-pinned relying party. The identity of the app is
+the fingerprint of a locally generated ML-DSA-65 signing key (as with an
+SSH host key), not a domain.
+
+## Algorithms
+
+| Use | Algorithm | Sizes |
+|---|---|---|
+| Signatures (descriptor, requests, act-as messages) | ML-DSA-65 (FIPS 204), hedged | public key 1952 B, signature 3309 B, private key = 32-byte seed |
+| Callback box key encapsulation | X-Wing (ML-KEM-768 + X25519) | public key 1216 B, ciphertext 1120 B, private key = 32-byte seed |
+| Callback box encryption | AES-256-GCM or ChaCha20-Poly1305 | |
+| TLS to LinkKeys servers | TLS 1.3, groups `X25519MLKEM768` then `X25519` | |
+
+The descriptor names its algorithms: `signing_algorithm` = `ml_dsa_65` (3)
+and `encryption_algorithm` = `x_wing` (4). The SDK refuses a descriptor
+with other values.
+
+The verifiers accept hedged and deterministic ML-DSA-65 signatures. The
+conformance vectors use deterministic signatures, so the tests also sign
+deterministically and compare the bytes.
+
+Ed25519 is accepted only for domain signatures (domain keys, claims,
+callback payloads, revocations, vouches), as liblinkkeys accepts them, and
+only before `classicalSunsetUnix` (1800489600, 2027-01-21T00:00:00Z). After
+that time a domain signature must be ML-DSA-65.
 
 ## Requirements
 
-- Dart SDK `^3.5.0`, via the shared `catalyst-tools` bundle:
+- Dart SDK `^3.7.0`, from the shared `catalyst-tools` bundle.
+- OpenSSL 3.5 or later on the host (`libcrypto` and `libssl`). The SDK
+  calls it through `dart:ffi`. It tries `libcrypto.so.4`/`libssl.so.4`,
+  then `.so.3`, then the unversioned names (and the `.dylib` names on
+  macOS). Set `LINKKEYS_LIBCRYPTO` and `LINKKEYS_LIBSSL` to use other
+  paths. If the libraries are missing or older than 3.5, each crypto call
+  throws `OpenSslUnavailable`.
+- The `openssl` command on `PATH`, for the tests only. The test server
+  makes throwaway TLS certificates with it.
+- One runtime package: `ffi` (pinned to an exact version).
 
-  ```sh
-  source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"
-  cd sdks/local-rp/dart
-  dart pub get
-  dart test
-  ```
+Why OpenSSL: no maintained pure-Dart ML-DSA, ML-KEM, or TLS 1.3 exporter
+exists, and `dart:io`'s TLS (BoringSSL) cannot export keying material or
+offer `X25519MLKEM768`. OpenSSL 3.5 has all of them and is a common,
+audited system library. The FFI files are small and are in
+`lib/src/ossl/`.
 
-- `openssl` on `PATH` — used only to *regenerate* the fixed certificate
-  bytes embedded in `test/tls_pinning_test.dart` (see "Known limitations"
-  below); never a runtime dependency, and the checked-in test does not
-  itself shell out to `openssl`.
-- Two runtime dependencies: `cryptography_plus` (crypto primitives) and the
-  Dart/Flutter SDK itself. No DNS package (see "DNS TXT lookup" below).
+```sh
+source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"
+cd sdks/local-rp/dart
+dart pub get
+dart test
+```
 
 ## Quickstart
 
 ```dart
+import 'dart:io';
+
 import 'package:linkkeys_local_rp/linkkeys_local_rp.dart';
 
-Future<void> main() async {
-  // Once, at install/setup time -- persist the returned bytes with ordinary
-  // application-secret care (see "Security notes" below).
-  final identity = await generateLocalRpIdentity(GenerateLocalRpIdentityConfig(
-    appName: 'My LAN Jukebox',
-    now: DateTime.now().toUtc(),
-  ));
-  final storedBytes = localRpIdentityToBytes(identity);
+// At each start. This makes the identity on the first start, loads it
+// after that, and replaces a classical identity of an older release
+// (see "Upgrade from a classical identity").
+Future<LocalRpKeyMaterial> loadIdentity() async {
+  final file = await loadOrCreateLocalRpIdentityFile(
+    '/var/lib/jukebox/linkkeys-identity.bin',
+    GenerateLocalRpIdentityConfig(
+      appName: 'My LAN Jukebox',
+      now: DateTime.now().toUtc(),
+    ),
+  );
+  return file.identity;
+}
 
-  // Later, per login attempt:
-  final reloaded = localRpIdentityFromBytes(storedBytes);
+// For each login attempt. Keep the returned PendingLogin (for example in a
+// server-side session), then serve the page: it sends the browser to the
+// IDP with a form POST.
+Future<PendingLogin> startLogin(
+  LocalRpKeyMaterial identity,
+  HttpRequest request,
+) async {
   final begun = await beginLocalLogin(BeginLocalLoginConfig(
-    keyMaterial: reloaded,
+    keyMaterial: identity,
     callbackUrl: 'http://jukebox.lan:8080/auth/callback',
     userDomain: 'alice@example.com',
     now: DateTime.now().toUtc(),
   ));
-  // App: persist begun.pending (e.g. in a server-side session), then
-  // redirect the browser to begun.redirect.redirectUrl. This SDK never
-  // performs the redirect itself. beginLocalLogin discovers the browser
-  // host from `_linkkeys_apis.<domain>` (see "Browser endpoint discovery").
+  request.response
+    ..headers.contentType = ContentType.html
+    ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+    ..write(renderAutoSubmitPage(begun.form));
+  await request.response.close();
+  return begun.pending;
+}
 
-  // On callback (app's HTTP handler received `arrivedUrl`, which carries an
-  // `encrypted_token=` query parameter):
-  final verified = await completeLocalLogin(CompleteLocalLoginConfig(
-    keyMaterial: reloaded,
-    pending: begun.pending,
-    encryptedToken: extractedEncryptedToken, // from the request query string
-    arrivedUrl: arrivedUrl,
+// In the HTTP handler of the callback URL.
+Future<VerifiedLocalLogin?> finishLogin(
+  LocalRpKeyMaterial identity,
+  PendingLogin pending,
+  HttpRequest request,
+) async {
+  final cb = await readCallbackRequest(request);
+  if (cb == null) return null;
+  // The result has the user id and domain, the claims, the domain keys
+  // used, the local RP fingerprint, and the expirations. Sessions, local
+  // user records, and authorization are the responsibility of the app.
+  return completeLocalLogin(CompleteLocalLoginConfig(
+    keyMaterial: identity,
+    pending: pending,
+    encryptedToken: cb.encryptedToken,
+    arrivedUrl: cb.arrivedUrl,
     now: DateTime.now().toUtc(),
   ));
-  // `verified` carries user id/domain, claims, domain keys used, the local
-  // RP fingerprint, and expirations -- session creation, local user
-  // records, and authorization are all the app's own responsibility.
 }
 ```
 
-`begin_local_login`'s default claim set matches the design doc exactly:
-requested `display_name`, `email`, `handle`; required `handle`. Pass
-`requestedClaims`/`requiredClaims` on `BeginLocalLoginConfig` to override.
+The default claim set of `beginLocalLogin` is the claim set of the design
+document: requested `display_name`, `email`, `handle`; required `handle`.
+Set `requestedClaims` and `requiredClaims` on `BeginLocalLoginConfig` to
+change it.
+
+## Browser steps: form POST
+
+A signed request with an ML-DSA-65 signature is 5 KB to 13 KB. This is too
+long for a URL in some browsers and proxies. Thus the browser steps use
+form POSTs:
+
+1. **To the IDP.** `beginLocalLogin` returns `form`, a `BrowserForm` with
+   the `action` URL (`https://<browser base>/auth/local-rp`) and the fields
+   `signed_request` and, when the user gave a name, `username`.
+   `renderAutoSubmitPage(form)` makes an HTML page that posts the form at
+   once. The page has a "Continue" button for browsers without scripts.
+   Serve it with `Content-Type: text/html; charset=utf-8` and
+   `Cache-Control: no-store`. If your Content-Security-Policy blocks inline
+   scripts, give `scriptNonce`, allow the script by hash, or let the user
+   push the button. `begun.redirect.redirectUrl` is the GET form of the
+   same request. Use it only if you know that the URL is short enough.
+2. **Back to the app.** The IDP sends the browser to the callback URL with
+   a form POST that has one field, `encrypted_token`.
+   `readCallbackRequest(request)` reads it from a `dart:io` `HttpRequest`
+   (at most `maxCallbackBodyBytes`, 64 KiB). It also reads a GET with
+   `?encrypted_token=`, which IDPs of the previous release send. This GET
+   support stays for one release. `encryptedTokenFromForm(body)` reads the
+   field from a body that you read yourself.
+
+The callback POST is a cross-site top-level navigation. The browser does
+not send a `SameSite=Lax` or `SameSite=Strict` cookie with it. If the app
+finds the `PendingLogin` by a cookie, set that cookie with
+`SameSite=None; Secure` (and `HttpOnly`). Another possibility is to keep
+the pending state on the server under a key that does not come from a
+cookie.
 
 ## Browser endpoint discovery
 
@@ -90,10 +173,10 @@ The rules are:
 - The first valid `v=lk1` record with an `https=` value wins.
 - A base is valid only when it uses `https`, has a host, and has no
   userinfo, query, or fragment. A path prefix is allowed and is kept:
-  `https=login.example.com/linkkeys` gives
-  `https://login.example.com/linkkeys/auth/local-rp?signed_request=...`.
+  `https=login.example.com/linkkeys` gives the form action
+  `https://login.example.com/linkkeys/auth/local-rp`.
 - If the lookup fails, if no record has a valid `https=` value, or if the
-  base is invalid, the redirect falls back to `https://<identity domain>`.
+  base is invalid, the SDK uses `https://<identity domain>`.
 - `PendingLogin.userDomain` is always the identity domain. It is never the
   discovered host. Verification binds to the identity domain.
 
@@ -121,13 +204,76 @@ final begun = await beginLocalLogin(BeginLocalLoginConfig(
 ));
 ```
 
-Redirect the browser to `begun.redirect.redirectUrl` as returned. Do not
-parse or rewrite it.
+Send `begun.form` as returned. Do not parse or change it.
 
-The helpers are public: `resolveBrowserBase`, `buildBrowserEndpoint`,
+The helpers are public: `resolveBrowserBase`, `resolveBrowserForm`,
+`buildBrowserForm`, `buildBrowserEndpoint`, `renderAutoSubmitPage`,
 `browserRouteLocalRp`, and `browserRouteAuthorize` (`lib/src/browser.dart`).
-Regular-RP application glue can use them to build `/auth/authorize` URLs
-with the same discovery.
+Regular-RP application code can use them for `/auth/authorize` with the
+same discovery (see `example.md`).
+
+## Connections to LinkKeys servers
+
+The SDK calls `DomainKeys/get-domain-keys`, `DomainKeys/get-revocations`,
+`LocalRp/redeem-claim-ticket`, and `ActAs/refresh-grant` over TCP
+CSIL-RPC. Each call uses a `BoundConnection`:
+
+1. The SDK reads the `fp=` set (`_linkkeys.<domain>`) and the `tcp=`
+   address (`_linkkeys_apis.<domain>`) from DNS. If the `fp=` set is
+   empty, the SDK makes no connection.
+2. It does a TLS 1.3 handshake through OpenSSL. TLS 1.2 is refused. The
+   groups are `X25519MLKEM768`, then `X25519`. The SDK accepts any server
+   certificate (there is no CA in this trust model), but OpenSSL verifies
+   the handshake signature of that certificate.
+3. It exports 32 bytes from the session: label
+   `EXPORTER-linkkeys-binding`, no context.
+4. The first frame is `Handshake/bind` with
+   `ChannelBindRequest{client_proof: null}`.
+5. It verifies the `server_proof` of the reply: the role is server (1);
+   the SHA-256 fingerprint of the proof key is in the DNS `fp=` set; the
+   algorithm is accepted; the signature is correct over the CBOR array
+   `["linkkeys-tls-binding-v1alpha", domain, 1, bstr(exporter)]`. The
+   `client_domain` of the reply must be null.
+6. If a step fails, the SDK closes the connection and sends nothing more.
+   The error is an `SdkException` of kind `channelBinding` (or `tls` for a
+   handshake failure).
+
+Thus a relayed connection fails: a proof from another TLS session has
+another exporter. A server without a key from the DNS set cannot make a
+proof.
+
+`BoundConnection` is public. `BoundConnection.send` sends a request with
+an optional envelope `auth` value and returns the full `RpcReply`. An app
+can use it to call its own RP server (see `example.md`).
+
+The interop of this code with the Rust (rustls) server was tested with
+`crates/linkkeys-rpc-client/examples/binding_interop_server.rs` and the
+three TLS 1.3 cipher suites. Each run negotiated `X25519MLKEM768`.
+
+## Upgrade from a classical identity (D14)
+
+An identity file of an older release has Ed25519 and X25519 keys. LinkKeys
+domains do not accept such a descriptor now. Call
+`loadOrCreateLocalRpIdentityFile(path, config)` at each start. It does
+these steps:
+
+- No file: it makes an identity and saves it. The outcome is `created`.
+- A current file: it loads it. The outcome is `loaded`.
+- A classical file: it makes a new identity and writes it to `<path>.tmp`.
+  It copies the old bytes to `<path>.classical`. Then it renames the new
+  file to `path`. A complete identity file exists at each step, so a crash
+  loses no key. The outcome is `rekeyed`, and `previousFingerprint` is the
+  old fingerprint.
+
+After a re-key, the fingerprint of the app is new. Each LinkKeys domain
+sees a new local RP and its operator must approve it again
+(`linkkeys local-rp approve <fingerprint>`). Tell the operator the old
+fingerprint, so that they can revoke the old approval. Remove
+`<path>.classical` when you do not need it.
+
+`localRpIdentityFromBytes` refuses a classical bundle.
+`isClassicalLocalRpIdentity(bytes)` tells you if bytes are a classical
+bundle.
 
 ## Act-as grants
 
@@ -146,16 +292,18 @@ The descriptor signing key signs every grantee message. The grantee is
 
 1. Get the signed scope set from the audience. The audience protocol does
    this, not this SDK. Keep the CBOR bytes as you received them.
-2. Call `beginActAs`. It signs an `ActAsGrantRequest` and returns
-   `redirectUrl` and a `PendingActAs`. Keep the `PendingActAs`. Send the
-   browser to `redirectUrl`. The URL host comes from `_linkkeys_apis`
-   discovery, with the same fallback as `beginLocalLogin`.
+2. Call `beginActAs`. It signs an `ActAsGrantRequest` and returns `form`
+   (a `BrowserForm` to `/auth/act-as`) and a `PendingActAs`. Keep the
+   `PendingActAs`. Send the browser with `renderAutoSubmitPage(form)`. The
+   host comes from `_linkkeys_apis` discovery, with the same fallback as
+   `beginLocalLogin`. `redirectUrl` is the GET form of the same request.
 3. The home domain sends the browser to your callback URL with
    `act_as_grant_id` and `nonce`. Call `completeActAsCallback` with the
    `PendingActAs` and the callback URL. It compares the nonce in constant
    time and returns the grant id. Use each `PendingActAs` one time only.
 4. Call `refreshActAsGrant` with the home domain and the grant id. It calls
-   `ActAs/refresh-grant` over the DNS-pinned TCP CSIL-RPC path. It returns
+   `ActAs/refresh-grant` on a `BoundConnection` (see "Connections to
+   LinkKeys servers"). It returns
    the `SignedActAsGrant` and `signed` (true when the home domain signed a
    new grant). Call it again when less than half of the grant life remains.
 5. For each call to the audience, call `presentActAsGrant` with the grant,
@@ -171,7 +319,7 @@ final begun = await beginActAs(BeginActAsConfig(
   callbackUrl: 'http://jukebox.lan:8080/act-as/callback',
   now: DateTime.now().toUtc(),
 ));
-// Keep begun.pending. Send the browser to begun.redirectUrl.
+// Keep begun.pending. Serve renderAutoSubmitPage(begun.form).
 
 final grantId = completeActAsCallback(begun.pending, arrivedCallbackUrl);
 final refreshed = await refreshActAsGrant(RefreshActAsGrantConfig(
@@ -197,75 +345,6 @@ The request window of `beginActAs` is 300 seconds by default. The maximum is
 `ActAsCodec` are in `lib/src/wire/act_as_wire.dart`.
 `test/act_as_test.dart` checks the bytes against the `local_rp_grantee`
 case of `sdks/regular-rp/conformance/act_as_grantee_signing.json`.
-
-## Package health check: `cryptography_plus` vs `cryptography`
-
-The design doc's Dart matrix row flags a real risk: `package:cryptography`
-(the `dint-dev` original) "has had maintenance gaps and community forks
-(`cryptography_plus`)." This SDK verified that with data before choosing,
-not by reputation:
-
-| | `cryptography` (dint-dev) | `cryptography_plus` (fork) |
-|---|---|---|
-| Latest version (as of this SDK's implementation) | 2.9.0 | 3.0.0 |
-| Latest publish date | 2025-11-21 | 2026-03-02 (**more recent**) |
-| Release gap | **2023-09-21 to 2025-11-19: over two years of silence**, then a 3-release burst in 2 days | steady: filled the gap with 2.7.1 (2024-10-24), then 3.0.0 |
-| GitHub open issues | 32 | 13 |
-| GitHub stars / forks | 184 / 135 (older project, longer history) | 25 / 12 |
-| GitHub `pushed_at` | 2025-11-21 | 2026-03-02 |
-
-Both packages are `import 'package:X/cryptography.dart'`-compatible (the
-fork keeps the same library name and class surface -- `AesGcm`, `Chacha20`,
-`Ed25519`, `X25519`, `Hkdf`, `Sha256`, `SimpleKeyPairData`,
-`SimplePublicKey`, etc. -- only the pub.dev package name differs), so the
-choice is a pure maintenance-signal decision, not an API tradeoff. Given the
-multi-year silent gap in the original and the fork's more recent release,
-this SDK depends on `cryptography_plus`. If `dint-dev/cryptography`
-re-establishes a visibly maintained cadence, re-evaluating is cheap (one
-import prefix and one pubspec line).
-
-### The raw-key-import/export footgun, and what was actually verified
-
-`cryptography_plus` accepts a raw 32-byte seed directly via
-`Ed25519()/X25519().newKeyPairFromSeed(seed)` -- no DER/JWK wrapping dance,
-unlike Java's JCA or Node's `crypto` module. This is the friendliest
-raw-key story of any language in the design doc's matrix, but it hides one
-real footgun, documented in detail in `lib/src/crypto/crypto.dart`'s
-library docs:
-
-- **X25519 key pairs store the RFC 7748-***clamped*** seed, not the
-  original input.** `DartX25519.newKeyPairFromSeed` clamps the low 3 bits /
-  bit 254 / bit 255 of the seed *before* storing it as the key pair's
-  private-key bytes, so `extractPrivateKeyBytes()` does not round-trip the
-  original seed bit-for-bit. This is harmless for every operation this SDK
-  performs (clamping is idempotent, and both public-key derivation and
-  Diffie-Hellman re-clamp internally, matching RFC 7748 exactly), but it
-  would silently break an implementation that assumed round-trip identity.
-  Verified empirically against `keys.json`'s fixed seeds before writing any
-  other code that depends on this package.
-- **HKDF's "no salt" default is NOT usable as RFC 5869's "zero-filled salt
-  of hash length."** `Hkdf.deriveKey`'s `nonce` parameter (its name for
-  HKDF's salt) defaults to an empty list, which `cryptography_plus`'s HMAC
-  implementation rejects outright (`ArgumentError: Secret key must be
-  non-empty`) rather than silently zero-padding it the way some other HMAC
-  implementations do. This SDK's `hkdfSha256` therefore passes an explicit
-  32-byte all-zero salt, which IS the RFC 5869 default. Verified against
-  `callback_box.json`'s derived AEAD keys byte-for-byte, not merely
-  reasoned about.
-- **Low-order X25519 rejection is NOT built in.** Unlike the JDK's XDH
-  `KeyAgreement` (which throws for several known low-order inputs during
-  `doPhase`), `cryptography_plus`'s pure-Dart X25519 implementation computes
-  the RFC 7748 scalar multiplication unconditionally, including for an
-  all-zero (or other low-order) input, and returns whatever it computes --
-  potentially an all-zero shared secret. This SDK adds an explicit
-  all-zero check after every X25519 Diffie-Hellman
-  (`Crypto.x25519DiffieHellman`), verified against
-  `callback_box.json`'s `low_order_ephemeral_key_rejected` case.
-
-All three findings came from writing a throwaway smoke-test script against
-`keys.json`/`envelopes.json`/`callback_box.json` *before* building the rest
-of the SDK on top of this package, per the task's "verify EVERY primitive
-against the vectors before building on it" requirement.
 
 ## DNS TXT lookup: hand-rolled, not a pub package
 
@@ -294,199 +373,137 @@ one instead -- per the design doc's "Decided" section, LAN resolver
 spoofing against the default resolver is an accepted, documented tradeoff
 for this mode.
 
-## Known limitations
-
-### `dart:io`'s TLS stack cannot serve/negotiate Ed25519 certificates
-
-This protocol's TLS pinning (`crates/linkkeys/src/tcp/tls.rs`'s trust
-model, reused here) is defined in terms of a domain's **Ed25519** signing
-key: the pinned fingerprint is `sha256(spki_raw_ed25519_public_key)`, and
-the peer certificate must carry that exact key. Verified empirically before
-writing any flow-test code: `dart:io`'s TLS stack (BoringSSL) refuses the
-handshake outright when the server presents an Ed25519 certificate --
-
-```
-HandshakeException: Handshake error in server (OS Error:
-    NO_COMMON_SIGNATURE_ALGORITHMS(extensions.cc:4823))
-```
-
--- for both `SecureServerSocket` (serving) and, by construction, any client
-connecting to it. This is a `dart:io`/BoringSSL platform gap, not a bug in
-this SDK: the client-side pin-check logic
-(`lib/src/rpc/tls_pinning.dart`) is written exactly like the Rust/Go/Java
-reference SDKs' equivalents, and would work against a real LinkKeys IDP
-(whose TLS stack, per `crates/linkkeys/src/tcp/tls.rs`, is not `dart:io`).
-It simply cannot be exercised through a live in-process TLS handshake in a
-Dart test, unlike the Java reference SDK's flow test (JDK's TLS stack does
-support Ed25519).
-
-Consequences, and how this SDK covers the gap instead:
-
-- **`test/tls_pinning_test.dart`** unit-tests the actual certificate-parsing
-  and fingerprint logic (`extractEd25519PublicKeyFromCertDer`) directly
-  against real `openssl`-minted Ed25519 (and, for the negative case, RSA)
-  certificate DER bytes -- the exact function `connectPinned` calls
-  post-handshake in production, just not reached via a live handshake.
-- **`test/flow_test.dart`** exercises the SDK's full verification chain
-  end-to-end (CBOR wire codec, envelope signatures, sealed-box open,
-  nonce/state/audience/issuer/callback-url checks, claim-ticket redemption,
-  per-signer claim verification) over a **real TCP socket** and **real
-  CSIL-RPC stream framing** to a real in-process fake IDP, using an
-  internal, non-exported test seam (`completeLocalLoginForTesting` +
-  `RpcCaller`, see `lib/src/rpc/rpc_client.dart`'s docs) that skips only the
-  TLS handshake step. `completeLocalLogin` (the public API) always uses the
-  real TLS-pinned path; the test seam exists purely because `dart:io`
-  cannot complete that handshake with an Ed25519 certificate in-process.
-
-If a future Dart/BoringSSL release adds Ed25519 TLS support, the flow test
-seam can be deleted and `completeLocalLogin` itself driven directly with a
-real in-process Ed25519 TLS server, matching the other reference SDKs.
-
 ## App responsibilities
 
-This SDK never owns application storage, sessions, or authorization. Per
-the design doc's "SDK API Shape":
+This SDK does not own application storage, sessions, or authorization:
 
-- **Key material**: persist the bytes from `localRpIdentityToBytes` with
-  ordinary application-secret care -- the same care as a database
-  credential or API key. The private keys do not directly identify a user,
-  but they control the app's entire local RP identity: anyone holding them
-  can sign login requests and redeem claim tickets as this app.
-- **`PendingLogin`**: persist it between `beginLocalLogin` and
-  `completeLocalLogin` (e.g. in a server-side session tied to the browser),
-  and discard it after one completion attempt. This SDK owns no storage
-  and cannot enforce single-use itself; replay protection at the app
-  boundary is the app's job.
-- **Sessions, local user records, authorization**: entirely the app's. This
-  SDK returns verified protocol facts (`VerifiedLocalLogin`); it never
-  creates a session or writes to an app database.
-- **Redirecting the browser**: `beginLocalLogin` returns a URL, never
-  performs the redirect. The app decides whether to HTTP-redirect, display
-  the URL, open a browser, or embed the flow in its own web UI.
+- **Key material**: keep the identity file with the same care as a
+  database password or an API key. The private keys do not identify a
+  user, but they control the local RP identity of the app. A person with
+  them can sign login requests and redeem claim tickets as this app.
+- **`PendingLogin`**: keep it between `beginLocalLogin` and
+  `completeLocalLogin` (for example in a server-side session for the
+  browser). Discard it after one completion attempt. This SDK has no
+  storage, so it cannot make sure that each `PendingLogin` is used one
+  time only. The app must prevent replay.
+- **Cookies**: a cookie that finds the pending state must be
+  `SameSite=None; Secure` (see "Browser steps: form POST").
+- **Sessions, local user records, authorization**: these belong to the
+  app. This SDK returns verified protocol facts (`VerifiedLocalLogin`). It
+  does not make a session or write to an app database.
+- **Sending the browser**: `beginLocalLogin` returns a form. It does not
+  send the browser. The app serves the auto-submit page, or shows its own
+  page with the same form.
 
 ## Security notes
 
-- Revoking this local RP identity at the IDP kills future logins AND any
-  outstanding claim tickets immediately, but does **not** reach into
-  sessions the app already minted from a prior successful login.
-- Key rotation is not a continuity operation: generating a new identity
-  means a new fingerprint and re-approval at every LinkKeys domain.
-- Domain keys and revocations fetched over the network are only ever
-  trusted after DNS `fp=` pinning (`lib/src/dns/dns.dart`'s `trustKeys`) --
-  an unpinned/unauthenticated key can never reach the verification chain.
-- TLS to the domain's CSIL-RPC TCP port bypasses ordinary WebPKI chain
-  validation on purpose (there is no CA chain for this trust model to
-  begin with) and instead **mandatorily** verifies the peer certificate's
-  SPKI fingerprint against the DNS-pinned set before any application data
-  is sent or read (`lib/src/rpc/tls_pinning.dart`).
-- The default `Transport` (`StdTransport`) is deliberately permissive about
-  destination addresses by default (loopback/private/LAN addresses are the
-  entire point of this mode); `AddressPolicy.publicOnly` is available
-  opt-in for integrators who want the stricter posture the server-side S2S
-  client uses for its own outbound calls.
-- `beginLocalLogin` uses the `_linkkeys_apis` `https=` endpoint as the
-  browser host only. A spoofed value can only change where the browser is
-  sent. It cannot change which domain's keys verify the login, because
+- If an IDP revokes this local RP identity, future logins and all open
+  claim tickets fail at once. Sessions that the app made from earlier
+  logins are not changed.
+- A new identity is not a continuation of the old one. It has a new
+  fingerprint and must be approved again at each LinkKeys domain.
+- The SDK trusts a domain key from the network only after the DNS `fp=`
+  check (`lib/src/dns/dns.dart`, `trustKeys`). An encryption key must have
+  a vouch from a trusted signing key.
+- The SDK sends no request to a LinkKeys server before the channel
+  binding proof verifies (see "Connections to LinkKeys servers").
+- The default `Transport` (`StdTransport`) accepts loopback, private, and
+  LAN addresses, because this mode is for such networks.
+  `AddressPolicy.publicOnly` is available for a stricter policy.
+- `beginLocalLogin` uses the `_linkkeys_apis` `https=` value only as the
+  browser host. A false value can change only where the browser goes. It
+  cannot change which domain keys verify the login, because
   `PendingLogin.userDomain` stays the identity domain.
-- The default `DnsResolver` reads the OS-configured nameservers from
-  `/etc/resolv.conf` with no DNSSEC/DoH validation; LAN resolver spoofing
-  is an accepted, documented tradeoff for this mode (design doc,
-  "Decided"). Inject a hardened `DnsResolver` if your deployment needs
-  more.
-- Every signature uses the envelope pattern with a mandatory,
-  structure-specific context string; there is no signature versioning.
+- The default `DnsResolver` uses the nameservers in `/etc/resolv.conf`
+  without DNSSEC or DoH. The design document accepts LAN resolver spoofing
+  for this mode. Give a stronger `DnsResolver` if your deployment needs
+  one.
+- Each signature uses the envelope pattern with a context string that is
+  specific to the structure.
+- The callback box: X-Wing encapsulates to the descriptor encryption key.
+  HKDF-SHA-256 makes the AEAD key from the shared secret with the context
+  `tag || suite id || "x_wing" || kem_ciphertext || recipient public key`.
+  The AAD is that context followed by the header bytes. The header has
+  `fingerprint, nonce, state, suite, kem, kem_ciphertext, aead_nonce,
+  issued_at, expires_at`. The SDK refuses a suite that the descriptor does
+  not list, a KEM other than X-Wing, and wrong lengths, before it
+  decapsulates.
 - Wire types follow the CSIL rules. A `timestamp` is CBOR tag 0 around
-  RFC 3339 text in UTC (`c0 74 "2026-01-01T00:00:00Z"`); in Dart it is a
-  UTC `DateTime`. The decoder refuses a timestamp without tag 0. A closed
-  vocabulary is a CBOR unsigned integer: `KeyAlgorithm` (ed25519=1,
-  x25519=2), `KeyUsage` (sign=1, encrypt=2, agree=3), and `AeadSuite`
-  (aes-256-gcm=1, chacha20-poly1305=2). The decoder refuses a number that
-  is not in the registry. The callback-box KDF context still binds the
-  suite text id (`AeadSuite.wireId`).
-- A signed tuple payload (claim, key revocation, key vouch) carries each
-  timestamp as whole Unix seconds (a CBOR integer). A signed timestamp
-  with a fraction of a second fails verification; the SDK does not round
-  it.
-- The callback claim-signer domain count is capped at 8
-  (`maxClaimSignerDomains`) to bound the DNS/TCP calls a malicious or
-  compromised home IDP could otherwise induce this SDK to make against
-  attacker-chosen targets.
-- No key material, nonces, tokens, tickets, or claim values are ever
-  included in this SDK's exception messages (`lib/src/errors.dart`) --
-  only field names, algorithm ids, key ids, and domain names.
+  RFC 3339 text in UTC. A closed vocabulary is a CBOR unsigned integer:
+  `KeyAlgorithm` (ed25519=1, x25519=2, ml_dsa_65=3, x_wing=4), `KeyUsage`
+  (sign=1, encrypt=2, agree=3), `AeadSuite` (aes-256-gcm=1,
+  chacha20-poly1305=2). The decoder refuses a number that is not in the
+  registry.
+- A signed tuple payload (claim, key revocation, key vouch) has each
+  timestamp as whole Unix seconds. A signed timestamp with a fraction of a
+  second fails verification.
+- The SDK accepts at most 8 claim-signer domains in a callback
+  (`maxClaimSignerDomains`). This limits the DNS and TCP calls that a bad
+  home IDP can cause.
+- The exception messages of this SDK (`lib/src/errors.dart`) contain no
+  key material, nonces, tokens, tickets, or claim values. They contain only
+  field names, algorithm ids, key ids, and domain names.
 
 ## Test command
 
+From the repository root:
+
 ```sh
-source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"
-cd sdks/local-rp/dart
-dart pub get
-dart analyze
-dart test
+./tools.sh test-local-rp-dart
 ```
 
-`dart analyze` is clean (strict-casts and strict-inference enabled in
-`analysis_options.yaml`, on top of `package:lints/recommended.yaml`).
-`dart test` runs 8 conformance test files against every one of the eight
-`sdks/local-rp/conformance/*.json` vector files (positive and negative
-cases alike), plus identity/begin unit tests, the browser endpoint
-discovery tests (`test/browser_test.dart`, fake resolver, no live DNS), the
-TLS pin-check unit tests described above, and the flow tests. All green
-(92 tests as of this writing). `test/wire_encoding_test.dart` covers the
-tag-0 timestamp, enum-number, and whole-second signed-time rules.
+This runs `dart pub get`, `dart analyze`, and `dart test` in this
+directory. `dart analyze` must show no issues (strict-casts and
+strict-inference are on). The tests include:
+
+- Each `sdks/local-rp/conformance/*.json` vector file, positive and
+  negative cases, and `channel_binding.json`.
+- The `local_rp_grantee` case of
+  `sdks/regular-rp/conformance/act_as_grantee_signing.json`.
+- Known-answer tests for ML-DSA-65 (NIST ACVP), X-Wing (draft test
+  vectors), HKDF, and the AEADs (`test/crypto/`).
+- Channel binding over a real in-process TLS 1.3 server
+  (`test/testutil/fake_server.dart`): a good proof, a relayed proof, a
+  client-role proof, a key outside the DNS set, a bad signature, a
+  `client_domain` in the reply, and no fingerprints. In each negative case
+  the test makes sure that no request arrives.
+- The full login (`test/flow_test.dart`) against the fake server, with a
+  POST callback and a GET callback, and a domain that still signs with
+  Ed25519.
+- The callback reader, the form POST page, and the re-key of a classical
+  identity file.
 
 ## Package layout
 
 ```
 lib/
-  linkkeys_local_rp.dart      # public API barrel
+  linkkeys_local_rp.dart      # public API
   src/
-    identity.dart              # generate_local_rp_identity, byte helpers
-    begin.dart                 # begin_local_login
-    act_as.dart                # act-as grants, grantee side
-    browser.dart               # _linkkeys_apis https= discovery + browser route URLs
-    complete.dart               # complete_local_login (+ internal test seam)
-    local_rp.dart               # envelope sign/verify, sealed box, expiry
-    claims.dart                  # claim signature verification
-    revocation.dart              # sibling-signed revocation certificates
-    encoding.dart                 # base64url URL-param helpers
-    errors.dart                   # SdkException/LocalRpError/ClaimError/...
-    rfc3339.dart                  # timestamp helpers (whole seconds, signed form)
-    wire/                          # hand-written CBOR codec + CSIL types
-      cbor.dart
-      codec.dart
-      types.dart
-      act_as_wire.dart             # act-as types + codec
-    crypto/                        # cryptography_plus-backed primitives
-      crypto.dart
-      aead_suite.dart
-      hex.dart
-    dns/                            # DNS TXT lookup seam + hand-rolled resolver
-      dns.dart
-      dns_resolver.dart
-      system_dns_resolver.dart
-    rpc/                             # CSIL-RPC over TLS-pinned TCP
-      rpc_envelope.dart
-      stream_framing.dart
-      transport.dart
-      std_transport.dart
-      address_policy.dart
-      tls_pinning.dart
-      rpc_client.dart
+    identity.dart             # identity generation, bytes, file + re-key
+    begin.dart                # beginLocalLogin
+    act_as.dart               # act-as grants, grantee side
+    browser.dart              # _linkkeys_apis discovery, BrowserForm, auto-submit page
+    complete.dart             # completeLocalLogin, callback reader
+    local_rp.dart             # envelope sign/verify, callback box, expiry
+    claims.dart               # claim signature verification
+    revocation.dart           # sibling-signed revocation certificates
+    encoding.dart             # base64url URL-param helpers
+    errors.dart               # SdkException, LocalRpError, ClaimError, ...
+    rfc3339.dart              # timestamp helpers
+    wire/                     # hand-written CBOR codec + CSIL types
+    crypto/                   # crypto API, X-Wing, AEAD suites, hex
+    ossl/                     # OpenSSL FFI: native.dart, ossl_crypto.dart, ossl_tls.dart
+    dns/                      # DNS TXT seam + hand-written resolver
+    rpc/                      # CSIL-RPC: envelope, framing, transport, channel binding, client
 test/
-  conformance/                       # one file per sdks/local-rp/conformance/*.json
-  identity_test.dart
-  begin_test.dart
-  flow_test.dart
-  act_as_test.dart
-  tls_pinning_test.dart
+  conformance/                # one file per conformance vector file
+  crypto/                     # known-answer tests
+  testutil/                   # fixtures, fake TLS server
+  act_as_test.dart, begin_test.dart, browser_test.dart, callback_test.dart,
+  channel_binding_test.dart, flow_test.dart, identity_test.dart,
   wire_encoding_test.dart
 ```
 
-`lib/src/wire/`, `lib/src/crypto/`, and `lib/src/rpc/` are hand-written,
-pending a csilgen Dart target (no generated CSIL-RPC client exists for Dart
-today); see `~/repos/catalystcommunity/csilgen/docs/csilgen-requests/` for
-the filed request. Everything in `wire/` reproduces exactly the CSIL wire
-structures this protocol needs, verified byte-for-byte against
-`sdks/local-rp/conformance/`, mirroring the approach the Go/TypeScript/Java
-reference SDKs took before a generated client existed for them.
+`lib/src/wire/` and `lib/src/rpc/` are hand-written, because csilgen has
+no Dart target yet (see `~/repos/catalystcommunity/csilgen/docs/csilgen-requests/`).
+The tests verify `wire/` byte for byte against `sdks/local-rp/conformance/`.

@@ -4,9 +4,13 @@
 //!
 //! ## Determinism
 //!
-//! All key material is FIXED test-only seeds. All timestamps are fixed
-//! RFC3339 constants. Ed25519 signing is deterministic by construction, so
-//! running this generator twice produces byte-identical output.
+//! All key material is FIXED test-only seeds: every key is ML-DSA-65 (FIPS
+//! 204), derived from its 32-byte seed. All timestamps are fixed RFC3339
+//! constants. Production ML-DSA-65 signing is hedged (random); this generator
+//! must run with the `deterministic-signatures` feature, which makes signing
+//! use the FIPS 204 deterministic variant (all-zero hedge). Only the vector
+//! generators enable that feature. With it, running this generator twice
+//! produces byte-identical output; without it, `main` refuses to run.
 //!
 //! A DOMAIN signing key's validity is checked against wall-clock time by the
 //! Rust implementation, so domain keys here carry a far-future expiry.
@@ -14,11 +18,10 @@
 //! ## Usage
 //!
 //! ```sh
-//! cargo run -p liblinkkeys --example generate_act_as_vectors
-//! cargo run -p liblinkkeys --example generate_act_as_vectors -- /tmp/out
+//! cargo run -p liblinkkeys --features deterministic-signatures --example generate_act_as_vectors
+//! cargo run -p liblinkkeys --features deterministic-signatures --example generate_act_as_vectors -- /tmp/out
 //! ```
 
-use ed25519_dalek::SigningKey;
 use liblinkkeys::act_as::{self, GranteeSigner, NewGrant};
 use liblinkkeys::application_keys::{ApplicationKeyRef, ApplicationSigner};
 use liblinkkeys::claims::ClaimSigner;
@@ -58,6 +61,8 @@ const AUDIENCE_DOMAIN_KEY_ID: &str = "audience-domain-key-1";
 
 const LOCAL_RP_SEED: [u8; 32] = [0x61; 32];
 const OTHER_LOCAL_RP_SEED: [u8; 32] = [0x62; 32];
+// The X-Wing encryption key of the local RP descriptors (unused by act-as).
+const LOCAL_RP_ENCRYPTION_SEED: [u8; 32] = [0x63; 32];
 
 const DOMAIN_KEY_FAR_EXPIRES: &str = "2126-01-01T00:00:00Z";
 const SKEW_SECONDS: i64 = 60;
@@ -83,16 +88,16 @@ fn hex(bytes: &[u8]) -> String {
 
 struct Fixture {
     key_id: &'static str,
-    public: [u8; 32],
+    public: Vec<u8>,
     private: [u8; 32],
 }
 
 fn fixture(key_id: &'static str, seed: [u8; 32]) -> Fixture {
-    let sk = SigningKey::from_bytes(&seed);
+    let (public, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
     Fixture {
         key_id,
-        public: *sk.verifying_key().as_bytes(),
-        private: sk.to_bytes(),
+        public,
+        private: seed,
     }
 }
 
@@ -100,7 +105,7 @@ impl Fixture {
     fn app_signer(&self) -> ApplicationSigner<'_> {
         ApplicationSigner {
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private,
         }
     }
@@ -109,7 +114,7 @@ impl Fixture {
         ClaimSigner {
             domain,
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private,
         }
     }
@@ -118,7 +123,7 @@ impl Fixture {
         ApplicationKeyRef {
             key_id: self.key_id.into(),
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             public_key: self.public.to_vec(),
             fingerprint: crypto::fingerprint(&self.public),
             created_at: t("2026-01-01T00:00:00Z"),
@@ -132,7 +137,7 @@ impl Fixture {
             key_id: self.key_id.into(),
             public_key: self.public.to_vec(),
             fingerprint: crypto::fingerprint(&self.public),
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
             created_at: t("2026-01-01T00:00:00Z"),
             expires_at: t(DOMAIN_KEY_FAR_EXPIRES),
@@ -145,6 +150,7 @@ impl Fixture {
     fn json(&self) -> Value {
         json!({
             "key_id": self.key_id,
+            "algorithm": generated::types::KeyAlgorithm::MlDsa65.as_str(),
             "private_key_hex": hex(&self.private),
             "public_key_hex": hex(&self.public),
             "fingerprint": crypto::fingerprint(&self.public),
@@ -308,6 +314,10 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 fn main() {
+    if !cfg!(feature = "deterministic-signatures") {
+        eprintln!("run with --features deterministic-signatures so the vectors are byte-stable");
+        std::process::exit(2);
+    }
     let dir = std::env::args()
         .nth(1)
         .map(PathBuf::from)
@@ -342,7 +352,7 @@ fn signature_vectors(w: &World) -> Value {
         signatures: vec![generated::types::ApplicationKeySignature {
             signed_by_key_id: AUDIENCE_KEY_ID.into(),
             signature: crypto::sign_with_algorithm(
-                SigningAlgorithm::Ed25519,
+                SigningAlgorithm::MlDsa65,
                 &envelope_signature_input(act_as::GRANT_TAG, &scope_set.scope_set),
                 &w.audience.private,
             )
@@ -758,25 +768,27 @@ struct LocalRpFixture {
 }
 
 fn local_rp_fixture(seed: [u8; 32]) -> LocalRpFixture {
-    let sk = SigningKey::from_bytes(&seed);
-    let public = sk.verifying_key().to_bytes();
+    let (public, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
     let fingerprint = crypto::fingerprint(&public);
     let descriptor = LocalRpDescriptor {
         app_name: "conformance-local-rp".into(),
         local_domain_hint: None,
-        signing_public_key: public.to_vec(),
-        encryption_public_key: vec![0x77; 32],
+        signing_algorithm: generated::types::KeyAlgorithm::MlDsa65,
+        signing_public_key: public,
+        encryption_algorithm: generated::types::KeyAlgorithm::XWing,
+        // The encryption key is not used by act-as; any well-formed X-Wing
+        // public key will do. Derived from a fixed seed so it is stable.
+        encryption_public_key: crypto::kem_keypair_from_seed(&LOCAL_RP_ENCRYPTION_SEED).0,
         fingerprint: fingerprint.clone(),
         supported_suites: vec![generated::types::AeadSuite::Chacha20Poly1305],
         created_at: t("2026-01-01T00:00:00Z"),
         expires_at: t("2027-01-01T00:00:00Z"),
     };
-    let signed =
-        liblinkkeys::local_rp::sign_local_rp_descriptor(&descriptor, &sk.to_bytes()).unwrap();
+    let signed = liblinkkeys::local_rp::sign_local_rp_descriptor(&descriptor, &seed).unwrap();
     LocalRpFixture {
         signed,
         fingerprint,
-        private: sk.to_bytes(),
+        private: seed,
     }
 }
 
@@ -997,7 +1009,7 @@ fn grantee_signing_vectors(w: &World) -> Value {
     };
 
     json!({
-        "description": "Exact bytes a grantee SDK must produce. Ed25519 signing is deterministic, so with the seeds below every signature, and so every signed structure, is byte-identical. Encode each request with the CSIL codec, sign CBOR([tag, request_bytes]), and compare.",
+        "description": "Exact bytes a grantee SDK must produce. ML-DSA-65 signing here uses the FIPS 204 deterministic variant (all-zero hedge, empty context), so with the seeds below every signature, and so every signed structure, is byte-identical. Encode each request with the CSIL codec, sign CBOR([tag, request_bytes]) with ML-DSA-65 in the deterministic variant (rnd = 32 zero bytes, empty context), and compare. An SDK whose ML-DSA library only signs hedged compares every unsigned byte string exactly, and checks that its own signature and the vector signature both verify with the grantee key over CBOR([tag, payload_bytes]).",
         "tags": {
             "grant_request": act_as::GRANT_REQUEST_TAG,
             "refresh_request": act_as::REFRESH_REQUEST_TAG,

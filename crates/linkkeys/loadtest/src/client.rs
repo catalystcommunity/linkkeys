@@ -92,9 +92,12 @@ impl FailureStage {
     }
 }
 
-fn build_connector(fingerprint: &str) -> Result<TlsConnector, Box<dyn std::error::Error>> {
-    let config = linkkeys_rpc_client::tls::build_client_config(vec![fingerprint.to_string()])?;
-    Ok(TlsConnector::from(config))
+/// The production client TLS config. The certificate is a throwaway, so the
+/// handshake pins nothing; these benches measure the transport and send
+/// anonymous requests without a channel bind (the server allows that). A
+/// real client binds first (`linkkeys_rpc_client::BoundConnection`).
+fn build_connector(_fingerprint: &str) -> Result<TlsConnector, Box<dyn std::error::Error>> {
+    Ok(TlsConnector::from(linkkeys_rpc_client::tls::client_config()))
 }
 
 /// Bind an outbound socket to `client_ip:0` (OS-chosen ephemeral port) and

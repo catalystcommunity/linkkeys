@@ -99,6 +99,8 @@ public sealed class HandshakeAsyncClient(ICsilAsyncTransport transport)
 {
     public async System.Threading.Tasks.Task<HandshakeResponse> HandshakeAsync(HandshakeRequest handshakeRequest) =>
         Codec.Decode<HandshakeResponse>(await transport.Call("Handshake", "handshake", Codec.Encode(handshakeRequest)));
+    public async System.Threading.Tasks.Task<ChannelBindResponse> BindAsync(ChannelBindRequest channelBindRequest) =>
+        Codec.Decode<ChannelBindResponse>(await transport.Call("Handshake", "bind", Codec.Encode(channelBindRequest)));
 }
 
 /// <summary>Typed RPC client for the I18n service. The client owns

@@ -308,19 +308,14 @@ pub fn start_challenge(
     )
     .map_err(|e| internal("storing challenge", e))?;
 
-    // An Ed25519 key gets the plaintext and proves possession by signing it.
-    // An X25519 key cannot sign, so it gets the nonce SEALED to the public key
+    // A signing key gets the plaintext and proves possession by signing it.
+    // A KEM (X-Wing) key cannot sign, so it gets the nonce SEALED to the public key
     // it claims, and proves possession by returning the plaintext it recovers.
     // Without that second path an instance could enrol a key another party
     // holds.
     if request.key_usage == ak::KEY_USAGE_AGREE {
-        let recipient: [u8; 32] = request
-            .public_key
-            .as_slice()
-            .try_into()
-            .map_err(|_| bad_request("x25519 public key must be 32 bytes"))?;
-        let sealed =
-            ak::seal_challenge(&nonce, &recipient).map_err(|e| internal("sealing challenge", e))?;
+        let sealed = ak::seal_challenge(&nonce, &request.algorithm, &request.public_key)
+            .map_err(|_| bad_request("the public key is not a KEM key this server can seal to"))?;
         return Ok(StartApplicationKeyChallengeResponse {
             challenge_id,
             challenge: None,

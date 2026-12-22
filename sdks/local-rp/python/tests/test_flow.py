@@ -1,6 +1,6 @@
 """Flow tests: `complete_local_login`'s full verification chain, end to end,
-against a real (but locally spun up, fake-identity) LinkKeys IDP -- DNS-pinned
-TLS, CSIL-RPC framing, and all. Only two things are faked: the DNS TXT
+against a real (but locally spun up, fake-identity) LinkKeys IDP -- TLS 1.3,
+the channel binding to the DNS `fp=` set, CSIL-RPC framing, and all. Only two things are faked: the DNS TXT
 answers (`FakeDnsResolver`, so no real network/DNS is touched) and the IDP's
 identity itself (a throwaway domain signing key generated for this test, not
 a real LinkKeys deployment). Mirrors
@@ -19,25 +19,29 @@ conformance vectors describe the same identities.
 from __future__ import annotations
 
 import datetime
-import os
 import socket
-import ssl
-import tempfile
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
+from urllib.parse import urlencode
 
 import pytest
 
+from OpenSSL import SSL
+
+from linkkeys_local_rp import channel_binding
 from linkkeys_local_rp import claims as claims_mod
 from linkkeys_local_rp import crypto
 from linkkeys_local_rp import local_rp
 from linkkeys_local_rp.begin import BeginLocalLoginConfig, begin_local_login
+from linkkeys_local_rp.browser import encrypted_token_from_callback
 from linkkeys_local_rp.complete import IdentityMismatch, RequiredClaimsNotSatisfied, complete_local_login
 from linkkeys_local_rp.crypto import AeadSuite, SigningAlgorithm
 from linkkeys_local_rp.encoding import local_rp_encrypted_callback_to_url_param
 from linkkeys_local_rp.generated.codec import CborTag, cbor_decode, cbor_encode
 from linkkeys_local_rp.generated.types import (
+    ChannelBindingRole,
+    ChannelBindResponse,
     KeyAlgorithm,
     KeyUsage,
     Claim,
@@ -50,8 +54,9 @@ from linkkeys_local_rp.generated.types import (
     RevocationCertificate,
 )
 from linkkeys_local_rp.identity import LocalRpKeyMaterial
-from linkkeys_local_rp.rpc import RpcError
+from linkkeys_local_rp.rpc import BindingRefused, RpcError
 from linkkeys_local_rp.timeutil import signed_time
+from linkkeys_local_rp.tls import TlsStream
 from linkkeys_local_rp.transport import StdTransport
 
 
@@ -96,18 +101,16 @@ class FakeDnsResolver:
         raise RuntimeError(f"no fake record for {name}")
 
 
-def _generate_domain_tls_cert(domain_name: str, ed25519_seed: bytes):
-    """Self-signed Ed25519 TLS cert derived from a domain signing key --
-    test-support only, mirroring what a real LinkKeys IDP's TLS listener
-    does (`crates/linkkeys-rpc-client/src/tls.rs::generate_domain_tls_cert`).
-    Returns (cert_pem, key_pem)."""
+def _throwaway_tls_context() -> SSL.Context:
+    """A server context with a throwaway self-signed ECDSA P-256
+    certificate, as a real LinkKeys TCP listener has (no party pins it)."""
     from cryptography import x509
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
 
-    key = Ed25519PrivateKey.from_private_bytes(ed25519_seed)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain_name)])
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "linkkeys")])
     now = datetime.datetime.now(datetime.timezone.utc)
     cert = (
         x509.CertificateBuilder()
@@ -116,13 +119,36 @@ def _generate_domain_tls_cert(domain_name: str, ed25519_seed: bytes):
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=3650))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(domain_name)]), critical=False)
-        .sign(key, None)
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .sign(key, hashes.SHA256())
     )
-    cert_pem = cert.public_bytes(Encoding.PEM)
-    key_pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-    return cert_pem, key_pem
+    ctx = SSL.Context(SSL.TLS_SERVER_METHOD)
+    ctx.set_min_proto_version(SSL.TLS1_3_VERSION)
+    ctx.use_certificate(cert)
+    ctx.use_privatekey(key)
+    return ctx
+
+
+def _recv_frame(stream) -> Optional[bytes]:
+    """One length-prefixed frame, or None when the peer closed first."""
+    buf = b""
+    while len(buf) < 4:
+        chunk = stream.recv(4 - len(buf))
+        if not chunk:
+            return None
+        buf += chunk
+    length = int.from_bytes(buf, "big")
+    body = b""
+    while len(body) < length:
+        chunk = stream.recv(length - len(body))
+        if not chunk:
+            return None
+        body += chunk
+    return body
+
+
+def _send_frame(stream, data: bytes) -> None:
+    stream.sendall(len(data).to_bytes(4, "big") + data)
 
 
 def _decode_request_envelope(data: bytes):
@@ -140,29 +166,54 @@ def _encode_error_response(status: int, message: str) -> bytes:
     return cbor_encode({"v": 1, "status": status, "error": message, "payload": CborTag(24, b"")})
 
 
-def spawn_fake_idp(domain_seed: bytes, expected_requests: int, dispatch: Callable[[str, str, bytes], bytes]):
-    """Spawns a background thread that accepts up to `expected_requests` TLS
-    connections on a fresh loopback port, presenting a certificate derived
-    from `domain_seed` (so its SPKI fingerprint is whatever the test's DNS
-    answer pins to), and answers each with `dispatch(service, op, payload)`.
-    Returns `(host, port)`. The thread is not joined by the caller in the
-    "bad pin" scenario (the client never sends a request after a failed
-    pin check), so this loop tolerates a connection that closes without
-    sending any bytes."""
-    cert_pem, key_pem = _generate_domain_tls_cert(USER_DOMAIN, domain_seed)
-    certfile = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
-    keyfile = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
-    try:
-        certfile.write(cert_pem)
-        certfile.close()
-        keyfile.write(key_pem)
-        keyfile.close()
+# A different, real ML-DSA-65 key that no DNS answer in this file pins.
+UNPINNED_SEED = bytes([0x44] * 32)
 
-        server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        server_ctx.load_cert_chain(certfile.name, keyfile.name)
-    finally:
-        os.unlink(certfile.name)
-        os.unlink(keyfile.name)
+
+def _bind_reply(binding: str, domain_seed: bytes, exporter: bytes) -> bytes:
+    """The server's answer to `Handshake/bind`. `binding` picks a hostile
+    variant: `wrong_exporter` (a proof made on another session, as a relay
+    would forward it), `wrong_role` (a client-role proof), `unpinned_key`
+    (a key that DNS does not pin), `client_domain` (confirms a client domain
+    that the client did not prove), `error` (a non-zero status)."""
+    if binding == "error":
+        return _encode_error_response(3, "bind refused")
+    seed = UNPINNED_SEED if binding == "unpinned_key" else domain_seed
+    public_key, _ = crypto.signing_keypair_from_seed(seed)
+    role = ChannelBindingRole.CLIENT if binding == "wrong_role" else ChannelBindingRole.SERVER
+    signed_exporter = bytes(b ^ 0xFF for b in exporter) if binding == "wrong_exporter" else exporter
+    proof = channel_binding.make_proof(USER_DOMAIN, role, signed_exporter, public_key, seed)
+    client_domain = "attacker.test" if binding == "client_domain" else None
+    return _encode_ok_response(ChannelBindResponse(server_proof=proof, client_domain=client_domain).to_cbor())
+
+
+@dataclass
+class FakeIdpLog:
+    """What the fake IDP saw: the first frame of each connection, and every
+    request after the bind."""
+
+    first_frames: List[tuple] = field(default_factory=list)
+    requests: List[tuple] = field(default_factory=list)
+    groups: List[Optional[str]] = field(default_factory=list)
+
+
+def spawn_fake_idp(
+    domain_seed: bytes,
+    expected_requests: int,
+    dispatch: Callable[[str, str, bytes], bytes],
+    *,
+    binding: str = "ok",
+    log: Optional[FakeIdpLog] = None,
+):
+    """Spawns a background thread that accepts up to `expected_requests` TLS
+    connections on a fresh loopback port. Each connection must open with
+    `Handshake/bind`; the server answers with a proof by `domain_seed` over
+    the session exporter (or the hostile `binding` variant), then answers
+    one request with `dispatch(service, op, payload)`. Returns the
+    `host:port`. A client that refuses the bind closes the connection; the
+    loop records no request for it."""
+    server_ctx = _throwaway_tls_context()
+    log = log if log is not None else FakeIdpLog()
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
@@ -170,40 +221,44 @@ def spawn_fake_idp(domain_seed: bytes, expected_requests: int, dispatch: Callabl
     listener.settimeout(10)
     host, port = listener.getsockname()
 
+    def serve_one(conn) -> None:
+        tls_conn = SSL.Connection(server_ctx, None)
+        tls_conn.set_accept_state()
+        stream = TlsStream(tls_conn, conn)
+        try:
+            stream.handshake()
+            log.groups.append(stream.negotiated_group())
+            first = _recv_frame(stream)
+            if first is None:
+                return
+            service, op, payload = _decode_request_envelope(first)
+            log.first_frames.append((service, op, payload))
+            if (service, op) != ("Handshake", "bind"):
+                return
+            _send_frame(stream, _bind_reply(binding, domain_seed, stream.exporter()))
+            frame = _recv_frame(stream)
+            if frame is None:
+                return
+            service, op, payload = _decode_request_envelope(frame)
+            log.requests.append((service, op, payload))
+            try:
+                resp = dispatch(service, op, payload)
+            except DropConnection:
+                return
+            _send_frame(stream, resp)
+        except Exception:  # noqa: BLE001 - a hostile-client test may break the session
+            return
+        finally:
+            stream.close()
+
     def serve():
         for _ in range(expected_requests):
             try:
                 conn, _ = listener.accept()
             except OSError:
                 return
-            try:
-                tls = server_ctx.wrap_socket(conn, server_side=True)
-            except ssl.SSLError:
-                continue
-            try:
-                len_bytes = tls.recv(4)
-                if len(len_bytes) < 4:
-                    continue
-                length = int.from_bytes(len_bytes, "big")
-                buf = b""
-                while len(buf) < length:
-                    chunk = tls.recv(length - len(buf))
-                    if not chunk:
-                        break
-                    buf += chunk
-                if len(buf) != length:
-                    continue
-                service, op, payload = _decode_request_envelope(buf)
-                try:
-                    resp = dispatch(service, op, payload)
-                except DropConnection:
-                    continue
-                tls.sendall(len(resp).to_bytes(4, "big"))
-                tls.sendall(resp)
-            except (ssl.SSLError, OSError):
-                continue
-            finally:
-                tls.close()
+            serve_one(conn)
+        listener.close()
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
@@ -216,15 +271,8 @@ def spawn_fake_idp(domain_seed: bytes, expected_requests: int, dispatch: Callabl
 
 
 def _fixed_key_material(now: datetime.datetime) -> LocalRpKeyMaterial:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    signing_key = Ed25519PrivateKey.from_private_bytes(LOCAL_RP_SIGNING_SEED)
-    signing_public_key = signing_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-
-    from linkkeys_local_rp.crypto import x25519_public_from_private
-
-    encryption_public_key = x25519_public_from_private(LOCAL_RP_ENCRYPTION_PRIVATE)
+    signing_public_key, _ = crypto.signing_keypair_from_seed(LOCAL_RP_SIGNING_SEED)
+    encryption_public_key, _ = crypto.kem_keypair_from_seed(LOCAL_RP_ENCRYPTION_PRIVATE)
 
     created_at = (now - datetime.timedelta(days=1))
     expires_at = (now + datetime.timedelta(days=3650))
@@ -251,18 +299,12 @@ def _fixed_key_material(now: datetime.datetime) -> LocalRpKeyMaterial:
 
 
 def _domain_public_key(now: datetime.datetime) -> DomainPublicKey:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    from linkkeys_local_rp import crypto
-
-    sk = Ed25519PrivateKey.from_private_bytes(DOMAIN_SIGNING_SEED)
-    pk = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    pk, _ = crypto.signing_keypair_from_seed(DOMAIN_SIGNING_SEED)
     return DomainPublicKey(
         key_id=DOMAIN_KEY_ID,
         public_key=pk,
         fingerprint=crypto.fingerprint(pk),
-        algorithm=KeyAlgorithm.ED_25519,
+        algorithm=KeyAlgorithm.ML_DSA_65,
         key_usage=KeyUsage.SIGN,
         signed_by_key_id=None,
         key_signature=None,
@@ -310,6 +352,12 @@ class Scenario:
     # would not do (that would just fail signature verification instead).
     claim_user_id: Optional[str] = None
     expected_requests: int = 3
+    # The fake IDP's answer to Handshake/bind (see `_bind_reply`).
+    binding: str = "ok"
+    # "post" (default): the IDP posts the token in the form body to
+    # callback_url. "get": the legacy `?encrypted_token=` redirect.
+    callback_method: str = "post"
+    log: FakeIdpLog = field(default_factory=FakeIdpLog)
 
 
 def run_scenario(scenario: Scenario):
@@ -349,7 +397,7 @@ def run_scenario(scenario: Scenario):
     scenario.mutate_payload(payload)
 
     signed_payload = local_rp.sign_local_rp_callback_payload(
-        payload, DOMAIN_KEY_ID, SigningAlgorithm.ED25519, DOMAIN_SIGNING_SEED
+        payload, DOMAIN_KEY_ID, SigningAlgorithm.ML_DSA_65, DOMAIN_SIGNING_SEED
     )
 
     encrypted = local_rp.seal_local_rp_callback(
@@ -362,8 +410,14 @@ def run_scenario(scenario: Scenario):
         payload.issued_at,
         payload.expires_at,
     )
-    encrypted_token = local_rp_encrypted_callback_to_url_param(encrypted)
-    arrived_url = f"{CALLBACK_URL}?encrypted_token={encrypted_token}"
+    token = local_rp_encrypted_callback_to_url_param(encrypted)
+    if scenario.callback_method == "post":
+        # The browser posts `encrypted_token` to callback_url exactly as signed.
+        arrived_url = CALLBACK_URL
+        encrypted_token = encrypted_token_from_callback(body=urlencode({"encrypted_token": token}), url=arrived_url)
+    else:
+        arrived_url = f"{CALLBACK_URL}?encrypted_token={token}"
+        encrypted_token = encrypted_token_from_callback(url=arrived_url)
 
     claim = claims_mod.sign_claim(
         claims_mod.ClaimSpec(
@@ -378,7 +432,7 @@ def run_scenario(scenario: Scenario):
             claims_mod.ClaimSigner(
                 domain=USER_DOMAIN,
                 key_id=DOMAIN_KEY_ID,
-                algorithm=SigningAlgorithm.ED25519,
+                algorithm=SigningAlgorithm.ML_DSA_65,
                 private_key_bytes=DOMAIN_SIGNING_SEED,
             )
         ],
@@ -411,7 +465,9 @@ def run_scenario(scenario: Scenario):
             return _encode_ok_response(redemption_response.to_cbor())
         return _encode_error_response(2, f"fake IDP has no handler for {service}/{op}")
 
-    tcp_addr = spawn_fake_idp(DOMAIN_SIGNING_SEED, scenario.expected_requests, dispatch)
+    tcp_addr = spawn_fake_idp(
+        DOMAIN_SIGNING_SEED, scenario.expected_requests, dispatch, binding=scenario.binding, log=scenario.log
+    )
 
     from linkkeys_local_rp import crypto
 
@@ -433,13 +489,53 @@ def run_scenario(scenario: Scenario):
 
 
 def test_happy_path_returns_verified_login():
-    verified = run_scenario(Scenario())
+    scenario = Scenario()
+    verified = run_scenario(scenario)
     assert verified.user_id == "user-1"
     assert verified.user_domain == USER_DOMAIN
     assert len(verified.claims) == 1
     assert verified.claims[0].claim_type == "handle"
     assert len(verified.local_rp_fingerprint) == 64
     assert len(verified.domain_public_keys) == 1
+    # Every connection opened with Handshake/bind (client proof: none), then
+    # carried one request.
+    assert [f[:2] for f in scenario.log.first_frames] == [("Handshake", "bind")] * 3
+    assert all(f[2] == bytes.fromhex("a0") for f in scenario.log.first_frames)
+    assert [r[:2] for r in scenario.log.requests] == [
+        ("DomainKeys", "get-domain-keys"),
+        ("DomainKeys", "get-revocations"),
+        ("LocalRp", "redeem-claim-ticket"),
+    ]
+    # OpenSSL 3.5+ offers the hybrid post-quantum group first.
+    assert scenario.log.groups[0] == "X25519MLKEM768"
+
+
+def test_legacy_get_callback_still_completes():
+    verified = run_scenario(Scenario(callback_method="get"))
+    assert verified.user_id == "user-1"
+
+
+def test_post_callback_url_with_extra_query_is_rejected():
+    """A POST callback's URL must be callback_url exactly as signed."""
+
+    def mutate(p: LocalRpCallbackPayload) -> None:
+        p.callback_url = CALLBACK_URL + "?x=1"
+
+    with pytest.raises(local_rp.CallbackUrlMismatch):
+        run_scenario(Scenario(mutate_payload=mutate, expected_requests=2))
+
+
+@pytest.mark.parametrize("binding", ["wrong_exporter", "wrong_role", "unpinned_key", "client_domain", "error"])
+def test_refused_channel_binding_sends_no_request(binding):
+    """A relayed proof (made over another session's exporter), a client-role
+    proof, a key outside the DNS `fp=` set, a confirmed client domain that
+    the client did not prove, and a bind error all stop the call before any
+    request goes out."""
+    scenario = Scenario(binding=binding, expected_requests=1)
+    with pytest.raises(BindingRefused):
+        run_scenario(scenario)
+    assert [f[:2] for f in scenario.log.first_frames] == [("Handshake", "bind")]
+    assert scenario.log.requests == []
 
 
 def test_wrong_audience_fingerprint_is_rejected():
@@ -480,12 +576,12 @@ def test_expired_callback_payload_is_rejected():
 
 
 def test_dns_fingerprint_pin_mismatch_is_rejected():
-    # Fails during the TLS pin check (the fake IDP's real cert fingerprint
-    # no longer matches the pinned set) or, if it somehow got past that,
-    # during key trust establishment -- either way it must never reach a
-    # verified result.
-    with pytest.raises(Exception):
-        run_scenario(Scenario(dns_fingerprint_override="c" * 64, expected_requests=1))
+    # The server proof is signed by the real domain key, but DNS pins
+    # another fingerprint: the bind fails and no request goes out.
+    scenario = Scenario(dns_fingerprint_override="c" * 64, expected_requests=1)
+    with pytest.raises(BindingRefused):
+        run_scenario(scenario)
+    assert scenario.log.requests == []
 
 
 def test_revoked_signing_key_is_rejected():
@@ -508,18 +604,12 @@ def test_tampered_claim_signature_is_rejected():
 
 
 def _sibling_key(seed: bytes, key_id: str, now: datetime.datetime) -> DomainPublicKey:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    from linkkeys_local_rp import crypto
-
-    sk = Ed25519PrivateKey.from_private_bytes(seed)
-    pk = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    pk, _ = crypto.signing_keypair_from_seed(seed)
     return DomainPublicKey(
         key_id=key_id,
         public_key=pk,
         fingerprint=crypto.fingerprint(pk),
-        algorithm=KeyAlgorithm.ED_25519,
+        algorithm=KeyAlgorithm.ML_DSA_65,
         key_usage=KeyUsage.SIGN,
         signed_by_key_id=None,
         key_signature=None,
@@ -550,7 +640,7 @@ def test_certificate_revoked_signing_key_fails_completion():
     signatures = []
     for seed, key in zip(sibling_seeds, siblings):
         payload = revocation_payload(target.key_id, target.fingerprint, signed_time(revoked_at), USER_DOMAIN)
-        sig = crypto.sign_with_algorithm(SigningAlgorithm.ED25519, payload, seed)
+        sig = crypto.sign_with_algorithm(SigningAlgorithm.ML_DSA_65, payload, seed)
         signatures.append(ClaimSignature(domain=USER_DOMAIN, signed_by_key_id=key.key_id, signature=sig))
     cert = RevocationCertificate(
         target_key_id=target.key_id,
@@ -745,7 +835,7 @@ def test_refresh_act_as_grant_calls_refresh_grant_with_verifiable_request():
     assert signed.proof.application_instance_id is None
     assert signed.proof.local_rp_descriptor.to_cbor() == key_material.descriptor.to_cbor()
     crypto.verify_with_algorithm(
-        crypto.SigningAlgorithm.ED25519,
+        crypto.SigningAlgorithm.ML_DSA_65,
         local_rp.envelope_signature_input(ACT_AS_REFRESH_REQUEST_TAG, signed.request),
         signed.proof.signature.signature,
         key_material.signing_public_key,

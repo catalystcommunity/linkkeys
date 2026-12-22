@@ -4,3 +4,5 @@
 erl_crash.dump
 *.beam
 /.elixir_ls/
+# ExUnit @tag :tmp_dir output
+/tmp/

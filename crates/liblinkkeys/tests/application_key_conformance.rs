@@ -313,7 +313,7 @@ fn addition_negative_cases_fail() {
     let now = now_from(&d);
     let skew = skew_from(&d);
     let cases = d["negative_cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 6);
     for case in cases {
         assert!(
             !case["expected_valid"].as_bool().unwrap(),
@@ -389,7 +389,7 @@ fn renewal_positive_cases_verify_and_signature_inputs_match() {
     assert_eq!(
         cases.len(),
         2,
-        "expected the ed25519 and x25519 renewal cases"
+        "expected the ml_dsa_65 and x_wing renewal cases"
     );
     for case in cases {
         assert!(
@@ -546,10 +546,19 @@ fn revocation_negative_cases_fail() {
 fn sealed_challenge_reproduces_byte_identical_output() {
     let d = load("application_key_sealed_challenge.json");
     let nonce = hex_decode(d["nonce_hex"].as_str().unwrap());
-    let recipient_public: [u8; 32] = hex_decode(d["recipient"]["public_key_hex"].as_str().unwrap())
+    let kem = KeyAlgorithm::from_label(d["kem"].as_str().unwrap()).expect("known KEM");
+    assert_eq!(kem, KeyAlgorithm::XWing);
+    assert_eq!(d["kem_number"].as_i64().unwrap(), kem.to_number());
+    let recipient_public = hex_decode(d["recipient"]["public_key_hex"].as_str().unwrap());
+    let recipient_seed: [u8; 32] = hex_decode(d["recipient"]["seed_hex"].as_str().unwrap())
         .try_into()
         .unwrap();
-    let ephemeral_private: [u8; 32] = hex_decode(d["ephemeral_private_key_hex"].as_str().unwrap())
+    // The published public key is the one the seed derives.
+    assert_eq!(
+        liblinkkeys::crypto::kem_keypair_from_seed(&recipient_seed).0,
+        recipient_public
+    );
+    let kem_randomness: [u8; 64] = hex_decode(d["kem_randomness_hex"].as_str().unwrap())
         .try_into()
         .unwrap();
     let aead_nonce: [u8; 12] = hex_decode(d["aead_nonce_hex"].as_str().unwrap())
@@ -559,12 +568,34 @@ fn sealed_challenge_reproduces_byte_identical_output() {
 
     let sealed = ak::seal_challenge_with_randomness(
         &nonce,
+        &kem,
         &recipient_public,
-        &ephemeral_private,
+        &kem_randomness,
         &aead_nonce,
     )
     .expect("deterministic seal must succeed");
     assert_eq!(sealed, expected);
+
+    // The five-element wire array carries the published fields.
+    let (suite_number, kem_number, kem_ct, wire_nonce, ct): (
+        i64,
+        i64,
+        serde_bytes::ByteBuf,
+        serde_bytes::ByteBuf,
+        serde_bytes::ByteBuf,
+    ) = ciborium::de::from_reader(sealed.as_slice()).unwrap();
+    assert_eq!(suite_number, ak::CHALLENGE_SEAL_SUITE.to_number());
+    assert_eq!(kem_number, kem.to_number());
+    assert_eq!(
+        kem_ct.as_slice(),
+        hex_decode(d["kem_ciphertext_hex"].as_str().unwrap()).as_slice()
+    );
+    assert_eq!(kem_ct.len(), liblinkkeys::crypto::X_WING_CIPHERTEXT_LEN);
+    assert_eq!(wire_nonce.as_slice(), &aead_nonce[..]);
+    assert_eq!(
+        ct.as_slice(),
+        hex_decode(d["ciphertext_hex"].as_str().unwrap()).as_slice()
+    );
     assert_eq!(
         d["suite_number"].as_i64().unwrap(),
         ak::CHALLENGE_SEAL_SUITE.to_number()
@@ -583,10 +614,7 @@ fn sealed_challenge_positive_case_opens_with_the_right_key() {
 
     let case = &d["cases"][0];
     assert_eq!(case["name"].as_str().unwrap(), "opens_with_correct_key");
-    let recipient_private: [u8; 32] =
-        hex_decode(case["recipient_private_key_hex"].as_str().unwrap())
-            .try_into()
-            .unwrap();
+    let recipient_private = hex_decode(case["recipient_private_key_hex"].as_str().unwrap());
     let opened =
         ak::open_challenge(&sealed, &recipient_private).expect("must open with the right key");
     assert_eq!(opened.as_slice(), nonce.as_slice());
@@ -601,7 +629,7 @@ fn sealed_challenge_negative_cases_fail() {
     let d = load("application_key_sealed_challenge.json");
     let default_sealed = hex_decode(d["sealed_cbor_hex"].as_str().unwrap());
     let cases = d["negative_cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 2);
+    assert_eq!(cases.len(), 8);
     for case in cases {
         assert!(
             !case["expected_valid"].as_bool().unwrap(),
@@ -612,10 +640,7 @@ fn sealed_challenge_negative_cases_fail() {
             Some(h) => hex_decode(h),
             None => default_sealed.clone(),
         };
-        let recipient_private: [u8; 32] =
-            hex_decode(case["recipient_private_key_hex"].as_str().unwrap())
-                .try_into()
-                .unwrap();
+        let recipient_private = hex_decode(case["recipient_private_key_hex"].as_str().unwrap());
         assert!(
             ak::open_challenge(&sealed, &recipient_private).is_err(),
             "expected open_challenge to fail for {}",

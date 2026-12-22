@@ -1,10 +1,9 @@
-// CSIL-RPC over the injected [Transport], TLS-pinned to a domain's DNS
-// `fp=` records -- this SDK's only network surface, per the design doc's
-// "Required Network Access": domain public keys, revocations, and
-// claim-ticket redemption, all unauthenticated-TLS TCP CSIL-RPC calls.
+// CSIL-RPC over the injected [Transport]: TLS 1.3, then a channel binding
+// to a domain's DNS `fp=` records (`channel_binding.dart`) -- this SDK's only
+// network surface, per the design doc's "Required Network Access": domain
+// public keys, revocations, and claim-ticket redemption.
 library;
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import '../dns/dns.dart' as dnsproto;
@@ -16,7 +15,9 @@ import '../wire/codec.dart';
 import '../wire/types.dart';
 import 'rpc_envelope.dart';
 import 'stream_framing.dart';
-import 'tls_pinning.dart' as tls;
+import '../ossl/native.dart' show OpenSslUnavailable;
+import '../ossl/ossl_tls.dart';
+import 'channel_binding.dart' as binding;
 import 'transport.dart';
 
 /// A discovered endpoint for a domain: its pinned trust-anchor fingerprints
@@ -32,7 +33,9 @@ class DomainEndpoint {
 /// `fp=` entries, or a `_linkkeys_apis` record with no `tcp=` entry, is an
 /// error.
 Future<DomainEndpoint> discoverDomainEndpoint(
-    DnsResolver dns, String domain) async {
+  DnsResolver dns,
+  String domain,
+) async {
   final anchorName = dnsproto.linkkeysDnsName(domain);
   final anchorTxts = await dns.txtLookup(anchorName);
   List<String>? fingerprints;
@@ -48,8 +51,10 @@ Future<DomainEndpoint> discoverDomainEndpoint(
     }
   }
   if (fingerprints == null) {
-    throw SdkException(SdkExceptionKind.dns,
-        'no usable $anchorName TXT record with fp= entries');
+    throw SdkException(
+      SdkExceptionKind.dns,
+      'no usable $anchorName TXT record with fp= entries',
+    );
   }
 
   final apisName = dnsproto.linkkeysApisDnsName(domain);
@@ -68,7 +73,9 @@ Future<DomainEndpoint> discoverDomainEndpoint(
   }
   if (tcpAddr == null) {
     throw SdkException(
-        SdkExceptionKind.dns, 'no usable $apisName TXT record with tcp= entry');
+      SdkExceptionKind.dns,
+      'no usable $apisName TXT record with tcp= entry',
+    );
   }
 
   return DomainEndpoint(fingerprints, tcpAddr);
@@ -83,62 +90,191 @@ String _extractHostname(String hostPort) {
   return idx == -1 ? hostPort : hostPort.substring(0, idx);
 }
 
-/// The shape of [call]: dial + speak one CSIL-RPC request/response over
-/// [endpoint]. Exposed as a typedef solely so tests can override HOW a call
-/// is transported -- see [call]'s docs for why this exists and its (tight)
-/// bounds.
-typedef RpcCaller = Future<Uint8List> Function(Transport transport,
-    DomainEndpoint endpoint, String service, String op, Uint8List payload);
+/// The reply to [BoundConnection.send]: the response envelope fields.
+class RpcReply {
+  /// The transport status. `0` is success.
+  final int status;
 
-/// Send one CSIL-RPC request over a fresh TLS connection to [endpoint] and
-/// return the decoded success payload. This is the ONLY call path
-/// production code (`complete.dart`) uses; [fetchDomainKeys] and
-/// [redeemClaimTicket] accept an optional [RpcCaller] override purely as a
-/// **test seam**.
-///
-/// That override exists for one documented reason: `dart:io`'s TLS stack
-/// (BoringSSL) refuses to negotiate a TLS handshake at all when the server
-/// presents an Ed25519 certificate (`NO_COMMON_SIGNATURE_ALGORITHMS`,
-/// verified empirically against an `openssl`-minted Ed25519 cert before
-/// writing this comment) -- unlike the JDK, which the Java reference SDK's
-/// flow test relies on to serve a real Ed25519-certificate TLS server in
-/// the same process. Since this protocol's TLS pinning REQUIRES an Ed25519
-/// server certificate by construction (the pinned fingerprint is a
-/// domain's Ed25519 signing key), no in-process flow test can exercise the
-/// real TLS handshake path in Dart today. Flow tests therefore use an
-/// [RpcCaller] that dials a real TCP socket and speaks real CSIL-RPC
-/// framing to a real in-process fake IDP, skipping only the TLS handshake
-/// step -- every other production code path (CBOR wire codec, the full
-/// `LocalRp`/`Claims`/`Revocation` verification chain, DNS TXT parsing) is
-/// exercised unchanged. The TLS pin-check logic itself
-/// (`tls_pinning.dart`'s certificate DER parsing and fingerprint
-/// comparison) is unit-tested separately, directly against
-/// `openssl`-minted Ed25519 certificate bytes, since it cannot be
-/// exercised through a live handshake. See the package README's "Known
-/// limitations" section.
-Future<Uint8List> call(Transport transport, DomainEndpoint endpoint,
-    String service, String op, Uint8List payload) async {
-  final raw = await transport.dial(endpoint.tcpAddr);
-  final hostname = _extractHostname(endpoint.tcpAddr);
-  SecureSocket? secure;
-  try {
-    secure = await tls.connectPinned(raw, hostname, endpoint.fingerprints);
-    final request = RpcRequest(service: service, op: op, payload: payload);
-    await sendFrame(secure, request.encode());
-    final reader = FrameReader(secure);
-    final respBytes = await reader.readFrame();
-    final resp = RpcResponse.decode(respBytes);
+  /// The name of the reply type, for an operation with more than one reply
+  /// arm (for example `RpSignResponse` or `RpError`).
+  final String? variant;
 
-    if (!resp.isOk) {
-      throw SdkException.server(resp.status, resp.error ?? 'unknown error');
+  /// The error text of a non-zero [status].
+  final String? error;
+
+  /// The CBOR payload.
+  final Uint8List payload;
+
+  const RpcReply(this.status, this.variant, this.error, this.payload);
+}
+
+/// One TLS connection to a domain whose server proved its domain over the
+/// channel binding. Requests go out only on a [BoundConnection].
+class BoundConnection {
+  final OsslTlsConnection _tls;
+  final FrameReader _reader;
+
+  /// The domain that the server proved.
+  final String serverDomain;
+
+  BoundConnection._(this._tls, this._reader, this.serverDomain);
+
+  /// The TLS key exchange group of the session (e.g. `X25519MLKEM768`).
+  String? get negotiatedGroup => _tls.negotiatedGroup;
+
+  /// Dial [endpoint], do the TLS 1.3 handshake, and bind the session: the
+  /// first frame is `Handshake/bind`, and the server proof must verify
+  /// against [DomainEndpoint.fingerprints] over this session's exporter.
+  /// On any failure the connection is closed and no request is sent.
+  static Future<BoundConnection> open(
+    Transport transport,
+    DomainEndpoint endpoint,
+  ) async {
+    if (endpoint.fingerprints.isEmpty) {
+      throw SdkException(
+        SdkExceptionKind.channelBinding,
+        'no pinned fingerprints for the server',
+      );
     }
-    return resp.payload;
+    final raw = await transport.dial(endpoint.tcpAddr);
+    final OsslTlsConnection tls;
+    try {
+      tls = await OsslTlsConnection.connect(
+        raw,
+        serverName: _extractHostname(endpoint.tcpAddr),
+      );
+    } on TlsFailure catch (e) {
+      throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
+    } on OpenSslUnavailable catch (e) {
+      raw.destroy();
+      throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
+    }
+    try {
+      final exporter = tls.exportKeyingMaterial(
+        binding.exporterLabel,
+        binding.exporterLen,
+      );
+      final reader = FrameReader(tls.stream);
+      final reply = await _exchange(
+        tls,
+        reader,
+        RpcRequest(
+          service: binding.bindService,
+          op: binding.bindOp,
+          payload: Codec.encodeChannelBindRequest(const ChannelBindRequest()),
+        ),
+      );
+      final ChannelBindResponse response;
+      try {
+        response = Codec.decodeChannelBindResponse(reply);
+      } catch (e) {
+        throw SdkException(
+          SdkExceptionKind.protocol,
+          'decode bind response: $e',
+          cause: e,
+        );
+      }
+      final domain = await binding.verifyChannelBindingProof(
+        response.serverProof,
+        ChannelBindingRole.server,
+        exporter,
+        endpoint.fingerprints,
+      );
+      if (response.clientDomain != null) {
+        throw SdkException(
+          SdkExceptionKind.channelBinding,
+          'the server confirmed a client domain that this client did not prove',
+        );
+      }
+      return BoundConnection._(tls, reader, domain);
+    } catch (e) {
+      await tls.close();
+      if (e is SdkException) rethrow;
+      if (e is TlsFailure) {
+        throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
+      }
+      throw SdkException(SdkExceptionKind.transport, '$e', cause: e);
+    }
+  }
+
+  /// Send one request and return its success payload. A non-zero status is
+  /// an [SdkException] of kind [SdkExceptionKind.server].
+  Future<Uint8List> call(String service, String op, Uint8List payload) async {
+    try {
+      return await _exchange(
+        _tls,
+        _reader,
+        RpcRequest(service: service, op: op, payload: payload),
+      );
+    } on TlsFailure catch (e) {
+      throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
+    }
+  }
+
+  /// Send one request and return the full reply, also for a non-zero
+  /// status. [auth] goes in the envelope `auth` field (for example a raw
+  /// API key for the `Rp` service of the app's own RP server). Use this for
+  /// an operation with more than one reply arm: examine [RpcReply.variant].
+  Future<RpcReply> send(
+    String service,
+    String op,
+    Uint8List payload, {
+    String? auth,
+  }) async {
+    try {
+      await _tls.write(
+        encodeFrame(
+          RpcRequest(
+            service: service,
+            op: op,
+            payload: payload,
+            auth: auth,
+          ).encode(),
+        ),
+      );
+      final r = RpcResponse.decode(await _reader.readFrame());
+      return RpcReply(r.status, r.variant, r.error, r.payload);
+    } on TlsFailure catch (e) {
+      throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
+    }
+  }
+
+  Future<void> close() => _tls.close();
+}
+
+Future<Uint8List> _exchange(
+  OsslTlsConnection tls,
+  FrameReader reader,
+  RpcRequest request,
+) async {
+  await tls.write(encodeFrame(request.encode()));
+  final resp = RpcResponse.decode(await reader.readFrame());
+  if (!resp.isOk) {
+    throw SdkException.server(resp.status, resp.error ?? 'unknown error');
+  }
+  return resp.payload;
+}
+
+/// Send one CSIL-RPC request over a fresh, channel-bound TLS connection to
+/// [endpoint] and return the decoded success payload.
+Future<Uint8List> call(
+  Transport transport,
+  DomainEndpoint endpoint,
+  String service,
+  String op,
+  Uint8List payload,
+) async {
+  final conn = await BoundConnection.open(transport, endpoint);
+  try {
+    return await conn.call(service, op, payload);
   } on SdkException {
     rethrow;
+  } on TlsFailure catch (e) {
+    throw SdkException(SdkExceptionKind.tls, e.message, cause: e);
   } catch (e) {
     throw SdkException(SdkExceptionKind.transport, '$e', cause: e);
   } finally {
-    secure?.destroy();
+    await conn.close();
   }
 }
 
@@ -162,14 +298,30 @@ Future<Uint8List> call(Transport transport, DomainEndpoint endpoint,
 /// result (before or after applying revocations) is a fail-closed
 /// [SdkException].
 Future<List<DomainPublicKey>> fetchDomainKeys(
-    Transport transport, DnsResolver dns, String domain,
-    {RpcCaller? caller}) async {
-  final doCall = caller ?? call;
+  Transport transport,
+  DnsResolver dns,
+  String domain,
+) async {
   final endpoint = await discoverDomainEndpoint(dns, domain);
 
   final payload = Codec.encodeEmptyRequest(const EmptyRequest());
-  final respBytes = await doCall(
-      transport, endpoint, 'DomainKeys', 'get-domain-keys', payload);
+  // Keys and revocations go over ONE bound connection.
+  final conn = await BoundConnection.open(transport, endpoint);
+  final Uint8List respBytes;
+  final Uint8List revRespBytes;
+  try {
+    respBytes = await conn.call('DomainKeys', 'get-domain-keys', payload);
+    final since = Rfc3339.wholeSeconds(
+      DateTime.now().toUtc().subtract(const Duration(days: 30)),
+    );
+    revRespBytes = await conn.call(
+      'DomainKeys',
+      'get-revocations',
+      Codec.encodeGetRevocationsRequest(GetRevocationsRequest(since: since)),
+    );
+  } finally {
+    await conn.close();
+  }
   final resp = Codec.decodeGetDomainKeysResponse(respBytes);
 
   var trusted = await dnsproto.trustKeys(resp.keys, endpoint.fingerprints);
@@ -180,12 +332,6 @@ Future<List<DomainPublicKey>> fetchDomainKeys(
   // Always fetch revocations -- never gated on `recentRevocationsAvailable`
   // (see this function's doc comment). A failure here propagates, i.e. is
   // FATAL: it must never be swallowed to "just proceed unfiltered".
-  final since = Rfc3339.wholeSeconds(
-      DateTime.now().toUtc().subtract(const Duration(days: 30)));
-  final reqPayload =
-      Codec.encodeGetRevocationsRequest(GetRevocationsRequest(since: since));
-  final revRespBytes = await doCall(
-      transport, endpoint, 'DomainKeys', 'get-revocations', reqPayload);
   final revResp = Codec.decodeGetRevocationsResponse(revRespBytes);
   for (final cert in revResp.revocations) {
     try {
@@ -208,46 +354,21 @@ Future<List<DomainPublicKey>> fetchDomainKeys(
 /// -- the redemption request itself is signed with the local RP's signing
 /// key, which is the possession proof the server checks.
 Future<LocalRpTicketRedemptionResponse> redeemClaimTicket(
-    Transport transport,
-    DnsResolver dns,
-    String domain,
-    SignedLocalRpTicketRedemptionRequest signedRequest,
-    {RpcCaller? caller}) async {
-  final doCall = caller ?? call;
+  Transport transport,
+  DnsResolver dns,
+  String domain,
+  SignedLocalRpTicketRedemptionRequest signedRequest,
+) async {
   final endpoint = await discoverDomainEndpoint(dns, domain);
-  final payload =
-      Codec.encodeSignedLocalRpTicketRedemptionRequest(signedRequest);
-  final respBytes = await doCall(
-      transport, endpoint, 'LocalRp', 'redeem-claim-ticket', payload);
+  final payload = Codec.encodeSignedLocalRpTicketRedemptionRequest(
+    signedRequest,
+  );
+  final respBytes = await call(
+    transport,
+    endpoint,
+    'LocalRp',
+    'redeem-claim-ticket',
+    payload,
+  );
   return Codec.decodeLocalRpTicketRedemptionResponse(respBytes);
-}
-
-/// A [RpcCaller] that dials a real TCP socket and speaks real CSIL-RPC
-/// stream framing, but skips the TLS handshake entirely (no pinning, no
-/// encryption). **Test-only.** See [call]'s docs for exactly why this
-/// exists and what it does and does not cover.
-Future<Uint8List> insecureCallForTesting(
-    Transport transport,
-    DomainEndpoint endpoint,
-    String service,
-    String op,
-    Uint8List payload) async {
-  final raw = await transport.dial(endpoint.tcpAddr);
-  try {
-    final request = RpcRequest(service: service, op: op, payload: payload);
-    await sendFrame(raw, request.encode());
-    final reader = FrameReader(raw);
-    final respBytes = await reader.readFrame();
-    final resp = RpcResponse.decode(respBytes);
-    if (!resp.isOk) {
-      throw SdkException.server(resp.status, resp.error ?? 'unknown error');
-    }
-    return resp.payload;
-  } on SdkException {
-    rethrow;
-  } catch (e) {
-    throw SdkException(SdkExceptionKind.transport, '$e', cause: e);
-  } finally {
-    raw.destroy();
-  }
 }

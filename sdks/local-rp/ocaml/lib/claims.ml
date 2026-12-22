@@ -94,7 +94,7 @@ let verify_one_signature (sig_ : Types.Claim_signature.t) (payload : string) (ke
   | Crypto.Revoked -> Error.raise_ (Error.Key_revoked key.key_id)
   | Crypto.Expired | Crypto.Bad_expiry -> Error.raise_ (Error.Key_expired key.key_id)
   | Crypto.Valid -> ());
-  try Crypto.resolve_and_verify key.algorithm payload sig_.signature key.public_key with
+  try Crypto.resolve_and_verify ~now key.algorithm payload sig_.signature key.public_key with
   | Crypto.Unsupported_algorithm a -> Error.raise_ (Error.Unsupported_algorithm a)
   | Crypto.Verification_failed _ -> Error.raise_ (Error.Signature_invalid "claim signature verification failed")
 

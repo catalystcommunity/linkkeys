@@ -23,4 +23,9 @@ int lrp_resolve_browser_endpoint(lrp_dns_resolver *dns, const char *identity_dom
  * byte-identically. */
 int lrp_percent_encode_query_value(const char *value, lrp_str *out, lrp_error *err);
 
+/* Split a built endpoint URL (<action>?signed_request=...) into its POST
+ * form: action = the URL up to '?'. `username` may be NULL. */
+int lrp_browser_form_from_endpoint(const char *endpoint_url, const char *signed_request,
+                                   const char *username, lrp_browser_form *out, lrp_error *err);
+
 #endif

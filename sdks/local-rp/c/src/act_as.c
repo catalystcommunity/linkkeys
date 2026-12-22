@@ -387,6 +387,7 @@ int lrp_act_as_sign_refresh_request(const lrp_identity *identity, const char *gr
 void lrp_act_as_redirect_free(lrp_act_as_redirect *r) {
     if (r == NULL) return;
     lrp_str_free(&r->redirect_url);
+    lrp_browser_form_free(&r->form);
 }
 
 void lrp_pending_act_as_free(lrp_pending_act_as *p) {
@@ -456,6 +457,11 @@ int lrp_begin_act_as(const lrp_begin_act_as_config *config, lrp_act_as_redirect 
     lrp_dns_resolver *dns = config->dns != NULL ? config->dns : &default_dns_storage;
     rc = lrp_resolve_browser_endpoint(dns, identity.domain, LRP_BROWSER_ROUTE_ACT_AS, encoded.data,
                                       &out_redirect->redirect_url, err);
+    if (rc == 0) {
+        rc = lrp_browser_form_from_endpoint(out_redirect->redirect_url.data, encoded.data, NULL,
+                                            &out_redirect->form, err);
+        if (rc != 0) lrp_act_as_redirect_free(out_redirect);
+    }
     lrp_str_free(&encoded);
     if (rc != 0) {
         lrp_str_free(&nonce);

@@ -65,7 +65,7 @@ ENROLLMENT / PARTNERSHIP (not user-owned):
 
 ### Key Properties
 
-- **Algorithm:** Ed25519 for signing, X25519 for encryption. Algorithm negotiation is built into the protocol from day one for future evolution. No backwards compatibility with older algorithms — old systems that cannot upgrade are a problem for their users to proxy.
+- **Algorithm:** ML-DSA-65 (FIPS 204) for signing, the X-Wing hybrid KEM (ML-KEM-768 + X25519) for encryption. Algorithm identifiers are explicit on the wire (`KeyAlgorithm`), so a later change is an addition, not a format change. Ed25519 and X25519 were the algorithms before the post-quantum release. Ed25519 signatures verify only until the classical sunset (2027-01-21). See [`spec/keys.md`](spec/keys.md) §3.1 and [Post-quantum migration plan](post-quantum-migration.md). No backwards compatibility with older algorithms after that — old systems that cannot upgrade are a problem for their users to proxy.
 - **Ephemeral by design.** Keys should be short-lived. Rotation and revocation are first-class operations, not exceptional events. Losing a key is normal. An archive from 20 years ago just needs the cached public key from that era to verify, because trust was established at time of transmission.
 - **Revocation is timestamped in UTC.** Messages received after a revocation timestamp are suspect. Messages before it remain valid. No retroactive invalidation. Human choice governs what to do with suspect messages.
 
@@ -135,6 +135,8 @@ All services and data structures are defined in CSIL (CBOR Service Interface Lan
 ### Transport
 
 The protocol is transport-agnostic but TCP is preferred. HTTP flows exist where needed (web enrollment, browser-based interactions) but are not the primary transport. A single server binary should handle everything — no requirement to run multiple services to participate in the ecosystem but that is an option for implementations.
+
+The TCP transport uses TLS 1.3 with the `X25519MLKEM768` key exchange. The TLS certificate is a throwaway and no party pins it. Each side that speaks for a domain signs the TLS exporter value of the session with a domain signing key (`Handshake/bind`). The peer checks that key against the DNS fingerprints of the domain. See [`spec/trust-and-anchors.md`](spec/trust-and-anchors.md) §5.
 
 ### Negotiation
 

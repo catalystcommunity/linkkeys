@@ -12,19 +12,22 @@
 //! ## Determinism
 //!
 //! All key material is fixed test-only seeds. All times are fixed RFC 3339
-//! constants. Ed25519 signing is deterministic. No check in `device.rs` reads
-//! the wall clock: domain keys are judged at the signed time of the record.
-//! Two runs give byte-identical files.
+//! constants. Every key is ML-DSA-65 (FIPS 204), derived from its 32-byte
+//! seed. ML-DSA-65 signing is hedged in production; the generator MUST run
+//! with the `deterministic-signatures` feature, which selects the FIPS 204
+//! deterministic variant (all-zero hedge), so signatures are byte-stable. It
+//! refuses to run without that feature. No check in `device.rs` reads the
+//! wall clock: domain keys are judged at the signed time of the record. Two
+//! runs give byte-identical files.
 //!
 //! ## Usage
 //!
 //! ```sh
-//! cargo run -p liblinkkeys --example generate_device_vectors
+//! cargo run -p liblinkkeys --features deterministic-signatures --example generate_device_vectors
 //! # or, to write elsewhere:
-//! cargo run -p liblinkkeys --example generate_device_vectors -- /tmp/out
+//! cargo run -p liblinkkeys --features deterministic-signatures --example generate_device_vectors -- /tmp/out
 //! ```
 
-use ed25519_dalek::SigningKey;
 use liblinkkeys::claims::{ClaimSigner, DomainKeySet};
 use liblinkkeys::crypto::{self, SigningAlgorithm};
 use liblinkkeys::device::{self, DeviceError};
@@ -95,14 +98,11 @@ fn rfc3339(dt: OffsetDateTime) -> String {
 }
 
 fn public_of(seed: &[u8; 32]) -> Vec<u8> {
-    SigningKey::from_bytes(seed)
-        .verifying_key()
-        .as_bytes()
-        .to_vec()
+    crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, seed).0
 }
 
 fn device_id_of(seed: &[u8; 32]) -> String {
-    device::device_key_id(KeyAlgorithm::Ed25519, &public_of(seed))
+    device::device_key_id(KeyAlgorithm::MlDsa65, &public_of(seed))
 }
 
 fn key_json(name: &str, seed: &[u8; 32]) -> Value {
@@ -120,7 +120,7 @@ fn key_json(name: &str, seed: &[u8; 32]) -> Value {
 /// negative cases that the module functions refuse to make.
 fn raw_sign(tag: &str, bytes: &[u8], seed: &[u8; 32]) -> Vec<u8> {
     crypto::sign_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &envelope_signature_input(tag, bytes),
         seed,
     )
@@ -131,7 +131,7 @@ fn domain_signer(seed: &[u8; 32]) -> ClaimSigner<'_> {
     ClaimSigner {
         domain: DOMAIN,
         key_id: DOMAIN_SIGNING_KEY_ID,
-        algorithm: SigningAlgorithm::Ed25519,
+        algorithm: SigningAlgorithm::MlDsa65,
         private_key_bytes: seed,
     }
 }
@@ -142,7 +142,7 @@ fn domain_key() -> DomainPublicKey {
         key_id: DOMAIN_SIGNING_KEY_ID.to_string(),
         fingerprint: crypto::fingerprint(&public_key),
         public_key,
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         key_usage: KeyUsage::Sign,
         created_at: ts("2026-01-01T00:00:00+00:00"),
         expires_at: ts("2027-01-01T00:00:00+00:00"),
@@ -208,6 +208,10 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 fn main() {
+    if !cfg!(feature = "deterministic-signatures") {
+        eprintln!("run with --features deterministic-signatures so the vectors are byte-stable");
+        std::process::exit(2);
+    }
     let out_dir: PathBuf = match std::env::args().nth(1) {
         Some(arg) => PathBuf::from(arg),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdks/regular-rp/conformance"),
@@ -242,9 +246,9 @@ fn derivation_vectors() -> Value {
     json!({
         "note": "Pure derivations of the device module. device_key_id is the lowercase hex SHA-256 fingerprint of the public key bytes. token_digest is SHA-256 of the UTF-8 token text. A device operation challenge is SHA-256 of the deterministic CBOR array [\"Device\", op: tstr, body: bstr]. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
         "device_key_ids": [{
-            "algorithm": KeyAlgorithm::Ed25519.as_str(),
+            "algorithm": KeyAlgorithm::MlDsa65.as_str(),
             "public_key_hex": hex(&device_pk),
-            "device_key_id": device::device_key_id(KeyAlgorithm::Ed25519, &device_pk),
+            "device_key_id": device::device_key_id(KeyAlgorithm::MlDsa65, &device_pk),
         }],
         "token_digests": [
             { "token": TOKEN, "digest_hex": hex(&device::token_digest(TOKEN)) },
@@ -265,7 +269,7 @@ fn derivation_vectors() -> Value {
 fn base_request() -> DeviceEnrollmentRequest {
     DeviceEnrollmentRequest {
         subject_domain: DOMAIN.to_string(),
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         public_key: public_of(&DEVICE_SEED),
         protection: DeviceKeyProtection::Software,
         token_digest: device::token_digest(TOKEN).to_vec(),
@@ -378,41 +382,76 @@ fn request_vectors() -> Value {
     ];
     {
         let mut r = base_request();
-        r.algorithm = KeyAlgorithm::X25519;
+        r.algorithm = KeyAlgorithm::XWing;
         negative.push(request_case(
             "unsupported_algorithm",
-            "The request names x25519. Only ed25519 device keys are accepted.",
+            "The request names x_wing, a KEM algorithm. Only ml_dsa_65 device keys are accepted for a new enrollment.",
             &raw_request(&r, device::ENROLLMENT_REQUEST_TAG, &DEVICE_SEED),
             DOMAIN,
             TOKEN,
             now,
-            Err(DeviceError::UnsupportedAlgorithm("x25519".to_string())),
+            Err(DeviceError::UnsupportedAlgorithm(
+                KeyAlgorithm::XWing.as_str().to_string(),
+            )),
+        ));
+    }
+    {
+        // A classical device key: a real Ed25519 key that signs its own
+        // request. A new enrollment is always ML-DSA-65, so this is refused
+        // before and after the classical sunset.
+        let (ed_pk, ed_sk) = crypto::keypair_from_seed(SigningAlgorithm::Ed25519, &DEVICE_SEED);
+        let mut r = base_request();
+        r.algorithm = KeyAlgorithm::Ed25519;
+        r.public_key = ed_pk;
+        let bytes = generated::encode_device_enrollment_request(&r).unwrap();
+        let signed = SignedDeviceEnrollmentRequest {
+            signature: crypto::sign_with_algorithm(
+                SigningAlgorithm::Ed25519,
+                &envelope_signature_input(device::ENROLLMENT_REQUEST_TAG, &bytes),
+                &ed_sk,
+            )
+            .unwrap(),
+            request: bytes,
+        };
+        negative.push(request_case(
+            "classical_ed25519_device_key",
+            "The request names a real Ed25519 key and that key signed it. A new enrollment must be ml_dsa_65, so the request is refused at any time.",
+            &signed,
+            DOMAIN,
+            TOKEN,
+            now,
+            Err(DeviceError::UnsupportedAlgorithm(
+                KeyAlgorithm::Ed25519.as_str().to_string(),
+            )),
         ));
     }
     {
         let mut r = base_request();
-        r.public_key = vec![0u8; 31];
-        negative.push(request_case(
-            "malformed_public_key_length",
-            "The public key is 31 bytes.",
-            &raw_request(&r, device::ENROLLMENT_REQUEST_TAG, &DEVICE_SEED),
-            DOMAIN,
-            TOKEN,
-            now,
-            Err(DeviceError::MalformedPublicKey),
-        ));
-        let mut small = vec![0u8; 32];
-        small[0] = 1;
-        r.public_key = small;
-        negative.push(request_case(
-            "malformed_public_key_small_order",
-            "The public key is the Ed25519 identity point, which has small order.",
-            &raw_request(&r, device::ENROLLMENT_REQUEST_TAG, &DEVICE_SEED),
-            DOMAIN,
-            TOKEN,
-            now,
-            Err(DeviceError::MalformedPublicKey),
-        ));
+        for (name, len) in [
+            (
+                "malformed_public_key_short",
+                crypto::ML_DSA_65_PUBLIC_KEY_LEN - 1,
+            ),
+            (
+                "malformed_public_key_long",
+                crypto::ML_DSA_65_PUBLIC_KEY_LEN + 1,
+            ),
+            ("malformed_public_key_classical_length", 32),
+        ] {
+            r.public_key = vec![0u8; len];
+            negative.push(request_case(
+                name,
+                &format!(
+                    "The public key is {len} bytes. An ml_dsa_65 public key is {} bytes.",
+                    crypto::ML_DSA_65_PUBLIC_KEY_LEN
+                ),
+                &raw_request(&r, device::ENROLLMENT_REQUEST_TAG, &DEVICE_SEED),
+                DOMAIN,
+                TOKEN,
+                now,
+                Err(DeviceError::MalformedPublicKey),
+            ));
+        }
     }
     negative.push(request_case(
         "possession_signature_by_other_key",
@@ -451,7 +490,7 @@ fn request_vectors() -> Value {
     }
 
     json!({
-        "note": "DeviceEnrollmentRequest: the new device key signs CBOR([tag, request_bytes]) to prove possession. request_bytes is the exact deterministic CBOR encoding. token_digest is SHA-256 of the token text and is compared in constant time. requested_at must be within skew_seconds of now in both directions. Only ed25519 device keys are accepted now. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
+        "note": "DeviceEnrollmentRequest: the new device key signs CBOR([tag, request_bytes]) to prove possession. request_bytes is the exact deterministic CBOR encoding. token_digest is SHA-256 of the token text and is compared in constant time. requested_at must be within skew_seconds of now in both directions. Only ml_dsa_65 device keys are accepted for a new enrollment. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL.",
         "tag": device::ENROLLMENT_REQUEST_TAG,
         "request_cbor_hex": hex(&bytes),
         "signature_input_cbor_hex": hex(&device::enrollment_request_signature_input(&bytes)),

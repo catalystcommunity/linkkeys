@@ -13,7 +13,7 @@
 mod common;
 
 use liblinkkeys::application_keys as ak;
-use liblinkkeys::crypto::{fingerprint, generate_ed25519_keypair, generate_x25519_keypair};
+use liblinkkeys::crypto::{fingerprint, generate_kem_keypair, generate_keypair, SigningAlgorithm};
 use liblinkkeys::generated::types::{
     AddApplicationKeyRequest, ApplicationKeyAddition, ApplicationKeyChallengePurpose,
     ApplicationKeyRenewal, EnrollApplicationInstanceRequest, GetApplicationKeysRequest,
@@ -54,31 +54,31 @@ struct AppKey {
 }
 
 fn signing_key(id: &str) -> AppKey {
-    let (vk, sk) = generate_ed25519_keypair();
+    let (public_key, private_key) = generate_keypair(SigningAlgorithm::MlDsa65);
     AppKey {
         key_id: id.to_string(),
-        public_key: vk.as_bytes().to_vec(),
-        private_key: sk.to_bytes().to_vec(),
+        public_key,
+        private_key,
         usage: ak::KEY_USAGE_SIGN,
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
     }
 }
 
 fn agreement_key(id: &str) -> AppKey {
-    let (public_key, private_key) = generate_x25519_keypair();
+    let (public_key, private_key) = generate_kem_keypair();
     AppKey {
         key_id: id.to_string(),
         public_key,
         private_key,
         usage: ak::KEY_USAGE_AGREE,
-        algorithm: KeyAlgorithm::X25519,
+        algorithm: KeyAlgorithm::XWing,
     }
 }
 
 fn signer(k: &AppKey) -> ak::ApplicationSigner<'_> {
     ak::ApplicationSigner {
         key_id: &k.key_id,
-        algorithm: liblinkkeys::crypto::SigningAlgorithm::Ed25519,
+        algorithm: SigningAlgorithm::MlDsa65,
         private_key_bytes: &k.private_key,
     }
 }
@@ -86,7 +86,7 @@ fn signer(k: &AppKey) -> ak::ApplicationSigner<'_> {
 /// Ask the domain for a challenge and turn it into the plaintext nonce the
 /// signed request must carry. For a signing key that is the value as given;
 /// for a key-agreement key it is what comes out of the sealed box, which is
-/// the whole proof that the caller holds the X25519 private key.
+/// the whole proof that the caller holds the X-Wing private key.
 fn challenge_for(
     pool: &DbPool,
     subject: &str,
@@ -112,12 +112,9 @@ fn challenge_for(
 
     let nonce = match (&response.challenge, &response.sealed_challenge) {
         (Some(plain), None) => plain.clone(),
-        (None, Some(sealed)) => {
-            let secret: [u8; 32] = key.private_key.clone().try_into().expect("x25519 secret");
-            ak::open_challenge(sealed, &secret)
-                .expect("the holder of the key opens its own challenge")
-                .to_vec()
-        }
+        (None, Some(sealed)) => ak::open_challenge(sealed, &key.private_key)
+            .expect("the holder of the key opens its own challenge")
+            .to_vec(),
         _ => panic!("exactly one of challenge and sealed_challenge must be set"),
     };
     (response.challenge_id, nonce)
@@ -257,7 +254,7 @@ fn an_instance_enrolls_rotates_renews_and_revokes() {
     // All valid keys of one use are equal: any of them is selectable.
     for id in ["a", "b", "c"] {
         assert!(set
-            .key_for_use(id, &ak::KEY_USAGE_SIGN, &KeyAlgorithm::Ed25519)
+            .key_for_use(id, &ak::KEY_USAGE_SIGN, &KeyAlgorithm::MlDsa65)
             .is_ok());
     }
 
@@ -316,12 +313,12 @@ fn an_instance_enrolls_rotates_renews_and_revokes() {
     let after = now + Duration::seconds(1);
     let set = read_and_verify(&pool, &subject, instance_id, after);
     assert!(
-        set.key_for_use("c", &ak::KEY_USAGE_SIGN, &KeyAlgorithm::Ed25519)
+        set.key_for_use("c", &ak::KEY_USAGE_SIGN, &KeyAlgorithm::MlDsa65)
             .is_err(),
         "a revoked key must fail after its effective time"
     );
     assert!(
-        set.key_for_use("a", &ak::KEY_USAGE_SIGN, &KeyAlgorithm::Ed25519)
+        set.key_for_use("a", &ak::KEY_USAGE_SIGN, &KeyAlgorithm::MlDsa65)
             .is_ok(),
         "revoking one key must not touch its siblings"
     );
@@ -418,7 +415,7 @@ fn a_key_agreement_key_enrolls_only_by_opening_its_sealed_challenge() {
         challenge,
         now,
     );
-    // No possession proof: an X25519 key cannot sign. Returning the sealed
+    // No possession proof: an X-Wing key cannot sign. Returning the sealed
     // challenge plaintext is the proof.
     let signed =
         ak::sign_addition(&addition, &[signer(&a), signer(&b)], None).expect("addition signs");
@@ -427,7 +424,7 @@ fn a_key_agreement_key_enrolls_only_by_opening_its_sealed_challenge() {
 
     let set = read_and_verify(&pool, &subject, instance_id, now);
     assert!(set
-        .key_for_use("x", &ak::KEY_USAGE_AGREE, &KeyAlgorithm::X25519)
+        .key_for_use("x", &ak::KEY_USAGE_AGREE, &KeyAlgorithm::XWing)
         .is_ok());
     assert_eq!(
         set.usable_keys(&ak::KEY_USAGE_SIGN).len(),

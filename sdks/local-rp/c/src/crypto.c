@@ -2,10 +2,14 @@
 #include "crypto.h"
 
 #include <string.h>
+#include <time.h>
 
+#include <openssl/core_names.h>
+#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 #include "error.h"
@@ -79,43 +83,118 @@ int lrp_hex_to_bytes(const char *hex, lrp_bytes *out, lrp_error *err) {
 }
 
 /* --------------------------------------------------------------------- */
-/* Ed25519                                                                */
+/* ML-DSA-65                                                              */
 /* --------------------------------------------------------------------- */
 
-int lrp_ed25519_generate(uint8_t seed_out[32], uint8_t pub_out[32], lrp_error *err) {
-    EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, NULL);
+static EVP_PKEY *seed_key(const char *alg, const uint8_t *seed, size_t seed_len,
+                          const char *seed_param) {
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, alg, NULL);
     EVP_PKEY *pkey = NULL;
-    int rc = -1;
-    if (pctx != NULL && EVP_PKEY_keygen_init(pctx) == 1 && EVP_PKEY_generate(pctx, &pkey) == 1) {
-        size_t seed_len = 32, pub_len = 32;
-        if (EVP_PKEY_get_raw_private_key(pkey, seed_out, &seed_len) == 1 && seed_len == 32 &&
-            EVP_PKEY_get_raw_public_key(pkey, pub_out, &pub_len) == 1 && pub_len == 32) {
-            rc = 0;
-        }
+    OSSL_PARAM params[2];
+    params[0] = OSSL_PARAM_construct_octet_string(seed_param, (void *)seed, seed_len);
+    params[1] = OSSL_PARAM_construct_end();
+    if (ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &pkey, EVP_PKEY_KEYPAIR, params) != 1) {
+        pkey = NULL;
     }
-    if (rc != 0) lrp_fail(err, LRP_ERR_CRYPTO, "ed25519: key generation failed");
-    if (pkey != NULL) EVP_PKEY_free(pkey);
-    if (pctx != NULL) EVP_PKEY_CTX_free(pctx);
-    return rc;
+    EVP_PKEY_CTX_free(ctx);
+    return pkey;
 }
 
-int lrp_ed25519_sign(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
-                      uint8_t sig_out[64], lrp_error *err) {
-    EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed, 32);
-    if (pkey == NULL) return lrp_fail(err, LRP_ERR_CRYPTO, "ed25519: failed to load private key");
-    EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
-    int rc = -1;
-    if (mdctx != NULL && EVP_DigestSignInit(mdctx, NULL, NULL, NULL, pkey) == 1) {
-        size_t siglen = 64;
-        if (EVP_DigestSign(mdctx, sig_out, &siglen, msg, msg_len) == 1 && siglen == 64) {
-            rc = 0;
-        }
-    }
-    if (rc != 0) lrp_fail(err, LRP_ERR_CRYPTO, "ed25519: signing failed");
-    if (mdctx != NULL) EVP_MD_CTX_free(mdctx);
-    EVP_PKEY_free(pkey);
-    return rc;
+static int raw_public(EVP_PKEY *pkey, uint8_t *out, size_t want) {
+    size_t len = want;
+    return EVP_PKEY_get_raw_public_key(pkey, out, &len) == 1 && len == want ? 0 : -1;
 }
+
+int lrp_ml_dsa_65_public_from_seed(const uint8_t seed[32],
+                                    uint8_t pub_out[LRP_ML_DSA_65_PUBLIC_KEY_LEN],
+                                    lrp_error *err) {
+    EVP_PKEY *pkey = seed_key("ML-DSA-65", seed, 32, OSSL_PKEY_PARAM_ML_DSA_SEED);
+    int rc = pkey != NULL ? raw_public(pkey, pub_out, LRP_ML_DSA_65_PUBLIC_KEY_LEN) : -1;
+    EVP_PKEY_free(pkey);
+    if (rc != 0) return lrp_fail(err, LRP_ERR_CRYPTO, "ml_dsa_65: key derivation failed");
+    return 0;
+}
+
+int lrp_ml_dsa_65_generate(uint8_t seed_out[32], uint8_t pub_out[LRP_ML_DSA_65_PUBLIC_KEY_LEN],
+                            lrp_error *err) {
+    if (lrp_rand_bytes(seed_out, 32, err) != 0) return -1;
+    return lrp_ml_dsa_65_public_from_seed(seed_out, pub_out, err);
+}
+
+static int ml_dsa_65_sign_impl(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
+                               uint8_t sig_out[LRP_ML_DSA_65_SIGNATURE_LEN], int deterministic,
+                               lrp_error *err) {
+    EVP_PKEY *pkey = seed_key("ML-DSA-65", seed, 32, OSSL_PKEY_PARAM_ML_DSA_SEED);
+    EVP_SIGNATURE *alg = EVP_SIGNATURE_fetch(NULL, "ML-DSA-65", NULL);
+    EVP_PKEY_CTX *ctx = pkey != NULL ? EVP_PKEY_CTX_new_from_pkey(NULL, pkey, NULL) : NULL;
+    int det = deterministic;
+    OSSL_PARAM params[2];
+    params[0] = OSSL_PARAM_construct_int(OSSL_SIGNATURE_PARAM_DETERMINISTIC, &det);
+    params[1] = OSSL_PARAM_construct_end();
+    int rc = -1;
+    size_t sig_len = LRP_ML_DSA_65_SIGNATURE_LEN;
+    if (ctx != NULL && alg != NULL && EVP_PKEY_sign_message_init(ctx, alg, params) == 1 &&
+        EVP_PKEY_sign(ctx, sig_out, &sig_len, msg, msg_len) == 1 &&
+        sig_len == LRP_ML_DSA_65_SIGNATURE_LEN) {
+        rc = 0;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    EVP_SIGNATURE_free(alg);
+    EVP_PKEY_free(pkey);
+    if (rc != 0) return lrp_fail(err, LRP_ERR_CRYPTO, "ml_dsa_65: signing failed");
+    return 0;
+}
+
+static int g_test_deterministic_signing = 0;
+
+void lrp_test_set_deterministic_signing(int on) { g_test_deterministic_signing = on != 0; }
+
+int lrp_ml_dsa_65_sign(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
+                        uint8_t sig_out[LRP_ML_DSA_65_SIGNATURE_LEN], lrp_error *err) {
+    return ml_dsa_65_sign_impl(seed, msg, msg_len, sig_out, g_test_deterministic_signing, err);
+}
+
+int lrp_ml_dsa_65_sign_deterministic(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
+                                      uint8_t sig_out[LRP_ML_DSA_65_SIGNATURE_LEN],
+                                      lrp_error *err) {
+    return ml_dsa_65_sign_impl(seed, msg, msg_len, sig_out, 1, err);
+}
+
+int lrp_ml_dsa_65_verify(const uint8_t *pub, size_t pub_len, const uint8_t *msg, size_t msg_len,
+                          const uint8_t *sig, size_t sig_len, const uint8_t *context,
+                          size_t context_len, lrp_error *err) {
+    if (pub_len != LRP_ML_DSA_65_PUBLIC_KEY_LEN) {
+        return lrp_fail(err, LRP_ERR_VERIFICATION, "ml_dsa_65: public key must be 1952 bytes");
+    }
+    if (sig_len != LRP_ML_DSA_65_SIGNATURE_LEN) {
+        return lrp_fail(err, LRP_ERR_VERIFICATION, "ml_dsa_65: signature must be 3309 bytes");
+    }
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key_ex(NULL, "ML-DSA-65", NULL, pub, pub_len);
+    EVP_SIGNATURE *alg = EVP_SIGNATURE_fetch(NULL, "ML-DSA-65", NULL);
+    EVP_PKEY_CTX *ctx = pkey != NULL ? EVP_PKEY_CTX_new_from_pkey(NULL, pkey, NULL) : NULL;
+    OSSL_PARAM params[2];
+    static const uint8_t empty = 0;
+    params[0] = OSSL_PARAM_construct_octet_string(OSSL_SIGNATURE_PARAM_CONTEXT_STRING,
+                                                  (void *)(context != NULL ? context : &empty),
+                                                  context != NULL ? context_len : 0);
+    params[1] = OSSL_PARAM_construct_end();
+    int rc = -1;
+    if (ctx != NULL && alg != NULL && EVP_PKEY_verify_message_init(ctx, alg, params) == 1 &&
+        EVP_PKEY_verify(ctx, sig, sig_len, msg, msg_len) == 1) {
+        rc = 0;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    EVP_SIGNATURE_free(alg);
+    EVP_PKEY_free(pkey);
+    ERR_clear_error();
+    if (rc != 0) return lrp_fail(err, LRP_ERR_VERIFICATION, "ml_dsa_65: signature verification failed");
+    return 0;
+}
+
+/* --------------------------------------------------------------------- */
+/* Ed25519 (verify only)                                                  */
+/* --------------------------------------------------------------------- */
 
 int lrp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t msg_len,
                         const uint8_t *sig, size_t sig_len, lrp_error *err) {
@@ -136,83 +215,205 @@ int lrp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t msg_len
     return rc;
 }
 
+int lrp_resolve_and_verify_at(const char *algorithm, const uint8_t *msg, size_t msg_len,
+                               const uint8_t *sig, size_t sig_len, const uint8_t *pubkey,
+                               size_t pubkey_len, int64_t now_unix, lrp_error *err) {
+    if (algorithm != NULL && strcmp(algorithm, "ml_dsa_65") == 0) {
+        return lrp_ml_dsa_65_verify(pubkey, pubkey_len, msg, msg_len, sig, sig_len, NULL, 0, err);
+    }
+    if (algorithm != NULL && strcmp(algorithm, "ed25519") == 0) {
+        if (now_unix >= LRP_CLASSICAL_SUNSET_UNIX) {
+            return lrp_fail(err, LRP_ERR_VERIFICATION,
+                             "unsupported signing algorithm: ed25519 (classical sunset passed)");
+        }
+        if (pubkey_len != 32) {
+            return lrp_fail(err, LRP_ERR_VERIFICATION, "ed25519: public key must be 32 bytes");
+        }
+        return lrp_ed25519_verify(pubkey, msg, msg_len, sig, sig_len, err);
+    }
+    return lrp_fail(err, LRP_ERR_VERIFICATION, "unsupported signing algorithm: %s",
+                     algorithm != NULL ? algorithm : "(null)");
+}
+
 int lrp_resolve_and_verify(const char *algorithm, const uint8_t *msg, size_t msg_len,
                             const uint8_t *sig, size_t sig_len, const uint8_t *pubkey,
                             size_t pubkey_len, lrp_error *err) {
-    if (algorithm == NULL || strcmp(algorithm, "ed25519") != 0) {
-        return lrp_fail(err, LRP_ERR_VERIFICATION, "unsupported signing algorithm: %s",
-                         algorithm != NULL ? algorithm : "(null)");
-    }
-    if (pubkey_len != 32) {
-        return lrp_fail(err, LRP_ERR_VERIFICATION, "ed25519: public key must be 32 bytes");
-    }
-    return lrp_ed25519_verify(pubkey, msg, msg_len, sig, sig_len, err);
+    return lrp_resolve_and_verify_at(algorithm, msg, msg_len, sig, sig_len, pubkey, pubkey_len,
+                                     (int64_t)time(NULL), err);
 }
 
 /* --------------------------------------------------------------------- */
-/* X25519                                                                 */
+/* X-Wing (draft-connolly-cfrg-xwing-kem-06)                              */
 /* --------------------------------------------------------------------- */
 
-int lrp_x25519_generate(uint8_t priv_out[32], uint8_t pub_out[32], lrp_error *err) {
-    EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_X25519, NULL);
-    EVP_PKEY *pkey = NULL;
+#define ML_KEM_768_PUBLIC_LEN 1184
+#define ML_KEM_768_CIPHERTEXT_LEN 1088
+
+/* XWingLabel = "\.//^\" */
+static const uint8_t XWING_LABEL[6] = {0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c};
+
+/* X25519(scalar, point) — point == NULL means the base point. Fails on an
+ * all-zero result (OpenSSL refuses it, too). */
+static int x25519(const uint8_t scalar[32], const uint8_t *point, uint8_t out[32]) {
+    EVP_PKEY *priv = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, scalar, 32);
+    if (priv == NULL) return -1;
     int rc = -1;
-    if (pctx != NULL && EVP_PKEY_keygen_init(pctx) == 1 && EVP_PKEY_generate(pctx, &pkey) == 1) {
-        size_t priv_len = 32, pub_len = 32;
-        if (EVP_PKEY_get_raw_private_key(pkey, priv_out, &priv_len) == 1 && priv_len == 32 &&
-            EVP_PKEY_get_raw_public_key(pkey, pub_out, &pub_len) == 1 && pub_len == 32) {
-            rc = 0;
+    if (point == NULL) {
+        rc = raw_public(priv, out, 32);
+    } else {
+        EVP_PKEY *peer = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, NULL, point, 32);
+        EVP_PKEY_CTX *ctx = peer != NULL ? EVP_PKEY_CTX_new(priv, NULL) : NULL;
+        size_t len = 32;
+        if (ctx != NULL && EVP_PKEY_derive_init(ctx) == 1 &&
+            EVP_PKEY_derive_set_peer(ctx, peer) == 1 && EVP_PKEY_derive(ctx, out, &len) == 1 &&
+            len == 32) {
+            static const uint8_t zero32[32] = {0};
+            rc = CRYPTO_memcmp(out, zero32, 32) == 0 ? -1 : 0;
         }
+        EVP_PKEY_CTX_free(ctx);
+        EVP_PKEY_free(peer);
     }
-    if (rc != 0) lrp_fail(err, LRP_ERR_CRYPTO, "x25519: key generation failed");
-    if (pkey != NULL) EVP_PKEY_free(pkey);
-    if (pctx != NULL) EVP_PKEY_CTX_free(pctx);
+    EVP_PKEY_free(priv);
+    ERR_clear_error();
     return rc;
 }
 
-int lrp_x25519_derive_public(const uint8_t priv[32], uint8_t pub_out[32], lrp_error *err) {
-    EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, priv, 32);
-    if (pkey == NULL) return lrp_fail(err, LRP_ERR_CRYPTO, "x25519: failed to load private key");
-    size_t pub_len = 32;
+/* expanded = SHAKE256(sk, 96): ML-KEM seed (d || z) = [0:64], sk_X = [64:96]. */
+static int x_wing_expand(const uint8_t seed[32], uint8_t expanded[96]) {
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    int ok = ctx != NULL && EVP_DigestInit_ex(ctx, EVP_shake256(), NULL) == 1 &&
+             EVP_DigestUpdate(ctx, seed, 32) == 1 && EVP_DigestFinalXOF(ctx, expanded, 96) == 1;
+    EVP_MD_CTX_free(ctx);
+    return ok ? 0 : -1;
+}
+
+static int x_wing_combiner(const uint8_t ss_m[32], const uint8_t ss_x[32], const uint8_t ct_x[32],
+                           const uint8_t pk_x[32], uint8_t out[32]) {
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    unsigned int len = 0;
+    int ok = ctx != NULL && EVP_DigestInit_ex(ctx, EVP_sha3_256(), NULL) == 1 &&
+             EVP_DigestUpdate(ctx, ss_m, 32) == 1 && EVP_DigestUpdate(ctx, ss_x, 32) == 1 &&
+             EVP_DigestUpdate(ctx, ct_x, 32) == 1 && EVP_DigestUpdate(ctx, pk_x, 32) == 1 &&
+             EVP_DigestUpdate(ctx, XWING_LABEL, sizeof(XWING_LABEL)) == 1 &&
+             EVP_DigestFinal_ex(ctx, out, &len) == 1 && len == 32;
+    EVP_MD_CTX_free(ctx);
+    return ok ? 0 : -1;
+}
+
+/* The ML-KEM key, X25519 secret and full public key of an X-Wing seed. */
+static int x_wing_expand_keys(const uint8_t seed[32], EVP_PKEY **ml_kem, uint8_t sk_x[32],
+                              uint8_t pub_out[LRP_X_WING_PUBLIC_KEY_LEN]) {
+    uint8_t expanded[96];
     int rc = -1;
-    if (EVP_PKEY_get_raw_public_key(pkey, pub_out, &pub_len) == 1 && pub_len == 32) rc = 0;
-    if (rc != 0) lrp_fail(err, LRP_ERR_CRYPTO, "x25519: failed to derive public key");
-    EVP_PKEY_free(pkey);
+    *ml_kem = NULL;
+    if (x_wing_expand(seed, expanded) != 0) goto done;
+    *ml_kem = seed_key("ML-KEM-768", expanded, 64, OSSL_PKEY_PARAM_ML_KEM_SEED);
+    if (*ml_kem == NULL) goto done;
+    if (raw_public(*ml_kem, pub_out, ML_KEM_768_PUBLIC_LEN) != 0) goto done;
+    memcpy(sk_x, expanded + 64, 32);
+    if (x25519(sk_x, NULL, pub_out + ML_KEM_768_PUBLIC_LEN) != 0) goto done;
+    rc = 0;
+done:
+    OPENSSL_cleanse(expanded, sizeof(expanded));
+    if (rc != 0) {
+        EVP_PKEY_free(*ml_kem);
+        *ml_kem = NULL;
+    }
     return rc;
 }
 
-int lrp_x25519_ecdh(const uint8_t priv[32], const uint8_t peer_pub[32], uint8_t secret_out[32],
-                     lrp_error *err) {
-    EVP_PKEY *priv_pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, priv, 32);
-    EVP_PKEY *peer_pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, NULL, peer_pub, 32);
+int lrp_x_wing_public_from_seed(const uint8_t seed[32],
+                                 uint8_t pub_out[LRP_X_WING_PUBLIC_KEY_LEN], lrp_error *err) {
+    EVP_PKEY *ml_kem = NULL;
+    uint8_t sk_x[32];
+    int rc = x_wing_expand_keys(seed, &ml_kem, sk_x, pub_out);
+    OPENSSL_cleanse(sk_x, sizeof(sk_x));
+    EVP_PKEY_free(ml_kem);
+    if (rc != 0) return lrp_fail(err, LRP_ERR_CRYPTO, "x_wing: key derivation failed");
+    return 0;
+}
+
+int lrp_x_wing_generate(uint8_t seed_out[32], uint8_t pub_out[LRP_X_WING_PUBLIC_KEY_LEN],
+                         lrp_error *err) {
+    if (lrp_rand_bytes(seed_out, 32, err) != 0) return -1;
+    return lrp_x_wing_public_from_seed(seed_out, pub_out, err);
+}
+
+int lrp_x_wing_encapsulate(const uint8_t *pub, size_t pub_len,
+                            const uint8_t eseed[LRP_X_WING_ENCAPSULATION_RANDOMNESS_LEN],
+                            uint8_t ct_out[LRP_X_WING_CIPHERTEXT_LEN],
+                            uint8_t ss_out[LRP_X_WING_SHARED_SECRET_LEN], lrp_error *err) {
+    if (pub_len != LRP_X_WING_PUBLIC_KEY_LEN) {
+        return lrp_fail(err, LRP_ERR_CRYPTO, "x_wing: public key must be 1216 bytes");
+    }
+    const uint8_t *pk_x = pub + ML_KEM_768_PUBLIC_LEN;
+    uint8_t ss_m[32], ss_x[32];
+    int rc = -1;
+    EVP_PKEY *ml_kem =
+        EVP_PKEY_new_raw_public_key_ex(NULL, "ML-KEM-768", NULL, pub, ML_KEM_768_PUBLIC_LEN);
+    EVP_PKEY_CTX *ctx = ml_kem != NULL ? EVP_PKEY_CTX_new_from_pkey(NULL, ml_kem, NULL) : NULL;
+    OSSL_PARAM params[2];
+    params[0] = OSSL_PARAM_construct_octet_string(OSSL_KEM_PARAM_IKME, (void *)eseed, 32);
+    params[1] = OSSL_PARAM_construct_end();
+    size_t ct_len = ML_KEM_768_CIPHERTEXT_LEN, ss_len = 32;
+    if (ctx == NULL || EVP_PKEY_encapsulate_init(ctx, params) != 1 ||
+        EVP_PKEY_encapsulate(ctx, ct_out, &ct_len, ss_m, &ss_len) != 1 ||
+        ct_len != ML_KEM_768_CIPHERTEXT_LEN || ss_len != 32) {
+        goto done;
+    }
+    const uint8_t *ek_x = eseed + 32;
+    uint8_t *ct_x = ct_out + ML_KEM_768_CIPHERTEXT_LEN;
+    if (x25519(ek_x, NULL, ct_x) != 0) goto done;
+    if (x25519(ek_x, pk_x, ss_x) != 0) goto done;
+    if (x_wing_combiner(ss_m, ss_x, ct_x, pk_x, ss_out) != 0) goto done;
+    rc = 0;
+done:
+    OPENSSL_cleanse(ss_m, sizeof(ss_m));
+    OPENSSL_cleanse(ss_x, sizeof(ss_x));
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(ml_kem);
+    ERR_clear_error();
+    if (rc != 0) return lrp_fail(err, LRP_ERR_CRYPTO, "x_wing: encapsulation failed");
+    return 0;
+}
+
+int lrp_x_wing_decapsulate(const uint8_t seed[32], const uint8_t *ct, size_t ct_len,
+                            uint8_t ss_out[LRP_X_WING_SHARED_SECRET_LEN], uint8_t *pub_out,
+                            lrp_error *err) {
+    if (ct_len != LRP_X_WING_CIPHERTEXT_LEN) {
+        return lrp_fail(err, LRP_ERR_CRYPTO, "x_wing: invalid KEM ciphertext length");
+    }
+    uint8_t pub[LRP_X_WING_PUBLIC_KEY_LEN];
+    uint8_t sk_x[32], ss_m[32], ss_x[32];
+    EVP_PKEY *ml_kem = NULL;
     EVP_PKEY_CTX *ctx = NULL;
     int rc = -1;
-    if (priv_pkey != NULL && peer_pkey != NULL) {
-        ctx = EVP_PKEY_CTX_new(priv_pkey, NULL);
-        if (ctx != NULL && EVP_PKEY_derive_init(ctx) == 1 &&
-            EVP_PKEY_derive_set_peer(ctx, peer_pkey) == 1) {
-            size_t outlen = 32;
-            if (EVP_PKEY_derive(ctx, secret_out, &outlen) == 1 && outlen == 32) {
-                rc = 0;
-            }
-        }
+    const char *why = "x_wing: decapsulation failed";
+    if (x_wing_expand_keys(seed, &ml_kem, sk_x, pub) != 0) goto done;
+    ctx = EVP_PKEY_CTX_new_from_pkey(NULL, ml_kem, NULL);
+    size_t ss_len = 32;
+    if (ctx == NULL || EVP_PKEY_decapsulate_init(ctx, NULL) != 1 ||
+        EVP_PKEY_decapsulate(ctx, ss_m, &ss_len, ct, ML_KEM_768_CIPHERTEXT_LEN) != 1 ||
+        ss_len != 32) {
+        goto done;
     }
-    if (rc != 0) {
-        lrp_fail(err, LRP_ERR_CRYPTO, "x25519: ECDH derivation failed");
-    } else {
-        /* Wire Precision: reject an all-zero (low-order/non-contributory)
-         * shared secret explicitly, rather than merely using it as an AEAD
-         * key and letting a downstream tag check catch it implicitly. */
-        static const uint8_t zero32[32] = {0};
-        if (memcmp(secret_out, zero32, 32) == 0) {
-            rc = lrp_fail(err, LRP_ERR_CRYPTO,
-                           "x25519: non-contributory (low-order) public key rejected");
-        }
+    const uint8_t *ct_x = ct + ML_KEM_768_CIPHERTEXT_LEN;
+    if (x25519(sk_x, ct_x, ss_x) != 0) {
+        why = "x_wing: non-contributory KEM ciphertext";
+        goto done;
     }
-    if (ctx != NULL) EVP_PKEY_CTX_free(ctx);
-    if (priv_pkey != NULL) EVP_PKEY_free(priv_pkey);
-    if (peer_pkey != NULL) EVP_PKEY_free(peer_pkey);
-    return rc;
+    if (x_wing_combiner(ss_m, ss_x, ct_x, pub + ML_KEM_768_PUBLIC_LEN, ss_out) != 0) goto done;
+    if (pub_out != NULL) memcpy(pub_out, pub, sizeof(pub));
+    rc = 0;
+done:
+    OPENSSL_cleanse(sk_x, sizeof(sk_x));
+    OPENSSL_cleanse(ss_m, sizeof(ss_m));
+    OPENSSL_cleanse(ss_x, sizeof(ss_x));
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(ml_kem);
+    ERR_clear_error();
+    if (rc != 0) return lrp_fail(err, LRP_ERR_CRYPTO, "%s", why);
+    return 0;
 }
 
 /* --------------------------------------------------------------------- */

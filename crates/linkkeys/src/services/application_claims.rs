@@ -537,6 +537,20 @@ fn sign_copy(
     Ok((claim, bytes))
 }
 
+/// True when every signature of `claim` is by an active signing key of this
+/// domain. After a key change (the post-quantum migration revokes the
+/// classical keys), a copy signed by a retired key is signed again.
+fn signed_by_active_keys(pool: &DbPool, claim: &ApplicationClaim) -> Result<bool, ServiceError> {
+    let active = pool
+        .list_active_domain_keys()
+        .map_err(|e| internal("listing domain keys", e))?;
+    Ok(claim.signatures.iter().all(|sig| {
+        active
+            .iter()
+            .any(|k| k.key_usage == "sign" && k.id == sig.signed_by_key_id)
+    }))
+}
+
 /// True when half or more of the life of a copy has passed.
 fn needs_renewal(claim: &ApplicationClaim, now: OffsetDateTime) -> bool {
     let (start, end) = (claim.attested_at, claim.expires_at);
@@ -556,7 +570,9 @@ fn current_copy(
 ) -> Result<Option<ApplicationClaim>, ServiceError> {
     let stored = liblinkkeys::generated::decode_application_claim(&row.signed_claim);
     let claim_id = match &stored {
-        Ok(claim) if !needs_renewal(claim, now) => return Ok(Some(claim.clone())),
+        Ok(claim) if !needs_renewal(claim, now) && signed_by_active_keys(pool, claim)? => {
+            return Ok(Some(claim.clone()))
+        }
         Ok(claim) => claim.claim_id.clone(),
         Err(e) => {
             log::error!(

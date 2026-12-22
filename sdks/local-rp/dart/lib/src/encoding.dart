@@ -16,20 +16,26 @@ String encodeUrlParam(List<int> b) => base64Url.encode(b).replaceAll('=', '');
 
 Uint8List decodeUrlParam(String s) {
   if (s.contains('=')) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'padded base64 is not accepted (expected unpadded base64url)');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'padded base64 is not accepted (expected unpadded base64url)',
+    );
   }
   if (s.contains('+') || s.contains('/')) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'standard base64 alphabet is not accepted (expected base64url)');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'standard base64 alphabet is not accepted (expected base64url)',
+    );
   }
   try {
     final padded = _addPadding(s);
     return base64Url.decode(padded);
   } on FormatException catch (e) {
     throw SdkException(
-        SdkExceptionKind.invalidInput, 'base64url decode failed: ${e.message}',
-        cause: e);
+      SdkExceptionKind.invalidInput,
+      'base64url decode failed: ${e.message}',
+      cause: e,
+    );
   }
 }
 

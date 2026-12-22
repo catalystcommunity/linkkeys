@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
 require_relative 'test_helper'
-require 'socket'
-require 'openssl'
+require_relative 'fake_idp'
 
 # Flow tests: complete_local_login's full verification chain, end to end,
 # against a real (but locally spun up, fake-identity) LinkKeys IDP --
-# DNS-pinned TLS, CSIL-RPC framing, and all. Only two things are faked: the
+# TLS 1.3 with the channel binding, CSIL-RPC framing, and all. Only two things are faked: the
 # DNS TXT answers (FakeDnsResolver, so no real network/DNS is touched) and
 # the IDP's identity itself (a throwaway domain signing key generated for
 # this test, not a real LinkKeys deployment). Mirrors
@@ -64,99 +63,20 @@ class TestFlow < Minitest::Test
     end
   end
 
-  # Self-signed Ed25519 TLS cert derived from a domain signing key --
-  # test-support only, mirroring what a real LinkKeys IDP's TLS listener
-  # does. Returns an OpenSSL::X509::Certificate + OpenSSL::PKey::PKey pair.
-  def generate_domain_tls_cert(domain_name, ed25519_seed)
-    pkey = OpenSSL::PKey.new_raw_private_key('ED25519', ed25519_seed)
-    name = OpenSSL::X509::Name.parse("/CN=#{domain_name}")
-    cert = OpenSSL::X509::Certificate.new
-    cert.version = 2
-    cert.serial = OpenSSL::BN.rand(64)
-    cert.subject = name
-    cert.issuer = name
-    cert.public_key = pkey
-    cert.not_before = Time.now - 86_400
-    cert.not_after = Time.now + (86_400 * 3650)
-    ef = OpenSSL::X509::ExtensionFactory.new
-    ef.subject_certificate = cert
-    ef.issuer_certificate = cert
-    cert.add_extension(ef.create_extension('subjectAltName', "DNS:#{domain_name}", false))
-    cert.sign(pkey, nil)
-    [cert, pkey]
-  end
+  def encode_ok_response(payload) = FakeIdp.encode_ok_response(payload)
+  def encode_error_response(status, message) = FakeIdp.encode_error_response(status, message)
 
-  def decode_request_envelope(data)
-    value = LinkkeysLocalRp::Cbor.decode(data)
-    payload_tag = value['payload']
-    payload = payload_tag.is_a?(LinkkeysLocalRp::Cbor::CborTag) ? payload_tag.value : ''.b
-    [value['service'], value['op'], payload]
-  end
-
-  def encode_ok_response(payload)
-    LinkkeysLocalRp::Cbor.encode({ 'v' => 1, 'status' => 0, 'payload' => LinkkeysLocalRp::Cbor::CborTag.new(24, payload) })
-  end
-
-  def encode_error_response(status, message)
-    LinkkeysLocalRp::Cbor.encode(
-      { 'v' => 1, 'status' => status, 'error' => message, 'payload' => LinkkeysLocalRp::Cbor::CborTag.new(24, ''.b) }
-    )
-  end
-
-  # Spawns a background thread that accepts up to `expected_requests` TLS
-  # connections on a fresh loopback port, presenting a certificate derived
-  # from `domain_seed` (so its SPKI fingerprint is whatever the test's DNS
-  # answer pins to), and answers each with dispatch.call(service, op,
-  # payload). Returns "host:port". Tolerates a connection that closes
-  # without sending any bytes (the "bad pin" scenario: the client never
-  # sends a request after a failed pin check).
+  # Starts a FakeIdp (test/fake_idp.rb) that proves `USER_DOMAIN` with the
+  # ML-DSA-65 key of `domain_seed` over the channel binding, accepts up to
+  # `expected_requests` connections, and answers the request on each with
+  # dispatch.call(service, op, payload). Returns ["host:port", idp];
+  # `idp.join` waits for the server.
   def spawn_fake_idp(domain_seed, expected_requests, &dispatch)
-    cert, pkey = generate_domain_tls_cert(USER_DOMAIN, domain_seed)
-
-    ctx = OpenSSL::SSL::SSLContext.new
-    ctx.cert = cert
-    ctx.key = pkey
-
-    listener = TCPServer.new('127.0.0.1', 0)
-    _host, port = listener.addr[3], listener.addr[1]
-
-    thread = Thread.new do
-      expected_requests.times do
-        conn = begin
-          listener.accept
-        rescue StandardError
-          next
-        end
-        tls = OpenSSL::SSL::SSLSocket.new(conn, ctx)
-        tls.sync_close = true
-        begin
-          tls.accept
-        rescue OpenSSL::SSL::SSLError
-          conn.close
-          next
-        end
-        begin
-          len_bytes = tls.read(4)
-          next if len_bytes.nil? || len_bytes.bytesize < 4
-
-          length = len_bytes.unpack1('N')
-          buf = +''.b
-          buf << tls.read(length - buf.bytesize) while buf.bytesize < length
-          next if buf.bytesize != length
-
-          service, op, payload = decode_request_envelope(buf)
-          resp = dispatch.call(service, op, payload)
-          tls.write([resp.bytesize].pack('N'))
-          tls.write(resp)
-        rescue StandardError
-          next
-        ensure
-          tls.close
-        end
-      end
-    end
-
-    ["127.0.0.1:#{port}", thread]
+    idp = FakeIdp.new(
+      domain: USER_DOMAIN, public_key: LinkkeysLocalRp::Crypto.ml_dsa_65_public_key(domain_seed),
+      seed: domain_seed, connections: expected_requests, &dispatch
+    )
+    [idp.address, idp]
   end
 
   # ---------------------------------------------------------------
@@ -164,9 +84,8 @@ class TestFlow < Minitest::Test
   # ---------------------------------------------------------------
 
   def fixed_key_material(now)
-    signing_pkey = OpenSSL::PKey.new_raw_private_key('ED25519', LOCAL_RP_SIGNING_SEED)
-    signing_public_key = signing_pkey.raw_public_key
-    encryption_public_key = LinkkeysLocalRp::Crypto.x25519_public_from_private(LOCAL_RP_ENCRYPTION_PRIVATE)
+    signing_public_key = LinkkeysLocalRp::Crypto.ml_dsa_65_public_key(LOCAL_RP_SIGNING_SEED)
+    encryption_public_key = LinkkeysLocalRp::Crypto.x_wing_public_key(LOCAL_RP_ENCRYPTION_PRIVATE)
 
     created_at = LinkkeysLocalRp::Timeutil.to_rfc3339(now - 86_400)
     expires_at = LinkkeysLocalRp::Timeutil.to_rfc3339(now + (86_400 * 3650))
@@ -192,11 +111,10 @@ class TestFlow < Minitest::Test
   end
 
   def sibling_key(seed, key_id, now)
-    pkey = OpenSSL::PKey.new_raw_private_key('ED25519', seed)
-    pk = pkey.raw_public_key
+    pk = LinkkeysLocalRp::Crypto.ml_dsa_65_public_key(seed)
     LinkkeysLocalRp::Types::DomainPublicKey.new(
       key_id: key_id, public_key: pk, fingerprint: LinkkeysLocalRp::Crypto.fingerprint(pk),
-      algorithm: 'ed25519', key_usage: 'sign', signed_by_key_id: nil, key_signature: nil,
+      algorithm: 'ml_dsa_65', key_usage: 'sign', signed_by_key_id: nil, key_signature: nil,
       created_at: LinkkeysLocalRp::Timeutil.to_rfc3339(now - (86_400 * 30)),
       expires_at: LinkkeysLocalRp::Timeutil.to_rfc3339(now + (86_400 * 365)),
       revoked_at: nil
@@ -206,7 +124,7 @@ class TestFlow < Minitest::Test
   Scenario = Struct.new(
     :mutate_payload, :mutate_domain_key, :mutate_claim, :mutate_redemption,
     :dns_fingerprint_override, :extra_domain_keys, :revocation_certs,
-    :revocations_behavior, :required_claims, :claim_user_id, :expected_requests,
+    :revocations_behavior, :required_claims, :claim_user_id, :expected_requests, :get_callback,
     keyword_init: true
   ) do
     def initialize(**kwargs)
@@ -247,7 +165,12 @@ class TestFlow < Minitest::Test
         # (FIX B: the client fetches revocations unconditionally, not
         # gated on recent_revocations_available) -- so the happy path is
         # three RPCs: get-domain-keys, get-revocations, redeem-claim-ticket.
-        expected_requests: kwargs[:expected_requests] || 3
+        expected_requests: kwargs[:expected_requests] || 3,
+        # The IDP posts the sealed token as the form field
+        # `encrypted_token` to the callback URL (D8). true: the old GET
+        # callback with `?encrypted_token=` (still accepted for one
+        # release).
+        get_callback: kwargs[:get_callback] || false
       )
     end
   end
@@ -279,15 +202,22 @@ class TestFlow < Minitest::Test
     scenario.mutate_payload.call(payload)
 
     signed_payload = LinkkeysLocalRp::LocalRp.sign_local_rp_callback_payload(
-      payload, DOMAIN_KEY_ID, LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519, DOMAIN_SIGNING_SEED
+      payload, DOMAIN_KEY_ID, LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65, DOMAIN_SIGNING_SEED
     )
 
     encrypted = LinkkeysLocalRp::LocalRp.seal_local_rp_callback(
       signed_payload, LinkkeysLocalRp::Crypto::AeadSuite::AES_256_GCM, key_material.encryption_public_key,
       payload.audience_fingerprint, payload.nonce, payload.state, payload.issued_at, payload.expires_at
     )
-    encrypted_token = LinkkeysLocalRp::UrlParams.local_rp_encrypted_callback_to_url_param(encrypted)
-    arrived_url = "#{CALLBACK_URL}?encrypted_token=#{encrypted_token}"
+    token = LinkkeysLocalRp::UrlParams.local_rp_encrypted_callback_to_url_param(encrypted)
+    if scenario.get_callback
+      arrived_url = "#{CALLBACK_URL}?encrypted_token=#{token}"
+      form_body = nil
+    else
+      arrived_url = CALLBACK_URL
+      form_body = URI.encode_www_form('encrypted_token' => token)
+    end
+    encrypted_token = LinkkeysLocalRp::Complete.callback_encrypted_token(form_body, arrived_url)
 
     claim = LinkkeysLocalRp::Claims.sign_claim(
       LinkkeysLocalRp::Claims::ClaimSpec.new(
@@ -298,7 +228,7 @@ class TestFlow < Minitest::Test
       [
         LinkkeysLocalRp::Claims::ClaimSigner.new(
           domain: USER_DOMAIN, key_id: DOMAIN_KEY_ID,
-          algorithm: LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519, private_key_bytes: DOMAIN_SIGNING_SEED
+          algorithm: LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65, private_key_bytes: DOMAIN_SIGNING_SEED
         )
       ]
     )
@@ -395,11 +325,25 @@ class TestFlow < Minitest::Test
     assert_raises(LinkkeysLocalRp::LocalRp::Error) { run_scenario(Scenario.new(mutate_payload: mutate, expected_requests: 2)) }
   end
 
+  def test_get_callback_with_query_token_still_completes
+    verified = run_scenario(Scenario.new(get_callback: true))
+    assert_equal 'user-1', verified.user_id
+  end
+
   def test_dns_fingerprint_pin_mismatch_is_rejected
-    # Fails during the TLS pin check (the fake IDP's real cert fingerprint
-    # no longer matches the pinned set) -- either way it must never reach
-    # a verified result.
-    assert_raises(StandardError) { run_scenario(Scenario.new(dns_fingerprint_override: 'c' * 64, expected_requests: 1)) }
+    # Fails at the channel binding: the fake IDP's proof key is not in the
+    # DNS `fp=` set, so the client sends no request.
+    assert_raises(LinkkeysLocalRp::Tls::BindingFailed) do
+      run_scenario(Scenario.new(dns_fingerprint_override: 'c' * 64, expected_requests: 1))
+    end
+  end
+
+  def test_post_callback_at_another_url_is_rejected
+    # The POST callback arrives at CALLBACK_URL, but the signed payload
+    # names another callback URL.
+    assert_raises(LinkkeysLocalRp::LocalRp::Error) do
+      run_scenario(Scenario.new(mutate_payload: ->(p) { p.callback_url = "#{CALLBACK_URL}/other" }, expected_requests: 2))
+    end
   end
 
   def test_revoked_signing_key_is_rejected
@@ -433,7 +377,7 @@ class TestFlow < Minitest::Test
     revoked_at = LinkkeysLocalRp::Timeutil.to_rfc3339(now)
     signatures = sibling_seeds.zip(siblings).map do |seed, key|
       payload = LinkkeysLocalRp::Revocation.revocation_payload(target.key_id, target.fingerprint, revoked_at, USER_DOMAIN)
-      sig = LinkkeysLocalRp::Crypto.sign_with_algorithm(LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519, payload, seed)
+      sig = LinkkeysLocalRp::Crypto.sign_with_algorithm(LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65, payload, seed)
       LinkkeysLocalRp::Types::ClaimSignature.new(domain: USER_DOMAIN, signed_by_key_id: key.key_id, signature: sig)
     end
     cert = LinkkeysLocalRp::Types::RevocationCertificate.new(
@@ -620,7 +564,7 @@ class TestFlow < Minitest::Test
     assert_nil signed.proof.application_instance_id
     assert_equal key_material.descriptor.to_cbor, signed.proof.local_rp_descriptor.to_cbor
     LinkkeysLocalRp::Crypto.verify_with_algorithm(
-      LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519,
+      LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65,
       LinkkeysLocalRp::LocalRp.envelope_signature_input(LinkkeysLocalRp::ActAs::REFRESH_REQUEST_TAG, signed.request),
       signed.proof.signature.signature,
       key_material.signing_public_key

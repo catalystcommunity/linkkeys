@@ -226,7 +226,7 @@ The request needs no API key. The signature is the authentication.
    - `requested_at`: the current time.
    - `nonce`: 16 to 64 random bytes.
 2. Encode it as deterministic CBOR.
-3. Sign `CBOR([tag, request_bytes])` with an Ed25519 `sign` key of the
+3. Sign `CBOR([tag, request_bytes])` with an ML-DSA-65 `sign` key of the
    instance. The tag is `linkkeys-application-claims-request-v1alpha`.
 4. Send the `SignedApplicationClaimsRequest` to the home domain of the
    application.
@@ -238,7 +238,8 @@ true:
 - The instance exists.
 - `requested_at` is within `APPLICATION_KEY_CLOCK_SKEW_SECONDS` of the server
   clock.
-- The key is an Ed25519 `sign` key of the instance. It is not revoked and not
+- The key is a `sign` key of the instance. Its algorithm is ML-DSA-65, or
+  Ed25519 before the classical sunset (2027-01-21). It is not revoked and not
   expired.
 - The signature verifies.
 - The account can be a subject. For an application account, the application ID

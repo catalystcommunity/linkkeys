@@ -2,9 +2,7 @@ package localrp
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"strings"
 	"time"
@@ -13,11 +11,12 @@ import (
 	api "github.com/catalystcommunity/linkkeys/sdks/local-rp/go/generated"
 )
 
-// CSIL-RPC over the injected Transport, TLS-pinned to a domain's DNS `fp=`
+// CSIL-RPC over the injected Transport, bound to a domain's DNS `fp=`
 // records — this SDK's only network surface, per the design doc's "Required
 // Network Access": domain public keys, revocations, and claim-ticket
-// redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same way
-// crates/linkkeys/src/tcp/tls.rs pins the S2S path.
+// redemption, all TCP CSIL-RPC calls on which the server proves its domain
+// the same way it does on the S2S path (channel binding over the TLS 1.3
+// exporter, docs/post-quantum-migration.md §2.1).
 //
 // This deliberately does NOT use the csilgen-generated `go-client` typed
 // client for this CSIL file: when written, that generator emitted
@@ -103,87 +102,169 @@ func extractHostname(hostPort string) string {
 	return hostPort
 }
 
-// certFingerprint computes the SHA-256 hex fingerprint of a certificate's
-// SubjectPublicKeyInfo raw Ed25519 public key bytes — exactly the pin
-// crates/linkkeys/src/tcp/tls.rs computes (`fingerprint(spki.subject_public_key.data)`).
-// Go's x509 parser already exposes the raw 32-byte Ed25519 SPKI content
-// (unwrapped from its BIT STRING and ASN.1 framing) directly as
-// `ed25519.PublicKey`, so no manual ASN.1 handling is needed here.
-func certFingerprint(cert *x509.Certificate) (string, error) {
-	pub, ok := cert.PublicKey.(ed25519.PublicKey)
-	if !ok {
-		return "", &TLSError{Detail: "peer certificate is not an Ed25519 key"}
-	}
-	return Fingerprint([]byte(pub)), nil
+// Channel binding (docs/post-quantum-migration.md §2.1; the Rust client is
+// crates/linkkeys-rpc-client/src/binding.rs, the proof format is
+// crates/liblinkkeys/src/channel_binding.rs).
+const (
+	// ChannelBindingTag is the domain-separation tag of a binding signature.
+	ChannelBindingTag = "linkkeys-tls-binding-v1alpha"
+	// ExporterLabel is the TLS 1.3 exporter label (RFC 8446 §7.5). The
+	// exporter has no context.
+	ExporterLabel = "EXPORTER-linkkeys-binding"
+	// ExporterLen is the number of exporter bytes a proof covers.
+	ExporterLen = 32
+
+	bindService = "Handshake"
+	bindOp      = "bind"
+)
+
+// BindingPayload is the canonical bytes a channel-binding signature covers:
+// the deterministic CBOR array `[tag, domain, role number, bstr(exporter)]`.
+func BindingPayload(domain string, role api.ChannelBindingRole, exporter []byte) []byte {
+	return cborTuple(cborText(ChannelBindingTag), cborText(domain), cborInt(role.ToNumber()), cborBytesVal(exporter))
 }
 
-// dialTLS opens a TLS connection to endpoint, pinned to its fingerprints,
-// using the injected Transport to dial the raw TCP socket. Certificate
-// validity is verified manually (Go's InsecureSkipVerify disables the
-// standard chain/hostname verification, which does not apply here — there
-// is no CA chain, DNS `fp=` pinning is the entire trust anchor, exactly as
-// crates/linkkeys-rpc-client's FingerprintVerifier documents).
-func dialTLS(tr Transport, endpoint *DomainEndpoint) (*tls.Conn, error) {
+// MakeChannelBindingProof makes the proof of domain for role over exporter
+// with the ML-DSA-65 signing key of seed. This is the server side of the
+// binding, exposed as a pure protocol helper (mirroring
+// liblinkkeys::channel_binding::make_proof); the SDK itself never calls it in
+// production — only test fixtures (fake IDPs) do.
+func MakeChannelBindingProof(domain string, role api.ChannelBindingRole, exporter []byte, seed [32]byte) (api.ChannelBindingProof, error) {
+	sig, err := signMLDSA65(seed, BindingPayload(domain, role, exporter))
+	if err != nil {
+		return api.ChannelBindingProof{}, err
+	}
+	return api.ChannelBindingProof{
+		Domain:    domain,
+		Role:      role,
+		Algorithm: api.KeyAlgorithmMlDsa65,
+		PublicKey: mldsa65PublicKey(seed),
+		Signature: sig,
+	}, nil
+}
+
+// VerifyChannelBindingProof verifies a proof for expectedRole over this
+// session's exporter: the role, the key's fingerprint (recomputed from the
+// public key) in pinnedFingerprints, a signing algorithm, and the signature
+// over BindingPayload. Returns the domain the proof names.
+func VerifyChannelBindingProof(proof api.ChannelBindingProof, expectedRole api.ChannelBindingRole, exporter []byte, pinnedFingerprints []string) (string, error) {
+	if proof.Role != expectedRole {
+		return "", &TLSError{Detail: "channel binding proof has the wrong role"}
+	}
+	fp := Fingerprint(proof.PublicKey)
+	pinned := false
+	for _, want := range pinnedFingerprints {
+		if strings.EqualFold(want, fp) {
+			pinned = true
+			break
+		}
+	}
+	if !pinned {
+		return "", &TLSError{Detail: "channel binding key is not in the domain's DNS fp= set"}
+	}
+	if err := resolveAndVerify(proof.Algorithm, BindingPayload(proof.Domain, proof.Role, exporter), proof.Signature, proof.PublicKey); err != nil {
+		return "", &TLSError{Detail: "channel binding proof refused: " + err.Error()}
+	}
+	return proof.Domain, nil
+}
+
+// tlsClientConfig is the TLS configuration of a TCP CSIL-RPC connection:
+// TLS 1.3 only, X25519MLKEM768 first. The certificate is a throwaway
+// self-signed certificate, so no certificate check is done here
+// (InsecureSkipVerify). The TLS stack still verifies the handshake signature
+// (CertificateVerify) with the certificate key. Trust comes from the
+// channel binding that follows the handshake.
+func tlsClientConfig(hostname string) *tls.Config {
+	return &tls.Config{
+		ServerName:         hostname,
+		MinVersion:         tls.VersionTLS13,
+		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+		InsecureSkipVerify: true, // the channel binding replaces certificate checks
+	}
+}
+
+// BoundConn is a TLS connection whose server proved its domain over the
+// channel binding. Requests go out only on a BoundConn.
+type BoundConn struct {
+	conn    *tls.Conn
+	carrier *rpctransport.StreamCarrier
+}
+
+// Carrier is the CSIL-RPC frame carrier of the bound connection. Send
+// requests on it (for example with an API key in the envelope `auth`
+// field); each request gets one reply frame.
+func (b *BoundConn) Carrier() *rpctransport.StreamCarrier { return b.carrier }
+
+// Close closes the connection.
+func (b *BoundConn) Close() error { return b.conn.Close() }
+
+// DialBound opens a TLS 1.3 connection to endpoint with the injected
+// Transport, then binds it: it sends `Handshake/bind` with no client proof
+// and verifies the server proof against endpoint.Fingerprints. On any
+// failure it closes the connection, sends no request, and returns an error
+// (a *TLSError for a bad handshake or proof). The SDK's own calls use it;
+// other glue (for example a regular-RP app that calls its own RP server) can
+// use it too.
+func DialBound(tr Transport, endpoint *DomainEndpoint) (*BoundConn, error) {
+	if len(endpoint.Fingerprints) == 0 {
+		return nil, &TLSError{Detail: "no pinned fingerprints for the server"}
+	}
 	raw, err := tr.Dial(endpoint.TCPAddr)
 	if err != nil {
 		return nil, &TransportError{Detail: err.Error()}
 	}
-	hostname := extractHostname(endpoint.TCPAddr)
-	fingerprints := endpoint.Fingerprints
-
-	cfg := &tls.Config{
-		ServerName:         hostname,
-		InsecureSkipVerify: true, // pinned verification below replaces WebPKI chain validation
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return &TLSError{Detail: "no peer certificate presented"}
-			}
-			cert, err := x509.ParseCertificate(rawCerts[0])
-			if err != nil {
-				return &TLSError{Detail: "bad certificate encoding: " + err.Error()}
-			}
-			now := time.Now()
-			if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-				return &TLSError{Detail: "certificate is not within its validity period"}
-			}
-			fp, err := certFingerprint(cert)
-			if err != nil {
-				return err
-			}
-			for _, want := range fingerprints {
-				if fp == want {
-					return nil
-				}
-			}
-			return &TLSError{Detail: fmt.Sprintf("certificate fingerprint %s does not match any pinned fingerprint for this domain", fp)}
-		},
-	}
-
-	conn := tls.Client(raw, cfg)
+	conn := tls.Client(raw, tlsClientConfig(extractHostname(endpoint.TCPAddr)))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := conn.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()
 		return nil, &TLSError{Detail: err.Error()}
 	}
-	return conn, nil
-}
-
-// call sends one CSIL-RPC request over a fresh TLS connection to endpoint
-// and returns the decoded success payload. A non-Ok status becomes
-// *ServerError.
-func call(tr Transport, endpoint *DomainEndpoint, service, op string, payload []byte) ([]byte, error) {
-	conn, err := dialTLS(tr, endpoint)
+	bound, err := bind(conn, endpoint.Fingerprints)
 	if err != nil {
+		_ = conn.Close()
 		return nil, err
 	}
-	defer conn.Close()
+	return bound, nil
+}
+
+func bind(conn *tls.Conn, fingerprints []string) (*BoundConn, error) {
+	state := conn.ConnectionState()
+	// No context: RFC 8446 §7.5 treats no context and an empty context the
+	// same in TLS 1.3, and Go passes nil as "no context".
+	exporter, err := state.ExportKeyingMaterial(ExporterLabel, nil, ExporterLen)
+	if err != nil {
+		return nil, &TLSError{Detail: "TLS exporter: " + err.Error()}
+	}
 
 	carrier, err := rpctransport.NewStreamCarrierWithMaxFrame(conn, maxFrameSize)
 	if err != nil {
 		return nil, &ProtocolError{Detail: fmt.Sprintf("max frame: %v", err)}
 	}
+	payload, err := api.EncodeChannelBindRequest(api.ChannelBindRequest{ClientProof: nil})
+	if err != nil {
+		return nil, encodeFailed("ChannelBindRequest", err)
+	}
+	reply, err := exchange(carrier, bindService, bindOp, payload)
+	if err != nil {
+		return nil, err
+	}
+	response, err := api.DecodeChannelBindResponse(reply)
+	if err != nil {
+		return nil, &ProtocolError{Detail: "decode bind response: " + err.Error()}
+	}
+	if _, err := VerifyChannelBindingProof(response.ServerProof, api.ChannelBindingRoleServer, exporter, fingerprints); err != nil {
+		return nil, err
+	}
+	if response.ClientDomain != nil {
+		return nil, &TLSError{Detail: fmt.Sprintf("the server confirmed client domain %s that this client did not prove", *response.ClientDomain)}
+	}
+	return &BoundConn{conn: conn, carrier: carrier}, nil
+}
 
+// exchange sends one request frame and reads one reply. A non-Ok status
+// becomes *ServerError.
+func exchange(carrier *rpctransport.StreamCarrier, service, op string, payload []byte) ([]byte, error) {
 	req := rpctransport.NewRpcRequest(service, op, payload)
 	encoded, err := req.Encode()
 	if err != nil {
@@ -214,6 +295,19 @@ func call(tr Transport, endpoint *DomainEndpoint, service, op string, payload []
 		return nil, &ServerError{Status: resp.Status.Code(), Message: msg}
 	}
 	return resp.Payload, nil
+}
+
+// call sends one CSIL-RPC request over a fresh, channel-bound TLS connection
+// to endpoint and returns the decoded success payload. The server must first
+// prove its domain with a key in endpoint.Fingerprints; no request is sent
+// otherwise. A non-Ok status becomes *ServerError.
+func call(tr Transport, endpoint *DomainEndpoint, service, op string, payload []byte) ([]byte, error) {
+	bound, err := DialBound(tr, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	defer bound.conn.Close()
+	return exchange(bound.carrier, service, op, payload)
 }
 
 // FetchDomainKeys fetches domain's currently-trusted public keys:

@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn test_url_param_roundtrip() {
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let assertion = build_assertion(
             "user-123",
             "example.com",
@@ -135,7 +135,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         let encoded = assertion_to_url_param(&signed).unwrap();
         let decoded = assertion_from_url_param(&encoded).unwrap();
@@ -162,7 +162,7 @@ mod tests {
     fn test_signed_auth_request_url_param_roundtrip() {
         use crate::auth_request::{build_auth_request, sign_auth_request};
 
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let request = build_auth_request(
             "linkidspec.com",
             "https://linkidspec.com/callback",
@@ -172,7 +172,7 @@ mod tests {
             None,
             crate::test_support::rp_app(),
         );
-        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         let encoded = signed_auth_request_to_url_param(&signed).unwrap();
         let decoded = signed_auth_request_from_url_param(&encoded).unwrap();
@@ -185,7 +185,8 @@ mod tests {
     #[test]
     fn test_encrypted_token_url_param_roundtrip() {
         let token = EncryptedToken {
-            ephemeral_public_key: vec![1; 32],
+            kem: crate::generated::types::KeyAlgorithm::XWing,
+            kem_ciphertext: vec![1; crate::crypto::X_WING_CIPHERTEXT_LEN],
             ciphertext: vec![2; 64],
             nonce: vec![3; 12],
             suite: None,
@@ -194,7 +195,8 @@ mod tests {
         let encoded = encrypted_token_to_url_param(&token).unwrap();
         let decoded = encrypted_token_from_url_param(&encoded).unwrap();
 
-        assert_eq!(token.ephemeral_public_key, decoded.ephemeral_public_key);
+        assert_eq!(token.kem, decoded.kem);
+        assert_eq!(token.kem_ciphertext, decoded.kem_ciphertext);
         assert_eq!(token.ciphertext, decoded.ciphertext);
         assert_eq!(token.nonce, decoded.nonce);
         assert_eq!(token.suite, decoded.suite);
@@ -205,7 +207,8 @@ mod tests {
         // A present `suite` field must round-trip too — absence isn't the
         // only supported shape.
         let token = EncryptedToken {
-            ephemeral_public_key: vec![1; 32],
+            kem: crate::generated::types::KeyAlgorithm::XWing,
+            kem_ciphertext: vec![1; crate::crypto::X_WING_CIPHERTEXT_LEN],
             ciphertext: vec![2; 64],
             nonce: vec![3; 12],
             suite: Some(crate::generated::types::AeadSuite::Chacha20Poly1305),
@@ -219,28 +222,26 @@ mod tests {
 
     #[test]
     fn test_signed_local_rp_login_request_url_param_roundtrip() {
-        use crate::crypto::{generate_ed25519_keypair, generate_x25519_keypair};
+        use crate::crypto::{generate_kem_keypair, generate_signing_keypair};
         use crate::local_rp::{
             build_local_rp_descriptor, build_local_rp_login_request, sign_local_rp_descriptor,
             sign_local_rp_login_request,
         };
 
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _enc_sk) = generate_x25519_keypair();
-        let pk_arr: [u8; 32] = pk.as_bytes().to_owned();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _enc_sk) = generate_kem_keypair();
         let now = crate::timestamp::now_whole_milliseconds();
 
         let descriptor = build_local_rp_descriptor(
             "Test App",
             None,
-            &pk_arr,
-            &enc_pk_arr,
+            &pk,
+            &enc_pk,
             vec![crate::generated::types::AeadSuite::Aes256Gcm],
             now,
             now + time::Duration::days(3650),
         );
-        let signed_descriptor = sign_local_rp_descriptor(&descriptor, &sk.to_bytes()).unwrap();
+        let signed_descriptor = sign_local_rp_descriptor(&descriptor, &sk).unwrap();
         let request = build_local_rp_login_request(
             signed_descriptor,
             "http://localhost:8080/callback",
@@ -251,7 +252,7 @@ mod tests {
             now,
             now + time::Duration::minutes(5),
         );
-        let signed = sign_local_rp_login_request(&request, &sk.to_bytes()).unwrap();
+        let signed = sign_local_rp_login_request(&request, &sk).unwrap();
 
         let encoded = signed_local_rp_login_request_to_url_param(&signed).unwrap();
         let decoded = signed_local_rp_login_request_from_url_param(&encoded).unwrap();

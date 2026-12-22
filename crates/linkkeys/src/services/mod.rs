@@ -20,6 +20,7 @@ pub mod notification;
 pub mod ops;
 pub mod password;
 pub mod pins;
+pub mod pq_migration;
 pub mod pubkey_cache;
 pub mod public_ratelimit;
 pub mod ratelimit;

@@ -981,9 +981,12 @@ public final class CsilCbor {
     }
 
     static CborValue encGetDomainKeysResponse(GetDomainKeysResponse v) {
-        List<CborEntry> csilEntries = new ArrayList<>(3);
+        List<CborEntry> csilEntries = new ArrayList<>(4);
         csilEntries.add(new CborEntry(new CborText("keys"), encArray(v.keys(), csilElem0 -> encDomainPublicKey(csilElem0))));
         csilEntries.add(new CborEntry(new CborText("domain"), new CborText(v.domain())));
+        if (v.successions() != null) {
+            csilEntries.add(new CborEntry(new CborText("successions"), encArray(v.successions(), csilElem0 -> encKeySuccession(csilElem0))));
+        }
         if (v.recentRevocationsAvailable() != null) {
             csilEntries.add(new CborEntry(new CborText("recent_revocations_available"), new CborBool(v.recentRevocationsAvailable())));
         }
@@ -998,7 +1001,12 @@ public final class CsilCbor {
             CborValue csilField = mapGet(csilRoot, "recent_revocations_available");
             recentRevocationsAvailable = csilField != null ? asBool(csilField) : null;
         }
-        return new GetDomainKeysResponse(domain, keys, recentRevocationsAvailable);
+        List<KeySuccession> successions;
+        {
+            CborValue csilField = mapGet(csilRoot, "successions");
+            successions = csilField != null ? decArray(csilField, csilE0 -> decKeySuccession(csilE0)) : null;
+        }
+        return new GetDomainKeysResponse(domain, keys, recentRevocationsAvailable, successions);
     }
 
     public static byte[] encodeGetDomainKeysResponse(GetDomainKeysResponse v) {
@@ -1007,6 +1015,133 @@ public final class CsilCbor {
 
     public static GetDomainKeysResponse decodeGetDomainKeysResponse(byte[] data) {
         return decGetDomainKeysResponse(decode(data));
+    }
+
+    static CborValue encKeySuccession(KeySuccession v) {
+        List<CborEntry> csilEntries = new ArrayList<>(5);
+        csilEntries.add(new CborEntry(new CborText("at"), encTimestamp(v.at())));
+        csilEntries.add(new CborEntry(new CborText("domain"), new CborText(v.domain())));
+        csilEntries.add(new CborEntry(new CborText("signatures"), encArray(v.signatures(), csilElem0 -> encKeySuccessionSignature(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("new_fingerprint"), new CborText(v.newFingerprint())));
+        csilEntries.add(new CborEntry(new CborText("retired_fingerprint"), new CborText(v.retiredFingerprint())));
+        return new CborMap(csilEntries);
+    }
+
+    static KeySuccession decKeySuccession(CborValue csilRoot) {
+        String domain = asText(require(csilRoot, "domain"));
+        String newFingerprint = asText(require(csilRoot, "new_fingerprint"));
+        String retiredFingerprint = asText(require(csilRoot, "retired_fingerprint"));
+        Instant at = asTimestamp(require(csilRoot, "at"));
+        List<KeySuccessionSignature> signatures = decArray(require(csilRoot, "signatures"), csilE0 -> decKeySuccessionSignature(csilE0));
+        return new KeySuccession(domain, newFingerprint, retiredFingerprint, at, signatures);
+    }
+
+    public static byte[] encodeKeySuccession(KeySuccession v) {
+        return encode(encKeySuccession(v));
+    }
+
+    public static KeySuccession decodeKeySuccession(byte[] data) {
+        return decKeySuccession(decode(data));
+    }
+
+    static CborValue encKeySuccessionSignature(KeySuccessionSignature v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("signature"), new CborBytes(v.signature())));
+        csilEntries.add(new CborEntry(new CborText("signed_by_fingerprint"), new CborText(v.signedByFingerprint())));
+        return new CborMap(csilEntries);
+    }
+
+    static KeySuccessionSignature decKeySuccessionSignature(CborValue csilRoot) {
+        String signedByFingerprint = asText(require(csilRoot, "signed_by_fingerprint"));
+        byte[] signature = asBytes(require(csilRoot, "signature"));
+        return new KeySuccessionSignature(signedByFingerprint, signature);
+    }
+
+    public static byte[] encodeKeySuccessionSignature(KeySuccessionSignature v) {
+        return encode(encKeySuccessionSignature(v));
+    }
+
+    public static KeySuccessionSignature decodeKeySuccessionSignature(byte[] data) {
+        return decKeySuccessionSignature(decode(data));
+    }
+
+    static CborValue encChannelBindingProof(ChannelBindingProof v) {
+        List<CborEntry> csilEntries = new ArrayList<>(5);
+        csilEntries.add(new CborEntry(new CborText("role"), encChannelBindingRole(v.role())));
+        csilEntries.add(new CborEntry(new CborText("domain"), new CborText(v.domain())));
+        csilEntries.add(new CborEntry(new CborText("algorithm"), encKeyAlgorithm(v.algorithm())));
+        csilEntries.add(new CborEntry(new CborText("signature"), new CborBytes(v.signature())));
+        csilEntries.add(new CborEntry(new CborText("public_key"), new CborBytes(v.publicKey())));
+        return new CborMap(csilEntries);
+    }
+
+    static ChannelBindingProof decChannelBindingProof(CborValue csilRoot) {
+        String domain = asText(require(csilRoot, "domain"));
+        ChannelBindingRole role = decChannelBindingRole(require(csilRoot, "role"));
+        KeyAlgorithm algorithm = decKeyAlgorithm(require(csilRoot, "algorithm"));
+        byte[] publicKey = asBytes(require(csilRoot, "public_key"));
+        byte[] signature = asBytes(require(csilRoot, "signature"));
+        return new ChannelBindingProof(domain, role, algorithm, publicKey, signature);
+    }
+
+    public static byte[] encodeChannelBindingProof(ChannelBindingProof v) {
+        return encode(encChannelBindingProof(v));
+    }
+
+    public static ChannelBindingProof decodeChannelBindingProof(byte[] data) {
+        return decChannelBindingProof(decode(data));
+    }
+
+    static CborValue encChannelBindRequest(ChannelBindRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        if (v.clientProof() != null) {
+            csilEntries.add(new CborEntry(new CborText("client_proof"), encChannelBindingProof(v.clientProof())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static ChannelBindRequest decChannelBindRequest(CborValue csilRoot) {
+        ChannelBindingProof clientProof;
+        {
+            CborValue csilField = mapGet(csilRoot, "client_proof");
+            clientProof = csilField != null ? decChannelBindingProof(csilField) : null;
+        }
+        return new ChannelBindRequest(clientProof);
+    }
+
+    public static byte[] encodeChannelBindRequest(ChannelBindRequest v) {
+        return encode(encChannelBindRequest(v));
+    }
+
+    public static ChannelBindRequest decodeChannelBindRequest(byte[] data) {
+        return decChannelBindRequest(decode(data));
+    }
+
+    static CborValue encChannelBindResponse(ChannelBindResponse v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("server_proof"), encChannelBindingProof(v.serverProof())));
+        if (v.clientDomain() != null) {
+            csilEntries.add(new CborEntry(new CborText("client_domain"), new CborText(v.clientDomain())));
+        }
+        return new CborMap(csilEntries);
+    }
+
+    static ChannelBindResponse decChannelBindResponse(CborValue csilRoot) {
+        ChannelBindingProof serverProof = decChannelBindingProof(require(csilRoot, "server_proof"));
+        String clientDomain;
+        {
+            CborValue csilField = mapGet(csilRoot, "client_domain");
+            clientDomain = csilField != null ? asText(csilField) : null;
+        }
+        return new ChannelBindResponse(serverProof, clientDomain);
+    }
+
+    public static byte[] encodeChannelBindResponse(ChannelBindResponse v) {
+        return encode(encChannelBindResponse(v));
+    }
+
+    public static ChannelBindResponse decodeChannelBindResponse(byte[] data) {
+        return decChannelBindResponse(decode(data));
     }
 
     static CborValue encGetRevocationsRequest(GetRevocationsRequest v) {
@@ -1941,18 +2076,20 @@ public final class CsilCbor {
     }
 
     static CborValue encEncryptedToken(EncryptedToken v) {
-        List<CborEntry> csilEntries = new ArrayList<>(4);
+        List<CborEntry> csilEntries = new ArrayList<>(5);
+        csilEntries.add(new CborEntry(new CborText("kem"), encKeyAlgorithm(v.kem())));
         csilEntries.add(new CborEntry(new CborText("nonce"), new CborBytes(v.nonce())));
         if (v.suite() != null) {
             csilEntries.add(new CborEntry(new CborText("suite"), encAeadSuite(v.suite())));
         }
         csilEntries.add(new CborEntry(new CborText("ciphertext"), new CborBytes(v.ciphertext())));
-        csilEntries.add(new CborEntry(new CborText("ephemeral_public_key"), new CborBytes(v.ephemeralPublicKey())));
+        csilEntries.add(new CborEntry(new CborText("kem_ciphertext"), new CborBytes(v.kemCiphertext())));
         return new CborMap(csilEntries);
     }
 
     static EncryptedToken decEncryptedToken(CborValue csilRoot) {
-        byte[] ephemeralPublicKey = asBytes(require(csilRoot, "ephemeral_public_key"));
+        KeyAlgorithm kem = decKeyAlgorithm(require(csilRoot, "kem"));
+        byte[] kemCiphertext = asBytes(require(csilRoot, "kem_ciphertext"));
         byte[] ciphertext = asBytes(require(csilRoot, "ciphertext"));
         byte[] nonce = asBytes(require(csilRoot, "nonce"));
         AeadSuite suite;
@@ -1960,7 +2097,7 @@ public final class CsilCbor {
             CborValue csilField = mapGet(csilRoot, "suite");
             suite = csilField != null ? decAeadSuite(csilField) : null;
         }
-        return new EncryptedToken(ephemeralPublicKey, ciphertext, nonce, suite);
+        return new EncryptedToken(kem, kemCiphertext, ciphertext, nonce, suite);
     }
 
     public static byte[] encodeEncryptedToken(EncryptedToken v) {
@@ -5459,14 +5596,16 @@ public final class CsilCbor {
     }
 
     static CborValue encBrowserAuthorizationCompleteResponse(BrowserAuthorizationCompleteResponse v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
-        csilEntries.add(new CborEntry(new CborText("redirect_url"), new CborText(v.redirectUrl())));
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("callback_url"), new CborText(v.callbackUrl())));
+        csilEntries.add(new CborEntry(new CborText("encrypted_token"), new CborText(v.encryptedToken())));
         return new CborMap(csilEntries);
     }
 
     static BrowserAuthorizationCompleteResponse decBrowserAuthorizationCompleteResponse(CborValue csilRoot) {
-        String redirectUrl = asText(require(csilRoot, "redirect_url"));
-        return new BrowserAuthorizationCompleteResponse(redirectUrl);
+        String callbackUrl = asText(require(csilRoot, "callback_url"));
+        String encryptedToken = asText(require(csilRoot, "encrypted_token"));
+        return new BrowserAuthorizationCompleteResponse(callbackUrl, encryptedToken);
     }
 
     public static byte[] encodeBrowserAuthorizationCompleteResponse(BrowserAuthorizationCompleteResponse v) {
@@ -5597,14 +5736,16 @@ public final class CsilCbor {
     }
 
     static CborValue encBrowserLocalRpCompleteResponse(BrowserLocalRpCompleteResponse v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
-        csilEntries.add(new CborEntry(new CborText("redirect_url"), new CborText(v.redirectUrl())));
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("callback_url"), new CborText(v.callbackUrl())));
+        csilEntries.add(new CborEntry(new CborText("encrypted_token"), new CborText(v.encryptedToken())));
         return new CborMap(csilEntries);
     }
 
     static BrowserLocalRpCompleteResponse decBrowserLocalRpCompleteResponse(CborValue csilRoot) {
-        String redirectUrl = asText(require(csilRoot, "redirect_url"));
-        return new BrowserLocalRpCompleteResponse(redirectUrl);
+        String callbackUrl = asText(require(csilRoot, "callback_url"));
+        String encryptedToken = asText(require(csilRoot, "encrypted_token"));
+        return new BrowserLocalRpCompleteResponse(callbackUrl, encryptedToken);
     }
 
     public static byte[] encodeBrowserLocalRpCompleteResponse(BrowserLocalRpCompleteResponse v) {
@@ -6201,14 +6342,16 @@ public final class CsilCbor {
     }
 
     static CborValue encAuthorizeFinalizeResponse(AuthorizeFinalizeResponse v) {
-        List<CborEntry> csilEntries = new ArrayList<>(1);
-        csilEntries.add(new CborEntry(new CborText("redirect_url"), new CborText(v.redirectUrl())));
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("callback_url"), new CborText(v.callbackUrl())));
+        csilEntries.add(new CborEntry(new CborText("encrypted_token"), new CborText(v.encryptedToken())));
         return new CborMap(csilEntries);
     }
 
     static AuthorizeFinalizeResponse decAuthorizeFinalizeResponse(CborValue csilRoot) {
-        String redirectUrl = asText(require(csilRoot, "redirect_url"));
-        return new AuthorizeFinalizeResponse(redirectUrl);
+        String callbackUrl = asText(require(csilRoot, "callback_url"));
+        String encryptedToken = asText(require(csilRoot, "encrypted_token"));
+        return new AuthorizeFinalizeResponse(callbackUrl, encryptedToken);
     }
 
     public static byte[] encodeAuthorizeFinalizeResponse(AuthorizeFinalizeResponse v) {
@@ -6241,7 +6384,7 @@ public final class CsilCbor {
     }
 
     static CborValue encLocalRpDescriptor(LocalRpDescriptor v) {
-        List<CborEntry> csilEntries = new ArrayList<>(8);
+        List<CborEntry> csilEntries = new ArrayList<>(10);
         csilEntries.add(new CborEntry(new CborText("app_name"), new CborText(v.appName())));
         csilEntries.add(new CborEntry(new CborText("created_at"), encTimestamp(v.createdAt())));
         csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
@@ -6250,7 +6393,9 @@ public final class CsilCbor {
         if (v.localDomainHint() != null) {
             csilEntries.add(new CborEntry(new CborText("local_domain_hint"), new CborText(v.localDomainHint())));
         }
+        csilEntries.add(new CborEntry(new CborText("signing_algorithm"), encKeyAlgorithm(v.signingAlgorithm())));
         csilEntries.add(new CborEntry(new CborText("signing_public_key"), new CborBytes(v.signingPublicKey())));
+        csilEntries.add(new CborEntry(new CborText("encryption_algorithm"), encKeyAlgorithm(v.encryptionAlgorithm())));
         csilEntries.add(new CborEntry(new CborText("encryption_public_key"), new CborBytes(v.encryptionPublicKey())));
         return new CborMap(csilEntries);
     }
@@ -6262,13 +6407,15 @@ public final class CsilCbor {
             CborValue csilField = mapGet(csilRoot, "local_domain_hint");
             localDomainHint = csilField != null ? asText(csilField) : null;
         }
+        KeyAlgorithm signingAlgorithm = decKeyAlgorithm(require(csilRoot, "signing_algorithm"));
         byte[] signingPublicKey = asBytes(require(csilRoot, "signing_public_key"));
+        KeyAlgorithm encryptionAlgorithm = decKeyAlgorithm(require(csilRoot, "encryption_algorithm"));
         byte[] encryptionPublicKey = asBytes(require(csilRoot, "encryption_public_key"));
         String fingerprint = asText(require(csilRoot, "fingerprint"));
         List<AeadSuite> supportedSuites = decArray(require(csilRoot, "supported_suites"), csilE0 -> decAeadSuite(csilE0));
         Instant createdAt = asTimestamp(require(csilRoot, "created_at"));
         Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
-        return new LocalRpDescriptor(appName, localDomainHint, signingPublicKey, encryptionPublicKey, fingerprint, supportedSuites, createdAt, expiresAt);
+        return new LocalRpDescriptor(appName, localDomainHint, signingAlgorithm, signingPublicKey, encryptionAlgorithm, encryptionPublicKey, fingerprint, supportedSuites, createdAt, expiresAt);
     }
 
     public static byte[] encodeLocalRpDescriptor(LocalRpDescriptor v) {
@@ -6371,7 +6518,8 @@ public final class CsilCbor {
     }
 
     static CborValue encLocalRpCallbackHeader(LocalRpCallbackHeader v) {
-        List<CborEntry> csilEntries = new ArrayList<>(8);
+        List<CborEntry> csilEntries = new ArrayList<>(9);
+        csilEntries.add(new CborEntry(new CborText("kem"), encKeyAlgorithm(v.kem())));
         csilEntries.add(new CborEntry(new CborText("nonce"), new CborBytes(v.nonce())));
         csilEntries.add(new CborEntry(new CborText("state"), new CborBytes(v.state())));
         csilEntries.add(new CborEntry(new CborText("suite"), encAeadSuite(v.suite())));
@@ -6379,7 +6527,7 @@ public final class CsilCbor {
         csilEntries.add(new CborEntry(new CborText("aead_nonce"), new CborBytes(v.aeadNonce())));
         csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
         csilEntries.add(new CborEntry(new CborText("fingerprint"), new CborText(v.fingerprint())));
-        csilEntries.add(new CborEntry(new CborText("ephemeral_public_key"), new CborBytes(v.ephemeralPublicKey())));
+        csilEntries.add(new CborEntry(new CborText("kem_ciphertext"), new CborBytes(v.kemCiphertext())));
         return new CborMap(csilEntries);
     }
 
@@ -6388,11 +6536,12 @@ public final class CsilCbor {
         byte[] nonce = asBytes(require(csilRoot, "nonce"));
         byte[] state = asBytes(require(csilRoot, "state"));
         AeadSuite suite = decAeadSuite(require(csilRoot, "suite"));
-        byte[] ephemeralPublicKey = asBytes(require(csilRoot, "ephemeral_public_key"));
+        KeyAlgorithm kem = decKeyAlgorithm(require(csilRoot, "kem"));
+        byte[] kemCiphertext = asBytes(require(csilRoot, "kem_ciphertext"));
         byte[] aeadNonce = asBytes(require(csilRoot, "aead_nonce"));
         Instant issuedAt = asTimestamp(require(csilRoot, "issued_at"));
         Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
-        return new LocalRpCallbackHeader(fingerprint, nonce, state, suite, ephemeralPublicKey, aeadNonce, issuedAt, expiresAt);
+        return new LocalRpCallbackHeader(fingerprint, nonce, state, suite, kem, kemCiphertext, aeadNonce, issuedAt, expiresAt);
     }
 
     public static byte[] encodeLocalRpCallbackHeader(LocalRpCallbackHeader v) {
@@ -6552,7 +6701,7 @@ public final class CsilCbor {
     }
 
     static CborValue encAdminLocalRp(AdminLocalRp v) {
-        List<CborEntry> csilEntries = new ArrayList<>(11);
+        List<CborEntry> csilEntries = new ArrayList<>(13);
         csilEntries.add(new CborEntry(new CborText("status"), encLocalRpStatus(v.status())));
         csilEntries.add(new CborEntry(new CborText("app_name"), new CborText(v.appName())));
         csilEntries.add(new CborEntry(new CborText("created_at"), encTimestamp(v.createdAt())));
@@ -6570,14 +6719,18 @@ public final class CsilCbor {
         if (v.localDomainHint() != null) {
             csilEntries.add(new CborEntry(new CborText("local_domain_hint"), new CborText(v.localDomainHint())));
         }
+        csilEntries.add(new CborEntry(new CborText("signing_algorithm"), encKeyAlgorithm(v.signingAlgorithm())));
         csilEntries.add(new CborEntry(new CborText("signing_public_key"), new CborBytes(v.signingPublicKey())));
+        csilEntries.add(new CborEntry(new CborText("encryption_algorithm"), encKeyAlgorithm(v.encryptionAlgorithm())));
         csilEntries.add(new CborEntry(new CborText("encryption_public_key"), new CborBytes(v.encryptionPublicKey())));
         return new CborMap(csilEntries);
     }
 
     static AdminLocalRp decAdminLocalRp(CborValue csilRoot) {
         String fingerprint = asText(require(csilRoot, "fingerprint"));
+        KeyAlgorithm signingAlgorithm = decKeyAlgorithm(require(csilRoot, "signing_algorithm"));
         byte[] signingPublicKey = asBytes(require(csilRoot, "signing_public_key"));
+        KeyAlgorithm encryptionAlgorithm = decKeyAlgorithm(require(csilRoot, "encryption_algorithm"));
         byte[] encryptionPublicKey = asBytes(require(csilRoot, "encryption_public_key"));
         String appName = asText(require(csilRoot, "app_name"));
         String localDomainHint;
@@ -6603,7 +6756,7 @@ public final class CsilCbor {
             CborValue csilField = mapGet(csilRoot, "admin_notes");
             adminNotes = csilField != null ? asText(csilField) : null;
         }
-        return new AdminLocalRp(fingerprint, signingPublicKey, encryptionPublicKey, appName, localDomainHint, status, createdAt, updatedAt, expiresAt, lastSeenAt, adminNotes);
+        return new AdminLocalRp(fingerprint, signingAlgorithm, signingPublicKey, encryptionAlgorithm, encryptionPublicKey, appName, localDomainHint, status, createdAt, updatedAt, expiresAt, lastSeenAt, adminNotes);
     }
 
     public static byte[] encodeAdminLocalRp(AdminLocalRp v) {
@@ -11036,6 +11189,15 @@ public final class CsilCbor {
 
     static AuthenticationMethod decAuthenticationMethod(CborValue root) {
         try { return AuthenticationMethod.fromNumber(asI64(root)); }
+        catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
+    }
+
+    static CborValue encChannelBindingRole(ChannelBindingRole v) {
+        return new CborInt(v.toNumber());
+    }
+
+    static ChannelBindingRole decChannelBindingRole(CborValue root) {
+        try { return ChannelBindingRole.fromNumber(asI64(root)); }
         catch (IllegalArgumentException e) { throw new CsilCborException(e.getMessage()); }
     }
 

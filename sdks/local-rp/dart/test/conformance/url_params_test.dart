@@ -47,8 +47,10 @@ void main() {
       expect(cases.length, equals(2));
       for (final c in cases) {
         final input = c['input'] as String;
-        expect(() => localRpEncryptedCallbackFromUrlParam(input),
-            throwsA(anything));
+        expect(
+          () => localRpEncryptedCallbackFromUrlParam(input),
+          throwsA(anything),
+        );
       }
     });
   });

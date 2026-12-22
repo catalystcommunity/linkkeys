@@ -25,6 +25,17 @@ public final class Types {
     /** The empty request type used by unauthenticated no-argument RPC calls. */
     public record EmptyRequest() {}
 
+    // -----------------------------------------------------------------
+    // TCP channel binding (Handshake/bind). Role labels: "server" (1), "client" (2).
+    // -----------------------------------------------------------------
+
+    public record ChannelBindingProof(String domain, String role, String algorithm, byte[] publicKey, byte[] signature) {}
+
+    /** {@code clientProof} is {@code null} for an SDK: it speaks for no domain. */
+    public record ChannelBindRequest(ChannelBindingProof clientProof) {}
+
+    public record ChannelBindResponse(ChannelBindingProof serverProof, String clientDomain) {}
+
     public record DomainPublicKey(
             String keyId,
             byte[] publicKey,
@@ -63,10 +74,13 @@ public final class Types {
             Instant expiresAt,
             Instant revokedAt) {}
 
+    /** {@code signingAlgorithm} is {@code ml_dsa_65} and {@code encryptionAlgorithm} is {@code x_wing} (KeyAlgorithm labels). */
     public record LocalRpDescriptor(
             String appName,
             String localDomainHint,
+            String signingAlgorithm,
             byte[] signingPublicKey,
+            String encryptionAlgorithm,
             byte[] encryptionPublicKey,
             String fingerprint,
             List<String> supportedSuites,
@@ -92,7 +106,8 @@ public final class Types {
             byte[] nonce,
             byte[] state,
             String suite,
-            byte[] ephemeralPublicKey,
+            String kem,
+            byte[] kemCiphertext,
             byte[] aeadNonce,
             Instant issuedAt,
             Instant expiresAt) {}

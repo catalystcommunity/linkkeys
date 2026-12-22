@@ -65,10 +65,17 @@ pub const BeginLocalLoginConfig = struct {
     dns: ?dnsmod.DnsResolver = null,
 };
 
-/// The redirect URL the app should send the user's browser to. The SDK
-/// never performs the redirect itself (design doc: "Browser-only Flow" —
-/// opening a browser is a UX decision outside the LinkKeys SDK).
+/// Where the app sends the user's browser. The SDK never performs the
+/// navigation itself (design doc: "Browser-only Flow" — opening a browser is
+/// a UX decision outside the LinkKeys SDK).
 pub const LocalLoginRedirect = struct {
+    /// Use this: a form POST to `<browser base>/auth/local-rp` with the
+    /// fields `signed_request` and (optional) `username`. Send the browser
+    /// `form.autoSubmitHtml(...)`. A post-quantum signed request is about
+    /// 14 KB, which is too long for a URL on some browsers and proxies.
+    form: browser.FormPost,
+    /// The same request as a GET URL (`?signed_request=...&username=...`).
+    /// The IDP still accepts GET, but only for a small request.
     redirect_url: []const u8,
 };
 
@@ -211,8 +218,9 @@ pub fn beginLocalLogin(allocator: std.mem.Allocator, config: BeginLocalLoginConf
 
     const encoded = try encoding.signedLocalRpLoginRequestToUrlParam(allocator, signed);
 
-    // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-    // — mirrors the existing GET /auth/authorize?signed_request=... shape.
+    // Begin route: POST /auth/local-rp (form fields signed_request,
+    // username), or GET /auth/local-rp?signed_request=<...> for a small
+    // request.
     // The host comes from `_linkkeys_apis.<user_domain>` discovery (with a
     // fallback to the identity domain itself); `PendingLogin.user_domain`
     // stays the identity domain — verification is bound to it, never to the
@@ -233,8 +241,10 @@ pub fn beginLocalLogin(allocator: std.mem.Allocator, config: BeginLocalLoginConf
     else
         endpoint;
 
+    const form = try browser.resolveBrowserForm(allocator, resolver, identity_input.domain, browser.browser_route_local_rp, encoded, identity_input.username);
+
     return .{
-        .redirect = .{ .redirect_url = redirect_url },
+        .redirect = .{ .form = form, .redirect_url = redirect_url },
         .pending = .{ .nonce = nonce_owned, .state = state_owned, .user_domain = identity_input.domain, .callback_url = config.callback_url, .required_claims = required_claims },
     };
 }
@@ -389,6 +399,7 @@ test "beginLocalLogin uses the discovered https host" {
     var fake = FakeDnsResolver{ .apis_txts = &.{"v=lk1 tcp=linkkeys.ident.example.test https=linkkeys.ident.example.test"} };
     const result = try beginWith(a, &fake);
     try std.testing.expect(std.mem.startsWith(u8, result.redirect.redirect_url, "https://linkkeys.ident.example.test/auth/local-rp?signed_request="));
+    try std.testing.expectEqualStrings("https://linkkeys.ident.example.test/auth/local-rp", result.redirect.form.action);
     try std.testing.expect(!std.mem.startsWith(u8, result.redirect.redirect_url, "https://" ++ test_domain ++ "/"));
     try std.testing.expectEqualStrings(test_domain, result.pending.user_domain);
 }
@@ -474,4 +485,27 @@ test "BeginLocalLoginConfig without a resolver still compiles" {
         .now = 0,
     };
     try std.testing.expect(config.dns == null);
+}
+
+test "beginLocalLogin form POST carries the signed request and the username" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const now: i64 = try local_rp.parseTimestamp("2026-01-01T00:00:00Z");
+    const km = try testKeyMaterial(a, now);
+    var failing = FakeDnsResolver.failing();
+    const result = try beginLocalLogin(a, .{ .key_material = km, .callback_url = "http://localhost/callback", .user_domain = "alice@id.example.test", .now = now, .dns = failing.resolver() });
+
+    const form = result.redirect.form;
+    try std.testing.expectEqualStrings("https://id.example.test/auth/local-rp", form.action);
+    try std.testing.expectEqual(@as(usize, 2), form.fields.len);
+    try std.testing.expectEqualStrings("signed_request", form.fields[0].name);
+    try std.testing.expectEqualStrings("username", form.fields[1].name);
+    try std.testing.expectEqualStrings("alice", form.fields[1].value);
+
+    // The form value is the same signed request as the GET URL's.
+    const signed = try encoding.signedLocalRpLoginRequestFromUrlParam(a, form.fields[0].value);
+    const verified = try local_rp.verifyLocalRpLoginRequest(a, signed, now, local_rp.default_clock_skew_seconds);
+    try std.testing.expectEqualStrings("http://localhost/callback", verified.callback_url);
+    try std.testing.expect(std.mem.indexOf(u8, result.redirect.redirect_url, form.fields[0].value) != null);
 }

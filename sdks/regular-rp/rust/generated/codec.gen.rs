@@ -1226,12 +1226,18 @@ pub fn decode_domain_public_key(csil_data: &[u8]) -> Result<DomainPublicKey, Csi
 fn csil_enc_get_domain_keys_response(
     csil_v: &GetDomainKeysResponse,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
     csil_entries.push((
         cbor_text("keys"),
         cbor_enc_array(&csil_v.keys, csil_enc_domain_public_key)?,
     ));
     csil_entries.push((cbor_text("domain"), cbor_text(&csil_v.domain)));
+    if let Some(csil_inner) = &csil_v.successions {
+        csil_entries.push((
+            cbor_text("successions"),
+            cbor_enc_array(csil_inner, csil_enc_key_succession)?,
+        ));
+    }
     if let Some(csil_inner) = &csil_v.recent_revocations_available {
         csil_entries.push((
             cbor_text("recent_revocations_available"),
@@ -1265,10 +1271,18 @@ fn csil_dec_get_domain_keys_response(
         None => None,
     };
     let recent_revocations_available = csil_opt;
+    let successions = match cbor_map_get(csil_root, "successions") {
+        Some(csil_field) => {
+            let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_key_succession);
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
     Ok(GetDomainKeysResponse {
         domain,
         keys,
         recent_revocations_available,
+        successions,
     })
 }
 
@@ -1286,6 +1300,294 @@ pub fn decode_get_domain_keys_response(
 ) -> Result<GetDomainKeysResponse, CsilCborError> {
     let csil_root = cbor_decode(csil_data)?;
     csil_dec_get_domain_keys_response(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a KeySuccession.
+fn csil_enc_key_succession(csil_v: &KeySuccession) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(5);
+    csil_entries.push((cbor_text("at"), csil_rt_enc_timestamp(&csil_v.at)?));
+    csil_entries.push((cbor_text("domain"), cbor_text(&csil_v.domain)));
+    csil_entries.push((
+        cbor_text("signatures"),
+        cbor_enc_array(&csil_v.signatures, csil_enc_key_succession_signature)?,
+    ));
+    csil_entries.push((
+        cbor_text("new_fingerprint"),
+        cbor_text(&csil_v.new_fingerprint),
+    ));
+    csil_entries.push((
+        cbor_text("retired_fingerprint"),
+        cbor_text(&csil_v.retired_fingerprint),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a KeySuccession from a decoded CBOR value tree.
+fn csil_dec_key_succession(csil_root: &CsilCborValue) -> Result<KeySuccession, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let domain = {
+        let csil_field = cbor_require(csil_root, "domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let new_fingerprint = {
+        let csil_field = cbor_require(csil_root, "new_fingerprint")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let retired_fingerprint = {
+        let csil_field = cbor_require(csil_root, "retired_fingerprint")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let at = {
+        let csil_field = cbor_require(csil_root, "at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    let signatures = {
+        let csil_field = cbor_require(csil_root, "signatures")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_key_succession_signature);
+        csil_decode(csil_field)?
+    };
+    Ok(KeySuccession {
+        domain,
+        new_fingerprint,
+        retired_fingerprint,
+        at,
+        signatures,
+    })
+}
+
+/// Encode a KeySuccession to canonical CSIL CBOR bytes.
+pub fn encode_key_succession(csil_v: &KeySuccession) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_key_succession(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a KeySuccession.
+pub fn decode_key_succession(csil_data: &[u8]) -> Result<KeySuccession, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_key_succession(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a KeySuccessionSignature.
+fn csil_enc_key_succession_signature(
+    csil_v: &KeySuccessionSignature,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("signature"), cbor_bytes(&csil_v.signature)));
+    csil_entries.push((
+        cbor_text("signed_by_fingerprint"),
+        cbor_text(&csil_v.signed_by_fingerprint),
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a KeySuccessionSignature from a decoded CBOR value tree.
+fn csil_dec_key_succession_signature(
+    csil_root: &CsilCborValue,
+) -> Result<KeySuccessionSignature, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let signed_by_fingerprint = {
+        let csil_field = cbor_require(csil_root, "signed_by_fingerprint")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(KeySuccessionSignature {
+        signed_by_fingerprint,
+        signature,
+    })
+}
+
+/// Encode a KeySuccessionSignature to canonical CSIL CBOR bytes.
+pub fn encode_key_succession_signature(
+    csil_v: &KeySuccessionSignature,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_key_succession_signature(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a KeySuccessionSignature.
+pub fn decode_key_succession_signature(
+    csil_data: &[u8],
+) -> Result<KeySuccessionSignature, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_key_succession_signature(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ChannelBindingProof.
+fn csil_enc_channel_binding_proof(
+    csil_v: &ChannelBindingProof,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(5);
+    csil_entries.push((
+        cbor_text("role"),
+        csil_enc_channel_binding_role(&csil_v.role)?,
+    ));
+    csil_entries.push((cbor_text("domain"), cbor_text(&csil_v.domain)));
+    csil_entries.push((
+        cbor_text("algorithm"),
+        csil_enc_key_algorithm(&csil_v.algorithm)?,
+    ));
+    csil_entries.push((cbor_text("signature"), cbor_bytes(&csil_v.signature)));
+    csil_entries.push((cbor_text("public_key"), cbor_bytes(&csil_v.public_key)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ChannelBindingProof from a decoded CBOR value tree.
+fn csil_dec_channel_binding_proof(
+    csil_root: &CsilCborValue,
+) -> Result<ChannelBindingProof, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let domain = {
+        let csil_field = cbor_require(csil_root, "domain")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let role = {
+        let csil_field = cbor_require(csil_root, "role")?;
+        let csil_decode = csil_dec_channel_binding_role;
+        csil_decode(csil_field)?
+    };
+    let algorithm = {
+        let csil_field = cbor_require(csil_root, "algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let public_key = {
+        let csil_field = cbor_require(csil_root, "public_key")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(ChannelBindingProof {
+        domain,
+        role,
+        algorithm,
+        public_key,
+        signature,
+    })
+}
+
+/// Encode a ChannelBindingProof to canonical CSIL CBOR bytes.
+pub fn encode_channel_binding_proof(
+    csil_v: &ChannelBindingProof,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_channel_binding_proof(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ChannelBindingProof.
+pub fn decode_channel_binding_proof(
+    csil_data: &[u8],
+) -> Result<ChannelBindingProof, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_channel_binding_proof(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ChannelBindRequest.
+fn csil_enc_channel_bind_request(
+    csil_v: &ChannelBindRequest,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    if let Some(csil_inner) = &csil_v.client_proof {
+        csil_entries.push((
+            cbor_text("client_proof"),
+            csil_enc_channel_binding_proof(csil_inner)?,
+        ));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ChannelBindRequest from a decoded CBOR value tree.
+fn csil_dec_channel_bind_request(
+    csil_root: &CsilCborValue,
+) -> Result<ChannelBindRequest, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let client_proof = match cbor_map_get(csil_root, "client_proof") {
+        Some(csil_field) => {
+            let csil_decode = csil_dec_channel_binding_proof;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(ChannelBindRequest { client_proof })
+}
+
+/// Encode a ChannelBindRequest to canonical CSIL CBOR bytes.
+pub fn encode_channel_bind_request(csil_v: &ChannelBindRequest) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_channel_bind_request(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ChannelBindRequest.
+pub fn decode_channel_bind_request(csil_data: &[u8]) -> Result<ChannelBindRequest, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_channel_bind_request(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a ChannelBindResponse.
+fn csil_enc_channel_bind_response(
+    csil_v: &ChannelBindResponse,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((
+        cbor_text("server_proof"),
+        csil_enc_channel_binding_proof(&csil_v.server_proof)?,
+    ));
+    if let Some(csil_inner) = &csil_v.client_domain {
+        csil_entries.push((cbor_text("client_domain"), cbor_text(csil_inner)));
+    }
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a ChannelBindResponse from a decoded CBOR value tree.
+fn csil_dec_channel_bind_response(
+    csil_root: &CsilCborValue,
+) -> Result<ChannelBindResponse, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let server_proof = {
+        let csil_field = cbor_require(csil_root, "server_proof")?;
+        let csil_decode = csil_dec_channel_binding_proof;
+        csil_decode(csil_field)?
+    };
+    let client_domain = match cbor_map_get(csil_root, "client_domain") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_text;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    Ok(ChannelBindResponse {
+        server_proof,
+        client_domain,
+    })
+}
+
+/// Encode a ChannelBindResponse to canonical CSIL CBOR bytes.
+pub fn encode_channel_bind_response(
+    csil_v: &ChannelBindResponse,
+) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_channel_bind_response(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ChannelBindResponse.
+pub fn decode_channel_bind_response(
+    csil_data: &[u8],
+) -> Result<ChannelBindResponse, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_channel_bind_response(&csil_root)
 }
 
 /// Build the canonical CBOR value tree for a GetRevocationsRequest.
@@ -3332,15 +3634,16 @@ pub fn decode_signed_auth_request(csil_data: &[u8]) -> Result<SignedAuthRequest,
 
 /// Build the canonical CBOR value tree for a EncryptedToken.
 fn csil_enc_encrypted_token(csil_v: &EncryptedToken) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(5);
+    csil_entries.push((cbor_text("kem"), csil_enc_key_algorithm(&csil_v.kem)?));
     csil_entries.push((cbor_text("nonce"), cbor_bytes(&csil_v.nonce)));
     if let Some(csil_inner) = &csil_v.suite {
         csil_entries.push((cbor_text("suite"), csil_enc_aead_suite(csil_inner)?));
     }
     csil_entries.push((cbor_text("ciphertext"), cbor_bytes(&csil_v.ciphertext)));
     csil_entries.push((
-        cbor_text("ephemeral_public_key"),
-        cbor_bytes(&csil_v.ephemeral_public_key),
+        cbor_text("kem_ciphertext"),
+        cbor_bytes(&csil_v.kem_ciphertext),
     ));
     Ok(CsilCborValue::Map(csil_entries))
 }
@@ -3348,8 +3651,13 @@ fn csil_enc_encrypted_token(csil_v: &EncryptedToken) -> Result<CsilCborValue, Cs
 /// Reconstruct a EncryptedToken from a decoded CBOR value tree.
 fn csil_dec_encrypted_token(csil_root: &CsilCborValue) -> Result<EncryptedToken, CsilCborError> {
     cbor_check_record(csil_root)?;
-    let ephemeral_public_key = {
-        let csil_field = cbor_require(csil_root, "ephemeral_public_key")?;
+    let kem = {
+        let csil_field = cbor_require(csil_root, "kem")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let kem_ciphertext = {
+        let csil_field = cbor_require(csil_root, "kem_ciphertext")?;
         let csil_decode = cbor_as_bytes;
         csil_decode(csil_field)?
     };
@@ -3371,7 +3679,8 @@ fn csil_dec_encrypted_token(csil_root: &CsilCborValue) -> Result<EncryptedToken,
         None => None,
     };
     Ok(EncryptedToken {
-        ephemeral_public_key,
+        kem,
+        kem_ciphertext,
         ciphertext,
         nonce,
         suite,
@@ -10788,8 +11097,12 @@ pub fn decode_browser_authorization_complete_request(
 fn csil_enc_browser_authorization_complete_response(
     csil_v: &BrowserAuthorizationCompleteResponse,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
-    csil_entries.push((cbor_text("redirect_url"), cbor_text(&csil_v.redirect_url)));
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("callback_url"), cbor_text(&csil_v.callback_url)));
+    csil_entries.push((
+        cbor_text("encrypted_token"),
+        cbor_text(&csil_v.encrypted_token),
+    ));
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -10798,12 +11111,20 @@ fn csil_dec_browser_authorization_complete_response(
     csil_root: &CsilCborValue,
 ) -> Result<BrowserAuthorizationCompleteResponse, CsilCborError> {
     cbor_check_record(csil_root)?;
-    let redirect_url = {
-        let csil_field = cbor_require(csil_root, "redirect_url")?;
+    let callback_url = {
+        let csil_field = cbor_require(csil_root, "callback_url")?;
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
-    Ok(BrowserAuthorizationCompleteResponse { redirect_url })
+    let encrypted_token = {
+        let csil_field = cbor_require(csil_root, "encrypted_token")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(BrowserAuthorizationCompleteResponse {
+        callback_url,
+        encrypted_token,
+    })
 }
 
 /// Encode a BrowserAuthorizationCompleteResponse to canonical CSIL CBOR bytes.
@@ -11095,8 +11416,12 @@ pub fn decode_browser_local_rp_complete_request(
 fn csil_enc_browser_local_rp_complete_response(
     csil_v: &BrowserLocalRpCompleteResponse,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
-    csil_entries.push((cbor_text("redirect_url"), cbor_text(&csil_v.redirect_url)));
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("callback_url"), cbor_text(&csil_v.callback_url)));
+    csil_entries.push((
+        cbor_text("encrypted_token"),
+        cbor_text(&csil_v.encrypted_token),
+    ));
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -11105,12 +11430,20 @@ fn csil_dec_browser_local_rp_complete_response(
     csil_root: &CsilCborValue,
 ) -> Result<BrowserLocalRpCompleteResponse, CsilCborError> {
     cbor_check_record(csil_root)?;
-    let redirect_url = {
-        let csil_field = cbor_require(csil_root, "redirect_url")?;
+    let callback_url = {
+        let csil_field = cbor_require(csil_root, "callback_url")?;
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
-    Ok(BrowserLocalRpCompleteResponse { redirect_url })
+    let encrypted_token = {
+        let csil_field = cbor_require(csil_root, "encrypted_token")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(BrowserLocalRpCompleteResponse {
+        callback_url,
+        encrypted_token,
+    })
 }
 
 /// Encode a BrowserLocalRpCompleteResponse to canonical CSIL CBOR bytes.
@@ -12329,8 +12662,12 @@ pub fn decode_authorize_finalize_request(
 fn csil_enc_authorize_finalize_response(
     csil_v: &AuthorizeFinalizeResponse,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
-    csil_entries.push((cbor_text("redirect_url"), cbor_text(&csil_v.redirect_url)));
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("callback_url"), cbor_text(&csil_v.callback_url)));
+    csil_entries.push((
+        cbor_text("encrypted_token"),
+        cbor_text(&csil_v.encrypted_token),
+    ));
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -12339,12 +12676,20 @@ fn csil_dec_authorize_finalize_response(
     csil_root: &CsilCborValue,
 ) -> Result<AuthorizeFinalizeResponse, CsilCborError> {
     cbor_check_record(csil_root)?;
-    let redirect_url = {
-        let csil_field = cbor_require(csil_root, "redirect_url")?;
+    let callback_url = {
+        let csil_field = cbor_require(csil_root, "callback_url")?;
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
-    Ok(AuthorizeFinalizeResponse { redirect_url })
+    let encrypted_token = {
+        let csil_field = cbor_require(csil_root, "encrypted_token")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    Ok(AuthorizeFinalizeResponse {
+        callback_url,
+        encrypted_token,
+    })
 }
 
 /// Encode a AuthorizeFinalizeResponse to canonical CSIL CBOR bytes.
@@ -12403,7 +12748,7 @@ pub fn decode_api_error(csil_data: &[u8]) -> Result<ApiError, CsilCborError> {
 fn csil_enc_local_rp_descriptor(
     csil_v: &LocalRpDescriptor,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(10);
     csil_entries.push((cbor_text("app_name"), cbor_text(&csil_v.app_name)));
     csil_entries.push((
         cbor_text("created_at"),
@@ -12422,8 +12767,16 @@ fn csil_enc_local_rp_descriptor(
         csil_entries.push((cbor_text("local_domain_hint"), cbor_text(csil_inner)));
     }
     csil_entries.push((
+        cbor_text("signing_algorithm"),
+        csil_enc_key_algorithm(&csil_v.signing_algorithm)?,
+    ));
+    csil_entries.push((
         cbor_text("signing_public_key"),
         cbor_bytes(&csil_v.signing_public_key),
+    ));
+    csil_entries.push((
+        cbor_text("encryption_algorithm"),
+        csil_enc_key_algorithm(&csil_v.encryption_algorithm)?,
     ));
     csil_entries.push((
         cbor_text("encryption_public_key"),
@@ -12449,9 +12802,19 @@ fn csil_dec_local_rp_descriptor(
         }
         None => None,
     };
+    let signing_algorithm = {
+        let csil_field = cbor_require(csil_root, "signing_algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
     let signing_public_key = {
         let csil_field = cbor_require(csil_root, "signing_public_key")?;
         let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let encryption_algorithm = {
+        let csil_field = cbor_require(csil_root, "encryption_algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
         csil_decode(csil_field)?
     };
     let encryption_public_key = {
@@ -12482,7 +12845,9 @@ fn csil_dec_local_rp_descriptor(
     Ok(LocalRpDescriptor {
         app_name,
         local_domain_hint,
+        signing_algorithm,
         signing_public_key,
+        encryption_algorithm,
         encryption_public_key,
         fingerprint,
         supported_suites,
@@ -12734,7 +13099,8 @@ pub fn decode_signed_local_rp_login_request(
 fn csil_enc_local_rp_callback_header(
     csil_v: &LocalRpCallbackHeader,
 ) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(9);
+    csil_entries.push((cbor_text("kem"), csil_enc_key_algorithm(&csil_v.kem)?));
     csil_entries.push((cbor_text("nonce"), cbor_bytes(&csil_v.nonce)));
     csil_entries.push((cbor_text("state"), cbor_bytes(&csil_v.state)));
     csil_entries.push((cbor_text("suite"), csil_enc_aead_suite(&csil_v.suite)?));
@@ -12749,8 +13115,8 @@ fn csil_enc_local_rp_callback_header(
     ));
     csil_entries.push((cbor_text("fingerprint"), cbor_text(&csil_v.fingerprint)));
     csil_entries.push((
-        cbor_text("ephemeral_public_key"),
-        cbor_bytes(&csil_v.ephemeral_public_key),
+        cbor_text("kem_ciphertext"),
+        cbor_bytes(&csil_v.kem_ciphertext),
     ));
     Ok(CsilCborValue::Map(csil_entries))
 }
@@ -12780,8 +13146,13 @@ fn csil_dec_local_rp_callback_header(
         let csil_decode = csil_dec_aead_suite;
         csil_decode(csil_field)?
     };
-    let ephemeral_public_key = {
-        let csil_field = cbor_require(csil_root, "ephemeral_public_key")?;
+    let kem = {
+        let csil_field = cbor_require(csil_root, "kem")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
+    let kem_ciphertext = {
+        let csil_field = cbor_require(csil_root, "kem_ciphertext")?;
         let csil_decode = cbor_as_bytes;
         csil_decode(csil_field)?
     };
@@ -12805,7 +13176,8 @@ fn csil_dec_local_rp_callback_header(
         nonce,
         state,
         suite,
-        ephemeral_public_key,
+        kem,
+        kem_ciphertext,
         aead_nonce,
         issued_at,
         expires_at,
@@ -13204,7 +13576,7 @@ pub fn decode_local_rp_ticket_redemption_response(
 
 /// Build the canonical CBOR value tree for a AdminLocalRp.
 fn csil_enc_admin_local_rp(csil_v: &AdminLocalRp) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(11);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(13);
     csil_entries.push((
         cbor_text("status"),
         csil_enc_local_rp_status(&csil_v.status)?,
@@ -13235,8 +13607,16 @@ fn csil_enc_admin_local_rp(csil_v: &AdminLocalRp) -> Result<CsilCborValue, CsilC
         csil_entries.push((cbor_text("local_domain_hint"), cbor_text(csil_inner)));
     }
     csil_entries.push((
+        cbor_text("signing_algorithm"),
+        csil_enc_key_algorithm(&csil_v.signing_algorithm)?,
+    ));
+    csil_entries.push((
         cbor_text("signing_public_key"),
         cbor_bytes(&csil_v.signing_public_key),
+    ));
+    csil_entries.push((
+        cbor_text("encryption_algorithm"),
+        csil_enc_key_algorithm(&csil_v.encryption_algorithm)?,
     ));
     csil_entries.push((
         cbor_text("encryption_public_key"),
@@ -13253,9 +13633,19 @@ fn csil_dec_admin_local_rp(csil_root: &CsilCborValue) -> Result<AdminLocalRp, Cs
         let csil_decode = cbor_as_text;
         csil_decode(csil_field)?
     };
+    let signing_algorithm = {
+        let csil_field = cbor_require(csil_root, "signing_algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
+        csil_decode(csil_field)?
+    };
     let signing_public_key = {
         let csil_field = cbor_require(csil_root, "signing_public_key")?;
         let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    let encryption_algorithm = {
+        let csil_field = cbor_require(csil_root, "encryption_algorithm")?;
+        let csil_decode = csil_dec_key_algorithm;
         csil_decode(csil_field)?
     };
     let encryption_public_key = {
@@ -13313,7 +13703,9 @@ fn csil_dec_admin_local_rp(csil_root: &CsilCborValue) -> Result<AdminLocalRp, Cs
     };
     Ok(AdminLocalRp {
         fingerprint,
+        signing_algorithm,
         signing_public_key,
+        encryption_algorithm,
         encryption_public_key,
         app_name,
         local_domain_hint,
@@ -23808,6 +24200,36 @@ pub fn decode_authentication_method(
 ) -> Result<AuthenticationMethod, CsilCborError> {
     let csil_root = cbor_decode(csil_data)?;
     csil_dec_authentication_method(&csil_root)
+}
+
+/// Encode a ChannelBindingRole enum as its CBOR value.
+fn csil_enc_channel_binding_role(
+    csil_v: &ChannelBindingRole,
+) -> Result<CsilCborValue, CsilCborError> {
+    Ok(cbor_int(csil_v.to_number()))
+}
+
+fn csil_dec_channel_binding_role(
+    csil_v: &CsilCborValue,
+) -> Result<ChannelBindingRole, CsilCborError> {
+    let number = cbor_as_i64(csil_v)?;
+    ChannelBindingRole::from_number(number).ok_or_else(|| {
+        CsilCborError(format!(
+            "csil cbor: unknown ChannelBindingRole value {number}"
+        ))
+    })
+}
+
+/// Encode a ChannelBindingRole to canonical CSIL CBOR bytes.
+pub fn encode_channel_binding_role(csil_v: &ChannelBindingRole) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_channel_binding_role(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a ChannelBindingRole.
+pub fn decode_channel_binding_role(csil_data: &[u8]) -> Result<ChannelBindingRole, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_channel_binding_role(&csil_root)
 }
 
 /// Encode a VerifyingParty enum as its CBOR value.

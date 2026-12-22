@@ -303,23 +303,31 @@ def test_sqlite(code_dir: Path) -> None:
     log_stdout("=== Running tests (SQLite backend) ===")
     _run(["cargo", "test", "--all-features"], cwd=code_dir, env=environment)
 
-    # The application-key conformance vectors are checked in and other-language
-    # SDKs are validated against them, so they must stay reproducible from the
-    # generator. It is deterministic by construction (fixed seeds, fixed
+    # The conformance vectors are checked in and other-language SDKs are
+    # validated against them, so they must stay reproducible from the
+    # generators. They are deterministic by construction (fixed seeds, fixed
     # timestamps, injected randomness), so regenerating must be a no-op.
+    # ML-DSA signs in hedged mode unless `deterministic-signatures` is on, and
+    # the generators refuse to run without it.
     log_stdout("=== Checking conformance vectors are reproducible ===")
     for example in (
         "generate_application_key_vectors",
         "generate_application_session_vectors",
         "generate_device_vectors",
+        "generate_act_as_vectors",
+        "generate_conformance_vectors",
     ):
         _run(
-            ["cargo", "run", "-p", "liblinkkeys", "--example", example],
+            [
+                "cargo", "run", "-p", "liblinkkeys",
+                "--features", "deterministic-signatures",
+                "--example", example,
+            ],
             cwd=code_dir,
             env=environment,
         )
     _git_diff_is_clean(
-        ["sdks/regular-rp/conformance"],
+        ["sdks/regular-rp/conformance", "sdks/local-rp/conformance"],
         cwd=code_dir,
         what="The conformance vectors",
     )

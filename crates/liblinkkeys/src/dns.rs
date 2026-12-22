@@ -446,7 +446,7 @@ mod tests {
             key_id: "k".to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: "ignored-wire-value".to_string(),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -468,8 +468,8 @@ mod tests {
 
     #[test]
     fn test_pin_keeps_only_matching_keys() {
-        let (pk_a, _) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk_b, _) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk_a, _) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk_b, _) = generate_keypair(SigningAlgorithm::MlDsa65);
         let fp_a = fingerprint(&pk_a);
 
         // Only A is pinned; B must be dropped even though it's a real key.
@@ -483,8 +483,8 @@ mod tests {
     fn test_pin_recomputes_ignoring_wire_fingerprint() {
         // A key whose wire `fingerprint` field claims a pinned value but whose
         // bytes hash to something else must NOT pass — we recompute.
-        let (pk_a, _) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk_evil, _) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk_a, _) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk_evil, _) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut evil = make_key(&pk_evil);
         evil.fingerprint = fingerprint(&pk_a); // lie about identity
         let kept = pin_keys_to_fingerprints(vec![evil], &[fingerprint(&pk_a)]);
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn test_pin_empty_when_no_fingerprints() {
-        let (pk_a, _) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk_a, _) = generate_keypair(SigningAlgorithm::MlDsa65);
         assert!(pin_keys_to_fingerprints(vec![make_key(&pk_a)], &[]).is_empty());
         // Invalid pins are ignored, so still empty.
         assert!(
@@ -504,16 +504,16 @@ mod tests {
     #[test]
     fn test_trust_keys_pins_sign_and_vouches_encrypt() {
         // A signing key pinned in DNS; an encryption key vouched by that signing key.
-        let (sign_pk, sign_sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (sign_pk, sign_sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let sign_fp = fingerprint(&sign_pk);
         let mut sign_key = make_key(&sign_pk);
         sign_key.key_id = "sign-1".to_string();
 
-        let (enc_pk, _) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (enc_pk, _) = generate_keypair(SigningAlgorithm::MlDsa65);
         let enc_fp = fingerprint(&enc_pk);
         let enc_expires = crate::timestamp::now_whole_seconds() + time::Duration::hours(1);
         let vouch =
-            sign_key_vouch(&enc_fp, &enc_expires, SigningAlgorithm::Ed25519, &sign_sk).unwrap();
+            sign_key_vouch(&enc_fp, &enc_expires, SigningAlgorithm::MlDsa65, &sign_sk).unwrap();
         let mut enc_key = make_key(&enc_pk);
         enc_key.key_id = "enc-1".to_string();
         enc_key.key_usage = crate::generated::types::KeyUsage::Encrypt;

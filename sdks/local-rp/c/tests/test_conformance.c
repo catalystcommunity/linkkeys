@@ -82,8 +82,8 @@ static void run_envelope_case(const json_value *c, int default_expected_valid) {
              "envelope: recomputed signature input matches vector");
 
     lrp_error verr = {0};
-    int vrc = lrp_ed25519_verify(verify_key.data, recomputed.data, recomputed.len, signature.data,
-                                  signature.len, &verr);
+    int vrc = lrp_ml_dsa_65_verify(verify_key.data, verify_key.len, recomputed.data,
+                                   recomputed.len, signature.data, signature.len, NULL, 0, &verr);
     T_CHECK((vrc == 0) == expected_valid, "envelope: verify outcome matches expected_valid");
 
     lrp_bytes_free(&payload);
@@ -123,13 +123,15 @@ static void free_strings(char **arr, size_t n) {
 
 static void run_callback_box_positive(const json_value *c) {
     const char *suite_str = json_str(json_get(c, "suite"));
-    uint8_t ephemeral_priv[32], ephemeral_pub[32], aead_nonce[12], recipient_pub[32],
-        decrypt_priv[32];
-    t_hex_field_fixed(c, "ephemeral_private_key_hex", ephemeral_priv, 32);
-    t_hex_field_fixed(c, "ephemeral_public_key_hex", ephemeral_pub, 32);
+    T_CHECK(strcmp(json_str(json_get(c, "kem")), "x_wing") == 0, "callback_box: kem is x_wing");
+    uint8_t kem_randomness[64], aead_nonce[12], decrypt_priv[32], expected_ss[32];
+    uint8_t recipient_pub[LRP_X_WING_PUBLIC_KEY_LEN], kem_ct[LRP_X_WING_CIPHERTEXT_LEN];
+    t_hex_field_fixed(c, "kem_randomness_hex", kem_randomness, 64);
     t_hex_field_fixed(c, "aead_nonce_hex", aead_nonce, 12);
-    t_hex_field_fixed(c, "recipient_public_key_hex", recipient_pub, 32);
+    t_hex_field_fixed(c, "recipient_public_key_hex", recipient_pub, sizeof(recipient_pub));
     t_hex_field_fixed(c, "decrypt_private_key_hex", decrypt_priv, 32);
+    t_hex_field_fixed(c, "kem_ciphertext_hex", kem_ct, sizeof(kem_ct));
+    t_hex_field_fixed(c, "kem_shared_secret_hex", expected_ss, 32);
     lrp_bytes header = t_hex_field(c, "header_cbor_hex");
     lrp_bytes kdf_context = t_hex_field(c, "kdf_context_hex");
     lrp_bytes aad = t_hex_field(c, "aad_hex");
@@ -141,16 +143,29 @@ static void run_callback_box_positive(const json_value *c) {
     lrp_aead_suite suite;
     T_CHECK(lrp_aead_suite_parse(suite_str, &suite) == 0, "callback_box: suite id parses");
 
-    /* Low-level KDF/AAD check against the fixture's own published bytes. */
-    uint8_t shared_secret[32];
     lrp_error err = {0};
-    T_CHECK(lrp_x25519_ecdh(decrypt_priv, ephemeral_pub, shared_secret, &err) == 0,
-             "callback_box: ECDH succeeds");
+    /* The KEM, step by step: the seed gives the recipient key, the fixed
+     * randomness gives the published ciphertext + shared secret, and
+     * decapsulation gives the same secret back. */
+    uint8_t derived_pub[LRP_X_WING_PUBLIC_KEY_LEN];
+    T_CHECK(lrp_x_wing_public_from_seed(decrypt_priv, derived_pub, &err) == 0 &&
+                memcmp(derived_pub, recipient_pub, sizeof(derived_pub)) == 0,
+            "callback_box: X-Wing public key from the seed matches recipient_public_key_hex");
+    uint8_t enc_ct[LRP_X_WING_CIPHERTEXT_LEN], enc_ss[32];
+    T_CHECK(lrp_x_wing_encapsulate(recipient_pub, sizeof(recipient_pub), kem_randomness, enc_ct,
+                                   enc_ss, &err) == 0 &&
+                memcmp(enc_ct, kem_ct, sizeof(enc_ct)) == 0 && memcmp(enc_ss, expected_ss, 32) == 0,
+            "callback_box: X-Wing encapsulation reproduces kem_ciphertext_hex + shared secret");
+    uint8_t shared_secret[32];
+    T_CHECK(lrp_x_wing_decapsulate(decrypt_priv, kem_ct, sizeof(kem_ct), shared_secret, NULL,
+                                   &err) == 0 &&
+                memcmp(shared_secret, expected_ss, 32) == 0,
+            "callback_box: X-Wing decapsulation gives kem_shared_secret_hex");
     uint8_t key[32];
     lrp_bytes ctx = {0};
-    T_CHECK(lrp_local_rp_callback_kdf(suite, ephemeral_pub, recipient_pub, shared_secret, 32, key,
-                                        &ctx, &err) == 0,
-             "callback_box: KDF succeeds");
+    T_CHECK(lrp_local_rp_callback_kdf(suite, kem_ct, recipient_pub, shared_secret, 32, key, &ctx,
+                                      &err) == 0,
+            "callback_box: KDF succeeds");
     T_CHECK(ctx.len == kdf_context.len && memcmp(ctx.data, kdf_context.data, ctx.len) == 0,
              "callback_box: KDF context matches kdf_context_hex");
 
@@ -173,7 +188,7 @@ static void run_callback_box_positive(const json_value *c) {
     lrp_w_signed_callback_payload sp = {0};
     lrp_error err2 = {0};
     int orc = lrp_open_local_rp_callback(header.data, header.len, ciphertext.data, ciphertext.len,
-                                          decrypt_priv, recipient_pub, (const char *const *)allowed,
+                                          decrypt_priv, (const char *const *)allowed,
                                           allowed_count, &hdr, &sp, &err2);
     T_CHECK(orc == 0, "callback_box: lrp_open_local_rp_callback succeeds on a valid positive case");
     if (orc == 0) {
@@ -195,9 +210,6 @@ static void run_callback_box_positive(const json_value *c) {
 static void run_callback_box_negative(const json_value *c) {
     uint8_t decrypt_priv[32];
     t_hex_field_fixed(c, "decrypt_private_key_hex", decrypt_priv, 32);
-    uint8_t recipient_pub[32];
-    lrp_error derr = {0};
-    lrp_x25519_derive_public(decrypt_priv, recipient_pub, &derr);
     lrp_bytes header = t_hex_field(c, "header_cbor_hex");
     lrp_bytes ciphertext = t_hex_field(c, "ciphertext_hex");
     size_t allowed_count;
@@ -207,9 +219,12 @@ static void run_callback_box_negative(const json_value *c) {
     lrp_w_signed_callback_payload sp = {0};
     lrp_error err = {0};
     int rc = lrp_open_local_rp_callback(header.data, header.len, ciphertext.data, ciphertext.len,
-                                         decrypt_priv, recipient_pub, (const char *const *)allowed,
+                                         decrypt_priv, (const char *const *)allowed,
                                          allowed_count, &hdr, &sp, &err);
-    T_CHECK(rc != 0, "callback_box negative case correctly rejected");
+    char desc[160];
+    snprintf(desc, sizeof(desc), "callback_box negative case correctly rejected: %s",
+             json_str(json_get(c, "name")));
+    T_CHECK(rc != 0, desc);
     if (rc == 0) {
         lrp_w_callback_header_free(&hdr);
         lrp_w_signed_callback_payload_free(&sp);
@@ -228,7 +243,7 @@ static void test_callback_box(void) {
 
     const json_value *neg = json_get(doc, "negative_cases");
     for (size_t i = 0; i < json_len(neg); i++) run_callback_box_negative(json_at(neg, i));
-    T_CHECK(json_len(neg) == 13, "callback_box: 13 negative cases present");
+    T_CHECK(json_len(neg) == 17, "callback_box: 17 negative cases present");
     json_free(doc);
 }
 
@@ -549,25 +564,25 @@ static void test_revocations(void) {
 /* claims.json                                                             */
 /* ======================================================================= */
 
-/* Independent Ed25519 verification via raw OpenSSL EVP calls — deliberately
- * NOT going through this SDK's own crypto.c (lrp_ed25519_verify) or
- * claims.c (claim_sign_payload). The background for this vector file is
- * that a sign-wrong/verify-wrong bug in one SDK's own code was perfectly
+/* Independent ML-DSA-65 verification via raw OpenSSL EVP calls —
+ * deliberately NOT going through this SDK's own crypto.c or claims.c
+ * (claim_sign_payload). The background for this vector file is that a
+ * sign-wrong/verify-wrong bug in one SDK's own code was perfectly
  * self-consistent and only cross-implementation vectors caught it; this
  * check gives claims.json's signed_payload_cbor_hex/signature_hex pairs a
  * verification path that shares no code with the SDK under test. */
-static int evp_ed25519_verify_raw(const uint8_t pub[32], const uint8_t *msg, size_t msg_len,
-                                   const uint8_t *sig, size_t sig_len) {
-    if (sig_len != 64) return -1;
-    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, pub, 32);
-    if (pkey == NULL) return -1;
-    EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
+static int evp_ml_dsa_65_verify_raw(const uint8_t *pub, size_t pub_len, const uint8_t *msg,
+                                    size_t msg_len, const uint8_t *sig, size_t sig_len) {
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key_ex(NULL, "ML-DSA-65", NULL, pub, pub_len);
+    EVP_SIGNATURE *alg = EVP_SIGNATURE_fetch(NULL, "ML-DSA-65", NULL);
+    EVP_PKEY_CTX *ctx = pkey != NULL ? EVP_PKEY_CTX_new_from_pkey(NULL, pkey, NULL) : NULL;
     int rc = -1;
-    if (mdctx != NULL && EVP_DigestVerifyInit(mdctx, NULL, NULL, NULL, pkey) == 1 &&
-        EVP_DigestVerify(mdctx, sig, sig_len, msg, msg_len) == 1) {
+    if (ctx != NULL && alg != NULL && EVP_PKEY_verify_message_init(ctx, alg, NULL) == 1 &&
+        EVP_PKEY_verify(ctx, sig, sig_len, msg, msg_len) == 1) {
         rc = 0;
     }
-    if (mdctx != NULL) EVP_MD_CTX_free(mdctx);
+    EVP_PKEY_CTX_free(ctx);
+    EVP_SIGNATURE_free(alg);
     EVP_PKEY_free(pkey);
     return rc;
 }
@@ -626,8 +641,10 @@ static void run_claims_positive_case(const json_value *c, const json_value *sign
         lrp_bytes pub = find_signer_pubkey(signer_keys, key_id);
         lrp_bytes payload = t_hex_field(sc, "signed_payload_cbor_hex");
         lrp_bytes sig = t_hex_field(sc, "signature_hex");
-        T_CHECK(pub.len == 32, "claims: signer public key is 32 bytes");
-        T_CHECK(evp_ed25519_verify_raw(pub.data, payload.data, payload.len, sig.data, sig.len) == 0,
+        T_CHECK(pub.len == LRP_ML_DSA_65_PUBLIC_KEY_LEN,
+                "claims: signer public key is an ML-DSA-65 key");
+        T_CHECK(evp_ml_dsa_65_verify_raw(pub.data, pub.len, payload.data, payload.len, sig.data,
+                                         sig.len) == 0,
                  "claims: independent raw-EVP verification of signed_payload_cbor_hex/signature_hex");
         lrp_bytes_free(&pub);
         lrp_bytes_free(&payload);
@@ -667,7 +684,7 @@ static int claims_expected_error_matches(const char *expected, const lrp_error *
      * (LRP_ERR_CLAIM — see README's note that exact error TYPES are not
      * part of the portable contract); the fixture's expected_error is
      * still checked here via the distinct diagnostic messages claims.c
-     * produces for each ("signing key not found: ..." vs "ed25519:
+     * produces for each ("signing key not found: ..." vs "ml_dsa_65:
      * signature verification failed"), matching what lrp_verify_claim
      * actually reports for each of the two distinguishable failure kinds
      * this file exercises. */

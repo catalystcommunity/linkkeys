@@ -43,10 +43,10 @@ static PASSWORD_HASH: LazyLock<String> =
 struct LocalRpFixture {
     signed_request: String,
     fingerprint: String,
-    signing_pk: [u8; 32],
+    signing_pk: Vec<u8>,
     signing_sk: Vec<u8>,
-    enc_pk: [u8; 32],
-    enc_sk: [u8; 32],
+    enc_pk: Vec<u8>,
+    enc_sk: Vec<u8>,
     callback_url: String,
 }
 
@@ -59,12 +59,11 @@ fn build_fixture(
     requested_claims: Vec<String>,
     required_claims: Vec<String>,
 ) -> LocalRpFixture {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk_arr: [u8; 32] = vk.as_bytes().to_owned();
-    let signing_sk = sk.to_bytes().to_vec();
-    let (enc_pk_vec, enc_sk_vec) = crypto::generate_x25519_keypair();
-    let enc_pk: [u8; 32] = enc_pk_vec.as_slice().try_into().unwrap();
-    let enc_sk: [u8; 32] = enc_sk_vec.as_slice().try_into().unwrap();
+    let (pk_arr, signing_sk) =
+        crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
+    let (enc_pk, enc_sk) = crypto::generate_kem_keypair();
+    assert_eq!(pk_arr.len(), 1952, "ML-DSA-65 public key");
+    assert_eq!(enc_pk.len(), 1216, "X-Wing public key");
     let fingerprint = crypto::fingerprint(&pk_arr);
 
     let now = liblinkkeys::timestamp::now_whole_seconds();
@@ -125,13 +124,11 @@ fn default_fixture(callback_url: &str) -> LocalRpFixture {
 /// Seed a domain signing key (used to sign the outgoing callback payload)
 /// and a user with a password plus the default claim set's three claims.
 fn seed_idp_and_user(pool: &linkkeys::db::DbPool) -> linkkeys::db::models::User {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let enc_sk = crypto::encrypt_private_key(&sk_bytes, PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365);
-    pool.create_domain_key(&pk, &enc_sk, &fp, "ed25519", expires)
+    pool.create_domain_key(&pk, &enc_sk, &fp, "ml_dsa_65", expires)
         .expect("signing key");
 
     let mut overrides = DataMap::new();
@@ -286,23 +283,21 @@ fn assert_refused(resp: &RpcResponse, reason: &str) {
     assert_eq!(resp.error.as_deref(), Some(reason));
 }
 
-fn redirect_url(resp: &RpcResponse) -> String {
+fn callback(resp: &RpcResponse) -> liblinkkeys::generated::types::BrowserLocalRpCompleteResponse {
     assert_eq!(
         resp.status,
         RpcStatus::Ok,
         "complete failed: {:?}",
         resp.error
     );
-    liblinkkeys::generated::decode_browser_local_rp_complete_response(&resp.payload)
-        .unwrap()
-        .redirect_url
+    liblinkkeys::generated::decode_browser_local_rp_complete_response(&resp.payload).unwrap()
 }
 
 fn approve(pool: &linkkeys::db::DbPool, fx: &LocalRpFixture, name: &str) {
     pool.insert_local_rp(
         &fx.fingerprint,
-        fx.signing_pk.as_ref(),
-        fx.enc_pk.as_ref(),
+        &fx.signing_pk,
+        &fx.enc_pk,
         name,
         Some("jukebox.local"),
         linkkeys::db::local_rp::STATUS_APPROVED,
@@ -380,8 +375,9 @@ async fn approved_local_rp_happy_path_end_to_end() {
     assert_eq!(screen.claims.len(), 3);
     assert_eq!(screen.already_consented, None);
 
-    // 4. Consent to everything: the redirect carries the sealed token.
-    let location = redirect_url(
+    // 4. Consent to everything: the browser posts the sealed token to the
+    //    callback URL of the request, unchanged.
+    let completion = callback(
         &complete(
             &client,
             &fx.signed_request,
@@ -390,13 +386,13 @@ async fn approved_local_rp_happy_path_end_to_end() {
         )
         .await,
     );
-    assert!(location.starts_with(&fx.callback_url));
-    assert!(location.contains("encrypted_token="));
+    assert_eq!(completion.callback_url, fx.callback_url);
+    assert!(!completion.encrypted_token.is_empty());
 
     // 5. Decrypt the callback exactly as the SDK would: open the sealed box
     //    with the local RP's own encryption key, verify the domain signature,
     //    cross-check the header against the payload, then check every field.
-    let token = location.split("encrypted_token=").nth(1).unwrap();
+    let token = completion.encrypted_token.as_str();
     let encrypted = liblinkkeys::encoding::local_rp_encrypted_callback_from_url_param(token)
         .expect("decode LocalRpEncryptedCallback");
     let (header, signed_payload) = liblinkkeys::local_rp::open_local_rp_callback(
@@ -405,6 +401,9 @@ async fn approved_local_rp_happy_path_end_to_end() {
         &[AeadSuite::Aes256Gcm],
     )
     .expect("open callback with the RP's encryption key");
+    assert_eq!(header.kem, crypto::CURRENT_KEM_ALGORITHM);
+    assert_eq!(header.kem_ciphertext.len(), 1120, "X-Wing ciphertext");
+    assert_eq!(signed_payload.signature.len(), 3309, "ML-DSA-65 signature");
     let domain_keys = pool.list_active_domain_keys().unwrap();
     let csil_keys: Vec<DomainPublicKey> = domain_keys.iter().map(Into::into).collect();
     let now = liblinkkeys::timestamp::now_whole_seconds();
@@ -473,7 +472,9 @@ async fn approved_local_rp_happy_path_end_to_end() {
     let fresh = resigned(&fx, None);
     let screen = inspected(&inspect(&client, &fresh).await);
     assert_eq!(screen.already_consented, Some(true));
-    assert!(redirect_url(&complete(&client, &fresh, &[], true).await).contains("encrypted_token="));
+    assert!(!callback(&complete(&client, &fresh, &[], true).await)
+        .encrypted_token
+        .is_empty());
 
     // 9. Replaying the original request fails: its nonce is burned.
     assert_refused(
@@ -532,14 +533,12 @@ async fn assert_rejected_no_redirect(status: &str) {
 
     // Build a request whose descriptor carries the SAME keys as the stored
     // (denied/revoked) row, so its fingerprint matches exactly.
-    let signing_pk_arr: [u8; 32] = rp.signing_public_key.as_slice().try_into().unwrap();
-    let enc_pk_arr: [u8; 32] = rp.encryption_public_key.as_slice().try_into().unwrap();
     let now = liblinkkeys::timestamp::now_whole_seconds();
     let descriptor = build_local_rp_descriptor(
         "Rejected App",
         None,
-        &signing_pk_arr,
-        &enc_pk_arr,
+        &rp.signing_public_key,
+        &rp.encryption_public_key,
         vec![liblinkkeys::crypto::AeadSuite::Aes256Gcm],
         now - time::Duration::minutes(1),
         now + time::Duration::days(3650),
@@ -834,7 +833,7 @@ async fn new_optional_claim_reopens_local_rp_consent_once() {
     // First consent: nothing is marked new.
     let screen = inspected(&inspect(&client, &fx.signed_request).await);
     assert!(screen.claims.iter().all(|c| c.newly_requested.is_none()));
-    redirect_url(&complete(&client, &fx.signed_request, &["handle"], false).await);
+    callback(&complete(&client, &fx.signed_request, &["handle"], false).await);
 
     // The app now also asks for optional display_name.
     let grown = resigned_with_claims(&fx, &["handle", "display_name"]);
@@ -860,7 +859,7 @@ async fn new_optional_claim_reopens_local_rp_consent_once() {
     );
 
     // Decline display_name; the next sign-in is silent.
-    redirect_url(&complete(&client, &grown, &["handle"], false).await);
+    callback(&complete(&client, &grown, &["handle"], false).await);
     let again = resigned_with_claims(&fx, &["handle", "display_name"]);
     let screen = inspected(&inspect(&client, &again).await);
     assert_eq!(
@@ -904,7 +903,7 @@ async fn approved_both(
     approve(pool, &fx, "Test Jukebox");
     let client = build_client(pool).await;
     sign_in(&client, &user).await;
-    redirect_url(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
+    callback(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
     let approval = local_approval(pool, &user, &fx).expect("the consent is saved");
     assert_eq!(approval.claim_types, strings(&["email", "handle"]));
     let id = approval.id;
@@ -937,7 +936,7 @@ async fn a_silent_local_completion_keeps_the_approval_id() {
         .unwrap());
 
     let no_claims = resigned_with_claims(&fx, &[]);
-    redirect_url(&complete(&client, &no_claims, &[], true).await);
+    callback(&complete(&client, &no_claims, &[], true).await);
     let stored = local_approval(&pool, &user, &fx).unwrap();
     assert_eq!(stored.id, id, "a renewal keeps the id");
     assert_eq!(stored.claim_types, both);
@@ -948,7 +947,7 @@ async fn a_silent_local_completion_keeps_the_approval_id() {
     );
 
     let subset = resigned_with_claims(&fx, &["handle"]);
-    redirect_url(&complete(&client, &subset, &[], true).await);
+    callback(&complete(&client, &subset, &[], true).await);
     let stored = local_approval(&pool, &user, &fx).unwrap();
     assert_eq!(stored.id, id, "a renewal keeps the id");
     assert_eq!(stored.claim_types, strings(&["handle"]));
@@ -1007,7 +1006,7 @@ async fn a_silent_local_completion_covered_by_admin_policy_works() {
     sign_in(&client, &user).await;
     assert!(local_approval(&pool, &user, &fx).is_none());
 
-    redirect_url(&complete(&client, &fx.signed_request, &[], true).await);
+    callback(&complete(&client, &fx.signed_request, &[], true).await);
     let stored = local_approval(&pool, &user, &fx).expect("an approval is saved");
     assert_eq!(stored.claim_types, strings(&["handle"]));
 }
@@ -1094,7 +1093,7 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
     approve(&pool, &fx, "Test Jukebox");
     let client = build_client(&pool).await;
     sign_in(&client, &user).await;
-    redirect_url(&complete(&client, &fx.signed_request, &["email"], false).await);
+    callback(&complete(&client, &fx.signed_request, &["email"], false).await);
     let signed = local_approval(&pool, &user, &fx).expect("the consent is saved");
     assert_eq!(signed.claim_types, strings(&["email"]));
     // The signature is deterministic over the lists, the id and the times in
@@ -1146,7 +1145,7 @@ async fn an_overlapping_renewal_does_not_end_a_local_sign_in_with_a_forced_claim
     assert_eq!(stored.requested_types, both);
 
     // The completion itself also succeeds after that.
-    redirect_url(&complete(&client, &both_request, &[], true).await);
+    callback(&complete(&client, &both_request, &[], true).await);
     assert_eq!(local_approval(&pool, &user, &fx).unwrap().id, approval.id);
 }
 
@@ -1176,7 +1175,7 @@ async fn a_narrowing_of_a_read_claim_ends_a_local_sign_in_with_a_forced_claim() 
     approve(&pool, &fx, "Test Jukebox");
     let client = build_client(&pool).await;
     sign_in(&client, &user).await;
-    redirect_url(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
+    callback(&complete(&client, &fx.signed_request, &["email", "handle"], false).await);
     let approval = local_approval(&pool, &user, &fx).expect("the consent is saved");
     assert_eq!(approval.claim_types, strings(&["email", "handle"]));
     let id = approval.id;

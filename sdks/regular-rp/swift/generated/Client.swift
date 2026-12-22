@@ -267,6 +267,12 @@ public struct HandshakeClient {
     return try HandshakeResponse.fromCbor(csilResp)
   }
 
+  public func bind(_ request: ChannelBindRequest) throws -> ChannelBindResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "Handshake", op: "bind", request: csilRequest)
+    return try ChannelBindResponse.fromCbor(csilResp)
+  }
+
 }
 
 /// I18NClient is a typed client for the I18n service. The client owns

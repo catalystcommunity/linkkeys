@@ -20,7 +20,7 @@ a grant from a user. See [Act-as grants](act-as-grants.md).
 
 | Part | What it does |
 | --- | --- |
-| The caller | An application instance with enrolled application keys (see [Application keys](application-keys.md)). It signs the session open and each call with one Ed25519 `sign` key. |
+| The caller | An application instance with enrolled application keys (see [Application keys](application-keys.md)). It signs the session open and each call with one ML-DSA-65 `sign` key. |
 | The home domain of the caller | It attests the keys of the caller. It signs the application claims of the caller (see [Application claims](application-claims.md)). It is not in the path of a call. |
 | The audience | The application that receives the calls. It makes challenges, verifies the open, keeps the session, and verifies each call. |
 | The RP server of the audience | It resolves the attested keys of the caller (`Rp/resolve-application-keys`). It verifies the claims of the caller (`Rp/verify-application-claims`). |
@@ -71,8 +71,8 @@ The caller makes an `ApplicationSessionOpen`:
 - `expires_at`: the session expiry that the caller asks for. It must be after
   `opened_at`.
 
-The caller signs `CBOR([tag, open_bytes])` with an Ed25519 `sign` key of its
-instance. The tag is `linkkeys-application-session-open-v1alpha`.
+The caller signs `CBOR([tag, open_bytes])` with an ML-DSA-65 `sign` key of
+its instance. The tag is `linkkeys-application-session-open-v1alpha`.
 
 The caller selects the claims to give. It gives a claim when all of these
 conditions are true:
@@ -143,7 +143,9 @@ refuses the open.
    four steps") is after the current time.
 5. `session_id` is 16 to 32 bytes.
 6. The signing key is in the verified key set of the caller instance. It is
-   an Ed25519 `sign` key. Its attestation names the caller application and the
+   a `sign` key with ML-DSA-65, or Ed25519 before the classical sunset
+   (2027-01-21). The session keeps the algorithm of the key, and each call
+   verifies with it. Its attestation names the caller application and the
    instance. The key is not revoked. The key and its attestation are not
    expired.
 7. The signature verifies under `linkkeys-application-session-open-v1alpha`.

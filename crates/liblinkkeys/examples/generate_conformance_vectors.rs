@@ -10,13 +10,18 @@
 //! ## Determinism
 //!
 //! All key material is FIXED test-only seeds (hardcoded below, never used in
-//! production). All timestamps are fixed constants. The one wire
-//! construction with real randomness in production — the callback sealed
-//! box's ephemeral X25519 key and AEAD nonce — is generated here via
-//! [`liblinkkeys::local_rp::seal_local_rp_callback_with_randomness`], which
-//! takes those values as explicit parameters instead of sourcing them from
-//! the OS RNG. Ed25519 signing needs no such treatment: EdDSA signing is
-//! fully deterministic by construction.
+//! production). All timestamps are fixed constants. Two wire constructions
+//! use randomness in production:
+//!
+//! - The callback sealed box: the X-Wing encapsulation randomness and the
+//!   AEAD nonce. This generator supplies both via
+//!   [`liblinkkeys::local_rp::seal_local_rp_callback_with_randomness`].
+//! - ML-DSA-65 signing, which is hedged in production (FIPS 204 `rnd` from
+//!   the OS RNG). This generator must be built with the
+//!   `deterministic-signatures` feature, which sets `rnd` to 32 zero bytes
+//!   (the FIPS 204 deterministic variant). `main` refuses to run without it.
+//!   A verifier accepts both variants; only the byte-identical output needs
+//!   the feature.
 //!
 //! Running this generator twice must produce byte-identical output. That is
 //! the whole point: the checked-in JSON is not just an example, it is *the*
@@ -25,9 +30,11 @@
 //! ## Usage
 //!
 //! ```sh
-//! cargo run -p liblinkkeys --example generate_conformance_vectors
+//! cargo run -p liblinkkeys --features deterministic-signatures \
+//!     --example generate_conformance_vectors
 //! # or, to write elsewhere:
-//! cargo run -p liblinkkeys --example generate_conformance_vectors -- /tmp/out
+//! cargo run -p liblinkkeys --features deterministic-signatures \
+//!     --example generate_conformance_vectors -- /tmp/out
 //! ```
 //!
 //! With no argument, output goes to `sdks/local-rp/conformance/` relative to
@@ -36,7 +43,7 @@
 
 use base64ct::{Base64UrlUnpadded, Encoding};
 use liblinkkeys::claims::{self, ClaimSigner, ClaimSpec, DomainKeySet};
-use liblinkkeys::crypto::{self, AeadSuite, SigningAlgorithm};
+use liblinkkeys::crypto::{self, AeadSuite, KeyAlgorithm, SigningAlgorithm};
 use liblinkkeys::dns::{self, DnsParseError};
 use liblinkkeys::encoding;
 use liblinkkeys::generated;
@@ -51,7 +58,6 @@ use liblinkkeys::timestamp::Rfc3339 as _;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use time::{Duration, OffsetDateTime};
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
 
 // ---------------------------------------------------------------------
 // Fixed test-only key material. NEVER use these seeds for anything real.
@@ -62,8 +68,10 @@ const LOCAL_RP_ENCRYPTION_SEED: [u8; 32] = [0x02; 32];
 const DOMAIN_SIGNING_SEED: [u8; 32] = [0x03; 32];
 const DOMAIN_ENCRYPTION_RECIPIENT_SEED: [u8; 32] = [0x04; 32];
 
-const EPHEMERAL_SEED_AES: [u8; 32] = [0x05; 32];
-const EPHEMERAL_SEED_CHACHA: [u8; 32] = [0x06; 32];
+// The 64 bytes of X-Wing encapsulation randomness (draft-connolly-cfrg-xwing-kem
+// `eseed`) for each callback-box case.
+const KEM_RANDOMNESS_AES: [u8; 64] = [0x05; 64];
+const KEM_RANDOMNESS_CHACHA: [u8; 64] = [0x06; 64];
 const AEAD_NONCE_AES: [u8; 12] = [0x07; 12];
 const AEAD_NONCE_CHACHA: [u8; 12] = [0x08; 12];
 
@@ -125,34 +133,34 @@ fn at(s: &str) -> OffsetDateTime {
     liblinkkeys::timestamp::parse_rfc3339(s).unwrap()
 }
 
-struct Ed25519Fixture {
-    public_key: [u8; 32],
-    private_key: [u8; 32],
+struct SigningFixture {
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
     fingerprint: String,
 }
 
-fn ed25519_fixture(seed: [u8; 32]) -> Ed25519Fixture {
-    use ed25519_dalek::SigningKey;
-    let sk = SigningKey::from_bytes(&seed);
-    let pk = sk.verifying_key();
-    Ed25519Fixture {
-        public_key: *pk.as_bytes(),
-        private_key: sk.to_bytes(),
-        fingerprint: crypto::fingerprint(pk.as_bytes()),
+/// An ML-DSA-65 keypair from a fixed 32-byte seed. The private key IS the
+/// seed (FIPS 204 `xi`).
+fn signing_fixture(seed: [u8; 32]) -> SigningFixture {
+    let (public_key, private_key) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
+    SigningFixture {
+        fingerprint: crypto::fingerprint(&public_key),
+        public_key,
+        private_key,
     }
 }
 
-struct X25519Fixture {
-    public_key: [u8; 32],
-    private_key: [u8; 32],
+struct KemFixture {
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
 }
 
-fn x25519_fixture(seed: [u8; 32]) -> X25519Fixture {
-    let sk = X25519StaticSecret::from(seed);
-    let pk = X25519PublicKey::from(&sk);
-    X25519Fixture {
-        public_key: *pk.as_bytes(),
-        private_key: seed,
+/// An X-Wing keypair from a fixed 32-byte seed. The private key IS the seed.
+fn kem_fixture(seed: [u8; 32]) -> KemFixture {
+    let (public_key, private_key) = crypto::kem_keypair_from_seed(&seed);
+    KemFixture {
+        public_key,
+        private_key,
     }
 }
 
@@ -165,6 +173,10 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 fn main() {
+    if !cfg!(feature = "deterministic-signatures") {
+        eprintln!("run with --features deterministic-signatures so the vectors are byte-stable");
+        std::process::exit(2);
+    }
     let out_dir: PathBuf = match std::env::args().nth(1) {
         Some(arg) => PathBuf::from(arg),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdks/local-rp/conformance"),
@@ -172,10 +184,10 @@ fn main() {
     std::fs::create_dir_all(&out_dir)
         .unwrap_or_else(|e| panic!("create {}: {}", out_dir.display(), e));
 
-    let local_rp_signing = ed25519_fixture(LOCAL_RP_SIGNING_SEED);
-    let local_rp_encryption = x25519_fixture(LOCAL_RP_ENCRYPTION_SEED);
-    let domain_signing = ed25519_fixture(DOMAIN_SIGNING_SEED);
-    let domain_encryption_recipient = x25519_fixture(DOMAIN_ENCRYPTION_RECIPIENT_SEED);
+    let local_rp_signing = signing_fixture(LOCAL_RP_SIGNING_SEED);
+    let local_rp_encryption = kem_fixture(LOCAL_RP_ENCRYPTION_SEED);
+    let domain_signing = signing_fixture(DOMAIN_SIGNING_SEED);
+    let domain_encryption_recipient = kem_fixture(DOMAIN_ENCRYPTION_RECIPIENT_SEED);
 
     write_json(
         &out_dir,
@@ -219,6 +231,12 @@ fn main() {
 
     write_json(&out_dir, "claims.json", &claims_json());
 
+    write_json(
+        &out_dir,
+        "channel_binding.json",
+        &channel_binding_json(&domain_signing),
+    );
+
     println!("done.");
 }
 
@@ -227,40 +245,40 @@ fn main() {
 // ---------------------------------------------------------------------
 
 fn keys_json(
-    local_rp_signing: &Ed25519Fixture,
-    local_rp_encryption: &X25519Fixture,
-    domain_signing: &Ed25519Fixture,
-    domain_encryption_recipient: &X25519Fixture,
+    local_rp_signing: &SigningFixture,
+    local_rp_encryption: &KemFixture,
+    domain_signing: &SigningFixture,
+    domain_encryption_recipient: &KemFixture,
 ) -> Value {
     json!({
         "note": "ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL (hardcoded 32-byte seeds, e.g. 0x01 repeated). Never use any key in this file for anything real.",
         "local_rp": {
             "signing": {
-                "algorithm": "ed25519",
+                "algorithm": KeyAlgorithm::MlDsa65.as_str(),
                 "seed_hex": hex(&LOCAL_RP_SIGNING_SEED),
                 "private_key_hex": hex(&local_rp_signing.private_key),
                 "public_key_hex": hex(&local_rp_signing.public_key),
                 "fingerprint_hex": local_rp_signing.fingerprint,
             },
             "encryption": {
-                "algorithm": "x25519",
+                "algorithm": KeyAlgorithm::XWing.as_str(),
                 "private_key_hex": hex(&local_rp_encryption.private_key),
                 "public_key_hex": hex(&local_rp_encryption.public_key),
             },
         },
         "domain_signing_key": {
             "key_id": DOMAIN_SIGNING_KEY_ID,
-            "algorithm": "ed25519",
+            "algorithm": KeyAlgorithm::MlDsa65.as_str(),
             "seed_hex": hex(&DOMAIN_SIGNING_SEED),
             "private_key_hex": hex(&domain_signing.private_key),
             "public_key_hex": hex(&domain_signing.public_key),
             "fingerprint_hex": domain_signing.fingerprint,
         },
         "domain_encryption_recipient": {
-            "algorithm": "x25519",
+            "algorithm": KeyAlgorithm::XWing.as_str(),
             "private_key_hex": hex(&domain_encryption_recipient.private_key),
             "public_key_hex": hex(&domain_encryption_recipient.public_key),
-            "note": "Not the callback box's real recipient (that is local_rp.encryption). Provided as a second, distinct X25519 keypair so callback_box.json can vector a 'valid ciphertext, wrong recipient key' negative case.",
+            "note": "Not the callback box's real recipient (that is local_rp.encryption). Provided as a second, distinct X-Wing keypair so callback_box.json can vector a 'valid ciphertext, wrong recipient key' negative case.",
         },
     })
 }
@@ -279,9 +297,9 @@ struct EnvelopesOutput {
 }
 
 fn envelopes_json(
-    local_rp_signing: &Ed25519Fixture,
-    local_rp_encryption: &X25519Fixture,
-    domain_signing: &Ed25519Fixture,
+    local_rp_signing: &SigningFixture,
+    local_rp_encryption: &KemFixture,
+    domain_signing: &SigningFixture,
 ) -> EnvelopesOutput {
     let base = base_instant();
     let descriptor_created = base;
@@ -343,7 +361,7 @@ fn envelopes_json(
     let signed_callback_payload = local_rp::sign_local_rp_callback_payload(
         &callback_payload,
         DOMAIN_SIGNING_KEY_ID,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &domain_signing.private_key,
     )
     .unwrap();
@@ -368,7 +386,7 @@ fn envelopes_json(
         context: &'static str,
         payload_bytes: Vec<u8>,
         signature: Vec<u8>,
-        verify_key: [u8; 32],
+        verify_key: Vec<u8>,
         signing_key_id: Option<&'static str>,
     }
 
@@ -379,7 +397,7 @@ fn envelopes_json(
             context: CTX_LOCAL_RP_DESCRIPTOR,
             payload_bytes: descriptor_bytes.clone(),
             signature: signed_descriptor.signature.clone(),
-            verify_key: local_rp_signing.public_key,
+            verify_key: local_rp_signing.public_key.clone(),
             signing_key_id: None,
         },
         Base {
@@ -388,7 +406,7 @@ fn envelopes_json(
             context: CTX_LOCAL_RP_LOGIN_REQUEST,
             payload_bytes: login_request_bytes.clone(),
             signature: signed_login_request.signature.clone(),
-            verify_key: local_rp_signing.public_key,
+            verify_key: local_rp_signing.public_key.clone(),
             signing_key_id: None,
         },
         Base {
@@ -397,7 +415,7 @@ fn envelopes_json(
             context: CTX_LOCAL_RP_CALLBACK,
             payload_bytes: callback_payload_bytes.clone(),
             signature: signed_callback_payload.signature.clone(),
-            verify_key: domain_signing.public_key,
+            verify_key: domain_signing.public_key.clone(),
             signing_key_id: Some(DOMAIN_SIGNING_KEY_ID),
         },
         Base {
@@ -406,7 +424,7 @@ fn envelopes_json(
             context: CTX_LOCAL_RP_TICKET_REDEMPTION,
             payload_bytes: ticket_request_bytes.clone(),
             signature: signed_ticket_request.signature.clone(),
-            verify_key: local_rp_signing.public_key,
+            verify_key: local_rp_signing.public_key.clone(),
             signing_key_id: None,
         },
     ];
@@ -456,19 +474,19 @@ fn envelopes_json(
 
         // Negative: wrong verification key (a real, differently-keyed signer).
         let wrong_key = if b.structure == "callback_payload" {
-            local_rp_signing.public_key
+            &local_rp_signing.public_key
         } else {
-            domain_signing.public_key
+            &domain_signing.public_key
         };
         negative_cases.push(json!({
             "name": format!("{}_wrong_key", b.structure),
             "structure": b.structure,
-            "description": "Verified against a real but different Ed25519 public key than the one that signed it.",
+            "description": "Verified against a real but different ML-DSA-65 public key than the one that signed it.",
             "context": b.context,
             "payload_cbor_hex": hex(&b.payload_bytes),
             "signature_input_cbor_hex": hex(&sig_input),
             "signature_hex": hex(&b.signature),
-            "verify_key_hex": hex(&wrong_key),
+            "verify_key_hex": hex(wrong_key),
             "expected_valid": false,
         }));
 
@@ -493,7 +511,7 @@ fn envelopes_json(
     }
 
     let json = json!({
-        "note": "Every signature-input is CBOR([context: tstr, payload: bstr]) — a two-element CBOR array, context first — per Wire Precision \"Signature input bytes\". `payload_cbor_hex` is the exact bytes shipped in the envelope's payload-carrying field (see `envelope_field`); `signature_input_cbor_hex` is CBOR([context, payload_cbor_hex]); `signature_hex` is the Ed25519 signature over `signature_input_cbor_hex`. All four structures use Ed25519 only.",
+        "note": "Every signature-input is CBOR([context: tstr, payload: bstr]) — a two-element CBOR array, context first — per Wire Precision \"Signature input bytes\". `payload_cbor_hex` is the exact bytes shipped in the envelope's payload-carrying field (see `envelope_field`); `signature_input_cbor_hex` is CBOR([context, payload_cbor_hex]); `signature_hex` is the ML-DSA-65 (FIPS 204, empty context) signature over `signature_input_cbor_hex`, made with the deterministic variant (rnd = 32 zero bytes) so the file is byte-stable; production signers are hedged, and a verifier accepts both. All four structures use ML-DSA-65 only.",
         "context_strings": {
             "descriptor": CTX_LOCAL_RP_DESCRIPTOR,
             "login_request": CTX_LOCAL_RP_LOGIN_REQUEST,
@@ -530,9 +548,9 @@ struct CallbackBoxOutput {
 }
 
 fn callback_box_json(
-    local_rp_signing: &Ed25519Fixture,
-    local_rp_encryption: &X25519Fixture,
-    domain_encryption_recipient: &X25519Fixture,
+    local_rp_signing: &SigningFixture,
+    local_rp_encryption: &KemFixture,
+    domain_encryption_recipient: &KemFixture,
     envelopes: &EnvelopesOutput,
 ) -> CallbackBoxOutput {
     let base = base_instant();
@@ -543,17 +561,17 @@ fn callback_box_json(
         generated::encode_signed_local_rp_callback_payload(&envelopes.signed_callback_payload)
             .unwrap();
 
-    let suites: [(AeadSuite, [u8; 32], [u8; 12]); 2] = [
-        (AeadSuite::Aes256Gcm, EPHEMERAL_SEED_AES, AEAD_NONCE_AES),
+    let suites: [(AeadSuite, [u8; 64], [u8; 12]); 2] = [
+        (AeadSuite::Aes256Gcm, KEM_RANDOMNESS_AES, AEAD_NONCE_AES),
         (
             AeadSuite::Chacha20Poly1305,
-            EPHEMERAL_SEED_CHACHA,
+            KEM_RANDOMNESS_CHACHA,
             AEAD_NONCE_CHACHA,
         ),
     ];
 
     // Wire Precision, "Callback sealed box": kdf/AAD context is
-    // `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`,
+    // `tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext || recipient_public`,
     // tag `linkkeys-local-rp-callback-box-v1alpha`. Recomputed here (not exported
     // from `local_rp`, which keeps it private) purely so the vectors can
     // publish the intermediate KDF-context/AAD bytes for SDKs to unit-test
@@ -561,34 +579,46 @@ fn callback_box_json(
     const CALLBACK_BOX_TAG: &[u8] = b"linkkeys-local-rp-callback-box-v1alpha";
     fn kdf_context(
         suite: &AeadSuite,
-        ephemeral_public: &[u8; 32],
-        recipient_public: &[u8; 32],
+        kem: &KeyAlgorithm,
+        kem_ciphertext: &[u8],
+        recipient_public: &[u8],
     ) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(CALLBACK_BOX_TAG);
         out.extend_from_slice(suite.kdf_label().as_bytes());
-        out.extend_from_slice(ephemeral_public);
+        out.extend_from_slice(kem.as_str().as_bytes());
+        out.extend_from_slice(kem_ciphertext);
         out.extend_from_slice(recipient_public);
         out
+    }
+
+    // The X-Wing shared secret, published so an SDK can test its KEM and its
+    // HKDF step separately. Computed with the `x-wing` crate directly: the
+    // library keeps decapsulation private.
+    fn x_wing_shared_secret(private_seed: &[u8], kem_ciphertext: &[u8]) -> Vec<u8> {
+        use x_wing::Decapsulate;
+        let seed: [u8; 32] = private_seed.try_into().expect("32-byte X-Wing seed");
+        let dk = x_wing::DecapsulationKey::from(seed);
+        let ct = x_wing::Ciphertext::try_from(kem_ciphertext).expect("X-Wing ciphertext length");
+        dk.decapsulate(&ct).to_vec()
     }
 
     let mut positive_cases = Vec::new();
     let mut aes_encrypted_holder: Option<LocalRpEncryptedCallback> = None;
     let mut aes_header_bytes: Option<Vec<u8>> = None;
 
-    for (suite, ephemeral_seed, aead_nonce) in suites {
-        let ephemeral_public = X25519PublicKey::from(&X25519StaticSecret::from(ephemeral_seed));
-
+    for (suite, kem_randomness, aead_nonce) in suites {
         let encrypted = local_rp::seal_local_rp_callback_with_randomness(
             &envelopes.signed_callback_payload,
             &suite,
+            &KeyAlgorithm::XWing,
             &local_rp_encryption.public_key,
             &local_rp_signing.fingerprint,
             NONCE.to_vec(),
             STATE.to_vec(),
             callback_issued,
             callback_expires,
-            &ephemeral_seed,
+            &kem_randomness,
             &aead_nonce,
         )
         .unwrap();
@@ -597,17 +627,23 @@ fn callback_box_json(
             generated::decode_local_rp_callback_header(&encrypted.header).unwrap();
         let ctx = kdf_context(
             &suite,
-            ephemeral_public.as_bytes(),
+            &header.kem,
+            &header.kem_ciphertext,
             &local_rp_encryption.public_key,
         );
+        let shared_secret =
+            x_wing_shared_secret(&local_rp_encryption.private_key, &header.kem_ciphertext);
         let mut aad = ctx.clone();
         aad.extend_from_slice(&encrypted.header);
 
         positive_cases.push(json!({
             "suite": suite.kdf_label(),
             "suite_number": suite.to_number(),
-            "ephemeral_private_key_hex": hex(&ephemeral_seed),
-            "ephemeral_public_key_hex": hex(ephemeral_public.as_bytes()),
+            "kem": header.kem.as_str(),
+            "kem_number": header.kem.to_number(),
+            "kem_randomness_hex": hex(&kem_randomness),
+            "kem_ciphertext_hex": hex(&header.kem_ciphertext),
+            "kem_shared_secret_hex": hex(&shared_secret),
             "aead_nonce_hex": hex(&aead_nonce),
             "recipient_public_key_hex": hex(&local_rp_encryption.public_key),
             "decrypt_private_key_hex": hex(&local_rp_encryption.private_key),
@@ -676,11 +712,11 @@ fn callback_box_json(
             }),
         ),
         (
-            "ephemeral_public_key",
+            "kem_ciphertext",
             Box::new(|h: &mut LocalRpCallbackHeader| {
-                let mut k = h.ephemeral_public_key.clone();
+                let mut k = h.kem_ciphertext.clone();
                 k[0] ^= 0xff;
-                h.ephemeral_public_key = k;
+                h.kem_ciphertext = k;
             }),
         ),
         (
@@ -747,25 +783,60 @@ fn callback_box_json(
         "expected_valid": false,
     }));
 
-    // Low-order ephemeral key: an all-zero X25519 public key forces an
-    // all-zero ECDH shared secret regardless of the recipient's private key.
-    let low_order_header =
-        reencode_with(&|h: &mut LocalRpCallbackHeader| h.ephemeral_public_key = vec![0u8; 32]);
-    negative_cases.push(json!({
-        "name": "low_order_ephemeral_key_rejected",
-        "description": "Header's ephemeral_public_key replaced with an all-zero (low-order) X25519 point, which forces an all-zero ECDH shared secret. Must be rejected outright, not merely fail to decrypt.",
-        "header_cbor_hex": hex(&low_order_header),
-        "ciphertext_hex": hex(&aes_encrypted.ciphertext),
-        "decrypt_private_key_hex": hex(&local_rp_encryption.private_key),
-        "allowed_suites": ["aes-256-gcm", "chacha20-poly1305"],
-        "expected_valid": false,
-    }));
+    // KEM ciphertext of the wrong length: X-Wing ciphertexts are exactly
+    // 1120 bytes. One byte short, one byte long, and a 32-byte value (the
+    // size of the classical X25519 ephemeral key this field replaced) must
+    // each be rejected before decapsulation.
+    for (name, description, mutate) in [
+        (
+            "kem_ciphertext_truncated_rejected",
+            "Header's kem_ciphertext with its last byte dropped (1119 bytes). Must be rejected; an X-Wing ciphertext is exactly 1120 bytes.",
+            Box::new(|h: &mut LocalRpCallbackHeader| {
+                h.kem_ciphertext.pop();
+            }) as HeaderMutator,
+        ),
+        (
+            "kem_ciphertext_extended_rejected",
+            "Header's kem_ciphertext with one zero byte appended (1121 bytes). Must be rejected.",
+            Box::new(|h: &mut LocalRpCallbackHeader| h.kem_ciphertext.push(0)),
+        ),
+        (
+            "kem_ciphertext_classical_length_rejected",
+            "Header's kem_ciphertext replaced with 32 zero bytes (the length of the old X25519 ephemeral key). Must be rejected.",
+            Box::new(|h: &mut LocalRpCallbackHeader| h.kem_ciphertext = vec![0u8; 32]),
+        ),
+    ] {
+        negative_cases.push(json!({
+            "name": name,
+            "description": description,
+            "header_cbor_hex": hex(&reencode_with(mutate.as_ref())),
+            "ciphertext_hex": hex(&aes_encrypted.ciphertext),
+            "decrypt_private_key_hex": hex(&local_rp_encryption.private_key),
+            "allowed_suites": ["aes-256-gcm", "chacha20-poly1305"],
+            "expected_valid": false,
+        }));
+    }
+
+    // A header that names a KEM other than X-Wing: the classical X25519 KEM
+    // (no longer supported) and a signing algorithm (not a KEM at all).
+    for kem in [KeyAlgorithm::X25519, KeyAlgorithm::MlDsa65] {
+        let header = reencode_with(&|h: &mut LocalRpCallbackHeader| h.kem = kem);
+        negative_cases.push(json!({
+            "name": format!("kem_{}_rejected", kem.as_str()),
+            "description": format!("Header's kem replaced with {} (KeyAlgorithm number {}). Only x_wing is a supported KEM, so the box must be rejected.", kem.as_str(), kem.to_number()),
+            "header_cbor_hex": hex(&header),
+            "ciphertext_hex": hex(&aes_encrypted.ciphertext),
+            "decrypt_private_key_hex": hex(&local_rp_encryption.private_key),
+            "allowed_suites": ["aes-256-gcm", "chacha20-poly1305"],
+            "expected_valid": false,
+        }));
+    }
 
     // Wrong recipient key: correctly-formed ciphertext, but the private key
     // attempting to open it is not the one it was sealed to.
     negative_cases.push(json!({
         "name": "wrong_recipient_key_rejected",
-        "description": "A validly-sealed aes-256-gcm callback opened with a DIFFERENT (but real) X25519 private key than the one it was encrypted to.",
+        "description": "A validly-sealed aes-256-gcm callback opened with a DIFFERENT (but real) X-Wing private key than the one it was encrypted to.",
         "header_cbor_hex": hex(&aes_header_bytes),
         "ciphertext_hex": hex(&aes_encrypted.ciphertext),
         "decrypt_private_key_hex": hex(&domain_encryption_recipient.private_key),
@@ -787,10 +858,11 @@ fn callback_box_json(
     }));
 
     let json = json!({
-        "note": "Both suites seal the SAME plaintext (envelopes.json's callback_payload case, re-wrapped as a SignedLocalRpCallbackPayload envelope) to local_rp.encryption from keys.json. Ephemeral X25519 keys and AEAD nonces are FIXED test constants here (see generator source) so ciphertexts are byte-stable across regeneration; production code always uses fresh randomness (see seal_local_rp_callback vs. seal_local_rp_callback_with_randomness in crates/liblinkkeys/src/local_rp.rs).",
+        "note": "Both suites seal the SAME plaintext (envelopes.json's callback_payload case, re-wrapped as a SignedLocalRpCallbackPayload envelope) to local_rp.encryption from keys.json. X-Wing encapsulation randomness (64 bytes) and AEAD nonces are FIXED test constants here (see generator source) so ciphertexts are byte-stable across regeneration; production code always uses fresh randomness (see seal_local_rp_callback vs. seal_local_rp_callback_with_randomness in crates/liblinkkeys/src/local_rp.rs).",
         "kdf": {
             "tag": "linkkeys-local-rp-callback-box-v1alpha",
-            "info_and_aad_prefix_layout": "tag || suite_id_utf8 || ephemeral_public_key(32) || recipient_public_key(32)",
+            "info_and_aad_prefix_layout": "tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext(1120) || recipient_public_key(1216)",
+            "kem": "X-Wing (draft-connolly-cfrg-xwing-kem-06; its test vectors equal those of -11). kem_id_utf8 is the KeyAlgorithm text id (`x_wing`), never the number. The header carries the KEM as its KeyAlgorithm number and the 1120-byte KEM ciphertext. The recipient private key is the 32-byte X-Wing seed. Encapsulation is deterministic given kem_randomness_hex (the draft's 64-byte eseed); kem_shared_secret_hex is the 32-byte X-Wing shared secret, the HKDF input keying material.",
             "suite_ids": "The header carries the suite as a CSIL number (1 = aes-256-gcm, 2 = chacha20-poly1305). suite_id_utf8 is the suite's text id, never the number.",
             "kdf_algorithm": "HKDF-SHA256, no salt, expand to 32 bytes",
             "aad_layout": "kdf_context || header_cbor_bytes",
@@ -903,7 +975,7 @@ fn linkkeys_error_code(e: &DnsParseError) -> &'static str {
     }
 }
 
-fn dns_json(local_rp_signing: &Ed25519Fixture, domain_signing: &Ed25519Fixture) -> Value {
+fn dns_json(local_rp_signing: &SigningFixture, domain_signing: &SigningFixture) -> Value {
     let fp_a = local_rp_signing.fingerprint.clone();
     let fp_b = domain_signing.fingerprint.clone();
     let fp_c = "c".repeat(64);
@@ -1121,18 +1193,18 @@ fn revocations_json() -> Value {
     let domain = USER_DOMAIN;
     let wrong_domain = "evil.example";
 
-    let sib1 = ed25519_fixture(SIBLING_1_SEED);
-    let sib2 = ed25519_fixture(SIBLING_2_SEED);
-    let sib3 = ed25519_fixture(SIBLING_3_SEED); // target
-    let sib_expired = ed25519_fixture(SIBLING_EXPIRED_SEED);
-    let sib_revoked = ed25519_fixture(SIBLING_REVOKED_SEED);
+    let sib1 = signing_fixture(SIBLING_1_SEED);
+    let sib2 = signing_fixture(SIBLING_2_SEED);
+    let sib3 = signing_fixture(SIBLING_3_SEED); // target
+    let sib_expired = signing_fixture(SIBLING_EXPIRED_SEED);
+    let sib_revoked = signing_fixture(SIBLING_REVOKED_SEED);
 
     let created_at = base_instant();
     let cert_revoked_at = base_instant() + Duration::minutes(10);
     let target_fingerprint = sib3.fingerprint.clone();
 
     let mk_domain_key = |key_id: &str,
-                         fixture: &Ed25519Fixture,
+                         fixture: &SigningFixture,
                          expires_at: &str,
                          revoked_at: Option<&str>|
      -> DomainPublicKey {
@@ -1140,7 +1212,7 @@ fn revocations_json() -> Value {
             key_id: key_id.to_string(),
             public_key: fixture.public_key.to_vec(),
             fingerprint: fixture.fingerprint.clone(),
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
             created_at,
             expires_at: at(expires_at),
@@ -1153,7 +1225,7 @@ fn revocations_json() -> Value {
     /// (key_id, fixture, seed, expires_at, revoked_at) for one sibling key.
     type SiblingSpec<'a> = (
         &'a str,
-        &'a Ed25519Fixture,
+        &'a SigningFixture,
         [u8; 32],
         &'a str,
         Option<&'a str>,
@@ -1208,7 +1280,7 @@ fn revocations_json() -> Value {
         .map(|(key_id, fixture, seed, expires, revoked)| {
             json!({
                 "key_id": key_id,
-                "algorithm": "ed25519",
+                "algorithm": KeyAlgorithm::MlDsa65.as_str(),
                 "key_usage": "sign",
                 "seed_hex": hex(seed),
                 "private_key_hex": hex(&fixture.private_key),
@@ -1225,7 +1297,7 @@ fn revocations_json() -> Value {
     // sibling. `payload_domain` is the domain bound INTO the signed payload;
     // `wire_domain` is what the ClaimSignature's `domain` field claims on the
     // wire. They differ only in the cross-domain-reuse negative case.
-    let sign_one = |fixture: &Ed25519Fixture,
+    let sign_one = |fixture: &SigningFixture,
                     key_id: &str,
                     payload_domain: &str,
                     wire_domain: &str,
@@ -1238,7 +1310,7 @@ fn revocations_json() -> Value {
             payload_domain,
         );
         let mut signature =
-            crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, &payload, &fixture.private_key)
+            crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &payload, &fixture.private_key)
                 .unwrap();
         if tamper_signature {
             signature[0] ^= 0xff;
@@ -1476,7 +1548,7 @@ fn revocations_json() -> Value {
     let app_signed = local_rp::sign_local_rp_callback_payload(
         &app_payload,
         SIBLING_3_KEY_ID,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &sib3.private_key,
     )
     .unwrap();
@@ -1551,9 +1623,9 @@ const NON_UTF8_CLAIM_VALUE: [u8; 6] = [0x00, 0xff, 0xfe, 0x80, 0xc0, 0x9f];
 
 fn claims_json() -> Value {
     let subject_domain = USER_DOMAIN;
-    let key1 = ed25519_fixture(CLAIM_KEY_1_SEED);
-    let key2 = ed25519_fixture(CLAIM_KEY_2_SEED);
-    let wrong_key = ed25519_fixture(CLAIM_WRONG_KEY_SEED);
+    let key1 = signing_fixture(CLAIM_KEY_1_SEED);
+    let key2 = signing_fixture(CLAIM_KEY_2_SEED);
+    let wrong_key = signing_fixture(CLAIM_WRONG_KEY_SEED);
 
     let attested_at = base_instant();
     let created_at = base_instant();
@@ -1592,7 +1664,7 @@ fn claims_json() -> Value {
         &[ClaimSigner {
             domain: subject_domain,
             key_id: CLAIM_KEY_1_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &key1.private_key,
         }],
     );
@@ -1605,7 +1677,7 @@ fn claims_json() -> Value {
         &[ClaimSigner {
             domain: subject_domain,
             key_id: CLAIM_KEY_1_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &key1.private_key,
         }],
     );
@@ -1619,13 +1691,13 @@ fn claims_json() -> Value {
             ClaimSigner {
                 domain: subject_domain,
                 key_id: CLAIM_KEY_1_ID,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &key1.private_key,
             },
             ClaimSigner {
                 domain: subject_domain,
                 key_id: CLAIM_KEY_2_ID,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &key2.private_key,
             },
         ],
@@ -1633,11 +1705,11 @@ fn claims_json() -> Value {
 
     // The default verification key set: claim-key-1 and claim-key-2, both
     // currently-valid signing keys of the fixture domain.
-    let mk_verify_key = |key_id: &str, fixture: &Ed25519Fixture| -> Value {
+    let mk_verify_key = |key_id: &str, fixture: &SigningFixture| -> Value {
         json!({
             "domain": subject_domain,
             "key_id": key_id,
-            "algorithm": "ed25519",
+            "algorithm": KeyAlgorithm::MlDsa65.as_str(),
             "key_usage": "sign",
             "public_key_hex": hex(&fixture.public_key),
             "fingerprint_hex": fixture.fingerprint,
@@ -1653,12 +1725,12 @@ fn claims_json() -> Value {
 
     // DomainPublicKey view of the same defaults, for the generator's own
     // sanity checks below.
-    let mk_dpk = |key_id: &str, fixture: &Ed25519Fixture| -> DomainPublicKey {
+    let mk_dpk = |key_id: &str, fixture: &SigningFixture| -> DomainPublicKey {
         DomainPublicKey {
             key_id: key_id.to_string(),
             public_key: fixture.public_key.to_vec(),
             fingerprint: fixture.fingerprint.clone(),
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
             created_at,
             expires_at: at(SIBLING_FAR_EXPIRES),
@@ -1775,7 +1847,7 @@ fn claims_json() -> Value {
     }
     negative_cases.push(json!({
         "name": "wrong_signer_key",
-        "description": "claim_utf8_text_value verified against a key list where claim-key-1's key id resolves to a REAL but different Ed25519 public key. The signature cannot verify.",
+        "description": "claim_utf8_text_value verified against a key list where claim-key-1's key id resolves to a REAL but different ML-DSA-65 public key. The signature cannot verify.",
         "subject_domain": subject_domain,
         "claim_cbor_hex": hex(&generated::encode_claim(&claim_text).unwrap()),
         "domain_keys": wrong_key_set_json,
@@ -1905,5 +1977,61 @@ fn claims_json() -> Value {
         "negative_cases": negative_cases,
         "decode_negative_cases": decode_negative_cases,
         "ticket_redemption_response": ticket_redemption_response,
+    })
+}
+
+// ---------------------------------------------------------------------
+// channel_binding.json
+// ---------------------------------------------------------------------
+
+/// The TCP channel binding (`Handshake/bind`). The exporter is a fixed value
+/// here; on a real connection it is the 32-byte TLS 1.3 exporter output with
+/// the label `EXPORTER-linkkeys-binding` and no context.
+fn channel_binding_json(domain_signing: &SigningFixture) -> Value {
+    use liblinkkeys::channel_binding::{
+        binding_payload, make_proof, CHANNEL_BINDING_TAG, EXPORTER_LABEL, EXPORTER_LEN,
+    };
+    use liblinkkeys::generated::types::{
+        ChannelBindRequest, ChannelBindResponse, ChannelBindingRole,
+    };
+    let exporter = [0x5a_u8; EXPORTER_LEN];
+    let other_exporter = [0x5b_u8; EXPORTER_LEN];
+    let server_proof = make_proof(
+        USER_DOMAIN,
+        ChannelBindingRole::Server,
+        &exporter,
+        SigningAlgorithm::MlDsa65,
+        &domain_signing.public_key,
+        &domain_signing.private_key,
+    )
+    .unwrap();
+    let request = ChannelBindRequest { client_proof: None };
+    let response = ChannelBindResponse {
+        server_proof: server_proof.clone(),
+        client_domain: None,
+    };
+    json!({
+        "description": "TCP channel binding. The client sends Handshake/bind as the first \
+            frame with ChannelBindRequest; the server answers ChannelBindResponse. The client \
+            verifies server_proof (role server = 1) over binding_payload(domain, role, exporter) \
+            with a key whose fingerprint is in the DNS fp= set, before it sends any request.",
+        "tag": CHANNEL_BINDING_TAG,
+        "exporter_label": EXPORTER_LABEL,
+        "exporter_context": null,
+        "exporter_len": EXPORTER_LEN,
+        "domain": USER_DOMAIN,
+        "exporter_hex": hex(&exporter),
+        "roles": { "server": ChannelBindingRole::Server.to_number(), "client": ChannelBindingRole::Client.to_number() },
+        "server_payload_hex": hex(&binding_payload(USER_DOMAIN, &ChannelBindingRole::Server, &exporter)),
+        "client_payload_hex": hex(&binding_payload(USER_DOMAIN, &ChannelBindingRole::Client, &exporter)),
+        "server_public_key_hex": hex(&domain_signing.public_key),
+        "server_fingerprint": domain_signing.fingerprint,
+        "server_signature_hex": hex(&server_proof.signature),
+        "bind_request_cbor_hex": hex(&liblinkkeys::generated::encode_channel_bind_request(&request).unwrap()),
+        "bind_response_cbor_hex": hex(&liblinkkeys::generated::encode_channel_bind_response(&response).unwrap()),
+        "negative": {
+            "other_exporter_hex": hex(&other_exporter),
+            "note": "server_signature_hex must NOT verify over binding_payload(domain, server, other_exporter) (a relayed session), nor over the client payload (wrong role), nor with a fingerprint set that lacks server_fingerprint."
+        }
     })
 }

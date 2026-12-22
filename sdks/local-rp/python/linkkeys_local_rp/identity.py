@@ -1,10 +1,16 @@
 """`generate_local_rp_identity` and the raw-byte storage helpers (design doc:
 "SDK API Shape", "Byte Storage Helpers").
 
-A local RP identity is exactly one Ed25519 signing keypair, one X25519
+A local RP identity is exactly one ML-DSA-65 signing keypair, one X-Wing
 encryption keypair, and a self-signed `SignedLocalRpDescriptor` binding them
-together. There is no continuity story across rotation — generating a new
-identity means a new fingerprint, full stop.
+together. Each private key is a 32-byte seed. There is no continuity story
+across rotation — generating a new identity means a new fingerprint, full
+stop.
+
+Re-key on upgrade (docs/post-quantum-migration.md, D14): a bundle from an
+SDK before the post-quantum release holds Ed25519 + X25519 keys.
+`local_rp_identity_from_bytes` refuses it with `ClassicalIdentity`, and
+`load_local_rp_identity` makes a new identity in its place.
 
 Security note (design doc, "Byte Storage Helpers"): the private key fields
 in `LocalRpKeyMaterial` do not directly identify a user, but they control
@@ -36,6 +42,14 @@ class IdentityError(Exception):
     pass
 
 
+class ClassicalIdentity(IdentityError):
+    """The stored identity bundle holds classical keys (Ed25519 signing,
+    X25519 encryption). Use `load_local_rp_identity` to re-key it."""
+
+    def __init__(self) -> None:
+        super().__init__("stored local RP identity has classical keys; make a new identity")
+
+
 @dataclass
 class GenerateLocalRpIdentityConfig:
     """Input to `generate_local_rp_identity`. Big-config, single struct, per
@@ -60,8 +74,8 @@ class LocalRpKeyMaterial:
     `local_domain_hint`, `supported_suites`, and the created/expires
     timestamps), and the identity fingerprint.
 
-    Private key fields are raw 32-byte values — see the module docs'
-    security note before persisting them."""
+    Private key fields are 32-byte seeds (ML-DSA-65 and X-Wing) — see the
+    module docs' security note before persisting them."""
 
     signing_private_key: bytes
     signing_public_key: bytes
@@ -73,16 +87,16 @@ class LocalRpKeyMaterial:
 
 def generate_local_rp_identity(config: GenerateLocalRpIdentityConfig) -> LocalRpKeyMaterial:
     """`generate_local_rp_identity(config) -> LocalRpKeyMaterial` (design
-    doc, "SDK API Shape"). Generates a fresh Ed25519 signing keypair and a
-    *separate* X25519 encryption keypair (never algebraically derived — see
+    doc, "SDK API Shape"). Generates a fresh ML-DSA-65 signing keypair and a
+    *separate* X-Wing encryption keypair (never algebraically derived — see
     the design doc's "Encryption Key Is Separate, Not Derived"), builds and
     self-signs the `SignedLocalRpDescriptor` binding them, and returns
     everything the app needs to persist."""
     if not config.app_name.strip():
         raise IdentityError("app_name must not be empty")
 
-    signing_public_key, signing_private_key = crypto.generate_ed25519_keypair()
-    encryption_public_key, encryption_private_key = crypto.generate_x25519_keypair()
+    signing_public_key, signing_private_key = crypto.generate_signing_keypair()
+    encryption_public_key, encryption_private_key = crypto.generate_kem_keypair()
 
     suites = config.supported_suites if config.supported_suites is not None else crypto.all_supported_aead_suites()
     if not suites:
@@ -120,24 +134,27 @@ def generate_local_rp_identity(config: GenerateLocalRpIdentityConfig) -> LocalRp
 
 
 def signing_key_to_bytes(key: bytes) -> bytes:
-    """Raw 32-byte signing key (public or private) -> bytes. Trivial, but
-    provided so callers never invent their own encoding."""
+    """A signing key (32-byte private seed or 1952-byte ML-DSA-65 public key)
+    -> bytes. Trivial, but provided so callers never invent their own
+    encoding."""
     return bytes(key)
 
 
 def signing_key_from_bytes(data: bytes) -> bytes:
-    if len(data) != 32:
-        raise IdentityError(f"signing key must be 32 bytes, got {len(data)}")
+    if len(data) not in (crypto.PRIVATE_KEY_SEED_LEN, crypto.ML_DSA_65_PUBLIC_KEY_LEN):
+        raise IdentityError(f"signing key must be a 32-byte seed or a 1952-byte public key, got {len(data)}")
     return bytes(data)
 
 
 def encryption_key_to_bytes(key: bytes) -> bytes:
+    """An encryption key (32-byte private seed or 1216-byte X-Wing public
+    key) -> bytes."""
     return bytes(key)
 
 
 def encryption_key_from_bytes(data: bytes) -> bytes:
-    if len(data) != 32:
-        raise IdentityError(f"encryption key must be 32 bytes, got {len(data)}")
+    if len(data) not in (crypto.PRIVATE_KEY_SEED_LEN, crypto.X_WING_PUBLIC_KEY_LEN):
+        raise IdentityError(f"encryption key must be a 32-byte seed or a 1216-byte public key, got {len(data)}")
     return bytes(data)
 
 
@@ -163,15 +180,19 @@ def fingerprint_from_string(s: str) -> str:
 # Magic prefix for the identity-bundle byte format below. This is an
 # SDK-local storage convenience, NOT a protocol wire format — nothing in
 # the design doc's Wire Precision governs it, and no conformance vector
-# covers it. Versioned so a future incompatible layout change fails loudly
-# instead of silently misparsing.
-_IDENTITY_BUNDLE_MAGIC = b"LKI1"
+# covers it. `LKI2` holds ML-DSA-65 + X-Wing seeds. The same magic and
+# layout as the Rust SDK.
+_IDENTITY_BUNDLE_MAGIC = b"LKI2"
+# The magic of a bundle from an SDK before the post-quantum release:
+# Ed25519 + X25519 seeds, same layout. `load_local_rp_identity` re-keys it.
+_CLASSICAL_IDENTITY_BUNDLE_MAGIC = b"LKI1"
+_BUNDLE_HEADER_LEN = 4 + 32 + 32 + 4
 
 
 def local_rp_identity_to_bytes(identity: LocalRpKeyMaterial) -> bytes:
     """`local_rp_identity_to_bytes(identity) -> bytes` (design doc, "SDK API
     Shape" + "Byte Storage Helpers": "identity bundle"). Packs both private
-    keys and the signed descriptor (which already carries both public keys,
+    seeds and the signed descriptor (which already carries both public keys,
     `app_name`, `local_domain_hint`, `supported_suites`, and the
     created/expires timestamps) into one opaque blob an app can store as a
     single secret/config value. Layout: `MAGIC(4) ||
@@ -188,21 +209,26 @@ def local_rp_identity_to_bytes(identity: LocalRpKeyMaterial) -> bytes:
 
 
 def local_rp_identity_from_bytes(data: bytes) -> LocalRpKeyMaterial:
-    """The inverse of `local_rp_identity_to_bytes`. Public keys and the
-    fingerprint are read back out of the embedded descriptor rather than
-    re-derived from the private keys, exactly mirroring what was stored;
-    this function does no signature/expiry verification (that is
-    `check_expirations`'s and the protocol verification chain's job)."""
-    header_len = 4 + 32 + 32 + 4
-    if len(data) < header_len:
+    """The inverse of `local_rp_identity_to_bytes`. The public keys and the
+    fingerprint come from the embedded descriptor. The function checks that
+    the descriptor names ML-DSA-65 and X-Wing and that both public keys come
+    from the stored seeds, so a damaged or mixed-up bundle fails here and not
+    at first use. It does no signature or expiry check (that is
+    `check_expirations`'s and the protocol verification chain's job).
+
+    A classical bundle (from an SDK before the post-quantum release) raises
+    `ClassicalIdentity`. Use `load_local_rp_identity` to re-key it."""
+    if len(data) < _BUNDLE_HEADER_LEN:
         raise IdentityError("identity bundle too short")
+    if data[0:4] == _CLASSICAL_IDENTITY_BUNDLE_MAGIC:
+        raise ClassicalIdentity()
     if data[0:4] != _IDENTITY_BUNDLE_MAGIC:
         raise IdentityError("identity bundle has an unrecognized magic prefix")
 
-    signing_private_key = data[4:36]
-    encryption_private_key = data[36:68]
+    signing_private_key = bytes(data[4:36])
+    encryption_private_key = bytes(data[36:68])
     (descriptor_len,) = struct.unpack(">I", data[68:72])
-    descriptor_bytes = data[header_len : header_len + descriptor_len]
+    descriptor_bytes = data[_BUNDLE_HEADER_LEN : _BUNDLE_HEADER_LEN + descriptor_len]
     if len(descriptor_bytes) != descriptor_len:
         raise IdentityError("identity bundle descriptor length exceeds available bytes")
 
@@ -218,16 +244,68 @@ def local_rp_identity_from_bytes(data: bytes) -> LocalRpKeyMaterial:
     except Exception as e:  # noqa: BLE001
         raise IdentityError(f"identity bundle descriptor payload: {e}") from e
 
-    if len(descriptor.signing_public_key) != 32:
-        raise IdentityError("descriptor signing_public_key was not 32 bytes")
-    if len(descriptor.encryption_public_key) != 32:
-        raise IdentityError("descriptor encryption_public_key was not 32 bytes")
+    if (
+        descriptor.signing_algorithm != local_rp.LOCAL_RP_SIGNING_ALGORITHM.key_algorithm()
+        or descriptor.encryption_algorithm != crypto.CURRENT_KEM_ALGORITHM
+    ):
+        raise ClassicalIdentity()
+    signing_public_key = crypto.signing_public_key(local_rp.LOCAL_RP_SIGNING_ALGORITHM, signing_private_key)
+    encryption_public_key = crypto.kem_public_key(crypto.CURRENT_KEM_ALGORITHM, encryption_private_key)
+    if signing_public_key != descriptor.signing_public_key or encryption_public_key != descriptor.encryption_public_key:
+        raise IdentityError("identity bundle private keys do not match its descriptor")
 
     return LocalRpKeyMaterial(
-        signing_private_key=bytes(signing_private_key),
-        signing_public_key=bytes(descriptor.signing_public_key),
-        encryption_private_key=bytes(encryption_private_key),
-        encryption_public_key=bytes(descriptor.encryption_public_key),
+        signing_private_key=signing_private_key,
+        signing_public_key=signing_public_key,
+        encryption_private_key=encryption_private_key,
+        encryption_public_key=encryption_public_key,
         descriptor=signed_descriptor,
         fingerprint=descriptor.fingerprint,
     )
+
+
+@dataclass
+class LoadedLocalRpIdentity:
+    """What `load_local_rp_identity` returns.
+
+    `replaced_fingerprint` is not None when the stored bundle was classical
+    and the call made a new identity. It is the fingerprint of the old
+    identity, so the operator can revoke it at the IDP. When it is set, the
+    app must save `identity` (`local_rp_identity_to_bytes`) and only then
+    delete the old bundle."""
+
+    identity: LocalRpKeyMaterial
+    replaced_fingerprint: Optional[str]
+
+
+def load_local_rp_identity(data: bytes, config: GenerateLocalRpIdentityConfig) -> LoadedLocalRpIdentity:
+    """Load a stored identity bundle, and re-key it when it is classical
+    (docs/post-quantum-migration.md, D14). Call it at each start of the app.
+
+    - A post-quantum bundle loads as `local_rp_identity_from_bytes` loads
+      it. `config` is not used.
+    - A classical bundle (Ed25519 + X25519, from an older SDK) is not
+      deleted and not changed. The function makes a new ML-DSA-65 + X-Wing
+      identity from `config` and returns it with the old fingerprint. The
+      app saves the new bundle first, then deletes the old one. On the next
+      login, the IDP shows the new descriptor, and the operator approves it
+      again.
+    - Any other bad bundle is an error. The function never replaces a bundle
+      that it cannot read: that can be damage, not an old format."""
+    try:
+        return LoadedLocalRpIdentity(identity=local_rp_identity_from_bytes(data), replaced_fingerprint=None)
+    except ClassicalIdentity:
+        replaced = _classical_bundle_fingerprint(data)
+        return LoadedLocalRpIdentity(identity=generate_local_rp_identity(config), replaced_fingerprint=replaced)
+
+
+def _classical_bundle_fingerprint(data: bytes) -> Optional[str]:
+    """The fingerprint of a classical bundle's Ed25519 signing key, or None
+    when the bundle is too short to hold a seed."""
+    seed = data[4:36]
+    if len(seed) != 32:
+        return None
+    try:
+        return crypto.fingerprint(crypto.signing_public_key(crypto.SigningAlgorithm.ED25519, seed))
+    except crypto.CryptoError:
+        return None

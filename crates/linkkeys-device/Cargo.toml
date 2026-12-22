@@ -11,9 +11,6 @@ license = "Apache-2.0"
 
 [dependencies]
 liblinkkeys = { path = "../liblinkkeys" }
-# Get the public key of a stored seed. liblinkkeys has no function for it.
-# Already a dependency of liblinkkeys and of the server crate; same version.
-ed25519-dalek = "3"
 # Zero the device private key after use. Already a dependency of liblinkkeys
 # and of the server crate.
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }

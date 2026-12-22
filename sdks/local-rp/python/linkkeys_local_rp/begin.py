@@ -2,8 +2,9 @@
 Mirrors `sdks/local-rp/go/begin.go`.
 
 It generates a fresh nonce/state, builds and signs a `LocalRpLoginRequest`
-around the identity's already-signed descriptor, and returns a redirect URL
-plus the pending-login state the app must persist and treat as single-use.
+around the identity's already-signed descriptor, and returns the browser
+hand-off (a form POST, and a redirect URL for small requests) plus the
+pending-login state the app must persist and treat as single-use.
 
 The signing work is pure/offline. The one network touch is a DNS TXT lookup
 of `_linkkeys_apis.<user_domain>` to discover the browser-facing HTTPS
@@ -23,7 +24,13 @@ from typing import List, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import encoding, local_rp
-from .browser import BROWSER_ROUTE_LOCAL_RP, resolve_browser_endpoint
+from .browser import (
+    BROWSER_ROUTE_LOCAL_RP,
+    BrowserFormPost,
+    resolve_browser_base_with_fallback,
+    build_browser_endpoint,
+    build_browser_form_post,
+)
 from .dns import DnsResolver
 from .identity import LocalRpKeyMaterial
 from .timeutil import to_utc
@@ -69,10 +76,17 @@ class BeginLocalLoginConfig:
 
 @dataclass
 class LocalLoginRedirect:
-    """The redirect URL the app should send the user's browser to. The SDK
-    never performs the redirect itself (design doc: "Browser-only Flow")."""
+    """Where the app sends the user's browser. The SDK never performs the
+    hand-off itself (design doc: "Browser-only Flow").
+
+    A post-quantum signed request is several KB, so prefer `form`: a form
+    POST to `/auth/local-rp` (fields `signed_request` and, for a full login,
+    `username`). Render it with `browser.render_auto_submit_page`. Many
+    proxies refuse a request line over 8 KB, so `redirect_url` (the same
+    values in a GET query) works only for small requests."""
 
     redirect_url: str
+    form: BrowserFormPost
 
 
 @dataclass
@@ -189,21 +203,24 @@ def begin_local_login(config: BeginLocalLoginConfig) -> "tuple[LocalLoginRedirec
 
     encoded = encoding.signed_local_rp_login_request_to_url_param(signed)
 
-    # Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-    # — mirrors the existing GET /auth/authorize?signed_request=... shape.
-    # The host comes from `_linkkeys_apis.<user_domain>` discovery (with a
-    # fallback to the identity domain itself); `PendingLogin.user_domain`
-    # stays the identity domain — verification is bound to it, never to the
-    # discovered service host.
+    # Begin route: `POST /auth/local-rp` with form fields `signed_request`
+    # and `username` (D8); `GET /auth/local-rp?signed_request=<...>` still
+    # works for small requests. The host comes from
+    # `_linkkeys_apis.<user_domain>` discovery (with a fallback to the
+    # identity domain itself); `PendingLogin.user_domain` stays the identity
+    # domain — verification is bound to it, never to the discovered service
+    # host.
     dns = config.dns if config.dns is not None else _default_dns_resolver()
-    redirect_url = resolve_browser_endpoint(dns, domain, BROWSER_ROUTE_LOCAL_RP, encoded)
+    base = resolve_browser_base_with_fallback(dns, domain)
+    redirect_url = build_browser_endpoint(base, BROWSER_ROUTE_LOCAL_RP, encoded)
     if username is not None:
         parts = urlsplit(redirect_url)
         query = parse_qsl(parts.query, keep_blank_values=True) + [("username", username)]
         redirect_url = urlunsplit(parts._replace(query=urlencode(query)))
+    form = build_browser_form_post(base, BROWSER_ROUTE_LOCAL_RP, encoded, username)
 
     return (
-        LocalLoginRedirect(redirect_url=redirect_url),
+        LocalLoginRedirect(redirect_url=redirect_url, form=form),
         PendingLogin(
             nonce=nonce,
             state=state,

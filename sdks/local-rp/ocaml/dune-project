@@ -1,2 +1,32 @@
 (lang dune 3.0)
 (name linkkeys_local_rp)
+
+(generate_opam_files true)
+
+(package
+ (name linkkeys_local_rp)
+ (synopsis "LinkKeys DNS-less local RP SDK")
+ (description
+  "Local RP SDK for LinkKeys: ML-DSA-65 signatures, the X-Wing KEM, and TCP channel binding over the TLS 1.3 exporter. The post-quantum primitives bind OpenSSL 3.5 or later (libcrypto) with C stubs.")
+ (depends
+  (ocaml (>= 4.14))
+  dune
+  dune-configurator
+  conf-pkg-config
+  ; libcrypto of OpenSSL 3.5 or later: ML-DSA-65, ML-KEM-768, SHA-3. The C
+  ; stubs refuse to compile against an older OpenSSL.
+  conf-openssl
+  (mirage-crypto (and (>= 0.11.0) (< 1.0.0)))
+  (mirage-crypto-ec (and (>= 0.11.0) (< 1.0.0)))
+  (mirage-crypto-rng (and (>= 0.11.0) (< 1.0.0)))
+  hkdf
+  digestif
+  cstruct
+  ; Tls.Engine.export_key_material (the TLS 1.3 exporter) and TLS 1.3.
+  (tls (and (>= 0.17.0) (< 1.0.0)))
+  (x509 (and (>= 0.16.0) (< 1.0.0)))
+  ptime
+  domain-name
+  eqaf
+  (alcotest :with-test)
+  (yojson :with-test)))

@@ -34,7 +34,7 @@ fn make_token(
     let signed = assertions::sign_assertion(
         &assertion,
         &dk.id,
-        crypto::SigningAlgorithm::Ed25519,
+        crypto::SigningAlgorithm::MlDsa65,
         &sk_bytes,
     )
     .unwrap();
@@ -51,7 +51,7 @@ fn sign_request(
     userinfo::sign_user_info_request(
         &request,
         &dk.id,
-        crypto::SigningAlgorithm::Ed25519,
+        crypto::SigningAlgorithm::MlDsa65,
         &sk_bytes,
         None,
     )

@@ -115,4 +115,27 @@ class BeginTest {
         )
         assertTrue(result.redirect.redirectUrl.isNotEmpty())
     }
+
+    @Test
+    fun beginGivesAnAutoSubmitFormWithTheSameSignedRequest() {
+        val result = beginLocalLogin(material(), "http://localhost/callback", "Alice+work@example.com", Instant.now())
+        val form = result.form
+        assertEquals("https://example.com/auth/local-rp", form.action)
+        assertEquals(listOf("signed_request", "username"), form.fields.map { it.name })
+        val url = result.redirect.redirectUrl
+        val inUrl = url.substring(url.indexOf("signed_request=") + 15, url.indexOf("&username="))
+        assertEquals(inUrl, form.fields[0].value)
+        assertEquals("signed_request=$inUrl&username=Alice%2Bwork", form.formBody())
+        val html = form.autoSubmitHtml()
+        assertTrue(html.contains("method=\"post\""))
+        assertTrue(html.contains("value=\"Alice+work\""))
+        assertTrue(html.contains("<button type=\"submit\">Continue</button>"))
+    }
+
+    @Test
+    fun autoSubmitPageEscapesValues() {
+        val html = FormPost("https://idp.example/a?x=1&y=\"2\"", listOf(FormField("signed_request", "<script>'&"))).autoSubmitHtml()
+        assertTrue(html.contains("action=\"https://idp.example/a?x=1&amp;y=&quot;2&quot;\""), html)
+        assertTrue(html.contains("value=\"&lt;script&gt;&#39;&amp;\""), html)
+    }
 }

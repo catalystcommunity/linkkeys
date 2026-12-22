@@ -15,38 +15,49 @@ Quickstart
 ```python
 from datetime import datetime, timezone
 from linkkeys_local_rp import (
-    generate_local_rp_identity, begin_local_login, complete_local_login,
-    GenerateLocalRpIdentityConfig, BeginLocalLoginConfig,
-    local_rp_identity_to_bytes, local_rp_identity_from_bytes,
+    generate_local_rp_identity, load_local_rp_identity, begin_local_login,
+    complete_local_login, GenerateLocalRpIdentityConfig, BeginLocalLoginConfig,
+    local_rp_identity_to_bytes, render_auto_submit_page,
+    encrypted_token_from_callback,
 )
 
-# Once, at install/setup time -- persist the returned bytes with ordinary
-# application-secret care.
-identity = generate_local_rp_identity(
-    GenerateLocalRpIdentityConfig(app_name="My LAN Jukebox", now=datetime.now(timezone.utc))
-)
-stored_bytes = local_rp_identity_to_bytes(identity)
+# At each start of the app: load the stored identity, or make one. A stored
+# identity from an SDK before the post-quantum release (Ed25519 + X25519)
+# is re-keyed: save the new bundle first, then delete the old one.
+config = GenerateLocalRpIdentityConfig(app_name="My LAN Jukebox", now=datetime.now(timezone.utc))
+if stored_bytes is None:
+    identity = generate_local_rp_identity(config)
+    stored_bytes = local_rp_identity_to_bytes(identity)
+else:
+    loaded = load_local_rp_identity(stored_bytes, config)
+    identity = loaded.identity
+    if loaded.replaced_fingerprint is not None:
+        stored_bytes = local_rp_identity_to_bytes(identity)  # save this first
 
-# Later, per login attempt:
-identity = local_rp_identity_from_bytes(stored_bytes)
+# Per login attempt:
 redirect, pending = begin_local_login(BeginLocalLoginConfig(
     key_material=identity,
     callback_url="http://jukebox.lan:8080/auth/callback",
     user_domain="example.com",
     now=datetime.now(timezone.utc),
 ))
-# App: persist `pending` (e.g. pending.to_dict() into a session), then
-# redirect the browser to redirect.redirect_url.
+# App: persist `pending` (e.g. pending.to_dict() into a server-side store),
+# then send the browser the auto-submit form page (a signed request is
+# several KB, too large for many proxies as a URL):
+page = render_auto_submit_page(redirect.form)
 #
 # begin_local_login reads the `_linkkeys_apis.<domain>` TXT record and sends
 # the browser to its `https=` endpoint. Pass `dns=` to inject a resolver. If
-# the lookup fails, or no record has a valid `https=` value, the redirect
+# the lookup fails, or no record has a valid `https=` value, the hand-off
 # falls back to `https://<domain>`.
 
-# On callback (app's HTTP handler received `arrived_url` with an
-# `encrypted_token=` query parameter):
+# On callback: the IDP sends the browser with POST to callback_url, form
+# field `encrypted_token`. This cross-site POST carries no SameSite=Lax or
+# SameSite=Strict cookie, so find `pending` without one (or use a
+# SameSite=None; Secure cookie).
+encrypted_token = encrypted_token_from_callback(body=request_body, url=request_url)
 verified = complete_local_login(
-    identity, pending, encrypted_token, arrived_url, datetime.now(timezone.utc)
+    identity, pending, encrypted_token, request_url, datetime.now(timezone.utc)
 )
 # verified.user_id, verified.user_domain, verified.claims, ... -- session
 # creation, local user records, and authorization are all the app's own
@@ -75,9 +86,11 @@ Security notes
   sessions the app already minted from a prior successful login.
 - Key rotation is not supported as a continuity operation: generating a new
   identity means a new fingerprint and re-approval at every LinkKeys domain.
-- Domain keys fetched over the network are only ever trusted after DNS
-  `fp=` pinning (`rpc.py`) — an unpinned/unauthenticated key can never reach
-  the verification chain.
+- Every TCP connection is bound before a request goes out: the server signs
+  the TLS exporter with a key that the DNS `fp=` set pins (`rpc.py`). Domain
+  keys fetched over the network are only ever trusted after DNS `fp=`
+  pinning — an unpinned key can never reach the verification chain.
+- Keys: ML-DSA-65 signatures and X-Wing encryption (post-quantum).
 - The default DNS resolver is the OS-configured system resolver via
   `dnspython`; LAN resolver spoofing is an accepted, documented tradeoff for
   this mode. Inject a hardened `DnsResolver` if your deployment needs more.
@@ -120,9 +133,17 @@ from .browser import (
     BROWSER_ROUTE_ACT_AS,
     BROWSER_ROUTE_AUTHORIZE,
     BROWSER_ROUTE_LOCAL_RP,
+    ENCRYPTED_TOKEN_FIELD,
     BrowserEndpointError,
+    BrowserFormPost,
+    CallbackTokenMissing,
     build_browser_endpoint,
+    build_browser_form_post,
+    encrypted_token_from_callback,
+    render_auto_submit_page,
     resolve_browser_base,
+    resolve_browser_base_with_fallback,
+    resolve_browser_form_post,
 )
 from .complete import (
     CompleteLoginError,
@@ -141,9 +162,12 @@ from .crypto import (
 from .dns import DnsResolver, SystemDnsResolver
 from .identity import (
     DEFAULT_LIFETIME,
+    ClassicalIdentity,
     GenerateLocalRpIdentityConfig,
     IdentityError,
+    LoadedLocalRpIdentity,
     LocalRpKeyMaterial,
+    load_local_rp_identity,
     encryption_key_from_bytes,
     encryption_key_to_bytes,
     fingerprint_from_string,
@@ -177,6 +201,9 @@ __all__ = [
     "DEFAULT_LIFETIME",
     "local_rp_identity_to_bytes",
     "local_rp_identity_from_bytes",
+    "load_local_rp_identity",
+    "LoadedLocalRpIdentity",
+    "ClassicalIdentity",
     "signing_key_to_bytes",
     "signing_key_from_bytes",
     "encryption_key_to_bytes",
@@ -219,7 +246,15 @@ __all__ = [
     "SignedActAsGrant",
     "BrowserEndpointError",
     "resolve_browser_base",
+    "resolve_browser_base_with_fallback",
     "build_browser_endpoint",
+    "BrowserFormPost",
+    "build_browser_form_post",
+    "resolve_browser_form_post",
+    "render_auto_submit_page",
+    "encrypted_token_from_callback",
+    "ENCRYPTED_TOKEN_FIELD",
+    "CallbackTokenMissing",
     "complete_local_login",
     "VerifiedLocalLogin",
     "check_expirations",

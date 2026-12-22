@@ -35,15 +35,42 @@ foreach ($vectors['positive_cases'] as $case) {
 
         // Independent HKDF/AAD-context check (README: "publish so you can
         // unit-test your own HKDF derivation independent of a full decrypt").
-        [$aeadKey, $kdfContext] = LocalRp::localRpCallbackKdf(
+        // The KEM step alone: decapsulation gives the published shared secret.
+        TestKit::assertEquals($case['kem'], $header->kem);
+        TestKit::assertEquals(hexToBytes($case['kem_ciphertext_hex']), $header->kemCiphertext);
+        [$sharedSecret, $recipientPublic] = Crypto::kemDecapsulate($case['kem'], hexToBytes($case['kem_ciphertext_hex']), $decryptKey);
+        TestKit::assertEquals(hexToBytes($case['kem_shared_secret_hex']), $sharedSecret, 'kem_shared_secret_hex mismatch');
+        TestKit::assertEquals(hexToBytes($case['recipient_public_key_hex']), $recipientPublic);
+
+        [, $kdfContext] = LocalRp::localRpCallbackKdf(
             $case['suite'],
-            hexToBytes($case['ephemeral_public_key_hex']),
+            $case['kem'],
+            hexToBytes($case['kem_ciphertext_hex']),
             hexToBytes($case['recipient_public_key_hex']),
-            Crypto::x25519DiffieHellman($decryptKey, hexToBytes($case['ephemeral_public_key_hex']))
+            $sharedSecret
         );
         TestKit::assertEquals(hexToBytes($case['kdf_context_hex']), $kdfContext, 'kdf_context_hex mismatch');
         $expectedAad = hexToBytes($case['kdf_context_hex']) . hexToBytes($case['header_cbor_hex']);
         TestKit::assertEquals(hexToBytes($case['aad_hex']), $expectedAad, 'aad_hex mismatch');
+
+        // Seal with the vector's fixed KEM randomness and nonce: the header
+        // and ciphertext must come out byte-identical.
+        $resealed = LocalRp::sealLocalRpCallback(
+            $signedPayload,
+            $case['suite'],
+            hexToBytes($case['recipient_public_key_hex']),
+            $case['fingerprint'],
+            hexToBytes($case['nonce_hex']),
+            hexToBytes($case['state_hex']),
+            $header->issuedAt,
+            $header->expiresAt,
+            hexToBytes($case['kem_randomness_hex']),
+            hexToBytes($case['aead_nonce_hex'])
+        );
+        $roundTrip = LocalRp::openLocalRpCallback($resealed, $decryptKey, $allowedSuites);
+        TestKit::assertEquals($signedPayload->payload, $roundTrip[1]->payload, 'reseal round trip');
+        TestKit::assertEquals(hexToBytes($case['header_cbor_hex']), $resealed->header, 'deterministic header bytes');
+        TestKit::assertEquals(hexToBytes($case['ciphertext_hex']), $resealed->ciphertext, 'deterministic ciphertext');
     });
 }
 

@@ -318,7 +318,8 @@ fn rp_decrypt_token_rejects_unsupported_suite() {
     // encode a valid token and rewrite its `suite` number on the wire to an
     // id outside the registry — the shape a hostile or newer peer would send.
     let token = EncryptedToken {
-        ephemeral_public_key: vec![0u8; 32],
+        kem: liblinkkeys::crypto::CURRENT_KEM_ALGORITHM,
+        kem_ciphertext: vec![0u8; 1120],
         ciphertext: vec![0u8; 16],
         nonce: vec![0u8; 12],
         suite: Some(liblinkkeys::crypto::AeadSuite::Aes256Gcm),
@@ -410,17 +411,22 @@ fn sealed_assertion_with_nonce(
     let signed = liblinkkeys::assertions::sign_assertion(
         &assertion,
         &signing_key.id,
-        liblinkkeys::crypto::SigningAlgorithm::Ed25519,
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
         &sk,
     )
     .unwrap();
     let plaintext = liblinkkeys::generated::encode_signed_identity_assertion(&signed).unwrap();
-    let enc_pub_arr: [u8; 32] = enc_pub.as_slice().try_into().unwrap();
     let wire_suite = suite.unwrap_or(liblinkkeys::crypto::AeadSuite::Aes256Gcm);
-    let sealed =
-        liblinkkeys::crypto::sealed_box_encrypt(&plaintext, &enc_pub_arr, &wire_suite).unwrap();
+    let sealed = liblinkkeys::crypto::sealed_box_encrypt(
+        &plaintext,
+        &liblinkkeys::crypto::CURRENT_KEM_ALGORITHM,
+        &enc_pub,
+        &wire_suite,
+    )
+    .unwrap();
     EncryptedToken {
-        ephemeral_public_key: sealed.ephemeral_public_key,
+        kem: sealed.kem,
+        kem_ciphertext: sealed.kem_ciphertext,
         nonce: sealed.nonce,
         ciphertext: sealed.ciphertext,
         suite,
@@ -588,15 +594,16 @@ fn rp_decrypt_token_refuses_a_token_without_an_assertion() {
     let (pool, _user_id, api_key) = rp_caller();
     let signing_key = create_domain_key(&pool);
     let (enc_pub, _) = create_domain_encryption_key(&pool, &signing_key);
-    let enc_pub_arr: [u8; 32] = enc_pub.as_slice().try_into().unwrap();
     let sealed = liblinkkeys::crypto::sealed_box_encrypt(
         b"not an assertion",
-        &enc_pub_arr,
+        &liblinkkeys::crypto::CURRENT_KEM_ALGORITHM,
+        &enc_pub,
         &liblinkkeys::crypto::AeadSuite::Aes256Gcm,
     )
     .unwrap();
     let token = EncryptedToken {
-        ephemeral_public_key: sealed.ephemeral_public_key,
+        kem: sealed.kem,
+        kem_ciphertext: sealed.kem_ciphertext,
         nonce: sealed.nonce,
         ciphertext: sealed.ciphertext,
         suite: None,

@@ -1369,7 +1369,7 @@ func csilEncDomainPublicKey(csilV DomainPublicKey, csilDepth int) (cborValue, er
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 10)
 	csilEntries = append(csilEntries, cborEntry{cborText("key_id"), cborText(csilV.KeyId)})
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("key_usage"), csilE.val(csilRtEncMember(csilV.KeyUsage, cborInt(csilV.KeyUsage), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
 	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
@@ -1524,11 +1524,14 @@ func csilEncGetDomainKeysResponse(csilV GetDomainKeysResponse, csilDepth int) (c
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 3)
+	csilEntries := make(cborMap, 0, 4)
 	csilEntries = append(csilEntries, cborEntry{cborText("keys"), csilE.val(cborEncArray(csilV.Keys, func(csilElem DomainPublicKey) (cborValue, error) {
 		return csilEncDomainPublicKey(csilElem, csilDepth+1)
 	}))})
 	csilEntries = append(csilEntries, cborEntry{cborText("domain"), cborText(csilV.Domain)})
+	if csilV.Successions != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("successions"), csilE.val(cborEncArray(csilV.Successions, func(csilElem KeySuccession) (cborValue, error) { return csilEncKeySuccession(csilElem, csilDepth+1) }))})
+	}
 	if csilV.RecentRevocationsAvailable != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("recent_revocations_available"), cborBool((*csilV.RecentRevocationsAvailable))})
 	}
@@ -1567,6 +1570,13 @@ func csilDecGetDomainKeysResponse(csilRoot cborValue) (GetDomainKeysResponse, er
 		}
 		csilOut.RecentRevocationsAvailable = &csilVal
 	}
+	if csilField, csilOk := cborMapGet(csilRoot, "successions"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]KeySuccession, error) { return cborDecArray(csilV, csilDecKeySuccession) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Successions = csilVal
+	}
 	return csilOut, nil
 }
 
@@ -1583,6 +1593,352 @@ func DecodeGetDomainKeysResponse(csilData []byte) (GetDomainKeysResponse, error)
 		return csilZero, csilErr
 	}
 	return csilDecGetDomainKeysResponse(csilRoot)
+}
+
+// csilEncKeySuccession builds the canonical CBOR value tree for a KeySuccession.
+func csilEncKeySuccession(csilV KeySuccession, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("at"), csilE.val(csilRtEncTimestamp(csilV.At))})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain"), cborText(csilV.Domain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signatures"), csilE.val(cborEncArray(csilV.Signatures, func(csilElem KeySuccessionSignature) (cborValue, error) {
+		return csilEncKeySuccessionSignature(csilElem, csilDepth+1)
+	}))})
+	csilEntries = append(csilEntries, cborEntry{cborText("new_fingerprint"), cborText(csilV.NewFingerprint)})
+	csilEntries = append(csilEntries, cborEntry{cborText("retired_fingerprint"), cborText(csilV.RetiredFingerprint)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecKeySuccession reconstructs a KeySuccession from a decoded CBOR value tree.
+func csilDecKeySuccession(csilRoot cborValue) (KeySuccession, error) {
+	var csilOut KeySuccession
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Domain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "new_fingerprint")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.NewFingerprint = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "retired_fingerprint")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RetiredFingerprint = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.At = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signatures")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]KeySuccessionSignature, error) {
+			return cborDecArray(csilV, csilDecKeySuccessionSignature)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signatures = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeKeySuccession encodes a KeySuccession to canonical CSIL CBOR bytes.
+func EncodeKeySuccession(csilV KeySuccession) ([]byte, error) {
+	return cborEncodeE(csilEncKeySuccession(csilV, 0))
+}
+
+// DecodeKeySuccession decodes canonical CSIL CBOR bytes into a KeySuccession.
+func DecodeKeySuccession(csilData []byte) (KeySuccession, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero KeySuccession
+		return csilZero, csilErr
+	}
+	return csilDecKeySuccession(csilRoot)
+}
+
+// csilEncKeySuccessionSignature builds the canonical CBOR value tree for a KeySuccessionSignature.
+func csilEncKeySuccessionSignature(csilV KeySuccessionSignature, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), cborBytes(csilV.Signature)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_by_fingerprint"), cborText(csilV.SignedByFingerprint)})
+	return csilEntries, nil
+}
+
+// csilDecKeySuccessionSignature reconstructs a KeySuccessionSignature from a decoded CBOR value tree.
+func csilDecKeySuccessionSignature(csilRoot cborValue) (KeySuccessionSignature, error) {
+	var csilOut KeySuccessionSignature
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_by_fingerprint")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedByFingerprint = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeKeySuccessionSignature encodes a KeySuccessionSignature to canonical CSIL CBOR bytes.
+func EncodeKeySuccessionSignature(csilV KeySuccessionSignature) ([]byte, error) {
+	return cborEncodeE(csilEncKeySuccessionSignature(csilV, 0))
+}
+
+// DecodeKeySuccessionSignature decodes canonical CSIL CBOR bytes into a KeySuccessionSignature.
+func DecodeKeySuccessionSignature(csilData []byte) (KeySuccessionSignature, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero KeySuccessionSignature
+		return csilZero, csilErr
+	}
+	return csilDecKeySuccessionSignature(csilRoot)
+}
+
+// csilEncChannelBindingProof builds the canonical CBOR value tree for a ChannelBindingProof.
+func csilEncChannelBindingProof(csilV ChannelBindingProof, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("role"), csilE.val(csilRtEncMember(csilV.Role, cborInt(csilV.Role), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain"), cborText(csilV.Domain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signature"), cborBytes(csilV.Signature)})
+	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecChannelBindingProof reconstructs a ChannelBindingProof from a decoded CBOR value tree.
+func csilDecChannelBindingProof(csilRoot cborValue) (ChannelBindingProof, error) {
+	var csilOut ChannelBindingProof
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Domain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "role")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ChannelBindingRole, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return ChannelBindingRoleFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Role = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Algorithm = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "public_key")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.PublicKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeChannelBindingProof encodes a ChannelBindingProof to canonical CSIL CBOR bytes.
+func EncodeChannelBindingProof(csilV ChannelBindingProof) ([]byte, error) {
+	return cborEncodeE(csilEncChannelBindingProof(csilV, 0))
+}
+
+// DecodeChannelBindingProof decodes canonical CSIL CBOR bytes into a ChannelBindingProof.
+func DecodeChannelBindingProof(csilData []byte) (ChannelBindingProof, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ChannelBindingProof
+		return csilZero, csilErr
+	}
+	return csilDecChannelBindingProof(csilRoot)
+}
+
+// csilEncChannelBindRequest builds the canonical CBOR value tree for a ChannelBindRequest.
+func csilEncChannelBindRequest(csilV ChannelBindRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	if csilV.ClientProof != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("client_proof"), csilE.val(csilEncChannelBindingProof((*csilV.ClientProof), csilDepth+1))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecChannelBindRequest reconstructs a ChannelBindRequest from a decoded CBOR value tree.
+func csilDecChannelBindRequest(csilRoot cborValue) (ChannelBindRequest, error) {
+	var csilOut ChannelBindRequest
+	if csilField, csilOk := cborMapGet(csilRoot, "client_proof"); csilOk {
+		csilVal, csilErr := (csilDecChannelBindingProof)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClientProof = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeChannelBindRequest encodes a ChannelBindRequest to canonical CSIL CBOR bytes.
+func EncodeChannelBindRequest(csilV ChannelBindRequest) ([]byte, error) {
+	return cborEncodeE(csilEncChannelBindRequest(csilV, 0))
+}
+
+// DecodeChannelBindRequest decodes canonical CSIL CBOR bytes into a ChannelBindRequest.
+func DecodeChannelBindRequest(csilData []byte) (ChannelBindRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ChannelBindRequest
+		return csilZero, csilErr
+	}
+	return csilDecChannelBindRequest(csilRoot)
+}
+
+// csilEncChannelBindResponse builds the canonical CBOR value tree for a ChannelBindResponse.
+func csilEncChannelBindResponse(csilV ChannelBindResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("server_proof"), csilE.val(csilEncChannelBindingProof(csilV.ServerProof, csilDepth+1))})
+	if csilV.ClientDomain != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("client_domain"), cborText((*csilV.ClientDomain))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecChannelBindResponse reconstructs a ChannelBindResponse from a decoded CBOR value tree.
+func csilDecChannelBindResponse(csilRoot cborValue) (ChannelBindResponse, error) {
+	var csilOut ChannelBindResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "server_proof")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecChannelBindingProof)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ServerProof = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "client_domain"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClientDomain = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeChannelBindResponse encodes a ChannelBindResponse to canonical CSIL CBOR bytes.
+func EncodeChannelBindResponse(csilV ChannelBindResponse) ([]byte, error) {
+	return cborEncodeE(csilEncChannelBindResponse(csilV, 0))
+}
+
+// DecodeChannelBindResponse decodes canonical CSIL CBOR bytes into a ChannelBindResponse.
+func DecodeChannelBindResponse(csilData []byte) (ChannelBindResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ChannelBindResponse
+		return csilZero, csilErr
+	}
+	return csilDecChannelBindResponse(csilRoot)
 }
 
 // csilEncGetRevocationsRequest builds the canonical CBOR value tree for a GetRevocationsRequest.
@@ -1838,7 +2194,7 @@ func csilEncUserPublicKey(csilV UserPublicKey, csilDepth int) (cborValue, error)
 	csilEntries := make(cborMap, 0, 11)
 	csilEntries = append(csilEntries, cborEntry{cborText("key_id"), cborText(csilV.KeyId)})
 	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("key_usage"), csilE.val(csilRtEncMember(csilV.KeyUsage, cborInt(csilV.KeyUsage), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
 	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
@@ -4071,13 +4427,14 @@ func csilEncEncryptedToken(csilV EncryptedToken, csilDepth int) (cborValue, erro
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 4)
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("kem"), csilE.val(csilRtEncMember(csilV.Kem, cborInt(csilV.Kem), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("nonce"), cborBytes(csilV.Nonce)})
 	if csilV.Suite != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("suite"), csilE.val(csilRtEncMember((*csilV.Suite), cborInt((*csilV.Suite)), 1, 2))})
 	}
 	csilEntries = append(csilEntries, cborEntry{cborText("ciphertext"), cborBytes(csilV.Ciphertext)})
-	csilEntries = append(csilEntries, cborEntry{cborText("ephemeral_public_key"), cborBytes(csilV.EphemeralPublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("kem_ciphertext"), cborBytes(csilV.KemCiphertext)})
 	return csilE.result(csilEntries)
 }
 
@@ -4085,7 +4442,24 @@ func csilEncEncryptedToken(csilV EncryptedToken, csilDepth int) (cborValue, erro
 func csilDecEncryptedToken(csilRoot cborValue) (EncryptedToken, error) {
 	var csilOut EncryptedToken
 	{
-		csilField, csilErr := cborRequire(csilRoot, "ephemeral_public_key")
+		csilField, csilErr := cborRequire(csilRoot, "kem")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Kem = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "kem_ciphertext")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -4093,7 +4467,7 @@ func csilDecEncryptedToken(csilRoot cborValue) (EncryptedToken, error) {
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.EphemeralPublicKey = csilVal
+		csilOut.KemCiphertext = csilVal
 	}
 	{
 		csilField, csilErr := cborRequire(csilRoot, "ciphertext")
@@ -4156,7 +4530,7 @@ func csilEncAlgorithmSupport(csilV AlgorithmSupport, csilDepth int) (cborValue, 
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 2)
 	csilEntries = append(csilEntries, cborEntry{cborText("signing"), csilE.val(cborEncArray(csilV.Signing, func(csilElem KeyAlgorithm) (cborValue, error) {
-		return csilRtEncMember(csilElem, cborInt(csilElem), 1, 2)
+		return csilRtEncMember(csilElem, cborInt(csilElem), 1, 2, 3, 4)
 	}))})
 	if csilV.Encryption != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("encryption"), csilE.val(cborEncArray(csilV.Encryption, func(csilElem AeadSuite) (cborValue, error) { return csilRtEncMember(csilElem, cborInt(csilElem), 1, 2) }))})
@@ -12851,8 +13225,9 @@ func csilEncBrowserAuthorizationCompleteResponse(csilV BrowserAuthorizationCompl
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 1)
-	csilEntries = append(csilEntries, cborEntry{cborText("redirect_url"), cborText(csilV.RedirectUrl)})
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("callback_url"), cborText(csilV.CallbackUrl)})
+	csilEntries = append(csilEntries, cborEntry{cborText("encrypted_token"), cborText(csilV.EncryptedToken)})
 	return csilEntries, nil
 }
 
@@ -12860,7 +13235,7 @@ func csilEncBrowserAuthorizationCompleteResponse(csilV BrowserAuthorizationCompl
 func csilDecBrowserAuthorizationCompleteResponse(csilRoot cborValue) (BrowserAuthorizationCompleteResponse, error) {
 	var csilOut BrowserAuthorizationCompleteResponse
 	{
-		csilField, csilErr := cborRequire(csilRoot, "redirect_url")
+		csilField, csilErr := cborRequire(csilRoot, "callback_url")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -12868,7 +13243,18 @@ func csilDecBrowserAuthorizationCompleteResponse(csilRoot cborValue) (BrowserAut
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.RedirectUrl = csilVal
+		csilOut.CallbackUrl = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "encrypted_token")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EncryptedToken = csilVal
 	}
 	return csilOut, nil
 }
@@ -13175,8 +13561,9 @@ func csilEncBrowserLocalRpCompleteResponse(csilV BrowserLocalRpCompleteResponse,
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 1)
-	csilEntries = append(csilEntries, cborEntry{cborText("redirect_url"), cborText(csilV.RedirectUrl)})
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("callback_url"), cborText(csilV.CallbackUrl)})
+	csilEntries = append(csilEntries, cborEntry{cborText("encrypted_token"), cborText(csilV.EncryptedToken)})
 	return csilEntries, nil
 }
 
@@ -13184,7 +13571,7 @@ func csilEncBrowserLocalRpCompleteResponse(csilV BrowserLocalRpCompleteResponse,
 func csilDecBrowserLocalRpCompleteResponse(csilRoot cborValue) (BrowserLocalRpCompleteResponse, error) {
 	var csilOut BrowserLocalRpCompleteResponse
 	{
-		csilField, csilErr := cborRequire(csilRoot, "redirect_url")
+		csilField, csilErr := cborRequire(csilRoot, "callback_url")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -13192,7 +13579,18 @@ func csilDecBrowserLocalRpCompleteResponse(csilRoot cborValue) (BrowserLocalRpCo
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.RedirectUrl = csilVal
+		csilOut.CallbackUrl = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "encrypted_token")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EncryptedToken = csilVal
 	}
 	return csilOut, nil
 }
@@ -14603,8 +15001,9 @@ func csilEncAuthorizeFinalizeResponse(csilV AuthorizeFinalizeResponse, csilDepth
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 1)
-	csilEntries = append(csilEntries, cborEntry{cborText("redirect_url"), cborText(csilV.RedirectUrl)})
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("callback_url"), cborText(csilV.CallbackUrl)})
+	csilEntries = append(csilEntries, cborEntry{cborText("encrypted_token"), cborText(csilV.EncryptedToken)})
 	return csilEntries, nil
 }
 
@@ -14612,7 +15011,7 @@ func csilEncAuthorizeFinalizeResponse(csilV AuthorizeFinalizeResponse, csilDepth
 func csilDecAuthorizeFinalizeResponse(csilRoot cborValue) (AuthorizeFinalizeResponse, error) {
 	var csilOut AuthorizeFinalizeResponse
 	{
-		csilField, csilErr := cborRequire(csilRoot, "redirect_url")
+		csilField, csilErr := cborRequire(csilRoot, "callback_url")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -14620,7 +15019,18 @@ func csilDecAuthorizeFinalizeResponse(csilRoot cborValue) (AuthorizeFinalizeResp
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.RedirectUrl = csilVal
+		csilOut.CallbackUrl = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "encrypted_token")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EncryptedToken = csilVal
 	}
 	return csilOut, nil
 }
@@ -14707,7 +15117,7 @@ func csilEncLocalRpDescriptor(csilV LocalRpDescriptor, csilDepth int) (cborValue
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 8)
+	csilEntries := make(cborMap, 0, 10)
 	csilEntries = append(csilEntries, cborEntry{cborText("app_name"), cborText(csilV.AppName)})
 	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
 	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
@@ -14716,7 +15126,9 @@ func csilEncLocalRpDescriptor(csilV LocalRpDescriptor, csilDepth int) (cborValue
 	if csilV.LocalDomainHint != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("local_domain_hint"), cborText((*csilV.LocalDomainHint))})
 	}
+	csilEntries = append(csilEntries, cborEntry{cborText("signing_algorithm"), csilE.val(csilRtEncMember(csilV.SigningAlgorithm, cborInt(csilV.SigningAlgorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("signing_public_key"), cborBytes(csilV.SigningPublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("encryption_algorithm"), csilE.val(csilRtEncMember(csilV.EncryptionAlgorithm, cborInt(csilV.EncryptionAlgorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("encryption_public_key"), cborBytes(csilV.EncryptionPublicKey)})
 	return csilE.result(csilEntries)
 }
@@ -14743,6 +15155,23 @@ func csilDecLocalRpDescriptor(csilRoot cborValue) (LocalRpDescriptor, error) {
 		csilOut.LocalDomainHint = &csilVal
 	}
 	{
+		csilField, csilErr := cborRequire(csilRoot, "signing_algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SigningAlgorithm = csilVal
+	}
+	{
 		csilField, csilErr := cborRequire(csilRoot, "signing_public_key")
 		if csilErr != nil {
 			return csilOut, csilErr
@@ -14752,6 +15181,23 @@ func csilDecLocalRpDescriptor(csilRoot cborValue) (LocalRpDescriptor, error) {
 			return csilOut, csilErr
 		}
 		csilOut.SigningPublicKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "encryption_algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EncryptionAlgorithm = csilVal
 	}
 	{
 		csilField, csilErr := cborRequire(csilRoot, "encryption_public_key")
@@ -15095,7 +15541,8 @@ func csilEncLocalRpCallbackHeader(csilV LocalRpCallbackHeader, csilDepth int) (c
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 8)
+	csilEntries := make(cborMap, 0, 9)
+	csilEntries = append(csilEntries, cborEntry{cborText("kem"), csilE.val(csilRtEncMember(csilV.Kem, cborInt(csilV.Kem), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("nonce"), cborBytes(csilV.Nonce)})
 	csilEntries = append(csilEntries, cborEntry{cborText("state"), cborBytes(csilV.State)})
 	csilEntries = append(csilEntries, cborEntry{cborText("suite"), csilE.val(csilRtEncMember(csilV.Suite, cborInt(csilV.Suite), 1, 2))})
@@ -15103,7 +15550,7 @@ func csilEncLocalRpCallbackHeader(csilV LocalRpCallbackHeader, csilDepth int) (c
 	csilEntries = append(csilEntries, cborEntry{cborText("aead_nonce"), cborBytes(csilV.AeadNonce)})
 	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
 	csilEntries = append(csilEntries, cborEntry{cborText("fingerprint"), cborText(csilV.Fingerprint)})
-	csilEntries = append(csilEntries, cborEntry{cborText("ephemeral_public_key"), cborBytes(csilV.EphemeralPublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("kem_ciphertext"), cborBytes(csilV.KemCiphertext)})
 	return csilE.result(csilEntries)
 }
 
@@ -15161,7 +15608,24 @@ func csilDecLocalRpCallbackHeader(csilRoot cborValue) (LocalRpCallbackHeader, er
 		csilOut.Suite = csilVal
 	}
 	{
-		csilField, csilErr := cborRequire(csilRoot, "ephemeral_public_key")
+		csilField, csilErr := cborRequire(csilRoot, "kem")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Kem = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "kem_ciphertext")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -15169,7 +15633,7 @@ func csilDecLocalRpCallbackHeader(csilRoot cborValue) (LocalRpCallbackHeader, er
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.EphemeralPublicKey = csilVal
+		csilOut.KemCiphertext = csilVal
 	}
 	{
 		csilField, csilErr := cborRequire(csilRoot, "aead_nonce")
@@ -15687,7 +16151,7 @@ func csilEncAdminLocalRp(csilV AdminLocalRp, csilDepth int) (cborValue, error) {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 11)
+	csilEntries := make(cborMap, 0, 13)
 	csilEntries = append(csilEntries, cborEntry{cborText("status"), csilE.val(csilRtEncMember(csilV.Status, cborInt(csilV.Status), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("app_name"), cborText(csilV.AppName)})
 	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
@@ -15705,7 +16169,9 @@ func csilEncAdminLocalRp(csilV AdminLocalRp, csilDepth int) (cborValue, error) {
 	if csilV.LocalDomainHint != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("local_domain_hint"), cborText((*csilV.LocalDomainHint))})
 	}
+	csilEntries = append(csilEntries, cborEntry{cborText("signing_algorithm"), csilE.val(csilRtEncMember(csilV.SigningAlgorithm, cborInt(csilV.SigningAlgorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("signing_public_key"), cborBytes(csilV.SigningPublicKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("encryption_algorithm"), csilE.val(csilRtEncMember(csilV.EncryptionAlgorithm, cborInt(csilV.EncryptionAlgorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("encryption_public_key"), cborBytes(csilV.EncryptionPublicKey)})
 	return csilE.result(csilEntries)
 }
@@ -15725,6 +16191,23 @@ func csilDecAdminLocalRp(csilRoot cborValue) (AdminLocalRp, error) {
 		csilOut.Fingerprint = csilVal
 	}
 	{
+		csilField, csilErr := cborRequire(csilRoot, "signing_algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SigningAlgorithm = csilVal
+	}
+	{
 		csilField, csilErr := cborRequire(csilRoot, "signing_public_key")
 		if csilErr != nil {
 			return csilOut, csilErr
@@ -15734,6 +16217,23 @@ func csilDecAdminLocalRp(csilRoot cborValue) (AdminLocalRp, error) {
 			return csilOut, csilErr
 		}
 		csilOut.SigningPublicKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "encryption_algorithm")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (KeyAlgorithm, error) {
+			n, err := cborAsI64(csilV)
+			if err != nil {
+				return 0, err
+			}
+			return KeyAlgorithmFromNumber(n)
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.EncryptionAlgorithm = csilVal
 	}
 	{
 		csilField, csilErr := cborRequire(csilRoot, "encryption_public_key")
@@ -17690,7 +18190,7 @@ func csilEncApplicationKeyAttestation(csilV ApplicationKeyAttestation, csilDepth
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 13)
 	csilEntries = append(csilEntries, cborEntry{cborText("key_id"), cborText(csilV.KeyId)})
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("key_usage"), csilE.val(csilRtEncMember(csilV.KeyUsage, cborInt(csilV.KeyUsage), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
 	csilEntries = append(csilEntries, cborEntry{cborText("attested_at"), csilE.val(csilRtEncTimestamp(csilV.AttestedAt))})
@@ -17944,7 +18444,7 @@ func csilEncApplicationKeyAddition(csilV ApplicationKeyAddition, csilDepth int) 
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 14)
 	csilEntries = append(csilEntries, cborEntry{cborText("key_id"), cborText(csilV.KeyId)})
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("challenge"), cborBytes(csilV.Challenge)})
 	csilEntries = append(csilEntries, cborEntry{cborText("key_usage"), csilE.val(csilRtEncMember(csilV.KeyUsage, cborInt(csilV.KeyUsage), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
@@ -18563,7 +19063,7 @@ func csilEncStartApplicationKeyChallengeRequest(csilV StartApplicationKeyChallen
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 7)
 	csilEntries = append(csilEntries, cborEntry{cborText("purpose"), csilE.val(csilRtEncMember(csilV.Purpose, cborInt(csilV.Purpose), 1, 2))})
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("key_usage"), csilE.val(csilRtEncMember(csilV.KeyUsage, cborInt(csilV.KeyUsage), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
 	csilEntries = append(csilEntries, cborEntry{cborText("instance_id"), cborText(csilV.InstanceId)})
@@ -24109,7 +24609,7 @@ func csilEncDeviceEnrollmentRequest(csilV DeviceEnrollmentRequest, csilDepth int
 	}
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 6)
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
 	csilEntries = append(csilEntries, cborEntry{cborText("requested_at"), csilE.val(csilRtEncTimestamp(csilV.RequestedAt))})
@@ -24333,7 +24833,7 @@ func csilEncDeviceEnrollment(csilV DeviceEnrollment, csilDepth int) (cborValue, 
 	}
 	var csilE csilRtEncErr
 	csilEntries := make(cborMap, 0, 8)
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
 	csilEntries = append(csilEntries, cborEntry{cborText("public_key"), cborBytes(csilV.PublicKey)})
 	csilEntries = append(csilEntries, cborEntry{cborText("enrolled_at"), csilE.val(csilRtEncTimestamp(csilV.EnrolledAt))})
@@ -25268,7 +25768,7 @@ func csilEncDeviceSummary(csilV DeviceSummary, csilDepth int) (cborValue, error)
 	if csilV.Label != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText((*csilV.Label))})
 	}
-	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2))})
+	csilEntries = append(csilEntries, cborEntry{cborText("algorithm"), csilE.val(csilRtEncMember(csilV.Algorithm, cborInt(csilV.Algorithm), 1, 2, 3, 4))})
 	csilEntries = append(csilEntries, cborEntry{cborText("protection"), csilE.val(csilRtEncMember(csilV.Protection, cborInt(csilV.Protection), 1, 2, 3))})
 	if csilV.RevokedAt != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("revoked_at"), csilE.val(csilRtEncTimestamp((*csilV.RevokedAt)))})

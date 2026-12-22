@@ -2,7 +2,6 @@ package regularrp
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"testing"
 	"time"
@@ -29,7 +28,7 @@ type signerVec struct {
 
 func (v signerVec) toSigner(t *testing.T) ApplicationSigner {
 	t.Helper()
-	return ApplicationSigner{KeyID: v.KeyID, Algorithm: AlgorithmEd25519, PrivateKeyBytes: mustHex(t, v.PrivateKeyHex)}
+	return ApplicationSigner{KeyID: v.KeyID, Algorithm: AlgorithmMlDsa65, PrivateKeyBytes: mustHex(t, v.PrivateKeyHex)}
 }
 
 type domainKeySetVec struct {
@@ -170,7 +169,7 @@ func TestConformanceApplicationClaimSigning(t *testing.T) {
 	if bytes.Equal(payload, userPayload) {
 		t.Fatalf("an application claim payload equals a user claim payload")
 	}
-	sig := ed25519.Sign(ed25519.NewKeyFromSeed(mustHex(t, f.HomeKey.PrivateKeyHex)), payload)
+	sig := signDeterministic(t, mustHex(t, f.HomeKey.PrivateKeyHex), payload)
 	if !bytes.Equal(sig, mustHex(t, f.Signing.SignatureHex)) {
 		t.Fatalf("signature differs")
 	}
@@ -278,9 +277,12 @@ func TestConformanceApplicationClaimsRequest(t *testing.T) {
 	if !bytes.Equal(ApplicationClaimsRequestSignatureInput(signed.Request), mustHex(t, r.SignatureInputCborHex)) {
 		t.Fatalf("signature input differs")
 	}
-	if !bytes.Equal(must[[]byte](t)(api.EncodeSignedApplicationClaimsRequest(signed)), mustHex(t, r.SignedCborHex)) {
-		t.Fatalf("signed request CBOR differs")
-	}
+	hedged := signed
+	hedged.Signature.Signature = append([]byte(nil), signed.Signature.Signature...)
+	assertHedgedSignature(t, "signed claims request", &signed.Signature.Signature,
+		ApplicationClaimsRequestSignatureInput(signed.Request), mustHex(t, r.Signer.PrivateKeyHex),
+		func() ([]byte, error) { return api.EncodeSignedApplicationClaimsRequest(signed) }, mustHex(t, r.SignedCborHex))
+	signed = hedged
 	peek := must[api.ApplicationClaimsRequest](t)(PeekApplicationClaimsRequest(signed))
 	if !SameApplication(peek.Application, request.Application) || peek.InstanceId != request.InstanceId ||
 		!peek.RequestedAt.Equal(request.RequestedAt) || !bytes.Equal(peek.Nonce, request.Nonce) {
@@ -528,9 +530,9 @@ func TestConformanceSessionOpenSigning(t *testing.T) {
 	if !bytes.Equal(SessionOpenSignatureInput(signed.Open), mustHex(t, o.SignatureInputCborHex)) {
 		t.Fatalf("signature input differs")
 	}
-	if !bytes.Equal(must[[]byte](t)(api.EncodeSignedApplicationSessionOpen(signed)), mustHex(t, o.SignedCborHex)) {
-		t.Fatalf("signed open CBOR differs")
-	}
+	assertHedgedSignature(t, "signed open", &signed.Signature.Signature,
+		SessionOpenSignatureInput(signed.Open), mustHex(t, f.CallerSigner.PrivateKeyHex),
+		func() ([]byte, error) { return api.EncodeSignedApplicationSessionOpen(signed) }, mustHex(t, o.SignedCborHex))
 }
 
 func TestConformanceSessionOpenVerification(t *testing.T) {
@@ -584,9 +586,9 @@ func TestConformanceCallSigning(t *testing.T) {
 	if !bytes.Equal(CallSignatureInput(signed.Call), mustHex(t, c.SignatureInputCborHex)) {
 		t.Fatalf("signature input differs")
 	}
-	if !bytes.Equal(must[[]byte](t)(api.EncodeSignedApplicationCall(signed)), mustHex(t, c.SignedCborHex)) {
-		t.Fatalf("signed call CBOR differs")
-	}
+	assertHedgedSignature(t, "signed call", &signed.Signature.Signature,
+		CallSignatureInput(signed.Call), mustHex(t, f.CallerSigner.PrivateKeyHex),
+		func() ([]byte, error) { return api.EncodeSignedApplicationCall(signed) }, mustHex(t, c.SignedCborHex))
 }
 
 func TestConformanceCallVerification(t *testing.T) {

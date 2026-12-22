@@ -21,7 +21,7 @@ public class SdkException : Exception
         /// <summary>The TCP transport could not reach a domain's endpoint.</summary>
         Transport,
 
-        /// <summary>TLS handshake / certificate pinning failed.</summary>
+        /// <summary>The TLS handshake or the channel binding of the server failed.</summary>
         Tls,
 
         /// <summary>The CSIL-RPC envelope could not be encoded/decoded, or wire framing was malformed.</summary>
@@ -42,6 +42,14 @@ public class SdkException : Exception
         /// simply by dropping this call.
         /// </summary>
         RevocationUnavailable,
+
+        /// <summary>
+        /// A stored identity has classical keys (Ed25519 signing, X25519 encryption).
+        /// LinkKeys refuses them. Make a new identity with
+        /// <see cref="Identity.LoadOrUpgradeLocalRpIdentity"/> or
+        /// <see cref="Identity.LoadOrCreateIdentityFile"/> and register it again.
+        /// </summary>
+        ClassicalIdentity,
     }
 
     public ErrorKind Kind { get; }

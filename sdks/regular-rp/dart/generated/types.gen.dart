@@ -129,7 +129,9 @@ final class CheckResult {
 
 enum KeyAlgorithm {
   ed25519('ed25519', 1),
-  x25519('x25519', 2);
+  x25519('x25519', 2),
+  mlDsa65('ml_dsa_65', 3),
+  xWing('x_wing', 4);
 
   const KeyAlgorithm(this.wireValue, this.wireNumber);
   final String wireValue;
@@ -1648,11 +1650,13 @@ final class GetDomainKeysResponse {
   final String domain;
   final List<DomainPublicKey> keys;
   final bool? recentRevocationsAvailable;
+  final List<KeySuccession>? successions;
 
   const GetDomainKeysResponse({
     required this.domain,
     required this.keys,
     this.recentRevocationsAvailable,
+    this.successions,
   });
 
   Map<String, Object?> toMap() {
@@ -1661,6 +1665,7 @@ final class GetDomainKeysResponse {
     map['keys'] = keys;
     if (recentRevocationsAvailable != null)
       map['recent_revocations_available'] = recentRevocationsAvailable;
+    if (successions != null) map['successions'] = successions;
     return map;
   }
 
@@ -1669,6 +1674,7 @@ final class GetDomainKeysResponse {
       domain: map['domain'] as String,
       keys: map['keys'] as List<DomainPublicKey>,
       recentRevocationsAvailable: map['recent_revocations_available'] as bool?,
+      successions: map['successions'] as List<KeySuccession>?,
     );
   }
 
@@ -1677,12 +1683,13 @@ final class GetDomainKeysResponse {
     if (other is! GetDomainKeysResponse) return false;
     return domain == other.domain &&
         keys == other.keys &&
-        recentRevocationsAvailable == other.recentRevocationsAvailable;
+        recentRevocationsAvailable == other.recentRevocationsAvailable &&
+        successions == other.successions;
   }
 
   @override
   int get hashCode =>
-      Object.hashAll([domain, keys, recentRevocationsAvailable]);
+      Object.hashAll([domain, keys, recentRevocationsAvailable, successions]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
@@ -1691,6 +1698,10 @@ final class GetDomainKeysResponse {
     map['keys'] = keys.map((csilE) => csilE.toCborValue()).toList();
     if (recentRevocationsAvailable != null)
       map['recent_revocations_available'] = recentRevocationsAvailable!;
+    if (successions != null)
+      map['successions'] = successions!
+          .map((csilE) => csilE.toCborValue())
+          .toList();
     return map;
   }
 
@@ -1706,6 +1717,12 @@ final class GetDomainKeysResponse {
       recentRevocationsAvailable: map['recent_revocations_available'] == null
           ? null
           : map['recent_revocations_available'] as bool,
+      successions: map['successions'] == null
+          ? null
+          : CsilCbor.listOf(
+              map['successions'],
+              (csilE) => KeySuccession.fromCborValue(csilE),
+            ),
     );
   }
 
@@ -1715,6 +1732,391 @@ final class GetDomainKeysResponse {
   /// Decode a CSIL CBOR byte payload into this record.
   factory GetDomainKeysResponse.fromCbor(List<int> bytes) =>
       GetDomainKeysResponse.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class KeySuccession {
+  final String domain;
+  final String newFingerprint;
+  final String retiredFingerprint;
+  final DateTime at;
+  final List<KeySuccessionSignature> signatures;
+
+  const KeySuccession({
+    required this.domain,
+    required this.newFingerprint,
+    required this.retiredFingerprint,
+    required this.at,
+    required this.signatures,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['domain'] = domain;
+    map['new_fingerprint'] = newFingerprint;
+    map['retired_fingerprint'] = retiredFingerprint;
+    map['at'] = at;
+    map['signatures'] = signatures;
+    return map;
+  }
+
+  factory KeySuccession.fromMap(Map<String, Object?> map) {
+    return KeySuccession(
+      domain: map['domain'] as String,
+      newFingerprint: map['new_fingerprint'] as String,
+      retiredFingerprint: map['retired_fingerprint'] as String,
+      at: map['at'] as DateTime,
+      signatures: map['signatures'] as List<KeySuccessionSignature>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! KeySuccession) return false;
+    return domain == other.domain &&
+        newFingerprint == other.newFingerprint &&
+        retiredFingerprint == other.retiredFingerprint &&
+        at == other.at &&
+        signatures == other.signatures;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    domain,
+    newFingerprint,
+    retiredFingerprint,
+    at,
+    signatures,
+  ]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['domain'] = domain;
+    map['new_fingerprint'] = newFingerprint;
+    map['retired_fingerprint'] = retiredFingerprint;
+    map['at'] = at;
+    map['signatures'] = signatures.map((csilE) => csilE.toCborValue()).toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory KeySuccession.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return KeySuccession(
+      domain: map['domain'] as String,
+      newFingerprint: map['new_fingerprint'] as String,
+      retiredFingerprint: map['retired_fingerprint'] as String,
+      at: map['at'] as DateTime,
+      signatures: CsilCbor.listOf(
+        map['signatures'],
+        (csilE) => KeySuccessionSignature.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory KeySuccession.fromCbor(List<int> bytes) =>
+      KeySuccession.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class KeySuccessionSignature {
+  final String signedByFingerprint;
+  final Uint8List signature;
+
+  const KeySuccessionSignature({
+    required this.signedByFingerprint,
+    required this.signature,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['signed_by_fingerprint'] = signedByFingerprint;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory KeySuccessionSignature.fromMap(Map<String, Object?> map) {
+    return KeySuccessionSignature(
+      signedByFingerprint: map['signed_by_fingerprint'] as String,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! KeySuccessionSignature) return false;
+    return signedByFingerprint == other.signedByFingerprint &&
+        _bytesEqual(signature, other.signature);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hashAll([signedByFingerprint, Object.hashAll(signature)]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['signed_by_fingerprint'] = signedByFingerprint;
+    map['signature'] = signature;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory KeySuccessionSignature.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return KeySuccessionSignature(
+      signedByFingerprint: map['signed_by_fingerprint'] as String,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory KeySuccessionSignature.fromCbor(List<int> bytes) =>
+      KeySuccessionSignature.fromCborValue(CsilCbor.decode(bytes));
+}
+
+enum ChannelBindingRole {
+  server('server', 1),
+  client('client', 2);
+
+  const ChannelBindingRole(this.wireValue, this.wireNumber);
+  final String wireValue;
+  final int wireNumber;
+  static final _byNumber = <int, ChannelBindingRole>{
+    for (final member in values) member.wireNumber: member,
+  };
+
+  static ChannelBindingRole fromNumber(Object? value) {
+    final member = value is int ? _byNumber[value] : null;
+    if (member != null) return member;
+    throw FormatException('unknown ChannelBindingRole number', value);
+  }
+
+  String toJson() => wireValue;
+
+  static ChannelBindingRole fromWire(Object? value) {
+    for (final member in values) {
+      if (member.wireValue == value) return member;
+    }
+    throw FormatException('unknown ChannelBindingRole value', value);
+  }
+}
+
+final class ChannelBindingProof {
+  final String domain;
+  final ChannelBindingRole role;
+  final KeyAlgorithm algorithm;
+  final Uint8List publicKey;
+  final Uint8List signature;
+
+  const ChannelBindingProof({
+    required this.domain,
+    required this.role,
+    required this.algorithm,
+    required this.publicKey,
+    required this.signature,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['domain'] = domain;
+    map['role'] = role.wireValue;
+    map['algorithm'] = algorithm.wireValue;
+    map['public_key'] = publicKey;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory ChannelBindingProof.fromMap(Map<String, Object?> map) {
+    return ChannelBindingProof(
+      domain: map['domain'] as String,
+      role: ChannelBindingRole.fromWire(map['role']),
+      algorithm: KeyAlgorithm.fromWire(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ChannelBindingProof) return false;
+    return domain == other.domain &&
+        role == other.role &&
+        algorithm == other.algorithm &&
+        _bytesEqual(publicKey, other.publicKey) &&
+        _bytesEqual(signature, other.signature);
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    domain,
+    role,
+    algorithm,
+    Object.hashAll(publicKey),
+    Object.hashAll(signature),
+  ]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['domain'] = domain;
+    map['role'] = role.wireNumber;
+    map['algorithm'] = algorithm.wireNumber;
+    map['public_key'] = publicKey;
+    map['signature'] = signature;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ChannelBindingProof.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ChannelBindingProof(
+      domain: map['domain'] as String,
+      role: ChannelBindingRole.fromNumber(map['role']),
+      algorithm: KeyAlgorithm.fromNumber(map['algorithm']),
+      publicKey: map['public_key'] as Uint8List,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ChannelBindingProof.fromCbor(List<int> bytes) =>
+      ChannelBindingProof.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ChannelBindRequest {
+  final ChannelBindingProof? clientProof;
+
+  const ChannelBindRequest({this.clientProof});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    if (clientProof != null) map['client_proof'] = clientProof;
+    return map;
+  }
+
+  factory ChannelBindRequest.fromMap(Map<String, Object?> map) {
+    return ChannelBindRequest(
+      clientProof: map['client_proof'] as ChannelBindingProof?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ChannelBindRequest) return false;
+    return clientProof == other.clientProof;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([clientProof]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    if (clientProof != null) map['client_proof'] = clientProof!.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ChannelBindRequest.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ChannelBindRequest(
+      clientProof: map['client_proof'] == null
+          ? null
+          : ChannelBindingProof.fromCborValue(map['client_proof']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ChannelBindRequest.fromCbor(List<int> bytes) =>
+      ChannelBindRequest.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class ChannelBindResponse {
+  final ChannelBindingProof serverProof;
+  final String? clientDomain;
+
+  const ChannelBindResponse({required this.serverProof, this.clientDomain});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['server_proof'] = serverProof;
+    if (clientDomain != null) map['client_domain'] = clientDomain;
+    return map;
+  }
+
+  factory ChannelBindResponse.fromMap(Map<String, Object?> map) {
+    return ChannelBindResponse(
+      serverProof: map['server_proof'] as ChannelBindingProof,
+      clientDomain: map['client_domain'] as String?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ChannelBindResponse) return false;
+    return serverProof == other.serverProof &&
+        clientDomain == other.clientDomain;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([serverProof, clientDomain]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['server_proof'] = serverProof.toCborValue();
+    if (clientDomain != null) map['client_domain'] = clientDomain!;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory ChannelBindResponse.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return ChannelBindResponse(
+      serverProof: ChannelBindingProof.fromCborValue(map['server_proof']),
+      clientDomain: map['client_domain'] == null
+          ? null
+          : map['client_domain'] as String,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory ChannelBindResponse.fromCbor(List<int> bytes) =>
+      ChannelBindResponse.fromCborValue(CsilCbor.decode(bytes));
 }
 
 final class GetRevocationsRequest {
@@ -4299,13 +4701,15 @@ final class SignedAuthRequest {
 }
 
 final class EncryptedToken {
-  final Uint8List ephemeralPublicKey;
+  final KeyAlgorithm kem;
+  final Uint8List kemCiphertext;
   final Uint8List ciphertext;
   final Uint8List nonce;
   final AeadSuite? suite;
 
   const EncryptedToken({
-    required this.ephemeralPublicKey,
+    required this.kem,
+    required this.kemCiphertext,
     required this.ciphertext,
     required this.nonce,
     this.suite,
@@ -4313,7 +4717,8 @@ final class EncryptedToken {
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
-    map['ephemeral_public_key'] = ephemeralPublicKey;
+    map['kem'] = kem.wireValue;
+    map['kem_ciphertext'] = kemCiphertext;
     map['ciphertext'] = ciphertext;
     map['nonce'] = nonce;
     if (suite != null) map['suite'] = suite!.wireValue;
@@ -4322,7 +4727,8 @@ final class EncryptedToken {
 
   factory EncryptedToken.fromMap(Map<String, Object?> map) {
     return EncryptedToken(
-      ephemeralPublicKey: map['ephemeral_public_key'] as Uint8List,
+      kem: KeyAlgorithm.fromWire(map['kem']),
+      kemCiphertext: map['kem_ciphertext'] as Uint8List,
       ciphertext: map['ciphertext'] as Uint8List,
       nonce: map['nonce'] as Uint8List,
       suite: map['suite'] == null ? null : AeadSuite.fromWire(map['suite']),
@@ -4332,7 +4738,8 @@ final class EncryptedToken {
   @override
   bool operator ==(Object other) {
     if (other is! EncryptedToken) return false;
-    return _bytesEqual(ephemeralPublicKey, other.ephemeralPublicKey) &&
+    return kem == other.kem &&
+        _bytesEqual(kemCiphertext, other.kemCiphertext) &&
         _bytesEqual(ciphertext, other.ciphertext) &&
         _bytesEqual(nonce, other.nonce) &&
         suite == other.suite;
@@ -4340,7 +4747,8 @@ final class EncryptedToken {
 
   @override
   int get hashCode => Object.hashAll([
-    Object.hashAll(ephemeralPublicKey),
+    kem,
+    Object.hashAll(kemCiphertext),
     Object.hashAll(ciphertext),
     Object.hashAll(nonce),
     suite,
@@ -4358,7 +4766,8 @@ final class EncryptedToken {
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
-    map['ephemeral_public_key'] = ephemeralPublicKey;
+    map['kem'] = kem.wireNumber;
+    map['kem_ciphertext'] = kemCiphertext;
     map['ciphertext'] = ciphertext;
     map['nonce'] = nonce;
     if (suite != null) map['suite'] = suite!.wireNumber;
@@ -4369,7 +4778,8 @@ final class EncryptedToken {
   factory EncryptedToken.fromCborValue(Object? cbor) {
     final map = cbor as Map;
     return EncryptedToken(
-      ephemeralPublicKey: map['ephemeral_public_key'] as Uint8List,
+      kem: KeyAlgorithm.fromNumber(map['kem']),
+      kemCiphertext: map['kem_ciphertext'] as Uint8List,
       ciphertext: map['ciphertext'] as Uint8List,
       nonce: map['nonce'] as Uint8List,
       suite: map['suite'] == null ? null : AeadSuite.fromNumber(map['suite']),
@@ -13217,13 +13627,18 @@ final class BrowserAuthorizationCompleteRequest {
 }
 
 final class BrowserAuthorizationCompleteResponse {
-  final String redirectUrl;
+  final String callbackUrl;
+  final String encryptedToken;
 
-  const BrowserAuthorizationCompleteResponse({required this.redirectUrl});
+  const BrowserAuthorizationCompleteResponse({
+    required this.callbackUrl,
+    required this.encryptedToken,
+  });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
@@ -13231,23 +13646,26 @@ final class BrowserAuthorizationCompleteResponse {
     Map<String, Object?> map,
   ) {
     return BrowserAuthorizationCompleteResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! BrowserAuthorizationCompleteResponse) return false;
-    return redirectUrl == other.redirectUrl;
+    return callbackUrl == other.callbackUrl &&
+        encryptedToken == other.encryptedToken;
   }
 
   @override
-  int get hashCode => Object.hashAll([redirectUrl]);
+  int get hashCode => Object.hashAll([callbackUrl, encryptedToken]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
@@ -13255,7 +13673,8 @@ final class BrowserAuthorizationCompleteResponse {
   factory BrowserAuthorizationCompleteResponse.fromCborValue(Object? cbor) {
     final map = cbor as Map;
     return BrowserAuthorizationCompleteResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
@@ -13557,35 +13976,43 @@ final class BrowserLocalRpCompleteRequest {
 }
 
 final class BrowserLocalRpCompleteResponse {
-  final String redirectUrl;
+  final String callbackUrl;
+  final String encryptedToken;
 
-  const BrowserLocalRpCompleteResponse({required this.redirectUrl});
+  const BrowserLocalRpCompleteResponse({
+    required this.callbackUrl,
+    required this.encryptedToken,
+  });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
   factory BrowserLocalRpCompleteResponse.fromMap(Map<String, Object?> map) {
     return BrowserLocalRpCompleteResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! BrowserLocalRpCompleteResponse) return false;
-    return redirectUrl == other.redirectUrl;
+    return callbackUrl == other.callbackUrl &&
+        encryptedToken == other.encryptedToken;
   }
 
   @override
-  int get hashCode => Object.hashAll([redirectUrl]);
+  int get hashCode => Object.hashAll([callbackUrl, encryptedToken]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
@@ -13593,7 +14020,8 @@ final class BrowserLocalRpCompleteResponse {
   factory BrowserLocalRpCompleteResponse.fromCborValue(Object? cbor) {
     final map = cbor as Map;
     return BrowserLocalRpCompleteResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
@@ -15071,35 +15499,43 @@ final class AuthorizeFinalizeRequest {
 }
 
 final class AuthorizeFinalizeResponse {
-  final String redirectUrl;
+  final String callbackUrl;
+  final String encryptedToken;
 
-  const AuthorizeFinalizeResponse({required this.redirectUrl});
+  const AuthorizeFinalizeResponse({
+    required this.callbackUrl,
+    required this.encryptedToken,
+  });
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
   factory AuthorizeFinalizeResponse.fromMap(Map<String, Object?> map) {
     return AuthorizeFinalizeResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
   @override
   bool operator ==(Object other) {
     if (other is! AuthorizeFinalizeResponse) return false;
-    return redirectUrl == other.redirectUrl;
+    return callbackUrl == other.callbackUrl &&
+        encryptedToken == other.encryptedToken;
   }
 
   @override
-  int get hashCode => Object.hashAll([redirectUrl]);
+  int get hashCode => Object.hashAll([callbackUrl, encryptedToken]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
-    map['redirect_url'] = redirectUrl;
+    map['callback_url'] = callbackUrl;
+    map['encrypted_token'] = encryptedToken;
     return map;
   }
 
@@ -15107,7 +15543,8 @@ final class AuthorizeFinalizeResponse {
   factory AuthorizeFinalizeResponse.fromCborValue(Object? cbor) {
     final map = cbor as Map;
     return AuthorizeFinalizeResponse(
-      redirectUrl: map['redirect_url'] as String,
+      callbackUrl: map['callback_url'] as String,
+      encryptedToken: map['encrypted_token'] as String,
     );
   }
 
@@ -15211,7 +15648,9 @@ final class ApiError {
 final class LocalRpDescriptor {
   final String appName;
   final String? localDomainHint;
+  final KeyAlgorithm signingAlgorithm;
   final Uint8List signingPublicKey;
+  final KeyAlgorithm encryptionAlgorithm;
   final Uint8List encryptionPublicKey;
   final String fingerprint;
   final List<AeadSuite> supportedSuites;
@@ -15221,7 +15660,9 @@ final class LocalRpDescriptor {
   const LocalRpDescriptor({
     required this.appName,
     this.localDomainHint,
+    required this.signingAlgorithm,
     required this.signingPublicKey,
+    required this.encryptionAlgorithm,
     required this.encryptionPublicKey,
     required this.fingerprint,
     required this.supportedSuites,
@@ -15233,7 +15674,9 @@ final class LocalRpDescriptor {
     final map = <String, Object?>{};
     map['app_name'] = appName;
     if (localDomainHint != null) map['local_domain_hint'] = localDomainHint;
+    map['signing_algorithm'] = signingAlgorithm.wireValue;
     map['signing_public_key'] = signingPublicKey;
+    map['encryption_algorithm'] = encryptionAlgorithm.wireValue;
     map['encryption_public_key'] = encryptionPublicKey;
     map['fingerprint'] = fingerprint;
     map['supported_suites'] = supportedSuites;
@@ -15246,7 +15689,9 @@ final class LocalRpDescriptor {
     return LocalRpDescriptor(
       appName: map['app_name'] as String,
       localDomainHint: map['local_domain_hint'] as String?,
+      signingAlgorithm: KeyAlgorithm.fromWire(map['signing_algorithm']),
       signingPublicKey: map['signing_public_key'] as Uint8List,
+      encryptionAlgorithm: KeyAlgorithm.fromWire(map['encryption_algorithm']),
       encryptionPublicKey: map['encryption_public_key'] as Uint8List,
       fingerprint: map['fingerprint'] as String,
       supportedSuites: map['supported_suites'] as List<AeadSuite>,
@@ -15255,23 +15700,15 @@ final class LocalRpDescriptor {
     );
   }
 
-  /// Throws [ArgumentError] when a field constraint is violated.
-  void validate() {
-    if (signingPublicKey.length != 32) {
-      throw ArgumentError('\'signingPublicKey\' must have length 32');
-    }
-    if (encryptionPublicKey.length != 32) {
-      throw ArgumentError('\'encryptionPublicKey\' must have length 32');
-    }
-  }
-
   @override
   bool operator ==(Object other) {
     if (other is! LocalRpDescriptor) return false;
     return appName == other.appName &&
         localDomainHint == other.localDomainHint &&
-        signingPublicKey == other.signingPublicKey &&
-        encryptionPublicKey == other.encryptionPublicKey &&
+        signingAlgorithm == other.signingAlgorithm &&
+        _bytesEqual(signingPublicKey, other.signingPublicKey) &&
+        encryptionAlgorithm == other.encryptionAlgorithm &&
+        _bytesEqual(encryptionPublicKey, other.encryptionPublicKey) &&
         fingerprint == other.fingerprint &&
         supportedSuites == other.supportedSuites &&
         createdAt == other.createdAt &&
@@ -15282,20 +15719,33 @@ final class LocalRpDescriptor {
   int get hashCode => Object.hashAll([
     appName,
     localDomainHint,
-    signingPublicKey,
-    encryptionPublicKey,
+    signingAlgorithm,
+    Object.hashAll(signingPublicKey),
+    encryptionAlgorithm,
+    Object.hashAll(encryptionPublicKey),
     fingerprint,
     supportedSuites,
     createdAt,
     expiresAt,
   ]);
 
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['app_name'] = appName;
     if (localDomainHint != null) map['local_domain_hint'] = localDomainHint!;
+    map['signing_algorithm'] = signingAlgorithm.wireNumber;
     map['signing_public_key'] = signingPublicKey;
+    map['encryption_algorithm'] = encryptionAlgorithm.wireNumber;
     map['encryption_public_key'] = encryptionPublicKey;
     map['fingerprint'] = fingerprint;
     map['supported_suites'] = supportedSuites
@@ -15314,7 +15764,9 @@ final class LocalRpDescriptor {
       localDomainHint: map['local_domain_hint'] == null
           ? null
           : map['local_domain_hint'] as String,
+      signingAlgorithm: KeyAlgorithm.fromNumber(map['signing_algorithm']),
       signingPublicKey: map['signing_public_key'] as Uint8List,
+      encryptionAlgorithm: KeyAlgorithm.fromNumber(map['encryption_algorithm']),
       encryptionPublicKey: map['encryption_public_key'] as Uint8List,
       fingerprint: map['fingerprint'] as String,
       supportedSuites: CsilCbor.listOf(
@@ -15625,7 +16077,8 @@ final class LocalRpCallbackHeader {
   final Uint8List nonce;
   final Uint8List state;
   final AeadSuite suite;
-  final Uint8List ephemeralPublicKey;
+  final KeyAlgorithm kem;
+  final Uint8List kemCiphertext;
   final Uint8List aeadNonce;
   final DateTime issuedAt;
   final DateTime expiresAt;
@@ -15635,7 +16088,8 @@ final class LocalRpCallbackHeader {
     required this.nonce,
     required this.state,
     required this.suite,
-    required this.ephemeralPublicKey,
+    required this.kem,
+    required this.kemCiphertext,
     required this.aeadNonce,
     required this.issuedAt,
     required this.expiresAt,
@@ -15647,7 +16101,8 @@ final class LocalRpCallbackHeader {
     map['nonce'] = nonce;
     map['state'] = state;
     map['suite'] = suite.wireValue;
-    map['ephemeral_public_key'] = ephemeralPublicKey;
+    map['kem'] = kem.wireValue;
+    map['kem_ciphertext'] = kemCiphertext;
     map['aead_nonce'] = aeadNonce;
     map['issued_at'] = issuedAt;
     map['expires_at'] = expiresAt;
@@ -15660,7 +16115,8 @@ final class LocalRpCallbackHeader {
       nonce: map['nonce'] as Uint8List,
       state: map['state'] as Uint8List,
       suite: AeadSuite.fromWire(map['suite']),
-      ephemeralPublicKey: map['ephemeral_public_key'] as Uint8List,
+      kem: KeyAlgorithm.fromWire(map['kem']),
+      kemCiphertext: map['kem_ciphertext'] as Uint8List,
       aeadNonce: map['aead_nonce'] as Uint8List,
       issuedAt: map['issued_at'] as DateTime,
       expiresAt: map['expires_at'] as DateTime,
@@ -15669,9 +16125,6 @@ final class LocalRpCallbackHeader {
 
   /// Throws [ArgumentError] when a field constraint is violated.
   void validate() {
-    if (ephemeralPublicKey.length != 32) {
-      throw ArgumentError('\'ephemeralPublicKey\' must have length 32');
-    }
     if (aeadNonce.length != 12) {
       throw ArgumentError('\'aeadNonce\' must have length 12');
     }
@@ -15684,7 +16137,8 @@ final class LocalRpCallbackHeader {
         _bytesEqual(nonce, other.nonce) &&
         _bytesEqual(state, other.state) &&
         suite == other.suite &&
-        ephemeralPublicKey == other.ephemeralPublicKey &&
+        kem == other.kem &&
+        _bytesEqual(kemCiphertext, other.kemCiphertext) &&
         aeadNonce == other.aeadNonce &&
         issuedAt == other.issuedAt &&
         expiresAt == other.expiresAt;
@@ -15696,7 +16150,8 @@ final class LocalRpCallbackHeader {
     Object.hashAll(nonce),
     Object.hashAll(state),
     suite,
-    ephemeralPublicKey,
+    kem,
+    Object.hashAll(kemCiphertext),
     aeadNonce,
     issuedAt,
     expiresAt,
@@ -15718,7 +16173,8 @@ final class LocalRpCallbackHeader {
     map['nonce'] = nonce;
     map['state'] = state;
     map['suite'] = suite.wireNumber;
-    map['ephemeral_public_key'] = ephemeralPublicKey;
+    map['kem'] = kem.wireNumber;
+    map['kem_ciphertext'] = kemCiphertext;
     map['aead_nonce'] = aeadNonce;
     map['issued_at'] = issuedAt;
     map['expires_at'] = expiresAt;
@@ -15733,7 +16189,8 @@ final class LocalRpCallbackHeader {
       nonce: map['nonce'] as Uint8List,
       state: map['state'] as Uint8List,
       suite: AeadSuite.fromNumber(map['suite']),
-      ephemeralPublicKey: map['ephemeral_public_key'] as Uint8List,
+      kem: KeyAlgorithm.fromNumber(map['kem']),
+      kemCiphertext: map['kem_ciphertext'] as Uint8List,
       aeadNonce: map['aead_nonce'] as Uint8List,
       issuedAt: map['issued_at'] as DateTime,
       expiresAt: map['expires_at'] as DateTime,
@@ -16245,7 +16702,9 @@ final class LocalRpTicketRedemptionResponse {
 
 final class AdminLocalRp {
   final String fingerprint;
+  final KeyAlgorithm signingAlgorithm;
   final Uint8List signingPublicKey;
+  final KeyAlgorithm encryptionAlgorithm;
   final Uint8List encryptionPublicKey;
   final String appName;
   final String? localDomainHint;
@@ -16258,7 +16717,9 @@ final class AdminLocalRp {
 
   const AdminLocalRp({
     required this.fingerprint,
+    required this.signingAlgorithm,
     required this.signingPublicKey,
+    required this.encryptionAlgorithm,
     required this.encryptionPublicKey,
     required this.appName,
     this.localDomainHint,
@@ -16273,7 +16734,9 @@ final class AdminLocalRp {
   Map<String, Object?> toMap() {
     final map = <String, Object?>{};
     map['fingerprint'] = fingerprint;
+    map['signing_algorithm'] = signingAlgorithm.wireValue;
     map['signing_public_key'] = signingPublicKey;
+    map['encryption_algorithm'] = encryptionAlgorithm.wireValue;
     map['encryption_public_key'] = encryptionPublicKey;
     map['app_name'] = appName;
     if (localDomainHint != null) map['local_domain_hint'] = localDomainHint;
@@ -16289,7 +16752,9 @@ final class AdminLocalRp {
   factory AdminLocalRp.fromMap(Map<String, Object?> map) {
     return AdminLocalRp(
       fingerprint: map['fingerprint'] as String,
+      signingAlgorithm: KeyAlgorithm.fromWire(map['signing_algorithm']),
       signingPublicKey: map['signing_public_key'] as Uint8List,
+      encryptionAlgorithm: KeyAlgorithm.fromWire(map['encryption_algorithm']),
       encryptionPublicKey: map['encryption_public_key'] as Uint8List,
       appName: map['app_name'] as String,
       localDomainHint: map['local_domain_hint'] as String?,
@@ -16302,22 +16767,14 @@ final class AdminLocalRp {
     );
   }
 
-  /// Throws [ArgumentError] when a field constraint is violated.
-  void validate() {
-    if (signingPublicKey.length != 32) {
-      throw ArgumentError('\'signingPublicKey\' must have length 32');
-    }
-    if (encryptionPublicKey.length != 32) {
-      throw ArgumentError('\'encryptionPublicKey\' must have length 32');
-    }
-  }
-
   @override
   bool operator ==(Object other) {
     if (other is! AdminLocalRp) return false;
     return fingerprint == other.fingerprint &&
-        signingPublicKey == other.signingPublicKey &&
-        encryptionPublicKey == other.encryptionPublicKey &&
+        signingAlgorithm == other.signingAlgorithm &&
+        _bytesEqual(signingPublicKey, other.signingPublicKey) &&
+        encryptionAlgorithm == other.encryptionAlgorithm &&
+        _bytesEqual(encryptionPublicKey, other.encryptionPublicKey) &&
         appName == other.appName &&
         localDomainHint == other.localDomainHint &&
         status == other.status &&
@@ -16331,8 +16788,10 @@ final class AdminLocalRp {
   @override
   int get hashCode => Object.hashAll([
     fingerprint,
-    signingPublicKey,
-    encryptionPublicKey,
+    signingAlgorithm,
+    Object.hashAll(signingPublicKey),
+    encryptionAlgorithm,
+    Object.hashAll(encryptionPublicKey),
     appName,
     localDomainHint,
     status,
@@ -16343,11 +16802,22 @@ final class AdminLocalRp {
     adminNotes,
   ]);
 
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
     final map = <String, Object?>{};
     map['fingerprint'] = fingerprint;
+    map['signing_algorithm'] = signingAlgorithm.wireNumber;
     map['signing_public_key'] = signingPublicKey;
+    map['encryption_algorithm'] = encryptionAlgorithm.wireNumber;
     map['encryption_public_key'] = encryptionPublicKey;
     map['app_name'] = appName;
     if (localDomainHint != null) map['local_domain_hint'] = localDomainHint!;
@@ -16365,7 +16835,9 @@ final class AdminLocalRp {
     final map = cbor as Map;
     return AdminLocalRp(
       fingerprint: map['fingerprint'] as String,
+      signingAlgorithm: KeyAlgorithm.fromNumber(map['signing_algorithm']),
       signingPublicKey: map['signing_public_key'] as Uint8List,
+      encryptionAlgorithm: KeyAlgorithm.fromNumber(map['encryption_algorithm']),
       encryptionPublicKey: map['encryption_public_key'] as Uint8List,
       appName: map['app_name'] as String,
       localDomainHint: map['local_domain_hint'] == null

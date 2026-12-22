@@ -4,6 +4,7 @@ import { defineControls } from "@catalystcommunity/controls";
 import { ClaimValueType, ConsentRowPolicy, type BrowserActAsInspectResponse, type BrowserConsentClaim, type GetUiConfigurationResponse } from "../generated/types.gen";
 import type { PageProps } from "../shared";
 import { t } from "../i18n";
+import { takePageHandoff } from "../ui-logic";
 import { actAsConsentPage, authorizeGatewayPage, consentPage } from "./consent";
 
 const api = vi.hoisted(() => ({
@@ -36,6 +37,17 @@ function toggle(box: ZestCheckBox): void {
 }
 
 let assign: ReturnType<typeof vi.fn>;
+let submit: ReturnType<typeof vi.fn>;
+
+/** The fields of the form that the page submitted, with its target. */
+function submittedForm(): { action: string; method: string; fields: Record<string, string> } | undefined {
+  const form = submit.mock.contexts.at(-1) as HTMLFormElement | undefined;
+  if (!form) return undefined;
+  const fields = Object.fromEntries([...form.querySelectorAll("input")].map((input) => [input.name, input.value]));
+  return { action: new URL(form.action).pathname, method: form.method, fields };
+}
+
+const returned = { callbackUrl: "https://app.test/done", encryptedToken: "sealed-token" };
 
 beforeAll(() => defineControls());
 
@@ -45,6 +57,8 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/app/consent");
   assign = vi.fn();
   vi.spyOn(window.location, "assign").mockImplementation(assign);
+  submit = vi.fn();
+  vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(submit);
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -60,7 +74,7 @@ describe("consent page", () => {
   it("follows the claim policies and releases the chosen claims", async () => {
     sessionStorage.setItem("linkkeys-authorization-request", "signed");
     api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims });
-    api.browserAuthorization.complete.mockResolvedValue({ redirectUrl: "https://app.test/done" });
+    api.browserAuthorization.complete.mockResolvedValue(returned);
     const page = mount(consentPage(context()));
     await settle();
     expect(api.browserAuthorization.inspect).toHaveBeenCalledWith({ signedRequest: "signed" });
@@ -88,7 +102,8 @@ describe("consent page", () => {
     page.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await settle();
     expect(api.browserAuthorization.complete).toHaveBeenCalledWith({ signedRequest: "signed", authorizedClaims: ["name", "phone", "adult"], claimTypesToSet: ["phone"], claimValuesToSet: ["555-0100"] });
-    expect(assign).toHaveBeenCalledWith("https://app.test/done");
+    expect(assign).not.toHaveBeenCalled();
+    expect(submittedForm()).toEqual({ action: "/auth/return", method: "post", fields: { callback_url: "https://app.test/done", encrypted_token: "sealed-token" } });
     expect(sessionStorage.getItem("linkkeys-authorization-request")).toBeNull();
   });
 
@@ -119,7 +134,7 @@ describe("consent page", () => {
   it("asks the user to sign in when the application requests no claims", async () => {
     sessionStorage.setItem("linkkeys-authorization-request", "signed");
     api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims: [] });
-    api.browserAuthorization.complete.mockResolvedValue({ redirectUrl: "https://app.test/done" });
+    api.browserAuthorization.complete.mockResolvedValue(returned);
     const page = mount(consentPage(context()));
     await settle();
     expect(page.querySelector("h1")!.textContent).toBe(t("app.consent.sign_in_title"));
@@ -134,11 +149,12 @@ describe("consent page", () => {
   it("continues with no page when a saved approval covers a sign-in with no claims", async () => {
     sessionStorage.setItem("linkkeys-authorization-request", "signed");
     api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims: [], alreadyConsented: true, authorizedClaims: [] });
-    api.browserAuthorization.complete.mockResolvedValue({ redirectUrl: "https://app.test/done" });
+    api.browserAuthorization.complete.mockResolvedValue(returned);
     mount(consentPage(context()));
     await settle();
     expect(api.browserAuthorization.complete).toHaveBeenCalledWith({ signedRequest: "signed", authorizedClaims: [], claimTypesToSet: [], claimValuesToSet: [], useStandingGrant: true });
-    expect(assign).toHaveBeenCalledWith("https://app.test/done");
+    expect(assign).not.toHaveBeenCalled();
+    expect(submittedForm()).toEqual({ action: "/auth/return", method: "post", fields: { callback_url: "https://app.test/done", encrypted_token: "sealed-token" } });
   });
 
   it("asks the user to confirm a claim that the application needs the home domain to verify", async () => {
@@ -172,6 +188,7 @@ describe("consent page", () => {
     expect(form.querySelector('[role="alert"]')!.textContent).toBe(t("app.consent.complete_failed"));
     expect(phoneBox.disabled).toBe(false);
     expect(assign).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("shows the access policy block", async () => {
@@ -198,6 +215,25 @@ describe("authorize gateway", () => {
     const page = mount(authorizeGatewayPage(context()));
     await settle();
     expect(page.querySelector("h1")!.textContent).toBe(t("app.authorize.invalid_title"));
+  });
+
+  it("takes the request of a POST entry from the page, not from a URL", async () => {
+    window.history.replaceState({}, "", "/auth/authorize");
+    const block = document.createElement("script");
+    block.type = "application/json";
+    block.id = "linkkeys-handoff";
+    block.textContent = JSON.stringify({ path: "/app/authorize?username=alice", request: "posted-request" });
+    document.head.append(block);
+    const path = takePageHandoff(document);
+    expect(path).toBe("/app/authorize?username=alice");
+    expect(document.getElementById("linkkeys-handoff")).toBeNull();
+    window.history.replaceState({}, "", path);
+    const props = context();
+    mount(authorizeGatewayPage(props));
+    await settle();
+    expect(sessionStorage.getItem("linkkeys-authorization-request")).toBe("posted-request");
+    expect(props.navigate).toHaveBeenCalledWith("/app/login?next=/app/consent&username=alice");
+    expect(window.location.href).not.toContain("posted-request");
   });
 });
 

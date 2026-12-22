@@ -8,15 +8,15 @@
 /* ============================ encoders ================================ */
 
 int lrp_encode_descriptor(const char *app_name, const char *local_domain_hint,
-                           const uint8_t signing_public_key[32],
-                           const uint8_t encryption_public_key[32], const char *fingerprint,
+                           const uint8_t *signing_public_key,
+                           const uint8_t *encryption_public_key, const char *fingerprint,
                            const char *const *supported_suites, size_t supported_suites_count,
                            const char *created_at, const char *expires_at, lrp_bytes *out,
                            lrp_error *err) {
     cbor_buf b;
     cbor_buf_init(&b);
     int has_hint = local_domain_hint != NULL;
-    size_t n = 7 + (has_hint ? 1 : 0);
+    size_t n = 9 + (has_hint ? 1 : 0);
     int rc = 0;
     rc |= cbor_write_map_header(&b, n);
     rc |= cbor_write_text_cstr(&b, "app_name");
@@ -25,10 +25,14 @@ int lrp_encode_descriptor(const char *app_name, const char *local_domain_hint,
         rc |= cbor_write_text_cstr(&b, "local_domain_hint");
         rc |= cbor_write_text_cstr(&b, local_domain_hint);
     }
+    rc |= cbor_write_text_cstr(&b, "signing_algorithm");
+    rc |= cbor_write_enum(&b, &CBOR_ENUM_KEY_ALGORITHM, "ml_dsa_65");
     rc |= cbor_write_text_cstr(&b, "signing_public_key");
-    rc |= cbor_write_bytes(&b, signing_public_key, 32);
+    rc |= cbor_write_bytes(&b, signing_public_key, LRP_ML_DSA_65_PUBLIC_KEY_LEN);
+    rc |= cbor_write_text_cstr(&b, "encryption_algorithm");
+    rc |= cbor_write_enum(&b, &CBOR_ENUM_KEY_ALGORITHM, "x_wing");
     rc |= cbor_write_text_cstr(&b, "encryption_public_key");
-    rc |= cbor_write_bytes(&b, encryption_public_key, 32);
+    rc |= cbor_write_bytes(&b, encryption_public_key, LRP_X_WING_PUBLIC_KEY_LEN);
     rc |= cbor_write_text_cstr(&b, "fingerprint");
     rc |= cbor_write_text_cstr(&b, fingerprint);
     rc |= cbor_write_text_cstr(&b, "supported_suites");
@@ -198,6 +202,8 @@ void lrp_w_callback_header_free(lrp_w_callback_header *v) {
     lrp_bytes_free(&v->nonce);
     lrp_bytes_free(&v->state);
     lrp_str_free(&v->suite);
+    lrp_str_free(&v->kem);
+    lrp_bytes_free(&v->kem_ciphertext);
     lrp_str_free(&v->issued_at);
     lrp_str_free(&v->expires_at);
 }
@@ -212,9 +218,8 @@ int lrp_decode_callback_header(const uint8_t *data, size_t len, lrp_w_callback_h
     if (cbor_get_bytes(root, "nonce", &out->nonce, err) != 0) goto done;
     if (cbor_get_bytes(root, "state", &out->state, err) != 0) goto done;
     if (cbor_get_enum(root, "suite", &CBOR_ENUM_AEAD_SUITE, &out->suite, err) != 0) goto done;
-    if (get_fixed_bytes(root, "ephemeral_public_key", out->ephemeral_public_key, 32, err) != 0) {
-        goto done;
-    }
+    if (cbor_get_enum(root, "kem", &CBOR_ENUM_KEY_ALGORITHM, &out->kem, err) != 0) goto done;
+    if (cbor_get_bytes(root, "kem_ciphertext", &out->kem_ciphertext, err) != 0) goto done;
     if (get_fixed_bytes(root, "aead_nonce", out->aead_nonce, 12, err) != 0) goto done;
     if (cbor_get_timestamp(root, "issued_at", &out->issued_at, err) != 0) goto done;
     if (cbor_get_timestamp(root, "expires_at", &out->expires_at, err) != 0) goto done;
@@ -233,7 +238,7 @@ int lrp_encode_callback_header(const lrp_w_callback_header *h, lrp_bytes *out, l
     cbor_buf b;
     cbor_buf_init(&b);
     int rc = 0;
-    rc |= cbor_write_map_header(&b, 8);
+    rc |= cbor_write_map_header(&b, 9);
     rc |= cbor_write_text_cstr(&b, "fingerprint");
     rc |= cbor_write_text_cstr(&b, h->fingerprint.data);
     rc |= cbor_write_text_cstr(&b, "nonce");
@@ -242,8 +247,10 @@ int lrp_encode_callback_header(const lrp_w_callback_header *h, lrp_bytes *out, l
     rc |= cbor_write_bytes(&b, h->state.data, h->state.len);
     rc |= cbor_write_text_cstr(&b, "suite");
     rc |= cbor_write_enum(&b, &CBOR_ENUM_AEAD_SUITE, h->suite.data);
-    rc |= cbor_write_text_cstr(&b, "ephemeral_public_key");
-    rc |= cbor_write_bytes(&b, h->ephemeral_public_key, 32);
+    rc |= cbor_write_text_cstr(&b, "kem");
+    rc |= cbor_write_enum(&b, &CBOR_ENUM_KEY_ALGORITHM, h->kem.data);
+    rc |= cbor_write_text_cstr(&b, "kem_ciphertext");
+    rc |= cbor_write_bytes(&b, h->kem_ciphertext.data, h->kem_ciphertext.len);
     rc |= cbor_write_text_cstr(&b, "aead_nonce");
     rc |= cbor_write_bytes(&b, h->aead_nonce, 12);
     rc |= cbor_write_text_cstr(&b, "issued_at");

@@ -2,12 +2,18 @@
 //!
 //! Format: `MAGIC` (5 bytes), then one kind byte, then the body.
 //!
-//! - kind `0`: not encrypted. The body is the 32-byte Ed25519 seed.
+//! - kind `0`: not encrypted. The body is the 32-byte seed.
 //! - kind `1`: encrypted with a passphrase. The body is the output of
 //!   [`liblinkkeys::crypto::encrypt_private_key`] (Argon2id key derivation,
 //!   AES-256-GCM; the domain keys use the same function).
+//!
+//! The seed is an ML-DSA-65 seed for an enrollment made by this version, or an
+//! Ed25519 seed for an enrollment from before the post-quantum migration. The
+//! algorithm is in the enrollment record, not in the key file.
 
 use crate::Error;
+use liblinkkeys::crypto::SigningAlgorithm;
+use liblinkkeys::generated::types::KeyAlgorithm;
 use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 5] = b"LKDK1";
@@ -15,24 +21,26 @@ const KIND_PLAIN: u8 = 0;
 const KIND_PASSPHRASE: u8 = 1;
 const SEED_LEN: usize = 32;
 
-/// An Ed25519 seed. Zeroed when dropped.
+/// A private key seed. Zeroed when dropped.
 pub(crate) type Seed = Zeroizing<[u8; SEED_LEN]>;
 
-/// Make a new Ed25519 key pair: the seed and the public key.
+/// The algorithm of a new device key.
+pub(crate) const ALGORITHM: SigningAlgorithm = liblinkkeys::crypto::CURRENT_SIGNING_ALGORITHM;
+
+/// Make a new device key pair ([`ALGORITHM`]): the seed and the public key.
 pub(crate) fn generate() -> (Seed, Vec<u8>) {
-    let (verifying, signing) = liblinkkeys::crypto::generate_ed25519_keypair();
-    // `SigningKey` zeroes itself on drop. The copy is zeroed by `Zeroizing`.
-    let seed = Zeroizing::new(signing.to_bytes());
-    (seed, verifying.as_bytes().to_vec())
+    let (public_key, private_key) = liblinkkeys::crypto::generate_keypair(ALGORITHM);
+    let private_key = Zeroizing::new(private_key);
+    let mut seed = Zeroizing::new([0u8; SEED_LEN]);
+    seed.copy_from_slice(&private_key);
+    (seed, public_key)
 }
 
-/// The Ed25519 public key of `seed`.
-pub(crate) fn public_key_of(seed: &Seed) -> Vec<u8> {
-    // `SigningKey` zeroes itself when dropped.
-    ed25519_dalek::SigningKey::from_bytes(seed)
-        .verifying_key()
-        .as_bytes()
-        .to_vec()
+/// The public key of `seed` for `algorithm`. `None` when the algorithm cannot
+/// sign.
+pub(crate) fn public_key_of(algorithm: KeyAlgorithm, seed: &Seed) -> Option<Vec<u8>> {
+    let algorithm = SigningAlgorithm::from_key_algorithm(&algorithm)?;
+    liblinkkeys::crypto::signing_public_key(algorithm, seed.as_slice()).ok()
 }
 
 /// Encode a key file. With a passphrase the seed is encrypted.
@@ -109,7 +117,10 @@ mod tests {
         assert_eq!(is_encrypted(&bytes), Some(false));
         let back = decode(&bytes, None).ok().unwrap();
         assert_eq!(*back, *seed);
-        assert_eq!(public_key_of(&back), public_key);
+        assert_eq!(
+            public_key_of(ALGORITHM.key_algorithm(), &back),
+            Some(public_key)
+        );
         // A passphrase is ignored for a plain key.
         assert!(decode(&bytes, Some(b"x")).is_ok());
     }

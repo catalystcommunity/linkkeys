@@ -28,8 +28,8 @@ foreach ($ct['cases'] as $i => $case) {
         // shape) since it is a private helper of LocalRp; build a minimal
         // signed descriptor with the vector's timestamps and confirm the
         // pass/fail outcome matches expected_valid.
-        [$pub, $priv] = \LinkKeys\LocalRp\Crypto::generateEd25519Keypair();
-        [$encPub, ] = \LinkKeys\LocalRp\Crypto::generateX25519Keypair();
+        [$pub, $priv] = \LinkKeys\LocalRp\Crypto::generateSigningKeypair();
+        [$encPub, ] = \LinkKeys\LocalRp\Crypto::generateKemKeypair();
         $descriptor = LocalRp::buildLocalRpDescriptor('Test', null, $pub, $encPub, ['aes-256-gcm'], $ct['issued_at'], $ct['expires_at']);
         $signed = LocalRp::signLocalRpDescriptor($descriptor, $priv);
 

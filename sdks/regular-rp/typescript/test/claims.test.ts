@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ClaimError, signClaim, verifyClaim } from "../src/claims.ts";
-import { derivePublicKeyFromEd25519PrivateKey, fingerprint } from "../src/crypto.ts";
+import { mlDsa65PublicKeyFromSeed, fingerprint } from "../src/crypto.ts";
 
 const NOW = new Date("2026-08-27T12:00:00Z");
 const SEED = new Uint8Array(32).fill(7);
@@ -17,14 +17,14 @@ test("claim verification binds the issuer and full subject identity", () => {
     attestedAt: NOW,
     expiresAt: new Date(NOW.getTime() + 60_000),
   }, [{ domain: "issuer.example", keyId: "key-1", privateKeySeed: SEED }]);
-  const publicKey = derivePublicKeyFromEd25519PrivateKey(SEED);
+  const publicKey = mlDsa65PublicKeyFromSeed(SEED);
   const keys = [{
     domain: "issuer.example",
     keys: [{
       keyId: "key-1",
       publicKey,
       fingerprint: fingerprint(publicKey),
-      algorithm: "ed25519" as const,
+      algorithm: "ml_dsa_65" as const,
       keyUsage: "sign" as const,
       createdAt: new Date(NOW.getTime() - 60_000),
       expiresAt: new Date(NOW.getTime() + 60_000),
@@ -62,12 +62,12 @@ test("claim verification accepts an attestation made before key revocation", () 
     subjectDomain: "id.example",
     attestedAt: NOW,
   }, [{ domain: "issuer.example", keyId: "key-1", privateKeySeed: SEED }]);
-  const publicKey = derivePublicKeyFromEd25519PrivateKey(SEED);
+  const publicKey = mlDsa65PublicKeyFromSeed(SEED);
   const key = {
     keyId: "key-1",
     publicKey,
     fingerprint: fingerprint(publicKey),
-    algorithm: "ed25519" as const,
+    algorithm: "ml_dsa_65" as const,
     keyUsage: "sign" as const,
     createdAt: new Date(NOW.getTime() - 60_000),
     expiresAt: new Date(NOW.getTime() + 120_000),
@@ -77,14 +77,14 @@ test("claim verification accepts an attestation made before key revocation", () 
 });
 
 test("a signed claim time with a fraction of a second fails verification", () => {
-  const publicKey = derivePublicKeyFromEd25519PrivateKey(SEED);
+  const publicKey = mlDsa65PublicKeyFromSeed(SEED);
   const keys = [{
     domain: "issuer.example",
     keys: [{
       keyId: "key-1",
       publicKey,
       fingerprint: fingerprint(publicKey),
-      algorithm: "ed25519" as const,
+      algorithm: "ml_dsa_65" as const,
       keyUsage: "sign" as const,
       createdAt: new Date(NOW.getTime() - 60_000),
       expiresAt: new Date(NOW.getTime() + 120_000),

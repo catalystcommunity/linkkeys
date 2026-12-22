@@ -453,6 +453,16 @@ impl<T: Transport> HandshakeClient<T> {
         let csil_resp = self.transport.call("Handshake", "handshake", &csil_req)?;
         decode_handshake_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// bind (request/response).
+    pub fn bind(&self, req: ChannelBindRequest) -> Result<ChannelBindResponse, ClientError> {
+        let csil_req = match encode_channel_bind_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self.transport.call("Handshake", "bind", &csil_req)?;
+        decode_channel_bind_response(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the I18n service.

@@ -38,6 +38,8 @@ enum AeadSuite {
   }
 
   /// Every registry suite, in preference order (baseline first).
-  static List<AeadSuite> allSupported() =>
-      const [AeadSuite.aes256Gcm, AeadSuite.chacha20Poly1305];
+  static List<AeadSuite> allSupported() => const [
+    AeadSuite.aes256Gcm,
+    AeadSuite.chacha20Poly1305,
+  ];
 }

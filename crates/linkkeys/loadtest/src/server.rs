@@ -7,12 +7,12 @@
 //! subcommand exactly as an operator would for a real deployment. This
 //! harness does not invent a second config surface.
 //!
-//! Uses a self-signed, no-client-auth TLS config (like
-//! `tests/tcp_async_connection_test.rs`'s `no_client_auth_tls_config`): this
-//! harness measures connection/handshake/dispatch/cache SCALE, which is
-//! orthogonal to mTLS client-certificate verification (covered separately by
-//! `tls_mtls_e2e_test.rs`). Domain-key bootstrap (`linkkeys domain init`,
-//! `DOMAIN_KEY_PASSPHRASE`) is therefore not needed to run this tool.
+//! Uses the production TLS config (a throwaway certificate, no client
+//! certificates) and answers channel binds with a fixed ML-DSA-65 identity
+//! made at startup (its fingerprint goes in the info file), so domain-key
+//! bootstrap (`linkkeys domain init`, `DOMAIN_KEY_PASSPHRASE`) is not needed
+//! to run this tool. Binding correctness is covered by
+//! `tests/tcp_channel_binding_e2e_test.rs`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -144,18 +144,15 @@ pub async fn run(args: ServerArgs) -> Result<(), Box<dyn std::error::Error>> {
 
     std::env::set_var("DOMAIN_NAME", &args.domain);
 
-    let (verifying_key, signing_key) = crypto::generate_ed25519_keypair();
-    let fingerprint = crypto::fingerprint(verifying_key.as_bytes());
-    let seed = signing_key.to_bytes();
-    let (cert_der, key_der) = tls::generate_domain_tls_cert(&args.domain, &seed)?;
-    let certs = vec![rustls_pki_types::CertificateDer::from(cert_der)];
-    let key =
-        rustls_pki_types::PrivateKeyDer::Pkcs8(rustls_pki_types::PrivatePkcs8KeyDer::from(key_der));
-    let tls_config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key)?,
-    );
+    let (public_key, private_key) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
+    let fingerprint = crypto::fingerprint(&public_key);
+    let identity = linkkeys_rpc_client::DomainIdentity {
+        domain: args.domain.clone(),
+        algorithm: crypto::SigningAlgorithm::MlDsa65,
+        public_key,
+        private_key: zeroize::Zeroizing::new(private_key),
+    };
+    let tls_config = tls::build_server_config(&args.domain).map_err(|e| e.to_string())?;
 
     let config = TcpServerConfig::from_env()?;
     println!(
@@ -176,7 +173,15 @@ pub async fn run(args: ServerArgs) -> Result<(), Box<dyn std::error::Error>> {
     );
     limits::report_fd_and_connection_limits(config.max_connections);
 
-    let test_server = tcp::spawn_for_test(tls_config, db_pool, config).await?;
+    let binding = tcp::binding::BindingContext {
+        signer: tcp::binding::ProofSigner::Fixed(Arc::new(identity)),
+        ..tcp::binding::BindingContext::production(
+            linkkeys::net::Net::production().dns,
+            config.dns_sync_fallback_concurrency,
+        )
+    };
+    let test_server =
+        tcp::spawn_for_test_with_binding(tls_config, db_pool, config, binding).await?;
     let info = ServerInfo {
         port: test_server.addr.port(),
         domain: args.domain.clone(),

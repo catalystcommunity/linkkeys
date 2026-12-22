@@ -45,14 +45,12 @@ async fn failed_encryption_leaves_login_request_retryable() {
     // -- Seed the IDP: a signing key only. The missing (never-vouched)
     //    encryption key is the point: token encryption must fail exactly the
     //    way it does when trust_keys drops an unvouched key.
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let enc_sk = crypto::encrypt_private_key(&sk_bytes, PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk);
     let expires = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(365);
     let signing = pool
-        .create_domain_key(&pk, &enc_sk, &fp, "ed25519", expires)
+        .create_domain_key(&pk, &enc_sk, &fp, "ml_dsa_65", expires)
         .expect("signing key");
 
     // The end user logging in, and the API-key caller driving the consent UI.
@@ -80,7 +78,7 @@ async fn failed_encryption_leaves_login_request_retryable() {
         rp_application(TEST_DOMAIN),
     );
     let signed_req =
-        sign_auth_request(&req, &signing.id, SigningAlgorithm::Ed25519, &sk_bytes).unwrap();
+        sign_auth_request(&req, &signing.id, SigningAlgorithm::MlDsa65, &sk_bytes).unwrap();
     let sr = signed_auth_request_to_url_param(&signed_req).unwrap();
 
     let config = rocket::Config {
@@ -120,11 +118,11 @@ async fn failed_encryption_leaves_login_request_retryable() {
     // -- 2. Provision the vouched encryption key and retry the SAME
     //    signed_request: it must succeed — the failed attempt did not burn
     //    the nonce.
-    let (epub, epriv) = crypto::generate_x25519_keypair();
+    let (epub, epriv) = crypto::generate_kem_keypair();
     let efp = crypto::fingerprint(&epub);
     let epriv_enc = crypto::encrypt_private_key(&epriv, PASSPHRASE).unwrap();
     let vouch =
-        liblinkkeys::dns::sign_key_vouch(&efp, &expires, SigningAlgorithm::Ed25519, &sk_bytes)
+        liblinkkeys::dns::sign_key_vouch(&efp, &expires, SigningAlgorithm::MlDsa65, &sk_bytes)
             .unwrap();
     pool.create_domain_encryption_key(&epub, &epriv_enc, &efp, &signing.id, &vouch, expires)
         .expect("encryption key");
@@ -145,7 +143,8 @@ async fn failed_encryption_leaves_login_request_retryable() {
         &resp.into_bytes().await.expect("body"),
     )
     .unwrap();
-    assert!(ok.redirect_url.contains("encrypted_token="));
+    assert!(ok.callback_url.starts_with("https://"));
+    assert!(!ok.encrypted_token.is_empty());
 
     // -- 3. Replay after success: the nonce is now burned, and the client gets
     //    the distinct "start a new login" code, not a generic 500.

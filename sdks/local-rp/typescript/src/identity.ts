@@ -9,7 +9,18 @@
 // ordinary application-secret care (the same tier as a database credential
 // or API key), not merely as configuration.
 
-import { allSupportedAeadSuites, generateEd25519KeyPair, parseAeadSuite, generateX25519KeyPair } from "./crypto.ts";
+import {
+  ALG_ML_DSA_65,
+  ALG_X_WING,
+  allSupportedAeadSuites,
+  derivePublicKeyFromEd25519PrivateKey,
+  fingerprint as keyFingerprint,
+  generateMlDsa65KeyPair,
+  generateXWingKeyPair,
+  mlDsa65PublicKeyFromSeed,
+  parseAeadSuite,
+  xWingPublicKeyFromSeed,
+} from "./crypto.ts";
 import * as generated from "./generated/codec.gen.ts";
 import type { SignedLocalRpDescriptor } from "./generated/types.gen.ts";
 import { isValidFingerprint } from "./dnsRecords.ts";
@@ -22,6 +33,18 @@ export class InvalidInputError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "InvalidInputError";
+  }
+}
+
+/**
+ * The stored identity bundle holds classical keys (Ed25519 signing, X25519
+ * encryption) from an SDK before the post-quantum release. Use
+ * `loadLocalRpIdentity` to make a new identity.
+ */
+export class ClassicalIdentityError extends Error {
+  constructor() {
+    super("stored local RP identity has classical keys; make a new identity");
+    this.name = "ClassicalIdentityError";
   }
 }
 
@@ -50,7 +73,7 @@ export interface LocalRpKeyMaterial {
 
 /**
  * `generate_local_rp_identity(config) -> LocalRpKeyMaterial`. Generates a
- * fresh Ed25519 signing keypair and a SEPARATE X25519 encryption keypair
+ * fresh ML-DSA-65 signing keypair and a SEPARATE X-Wing encryption keypair
  * (never algebraically derived — design doc, "Encryption Key Is Separate,
  * Not Derived"), builds and self-signs the descriptor binding them.
  */
@@ -59,8 +82,8 @@ export function generateLocalRpIdentity(config: GenerateLocalRpIdentityConfig): 
     throw new InvalidInputError("appName must not be empty");
   }
 
-  const signing = generateEd25519KeyPair();
-  const encryption = generateX25519KeyPair();
+  const signing = generateMlDsa65KeyPair();
+  const encryption = generateXWingKeyPair();
 
   const suites = config.supportedSuites ?? allSupportedAeadSuites();
   if (suites.length === 0) {
@@ -139,10 +162,12 @@ export function fingerprintFromString(s: string): string {
 /**
  * Magic prefix for the identity-bundle byte format below. SDK-local storage
  * convenience, NOT a protocol wire format — no conformance vector governs
- * it. Versioned so a future incompatible layout change fails loudly instead
- * of silently misparsing.
+ * it. `LKI2` holds ML-DSA-65 + X-Wing seeds. `LKI1` is the classical bundle
+ * (Ed25519 + X25519 seeds, same layout) from an SDK before the post-quantum
+ * release.
  */
-const IDENTITY_BUNDLE_MAGIC = new TextEncoder().encode("LKI1");
+const IDENTITY_BUNDLE_MAGIC = new TextEncoder().encode("LKI2");
+const CLASSICAL_IDENTITY_BUNDLE_MAGIC = new TextEncoder().encode("LKI1");
 const HEADER_LEN = 4 + 32 + 32 + 4;
 
 /**
@@ -173,16 +198,29 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-/** The inverse of `localRpIdentityToBytes`. Does no signature/expiry verification — see `checkExpirations` and the protocol verification chain for that. */
+/**
+ * The inverse of `localRpIdentityToBytes`. Checks that the descriptor names
+ * ML-DSA-65 and X-Wing and that both public keys come from the stored seeds,
+ * so a damaged or mixed-up bundle fails here and not at first use. Does no
+ * signature/expiry verification — see `checkExpirations` and the protocol
+ * verification chain for that.
+ *
+ * A classical bundle throws `ClassicalIdentityError`. Use
+ * `loadLocalRpIdentity` to re-key it.
+ */
 export function localRpIdentityFromBytes(bytes: Uint8Array): LocalRpKeyMaterial {
   if (bytes.length < HEADER_LEN) {
     throw new InvalidInputError("identity bundle too short");
   }
-  if (!bytesEqual(bytes.subarray(0, 4), IDENTITY_BUNDLE_MAGIC)) {
+  const magic = bytes.subarray(0, 4);
+  if (bytesEqual(magic, CLASSICAL_IDENTITY_BUNDLE_MAGIC)) {
+    throw new ClassicalIdentityError();
+  }
+  if (!bytesEqual(magic, IDENTITY_BUNDLE_MAGIC)) {
     throw new InvalidInputError("identity bundle has an unrecognized magic prefix");
   }
-  const signingPrivateKey = bytes.subarray(4, 36);
-  const encryptionPrivateKey = bytes.subarray(36, 68);
+  const signingPrivateKey = new Uint8Array(bytes.subarray(4, 36));
+  const encryptionPrivateKey = new Uint8Array(bytes.subarray(36, 68));
   const descriptorLen = new DataView(bytes.buffer, bytes.byteOffset + 68, 4).getUint32(0, false);
   const descriptorBytes = bytes.subarray(HEADER_LEN, HEADER_LEN + descriptorLen);
   if (descriptorBytes.length !== descriptorLen) {
@@ -198,16 +236,76 @@ export function localRpIdentityFromBytes(bytes: Uint8Array): LocalRpKeyMaterial 
     throw new InvalidInputError(`identity bundle descriptor decode failed: ${e}`);
   }
 
-  if (descriptor.signingPublicKey.length !== 32 || descriptor.encryptionPublicKey.length !== 32) {
-    throw new InvalidInputError("descriptor public key was not 32 bytes");
+  if (descriptor.signingAlgorithm !== ALG_ML_DSA_65 || descriptor.encryptionAlgorithm !== ALG_X_WING) {
+    throw new ClassicalIdentityError();
+  }
+  const signingPublicKey = mlDsa65PublicKeyFromSeed(signingPrivateKey);
+  const encryptionPublicKey = xWingPublicKeyFromSeed(encryptionPrivateKey);
+  if (
+    !bytesEqual(signingPublicKey, descriptor.signingPublicKey) ||
+    !bytesEqual(encryptionPublicKey, descriptor.encryptionPublicKey)
+  ) {
+    throw new InvalidInputError("identity bundle private keys do not match its descriptor");
   }
 
   return {
-    signingPrivateKey: new Uint8Array(signingPrivateKey),
-    signingPublicKey: descriptor.signingPublicKey,
-    encryptionPrivateKey: new Uint8Array(encryptionPrivateKey),
-    encryptionPublicKey: descriptor.encryptionPublicKey,
+    signingPrivateKey,
+    signingPublicKey,
+    encryptionPrivateKey,
+    encryptionPublicKey,
     descriptor: signedDescriptor,
     fingerprint: descriptor.fingerprint,
   };
+}
+
+/** What `loadLocalRpIdentity` returns. */
+export interface LoadedLocalRpIdentity {
+  /** The identity to use. */
+  identity: LocalRpKeyMaterial;
+  /**
+   * Set when the stored bundle was classical and this call made a new
+   * identity: the fingerprint of the old identity, so the operator can revoke
+   * it at the IDP. When set, the app must save `identity` (see
+   * `localRpIdentityToBytes`) and only then delete the old bundle.
+   */
+  replacedFingerprint?: string;
+}
+
+/**
+ * Load a stored identity bundle, and re-key it when it is classical
+ * (docs/post-quantum-migration.md, D14). Call it at each start of the app.
+ *
+ * - A post-quantum bundle loads as `localRpIdentityFromBytes` loads it, and
+ *   `config` is not used.
+ * - A classical bundle (Ed25519 + X25519, from an older SDK) is not changed.
+ *   The function makes a new ML-DSA-65 + X-Wing identity from `config` and
+ *   returns it with the old fingerprint. The app saves the new bundle first,
+ *   then deletes the old one. On the next login, the IDP shows the new
+ *   descriptor, and the operator approves it again.
+ * - Any other bad bundle is an error. The function never replaces a bundle
+ *   that it cannot read: that can be damage, not an old format.
+ */
+export function loadLocalRpIdentity(
+  bytes: Uint8Array,
+  config: GenerateLocalRpIdentityConfig,
+): LoadedLocalRpIdentity {
+  try {
+    return { identity: localRpIdentityFromBytes(bytes) };
+  } catch (e) {
+    if (!(e instanceof ClassicalIdentityError)) throw e;
+  }
+  return {
+    identity: generateLocalRpIdentity(config),
+    replacedFingerprint: classicalBundleFingerprint(bytes),
+  };
+}
+
+/** The fingerprint of a classical bundle's Ed25519 signing key. `undefined` when the bundle is too short to hold a seed. */
+function classicalBundleFingerprint(bytes: Uint8Array): string | undefined {
+  if (bytes.length < 36) return undefined;
+  try {
+    return keyFingerprint(derivePublicKeyFromEd25519PrivateKey(bytes.subarray(4, 36)));
+  } catch {
+    return undefined;
+  }
 }

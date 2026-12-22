@@ -19,8 +19,9 @@ not to overstate it:
   unreviewed app. Under the default policy (`admin-approval-required`), no
   local RP can complete a login until a human admin has looked at it.
 - Impersonation-by-fingerprint. The fingerprint is a SHA-256 hash of a
-  32-byte public key; an attacker cannot produce a signature that verifies
-  against an approved fingerprint without the matching private key. There
+  1952-byte ML-DSA-65 public key; an attacker cannot produce a signature
+  that verifies against an approved fingerprint without the matching
+  private key. There
   is no fingerprint collision or forgery path available to a network
   attacker.
 - Silent identity swap after approval. Approval is keyed on the fingerprint,
@@ -59,8 +60,11 @@ domain's public keys and revocation list authenticated somehow — an
 unauthenticated fetch would let a LAN attacker substitute domain keys and
 defeat every downstream signature check. The anchor is the same one
 LinkKeys already uses everywhere else: `_linkkeys.{domain}` DNS TXT `fp=`
-records, pinned exactly as `crates/linkkeys/src/tcp/tls.rs` pins the S2S TCP
-path.
+records. The SDK checks the TCP connection with the same channel binding
+as the S2S TCP path: the server signs the TLS 1.3 exporter value with a
+domain key, and the fingerprint of that key must be in the `fp=` set
+(`crates/linkkeys-rpc-client/src/binding.rs`). The TLS certificate carries
+no trust.
 
 This means local RP mode's security is only as good as DNS resolution is
 trustworthy for the resolving app. The accepted tradeoff, stated in the
@@ -171,27 +175,17 @@ app cannot take a login via this mode, because custom URL schemes (the
 standard mobile deep-link pattern) are rejected. There is no supported
 workaround; mobile apps needing LinkKeys login should use a different flow.
 
-## The Ed25519 verifier-strictness open item
+## The Ed25519 verifier-strictness item (closed)
 
-This is a genuinely open item, not a resolved tradeoff — flagged here for
-visibility, not because it has a fix. Ed25519 implementations differ across
-languages on signature-malleability edge cases: non-canonical `S` values and
-small-order `A` (public key) components. Some verifiers reject these
-(`verify_strict`-style checks); others accept them. The reference
-implementation (`crates/liblinkkeys/src/crypto.rs`) explicitly uses
-`ed25519-dalek`'s `verify_strict`, but the SDK matrix spans OpenSSL, JCA,
-libsodium/`ext/sodium`, BoringSSL (via `dart:io`), and Erlang/OTP's
-`:crypto` — and these genuinely differ on acceptance at those edges. The
-shared conformance vector suite (`sdks/local-rp/conformance/`) does not
-currently include malleability-edge test vectors, so this divergence is not
-pinned by test.
+This item is closed by the post-quantum release. Local RP keys sign with
+ML-DSA-65 only, and a descriptor with an Ed25519 key is refused. The
+Ed25519 edge cases (non-canonical `S`, small-order public keys) do not apply
+to ML-DSA-65.
 
-Why this is currently judged low-risk rather than urgent: every signature
-in this protocol is produced by an honest signer over well-formed envelope
-bytes (a local RP's own key, or a domain's own key) — there is no known
-path where an attacker benefits from a malleable-but-valid alternate
-signature encoding of an honestly-signed message in this protocol's flows.
-Adding malleability-edge vectors to the conformance suite would pin
-acceptance behavior deliberately, closing the gap between "no known
-exploit" and "verified consistent," rather than leaving it to backend
-accident. That work has not been done yet.
+One small part stays until the classical sunset (2027-01-21): a domain
+signature on a callback payload or on a claim can still be Ed25519 if the
+domain has not migrated. The reference implementation
+(`crates/liblinkkeys/src/crypto.rs`) uses `ed25519-dalek`'s `verify_strict`
+for it. SDK backends can differ at those edges. Every such signature is
+made by an honest domain signer, so there is no known exploit. After the
+sunset, no verifier accepts an Ed25519 signature.

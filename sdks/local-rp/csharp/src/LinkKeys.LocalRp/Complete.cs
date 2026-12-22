@@ -47,8 +47,8 @@ public static class Complete
     /// <summary>Input to <see cref="CompleteLocalLogin"/>. Every field is load-bearing.</summary>
     /// <param name="KeyMaterial">The same identity <see cref="Begin.BeginLocalLogin"/> used.</param>
     /// <param name="Pending">The pending-login state <c>BeginLocalLogin</c> returned, exactly as the app persisted it.</param>
-    /// <param name="EncryptedToken">The raw callback data — the <c>encrypted_token</c> query-parameter value.</param>
-    /// <param name="ArrivedUrl">The URL the callback actually arrived at (the app's own HTTP handler's request URL).</param>
+    /// <param name="EncryptedToken">The raw callback data: the <c>encrypted_token</c> form field (POST) or query parameter (GET). <see cref="ReadCallback"/> reads it.</param>
+    /// <param name="ArrivedUrl">The URL the callback actually arrived at (the app's own HTTP handler's request URL). For a POST callback it has no <c>encrypted_token</c> query.</param>
     /// <param name="ClockSkewSeconds">Clock-skew tolerance for timestamp checks. Defaults to <see cref="LocalRp.DefaultClockSkewSeconds"/> when <c>null</c>.</param>
     /// <param name="Transport">The TCP dial seam. Defaults to <see cref="LinkKeysLocalRp.DefaultTransport"/>.</param>
     /// <param name="Dns">The DNS TXT lookup seam. Defaults to <see cref="LinkKeysLocalRp.DefaultDnsResolver"/>.</param>
@@ -72,6 +72,87 @@ public static class Complete
         DateTimeOffset IssuedAt,
         DateTimeOffset ExpiresAt,
         DateTimeOffset TicketExpiresAt);
+
+    /// <summary>
+    /// Cookie attributes for a cookie that keys the app's stored <see cref="Begin.PendingLogin"/>.
+    /// The IDP returns the browser to the callback with a cross-site form POST. Browsers
+    /// do not send <c>SameSite=Lax</c> or <c>SameSite=Strict</c> cookies with it, so such
+    /// a cookie must be <c>SameSite=None; Secure</c>. An app can also keep the pending
+    /// state with no cookie.
+    /// </summary>
+    public const string PendingLoginCookieAttributes = "Path=/; Secure; HttpOnly; SameSite=None";
+
+    /// <summary>The callback data that <see cref="ReadCallback"/> found.</summary>
+    /// <param name="EncryptedToken">The <c>encrypted_token</c> value, for <see cref="CompleteLocalLoginConfig.EncryptedToken"/>.</param>
+    /// <param name="ArrivedUrl">The URL of the callback request, for <see cref="CompleteLocalLoginConfig.ArrivedUrl"/>.</param>
+    public sealed record CallbackInput(string EncryptedToken, string ArrivedUrl);
+
+    /// <summary>
+    /// Read the <c>encrypted_token</c> of a callback request. The IDP sends the browser to
+    /// the callback URL with <c>POST</c>, <c>application/x-www-form-urlencoded</c>, and the
+    /// form field <c>encrypted_token</c> (D8). For one release this method also accepts a
+    /// <c>GET</c> with <c>?encrypted_token=</c>. The field must occur exactly once.
+    /// </summary>
+    /// <param name="method">The HTTP method of the callback request.</param>
+    /// <param name="requestUrl">The full URL of the callback request, as the app's HTTP handler received it.</param>
+    /// <param name="contentType">The <c>Content-Type</c> header of a POST, or null.</param>
+    /// <param name="body">The request body of a POST, or null.</param>
+    /// <exception cref="SdkException">Kind <see cref="SdkException.ErrorKind.InvalidInput"/> when the request has no single <c>encrypted_token</c>.</exception>
+    public static CallbackInput ReadCallback(string method, string requestUrl, string? contentType, string? body)
+    {
+        string source;
+        if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+        {
+            var mediaType = (contentType ?? "").Split(';')[0].Trim();
+            if (!string.Equals(mediaType, "application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SdkException(SdkException.ErrorKind.InvalidInput, "callback POST must be application/x-www-form-urlencoded");
+            }
+
+            source = body ?? "";
+        }
+        else if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
+        {
+            var q = requestUrl.IndexOf('?');
+            source = q < 0 ? "" : requestUrl[(q + 1)..];
+            var fragment = source.IndexOf('#');
+            if (fragment >= 0)
+            {
+                source = source[..fragment];
+            }
+        }
+        else
+        {
+            throw new SdkException(SdkException.ErrorKind.InvalidInput, $"callback method must be POST or GET, got {method}");
+        }
+
+        string? token = null;
+        foreach (var pair in source.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = FormDecode(eq < 0 ? pair : pair[..eq]);
+            if (name != "encrypted_token")
+            {
+                continue;
+            }
+
+            if (token is not null)
+            {
+                throw new SdkException(SdkException.ErrorKind.InvalidInput, "callback has more than one encrypted_token");
+            }
+
+            token = eq < 0 ? "" : FormDecode(pair[(eq + 1)..]);
+        }
+
+        if (string.IsNullOrEmpty(token))
+        {
+            throw new SdkException(SdkException.ErrorKind.InvalidInput, "callback has no encrypted_token");
+        }
+
+        return new CallbackInput(token, requestUrl);
+    }
+
+    private static string FormDecode(string s) => Uri.UnescapeDataString(s.Replace('+', ' '));
 
     /// <summary>
     /// Undo the exact <c>?</c>/<c>&amp;</c> + <c>encrypted_token=</c> suffix construction
@@ -151,7 +232,7 @@ public static class Complete
 
         // 7a. Identity binding (SEC fix): the ticket redemption response carries no
         // signature of its own — it is trusted only because it was fetched over the
-        // DNS-pinned TLS channel for the domain the SIGNED callback payload named. That is
+        // TCP connection bound to the domain the SIGNED callback payload named. That is
         // not the same as the redemption response actually agreeing with the payload: a
         // compromised/malicious IDP could hand back claims for a different user than the
         // one it cryptographically vouched for in the signed callback (e.g. to launder an

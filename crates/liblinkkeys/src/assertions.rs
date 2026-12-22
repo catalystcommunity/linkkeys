@@ -185,7 +185,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn test_assertion_sign_verify_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let assertion = build_assertion(
@@ -211,7 +211,7 @@ mod tests {
             crate::test_support::app_ref(),
         );
 
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
         let verified = verify_assertion(&signed, &[domain_key]).unwrap();
 
         assert_eq!(verified.user_id, "user-123");
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn test_assertion_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let assertion = build_assertion(
@@ -237,7 +237,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         std::thread::sleep(std::time::Duration::from_millis(10));
 
@@ -247,8 +247,8 @@ mod tests {
 
     #[test]
     fn test_assertion_wrong_key_rejected() {
-        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-2", &pk2);
 
         let assertion = build_assertion(
@@ -261,7 +261,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk1).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk1).unwrap();
 
         let result = verify_assertion(&signed, &[domain_key]);
         assert!(matches!(result, Err(VerifyError::KeyNotFound(_))));
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn test_assertion_tampered_signature_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let assertion = build_assertion(
@@ -283,7 +283,7 @@ mod tests {
             crate::test_support::app_ref(),
         );
         let mut signed =
-            sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+            sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         if let Some(byte) = signed.assertion.first_mut() {
             *byte ^= 0xff;
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn test_assertion_revoked_key_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
         domain_key.revoked_at = Some(crate::timestamp::now_whole_milliseconds());
 
@@ -309,7 +309,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         let result = verify_assertion(&signed, &[domain_key]);
         assert!(matches!(result, Err(VerifyError::KeyRevoked(_))));
@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn test_assertion_expired_key_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
         domain_key.expires_at =
             crate::timestamp::now_whole_milliseconds() - time::Duration::hours(1);
@@ -332,7 +332,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         let result = verify_assertion(&signed, &[domain_key]);
         assert!(matches!(result, Err(VerifyError::KeyExpired(_))));
@@ -340,10 +340,10 @@ mod tests {
 
     #[test]
     fn test_assertion_unsupported_algorithm_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
-        // X25519 is a known key algorithm that cannot sign.
-        domain_key.algorithm = crate::generated::types::KeyAlgorithm::X25519;
+        // X-Wing is a known key algorithm that cannot sign.
+        domain_key.algorithm = crate::generated::types::KeyAlgorithm::XWing;
 
         let assertion = build_assertion(
             "user-123",
@@ -355,7 +355,7 @@ mod tests {
             vec![],
             crate::test_support::app_ref(),
         );
-        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_assertion(&assertion, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         let result = verify_assertion(&signed, &[domain_key]);
         assert!(matches!(result, Err(VerifyError::UnsupportedAlgorithm(_))));
@@ -366,7 +366,7 @@ mod tests {
     /// regression guard against silently reverting to an untagged payload.
     #[test]
     fn untagged_signature_is_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let assertion = build_assertion(
@@ -383,7 +383,7 @@ mod tests {
 
         // Sign the raw bytes directly, bypassing the tagged payload.
         let signature =
-            crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, &assertion_bytes, &sk).unwrap();
+            crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &assertion_bytes, &sk).unwrap();
         let forged = SignedIdentityAssertion {
             assertion: assertion_bytes,
             signing_key_id: "key-1".to_string(),

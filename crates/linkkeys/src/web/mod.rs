@@ -1,5 +1,6 @@
 #[doc(hidden)]
 pub mod approval_renewal;
+mod browser_post;
 pub(crate) mod device_login;
 mod guard;
 mod issuer;
@@ -379,7 +380,7 @@ pub(crate) fn bad_gateway(step: &str, cause: impl std::fmt::Display) -> Status {
     Status::BadGateway
 }
 
-/// Choose a random active *signing* key. Encryption keys (X25519) are excluded:
+/// Choose a random active *signing* key. Encryption keys (X-Wing) are excluded:
 /// their algorithm is not a `SigningAlgorithm`, so signing with one fails (and
 /// once a domain has an encryption key, an unfiltered random pick would
 /// intermittently 500). Returns `None` when the domain has no active signing
@@ -1331,7 +1332,7 @@ async fn complete_browser_authorization(
     } else {
         (Vec::new(), SavedApprovalUse::NewDecision)
     };
-    let redirect_url = finalize_login_url(LoginFinalization {
+    let callback = finalize_login(LoginFinalization {
         pool,
         net,
         nonces,
@@ -1350,14 +1351,19 @@ async fn complete_browser_authorization(
         code: error.http_status().code as i32,
         message: error.user_message(&request.relying_party),
     })?;
-    Ok(liblinkkeys::generated::types::BrowserAuthorizationCompleteResponse { redirect_url })
+    Ok(
+        liblinkkeys::generated::types::BrowserAuthorizationCompleteResponse {
+            callback_url: callback.callback_url,
+            encrypted_token: callback.encrypted_token,
+        },
+    )
 }
 
 /// Complete a login: burn the single-use request nonce, persist the consent
 /// decision as a standing grant (when the RP requested anything), sign the
 /// identity assertion carrying `authorized_claims`, encrypt it for the RP, and
-/// produce the callback redirect. On failure returns a user-facing message for
-/// the caller to render in its own page/form.
+/// return the callback URL and the sealed token. On failure returns a
+/// user-facing message for the caller to render in its own page/form.
 struct LoginFinalization<'a> {
     pool: &'a DbPool,
     net: &'a Net,
@@ -1423,21 +1429,25 @@ enum RenewedClaims {
     },
 }
 
-/// Same as `finalize_login` but returns the callback redirect URL instead of a
-/// `Redirect`, so the CBOR authorize API (driven by an app's own consent UI)
-/// can hand the URL back to the browser. Burns the nonce + persists the consent
-/// grant exactly once, here. Every failure is logged server-side with the
-/// failed step and the relying party before it is returned.
-async fn finalize_login_url(input: LoginFinalization<'_>) -> Result<String, FinalizeError> {
+/// Finalize a login and return the callback URL and the sealed token. The
+/// caller sends the browser there with a form POST (`browser_post`). Burns the
+/// nonce + persists the consent grant exactly once, here. Every failure is
+/// logged server-side with the failed step and the relying party before it is
+/// returned.
+async fn finalize_login(
+    input: LoginFinalization<'_>,
+) -> Result<browser_post::RpCallback, FinalizeError> {
     let relying_party = input.request.relying_party.clone();
-    let result = do_finalize_login_url(input).await;
+    let result = do_finalize_login(input).await;
     if let Err(e) = &result {
         e.log(&relying_party);
     }
     result
 }
 
-async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, FinalizeError> {
+async fn do_finalize_login(
+    input: LoginFinalization<'_>,
+) -> Result<browser_post::RpCallback, FinalizeError> {
     let LoginFinalization {
         pool,
         net,
@@ -1632,15 +1642,10 @@ async fn do_finalize_login_url(input: LoginFinalization<'_>) -> Result<String, F
     // Local-only from here: the RP's key is already in hand.
     let encrypted = seal_token_for_rp(&token, &rp_enc_key)?;
 
-    let separator = if request.callback_url.contains('?') {
-        "&"
-    } else {
-        "?"
-    };
-    Ok(format!(
-        "{}{}encrypted_token={}",
-        request.callback_url, separator, encrypted
-    ))
+    Ok(browser_post::RpCallback {
+        callback_url: request.callback_url.clone(),
+        encrypted_token: encrypted,
+    })
 }
 
 /// CBOR-record the claims the RP asserted about itself: the non-repudiable
@@ -1846,7 +1851,7 @@ async fn rp_authorize_finalize(
         .filter(|c| requested.contains(c))
         .cloned()
         .collect();
-    match finalize_login_url(LoginFinalization {
+    match finalize_login(LoginFinalization {
         pool,
         net,
         nonces,
@@ -1862,12 +1867,15 @@ async fn rp_authorize_finalize(
     })
     .await
     {
-        Ok(url) => Ok(cbor_response(encoded_api_body(
+        Ok(callback) => Ok(cbor_response(encoded_api_body(
             liblinkkeys::generated::encode_authorize_finalize_response(
-                &liblinkkeys::generated::types::AuthorizeFinalizeResponse { redirect_url: url },
+                &liblinkkeys::generated::types::AuthorizeFinalizeResponse {
+                    callback_url: callback.callback_url,
+                    encrypted_token: callback.encrypted_token,
+                },
             ),
         )?)),
-        // The cause was already logged inside finalize_login_url; the client
+        // The cause was already logged inside finalize_login; the client
         // gets the code to switch on plus the actionable message.
         Err(e) => Err(api_error(
             e.http_status(),
@@ -1890,62 +1898,104 @@ fn app_error(reason: &str) -> Redirect {
     Redirect::found(format!("/app/error?reason={reason}"))
 }
 
+/// Check an entry request to `/auth/authorize` (GET query or POST form).
+/// `Err` is the reason code for the app's error page.
+async fn authorize_entry(
+    pool: &DbPool,
+    net: &Net,
+    query: &AuthorizeQuery,
+) -> Result<browser_post::AppEntry, &'static str> {
+    // signed_request is the only accepted flow. A request without it, or one
+    // that fails verification, goes to an error page, never a sign-in form, so
+    // an attacker who can craft a URL cannot put a sign-in form behind it.
+    let sr = query.signed_request.as_deref().ok_or("missing")?;
+    let request = validate_signed_request(pool, net, sr)
+        .await
+        .map_err(|e| e.reason())?;
+    match crate::services::auth::resolve_assurance_requirement(
+        request.authentication_requirements.as_ref(),
+        1,
+    ) {
+        Ok(requirement) if crate::services::auth::provider_can_satisfy(requirement) => {}
+        _ => return Err("assurance"),
+    }
+    let username = query.username.as_deref().or(query.user_hint.as_deref());
+    Ok(browser_post::AppEntry::new("/app/authorize", username, sr))
+}
+
+/// The GET entry. The signed request goes to the app in the URL fragment.
+/// Relying parties use the POST entry for large requests (D8).
 #[rocket::get("/auth/authorize?<query..>")]
 async fn auth_authorize_get(
     pool: &State<DbPool>,
     net: &State<Net>,
     query: AuthorizeQuery,
 ) -> Redirect {
-    // signed_request is the only accepted flow. A request without it, or one
-    // that fails verification, goes to an error page, never a sign-in form, so
-    // an attacker who can craft a URL cannot put a sign-in form behind it.
-    let Some(sr) = query.signed_request.as_deref() else {
-        return app_error("missing");
-    };
-    let request = match validate_signed_request(pool, net, sr).await {
-        Ok(request) => request,
-        Err(e) => return app_error(e.reason()),
-    };
-    match crate::services::auth::resolve_assurance_requirement(
-        request.authentication_requirements.as_ref(),
-        1,
-    ) {
-        Ok(requirement) if crate::services::auth::provider_can_satisfy(requirement) => {}
-        _ => return app_error("assurance"),
+    match authorize_entry(pool, net, &query).await {
+        Ok(entry) => entry.fragment_redirect(),
+        Err(reason) => app_error(reason),
     }
-    let username = query.username.as_deref().or(query.user_hint.as_deref());
-    let username_query = username
-        .map(|value| format!("?username={}", urlencoding::encode(value)))
-        .unwrap_or_default();
-    Redirect::found(format!(
-        "/app/authorize{username_query}#request={}",
-        urlencoding::encode(sr)
-    ))
+}
+
+/// The POST entry: the same fields as the GET query, in a form body. The
+/// signed request goes to the app in the page, never in a URL.
+#[rocket::post("/auth/authorize", data = "<form>")]
+async fn auth_authorize_post(
+    pool: &State<DbPool>,
+    net: &State<Net>,
+    ui: &State<crate::services::ui::LoadedUiConfiguration>,
+    form: rocket::form::Form<AuthorizeQuery>,
+) -> Result<Result<browser_post::AppHandoffPage, Redirect>, Status> {
+    match authorize_entry(pool, net, &form).await {
+        Ok(entry) => entry.handoff_page(ui).await.map(Ok),
+        Err(reason) => Ok(Err(app_error(reason))),
+    }
+}
+
+/// Check an act-as entry request. Full verification needs the network, so
+/// this only checks that the request decodes. The consent page's
+/// `inspect-act-as` call verifies everything before the user sees anything.
+fn act_as_entry(signed_request: Option<&str>) -> Result<browser_post::AppEntry, &'static str> {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let sr = signed_request.ok_or("missing")?;
+    let decodes = sr.len() <= crate::tcp::MAX_FRAME_SIZE
+        && Base64UrlUnpadded::decode_vec(sr)
+            .ok()
+            .and_then(|bytes| {
+                liblinkkeys::generated::decode_signed_act_as_grant_request(&bytes).ok()
+            })
+            .is_some();
+    if decodes {
+        Ok(browser_post::AppEntry::new("/app/act-as", None, sr))
+    } else {
+        Err("malformed")
+    }
 }
 
 /// Begin an act-as grant (docs/spec/reserved/act-as-grants.md). The grantee
-/// sends the browser here with its signed request. Full verification needs
-/// the network, so this route only checks that the request decodes, then hands
-/// it to the consent page in the URL fragment. The consent page's
-/// `inspect-act-as` call verifies everything before the user sees anything.
+/// sends the browser here with its signed request.
 #[rocket::get("/auth/act-as?<signed_request>")]
 fn auth_act_as_get(signed_request: Option<String>) -> Redirect {
-    use base64ct::{Base64UrlUnpadded, Encoding};
-    let decodes = signed_request.as_deref().is_some_and(|sr| {
-        sr.len() <= crate::tcp::MAX_FRAME_SIZE
-            && Base64UrlUnpadded::decode_vec(sr)
-                .ok()
-                .and_then(|bytes| {
-                    liblinkkeys::generated::decode_signed_act_as_grant_request(&bytes).ok()
-                })
-                .is_some()
-    });
-    match signed_request {
-        Some(sr) if decodes => {
-            Redirect::found(format!("/app/act-as#request={}", urlencoding::encode(&sr)))
-        }
-        Some(_) => app_error("malformed"),
-        None => app_error("missing"),
+    match act_as_entry(signed_request.as_deref()) {
+        Ok(entry) => entry.fragment_redirect(),
+        Err(reason) => app_error(reason),
+    }
+}
+
+#[derive(FromForm)]
+struct ActAsForm {
+    signed_request: Option<String>,
+}
+
+/// The POST form of `/auth/act-as`.
+#[rocket::post("/auth/act-as", data = "<form>")]
+async fn auth_act_as_post(
+    ui: &State<crate::services::ui::LoadedUiConfiguration>,
+    form: rocket::form::Form<ActAsForm>,
+) -> Result<Result<browser_post::AppHandoffPage, Redirect>, Status> {
+    match act_as_entry(form.signed_request.as_deref()) {
+        Ok(entry) => entry.handoff_page(ui).await.map(Ok),
+        Err(reason) => Ok(Err(app_error(reason))),
     }
 }
 
@@ -2074,12 +2124,7 @@ pub fn callback_host_outside_rp_domain(request: &AuthRequest) -> Option<String> 
     (!host_in_domain(&host, &request.relying_party)).then_some(host)
 }
 
-/// Encrypt a signed assertion token for a relying party.
-///
-/// Resolves RP keys via `rp::fetch_rp_keys` (local DB if same instance,
-/// DNS+HTTP otherwise), derives an X25519 public key from the first
-/// active key, and seals the assertion to it.
-/// Fetch the RP's trusted keys and select its vouched X25519 encryption key.
+/// Fetch the RP's trusted keys and select its vouched KEM (X-Wing) encryption key.
 /// The only network-fallible part of token encryption — callers run it BEFORE
 /// burning any single-use state, so a fetch failure leaves the login request
 /// retryable. Distinguishes "could not fetch/pin keys" from "keys fetched but
@@ -2088,30 +2133,44 @@ pub(crate) async fn fetch_rp_encrypt_key(
     pool: &DbPool,
     net: &Net,
     rp_domain: &str,
-) -> Result<[u8; 32], FinalizeError> {
+) -> Result<RpEncryptKey, FinalizeError> {
     let rp_keys = rp::fetch_rp_keys(pool, net, rp_domain)
         .await
         .map_err(|e| FinalizeError::RpKeyFetch(e.to_string()))?;
 
-    // Seal to the RP's dedicated X25519 ENCRYPTION key (key_usage == "encrypt"),
-    // whose 32-byte public_key is used directly — no Ed25519→X25519 conversion.
+    // Seal to the RP's dedicated ENCRYPTION key (key_usage == "encrypt") of
+    // the current KEM. A classical (x25519) encryption key is never used:
+    // this server cannot seal to it.
     let rp_enc_key = rp_keys
         .iter()
-        .find(|k| k.key_usage == liblinkkeys::generated::types::KeyUsage::Encrypt)
+        .find(|k| {
+            k.key_usage == liblinkkeys::generated::types::KeyUsage::Encrypt
+                && k.algorithm == liblinkkeys::crypto::CURRENT_KEM_ALGORITHM
+        })
         .ok_or(FinalizeError::RpEncryptKeyUntrusted)?;
-    rp_enc_key.public_key.as_slice().try_into().map_err(|_| {
-        FinalizeError::RpKeyFetch(format!(
-            "encryption key {} for {} is not 32 bytes",
+    if rp_enc_key.public_key.len() != liblinkkeys::crypto::public_key_len(&rp_enc_key.algorithm) {
+        return Err(FinalizeError::RpKeyFetch(format!(
+            "encryption key {} for {} has the wrong length",
             rp_enc_key.key_id, rp_domain
-        ))
+        )));
+    }
+    Ok(RpEncryptKey {
+        algorithm: rp_enc_key.algorithm,
+        public_key: rp_enc_key.public_key.clone(),
     })
 }
 
-/// Seal an already-signed token to the RP's X25519 encryption key. Local-only
+/// A relying party's trusted KEM encryption key.
+pub(crate) struct RpEncryptKey {
+    pub algorithm: liblinkkeys::generated::types::KeyAlgorithm,
+    pub public_key: Vec<u8>,
+}
+
+/// Seal an already-signed token to the RP's KEM encryption key. Local-only
 /// crypto — no network, no database.
 pub(crate) fn seal_token_for_rp(
     token_url_param: &str,
-    x25519_pub: &[u8; 32],
+    rp_key: &RpEncryptKey,
 ) -> Result<String, FinalizeError> {
     // The token is already base64url-encoded CBOR of SignedIdentityAssertion.
     // Decode it back to raw CBOR bytes for encryption.
@@ -2128,11 +2187,17 @@ pub(crate) fn seal_token_for_rp(
     // actually gets selected here. A future negotiation caller can set this
     // to any suite the RP has advertised support for.
     let suite = liblinkkeys::crypto::AeadSuite::Aes256Gcm;
-    let sealed = liblinkkeys::crypto::sealed_box_encrypt(&cbor_bytes, x25519_pub, &suite)
-        .map_err(|e| FinalizeError::Signing(format!("sealing token: {e:?}")))?;
+    let sealed = liblinkkeys::crypto::sealed_box_encrypt(
+        &cbor_bytes,
+        &rp_key.algorithm,
+        &rp_key.public_key,
+        &suite,
+    )
+    .map_err(|e| FinalizeError::Signing(format!("sealing token: {e:?}")))?;
 
     let encrypted_token = liblinkkeys::generated::types::EncryptedToken {
-        ephemeral_public_key: sealed.ephemeral_public_key,
+        kem: sealed.kem,
+        kem_ciphertext: sealed.kem_ciphertext,
         nonce: sealed.nonce,
         ciphertext: sealed.ciphertext,
         // Omitted: `suite` absent means the baseline (aes-256-gcm), which is
@@ -2154,8 +2219,8 @@ pub async fn encrypt_token_for_rp(
     token_url_param: &str,
     rp_domain: &str,
 ) -> Result<String, FinalizeError> {
-    let x25519_pub = fetch_rp_encrypt_key(pool, net, rp_domain).await?;
-    seal_token_for_rp(token_url_param, &x25519_pub)
+    let rp_key = fetch_rp_encrypt_key(pool, net, rp_domain).await?;
+    seal_token_for_rp(token_url_param, &rp_key)
 }
 
 // -- Userinfo: Token-based API --
@@ -2254,8 +2319,8 @@ pub async fn build_userinfo_signed(
 /// Browser session identity is added to the shared dispatcher. API-key calls
 /// continue to use the envelope's auth field. The dispatcher also gets the
 /// outbound context, as on TCP, so ops that call another domain (the `Rp` ops,
-/// `ActAs/refresh-grant`) work here too. There is no mutual TLS peer, so ops
-/// that need a proven caller domain stay refused.
+/// `ActAs/refresh-grant`) work here too. There is no channel-bound peer
+/// domain, so ops that need a proven caller domain stay refused.
 #[rocket::post("/csil/v1/rpc", format = "application/cbor", data = "<body>")]
 #[allow(clippy::too_many_arguments)]
 async fn rpc_cbor(
@@ -3018,22 +3083,28 @@ impl Fairing for BrowserSecurityHeaders {
     }
 
     async fn on_response<'r>(&self, request: &'r Request<'_>, response: &mut Response<'r>) {
-        let style_source = if request.uri().path().as_str().starts_with("/app") {
+        let path = request.uri().path().as_str();
+        // `/auth/...` routes redirect to the app or serve an app document
+        // (`browser_post`), so they get the app policy.
+        let app_document = path.starts_with("/app") || path.starts_with("/auth/");
+        let style_source = if app_document {
             "style-src 'self'"
         } else {
             "style-src 'self' 'unsafe-inline'"
         };
-        response.set_raw_header(
-            "Content-Security-Policy",
-            format!(
-                "default-src 'self'; script-src 'self'; {style_source}; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-            ),
-        );
+        // A page with its own policy keeps it (the return page of
+        // `browser_post`).
+        if !response.headers().contains("Content-Security-Policy") {
+            response.set_raw_header(
+                "Content-Security-Policy",
+                format!(
+                    "default-src 'self'; script-src 'self'; {style_source}; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+                ),
+            );
+        }
         response.set_raw_header("X-Content-Type-Options", "nosniff");
         response.set_raw_header("Referrer-Policy", "no-referrer");
-        if request.uri().path().as_str().starts_with("/app")
-            || request.uri().path().as_str() == "/csil/v1/rpc"
-        {
+        if app_document || path == "/csil/v1/rpc" {
             response.set_raw_header("Cache-Control", "no-store");
         } else if request
             .uri()
@@ -3158,6 +3229,20 @@ fn build_rocket_with_ui(
     config: Config,
     ui_configuration: crate::services::ui::LoadedUiConfiguration,
 ) -> rocket::Rocket<rocket::Build> {
+    // Post-quantum signed requests, tokens and RPC bodies are larger than
+    // Rocket's default 8 KiB limits. One TCP frame is the largest message any
+    // carrier accepts, so every body limit is that size.
+    let body_limit = rocket::data::ByteUnit::from(crate::tcp::MAX_FRAME_SIZE);
+    let config = Config {
+        limits: config
+            .limits
+            .clone()
+            .limit("bytes", body_limit)
+            .limit("form", body_limit)
+            .limit("data-form", body_limit)
+            .limit("string", body_limit),
+        ..config
+    };
     let mut routes = if crate::config::headless() {
         // A headless relying party serves no person: health checks only. The
         // browser carrier is off, so Admin is reachable over TCP only.
@@ -3193,8 +3278,12 @@ fn build_rocket_with_ui(
         log::info!("Password auth enabled");
         routes.extend(rocket::routes![
             auth_authorize_get,
+            auth_authorize_post,
             auth_act_as_get,
+            auth_act_as_post,
             local_rp_browser::auth_local_rp_get,
+            local_rp_browser::auth_local_rp_post,
+            browser_post::auth_return_post,
         ]);
     }
 

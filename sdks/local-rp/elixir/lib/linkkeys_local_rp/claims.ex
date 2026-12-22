@@ -97,7 +97,7 @@ defmodule LinkkeysLocalRp.Claims do
             spec.attested_at
           )
 
-        signature = Crypto.ed25519_sign(payload, signer.private_key)
+        signature = Crypto.sign(payload, signer.private_key)
         %ClaimSignature{domain: signer.domain, signed_by_key_id: signer.key_id, signature: signature}
       end)
 
@@ -137,7 +137,7 @@ defmodule LinkkeysLocalRp.Claims do
           true ->
             case key_valid_at(key, now) do
               :ok ->
-                if Crypto.ed25519_verify(payload, sig.signature, key.public_key),
+                if Crypto.verify(key.algorithm, payload, sig.signature, key.public_key, now),
                   do: :ok,
                   else: {:error, :signature_invalid}
 

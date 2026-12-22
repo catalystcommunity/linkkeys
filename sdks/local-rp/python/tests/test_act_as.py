@@ -1,5 +1,8 @@
 """Act-as grantee tests: the `local_rp_grantee` case of
-`sdks/regular-rp/conformance/act_as_grantee_signing.json` byte for byte,
+`sdks/regular-rp/conformance/act_as_grantee_signing.json` byte for byte
+(the vector signatures are deterministic ML-DSA-65; this SDK signs in
+hedged mode, so each test verifies our signature, verifies the vector
+signature, and compares every other byte),
 begin act-as browser discovery with fake DNS, and the callback nonce check.
 The refresh call is tested against the fake IDP in test_flow.py. No test
 here touches the network."""
@@ -18,6 +21,8 @@ import pytest
 from linkkeys_local_rp import crypto
 from linkkeys_local_rp.act_as import (
     ACT_AS_GRANT_REQUEST_TAG,
+    ACT_AS_PRESENTATION_TAG,
+    ACT_AS_REFRESH_REQUEST_TAG,
     ActAsError,
     BeginActAsConfig,
     act_as_grant_hash,
@@ -30,6 +35,7 @@ from linkkeys_local_rp.act_as import (
     signed_act_as_grant_request_to_url_param,
 )
 from linkkeys_local_rp.generated.types import (
+    ActAsCredential,
     ActAsGrantRequest,
     ActAsRefreshRequest,
     ApplicationRef,
@@ -37,6 +43,7 @@ from linkkeys_local_rp.generated.types import (
     LocalRpDescriptor,
     SignedActAsGrant,
     SignedActAsGrantRequest,
+    SignedActAsRefreshRequest,
     SignedActAsScopeSet,
     SignedLocalRpDescriptor,
 )
@@ -60,6 +67,21 @@ def _descriptor_public_key() -> bytes:
 
 def _parse_time(s: str) -> datetime:
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _assert_signed_matches(signed, signed_type, expected_hex: str, tag: str, body_field: str) -> None:
+    """`signed` verifies, the vector's signature verifies over the same
+    bytes, and with the vector's signature in place `signed` encodes to the
+    vector bytes exactly."""
+    expected = signed_type.from_cbor(bytes.fromhex(expected_hex))
+    message = envelope_signature_input(tag, getattr(signed, body_field))
+    public_key = _descriptor_public_key()
+    crypto.verify_with_algorithm(crypto.SigningAlgorithm.ML_DSA_65, message, signed.proof.signature.signature, public_key)
+    crypto.verify_with_algorithm(
+        crypto.SigningAlgorithm.ML_DSA_65, message, expected.proof.signature.signature, public_key
+    )
+    signed.proof.signature.signature = expected.proof.signature.signature
+    assert signed.to_cbor().hex() == expected_hex
 
 
 def test_vector_descriptor_round_trips():
@@ -87,7 +109,9 @@ def test_vector_grant_request():
         envelope_signature_input(ACT_AS_GRANT_REQUEST_TAG, signed.request).hex()
         == CASE["grant_request"]["signature_input_cbor_hex"]
     )
-    assert signed.to_cbor().hex() == CASE["grant_request"]["signed_cbor_hex"]
+    _assert_signed_matches(
+        signed, SignedActAsGrantRequest, CASE["grant_request"]["signed_cbor_hex"], ACT_AS_GRANT_REQUEST_TAG, "request"
+    )
     assert signed_act_as_grant_request_to_url_param(signed) == CASE["grant_request"]["url_param"]
 
 
@@ -104,7 +128,13 @@ def test_vector_refresh_request():
         KEY_MATERIAL,
     )
     assert signed.request.hex() == CASE["refresh_request"]["request_cbor_hex"]
-    assert signed.to_cbor().hex() == CASE["refresh_request"]["signed_cbor_hex"]
+    _assert_signed_matches(
+        signed,
+        SignedActAsRefreshRequest,
+        CASE["refresh_request"]["signed_cbor_hex"],
+        ACT_AS_REFRESH_REQUEST_TAG,
+        "request",
+    )
 
 
 def test_vector_presentation_and_credential():
@@ -120,7 +150,16 @@ def test_vector_presentation_and_credential():
         KEY_MATERIAL,
     )
     assert result.credential.presentation.presentation.hex() == CASE["presentation"]["presentation_cbor_hex"]
-    assert result.credential_cbor.hex() == CASE["presentation"]["credential_cbor_hex"]
+    assert result.credential_cbor == result.credential.to_cbor()
+    expected = ActAsCredential.from_cbor(bytes.fromhex(CASE["presentation"]["credential_cbor_hex"]))
+    _assert_signed_matches(
+        result.credential.presentation,
+        type(expected.presentation),
+        expected.presentation.to_cbor().hex(),
+        ACT_AS_PRESENTATION_TAG,
+        "presentation",
+    )
+    assert result.credential.to_cbor().hex() == CASE["presentation"]["credential_cbor_hex"]
 
 
 def test_act_as_time_drops_fraction():
@@ -170,6 +209,10 @@ def test_begin_uses_discovered_host_and_signs_verifiable_request():
     assert pending.user_domain == IDENTITY_DOMAIN
     assert pending.callback_url == CALLBACK
     assert len(pending.nonce) == 43
+    # The form POST carries the same signed request to the same route.
+    assert redirect.form.method == "POST"
+    assert redirect.form.action == "https://login.example.test/linkkeys/auth/act-as"
+    assert redirect.form.fields == {"signed_request": query["signed_request"][0]}
 
     param = query["signed_request"][0]
     signed = SignedActAsGrantRequest.from_cbor(base64.urlsafe_b64decode(param + "=" * (-len(param) % 4)))
@@ -187,7 +230,7 @@ def test_begin_uses_discovered_host_and_signs_verifiable_request():
     assert signed.proof.signature.signed_by_key_id == KEY_MATERIAL.fingerprint
     assert signed.proof.local_rp_descriptor.to_cbor().hex() == GRANTEE["signed_descriptor_cbor_hex"]
     crypto.verify_with_algorithm(
-        crypto.SigningAlgorithm.ED25519,
+        crypto.SigningAlgorithm.ML_DSA_65,
         envelope_signature_input(ACT_AS_GRANT_REQUEST_TAG, signed.request),
         signed.proof.signature.signature,
         _descriptor_public_key(),

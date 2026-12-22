@@ -9,7 +9,7 @@ defmodule LinkkeysLocalRp.Complete do
   2. open it (decrypt) — only with a suite this identity's own descriptor
      advertises
   3. fetch the pending domain's public keys, DNS-`fp=`-pinned, over TCP
-     CSIL-RPC
+     CSIL-RPC on a channel-bound TLS connection
   4. verify the domain-signed envelope (key lookup, revocation/expiry,
      signature, payload timestamp bounds) — only now is anything inside
      the payload trusted
@@ -32,8 +32,9 @@ defmodule LinkkeysLocalRp.Complete do
   sourced from the domain-SIGNED, signature-verified callback payload
   (`payload.user_id` / `payload.user_domain`) — never from the ticket
   redemption response, which carries no signature of its own and is
-  trusted only because it was fetched over the DNS-pinned TLS channel for
-  the domain the signed payload named. Steps 7 and 8's identity checks
+  trusted only because it was fetched over a TLS channel that a DNS-pinned
+  key of the domain the signed payload named bound to itself (channel
+  binding, `LinkkeysLocalRp.Rpc.bind/3`). Steps 7 and 8's identity checks
   exist precisely to catch a compromised/malicious IDP handing back claims
   for a different user than the one it cryptographically vouched for.
   """
@@ -96,6 +97,54 @@ defmodule LinkkeysLocalRp.Complete do
   end
 
   @doc """
+  Read the `encrypted_token` of a callback request.
+
+  The IDP sends the browser to the callback URL with a form POST
+  (`application/x-www-form-urlencoded`, field `encrypted_token`;
+  docs/post-quantum-migration.md D8). For one release this function also
+  accepts a GET with `?encrypted_token=` in the query.
+
+  - `method`: the HTTP method (`"POST"` or `"GET"`, any case).
+  - `body`: the raw request body (ignored for GET).
+  - `query`: the raw query string of the request URL, or `nil`.
+
+  Returns `{:ok, token}` or `{:error, :missing_encrypted_token}`,
+  `{:error, :duplicate_encrypted_token}` or `{:error, :method_not_allowed}`.
+
+  The callback POST is a cross-site top-level navigation. The browser does
+  not send `SameSite=Lax` or `SameSite=Strict` cookies with it. If the app
+  keeps the `PendingLogin` in a cookie-keyed session, set that cookie with
+  `SameSite=None; Secure`, or key the pending login by the `state` value
+  instead of a cookie.
+  """
+  def encrypted_token_from_request(method, body, query) do
+    case String.upcase(to_string(method)) do
+      "POST" -> single_param(body || "", "encrypted_token")
+      "GET" -> single_param(query || "", "encrypted_token")
+      _ -> {:error, :method_not_allowed}
+    end
+  end
+
+  defp single_param(encoded, name) do
+    values =
+      encoded
+      |> String.split("&", trim: true)
+      |> Enum.map(&String.split(&1, "=", parts: 2))
+      |> Enum.filter(fn [k | _] -> URI.decode_www_form(k) == name end)
+      |> Enum.map(fn
+        [_k, v] -> URI.decode_www_form(v)
+        [_k] -> ""
+      end)
+
+    case values do
+      [value] when value != "" -> {:ok, value}
+      [] -> {:error, :missing_encrypted_token}
+      [_] -> {:error, :missing_encrypted_token}
+      _ -> {:error, :duplicate_encrypted_token}
+    end
+  end
+
+  @doc """
   `complete_local_login(config) -> {:ok, VerifiedLocalLogin} | {:error, term}`
   (design doc, "SDK API Shape"). Every entry in `config` is load-bearing
   (design doc: "`complete_local_login` inputs, spelled out because every
@@ -104,8 +153,11 @@ defmodule LinkkeysLocalRp.Complete do
   - `:key_material` — the same identity `begin_local_login/1` used.
   - `:pending` — the `PendingLogin` `begin_local_login/1` returned, exactly
     as the app persisted it. Treat as single-use.
-  - `:encrypted_token` — the `encrypted_token` query-parameter's raw value.
-  - `:arrived_url` — the full URL the callback actually arrived at.
+  - `:encrypted_token` — the `encrypted_token` value of the callback (from
+    the POST form body; see `encrypted_token_from_request/3`).
+  - `:arrived_url` — the full URL the callback actually arrived at. For a
+    POST callback this is the callback URL itself. A GET callback URL can
+    carry `encrypted_token=`; this function removes it before the compare.
   - `:now` — the current time (never read from the system clock internally).
   - `:clock_skew_seconds` (optional, defaults to `LocalRp.default_clock_skew_seconds/0`)
   - `:transport` (optional, defaults to `&LinkkeysLocalRp.Transport.dial/1`)
@@ -263,8 +315,9 @@ defmodule LinkkeysLocalRp.Complete do
   end
 
   # SEC fix: the ticket redemption response carries no signature of its
-  # own — it is trusted only because it was fetched over the DNS-pinned TLS
-  # channel for the domain the SIGNED callback payload named. That is not
+  # own — it is trusted only because it was fetched over the TLS channel
+  # that a DNS-pinned key of the domain the SIGNED callback payload named
+  # bound to itself. That is not
   # the same as the redemption response actually agreeing with the
   # payload: a compromised/malicious IDP could hand back claims for a
   # different user than the one it cryptographically vouched for in the

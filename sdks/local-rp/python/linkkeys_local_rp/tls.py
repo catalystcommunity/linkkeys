@@ -1,55 +1,37 @@
-"""Client-side TLS pinning: verify a peer's certificate by its SPKI public
-key fingerprint against a DNS-published `fp=` set — no CA chain, matching
-the trust model `crates/linkkeys/src/tcp/tls.rs` uses for every LinkKeys
-TCP peer.
+"""TLS 1.3 for the TCP CSIL-RPC path, with the exporter that the channel
+binding signs (docs/post-quantum-migration.md §2.1).
 
-`crates/linkkeys/src/tcp/tls.rs` / `crates/linkkeys-rpc-client/src/tls.rs`
-pin `sha256(spki.subject_public_key.data)` — the raw bytes of the
-SubjectPublicKeyInfo's `subjectPublicKey` BIT STRING — and generate every
-LinkKeys domain TLS certificate from an **Ed25519** domain signing key
-(`generate_domain_tls_cert`, via a hand-built PKCS8 DER wrapper). Per
-RFC 8410, an Ed25519 SPKI's `subjectPublicKey` BIT STRING contents ARE
-exactly the 32 raw public key bytes (no ASN.1 padding/framing inside the bit
-string), so `cert.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)`
-reproduces the identical bytes the Rust side hashes. This SDK therefore only
-ever needs to handle Ed25519 leaf certificates — there is no other key type
-in the LinkKeys TLS trust model to support.
+The server certificate is a throwaway self-signed certificate. This module
+does not check it, and it does not pin it: the server proves its domain
+after the handshake with a channel binding proof (`rpc.py`,
+`channel_binding.py`). OpenSSL still verifies the handshake signature
+(CertificateVerify) with the certificate key, so the session is bound to
+whoever holds that key; the binding proof then binds the domain to the
+session.
 
-Python's `ssl` module cannot express "verify only by SPKI pin, ignore
-WebPKI/hostname" as a built-in verification mode, so this module uses
-`ssl.CERT_NONE` (skip the built-in chain/hostname checks entirely) and
-performs the pin check itself, manually, as a **mandatory** post-handshake
-step — the socket is closed and an error raised before a single
-application byte is trusted if the pin doesn't match.
+Settings: TLS 1.3 only. Key exchange: the OpenSSL default list, which on
+OpenSSL 3.5 and later offers X25519MLKEM768 first, then X25519.
+
+Dependency justification (D11): the standard library `ssl` module has no
+TLS exporter (RFC 8446 §7.5). `pyOpenSSL` has
+`Connection.export_keying_material`, uses the OpenSSL that `cryptography`
+bundles, and is maintained by the PyCA (the `cryptography` team). This
+module uses it in memory-BIO mode, so any socket-like object from the
+`Transport` seam works.
 """
 
 from __future__ import annotations
 
-import socket
-import ssl
-from datetime import datetime, timezone
-from typing import List
+from typing import Optional
 
-from cryptography import x509
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from OpenSSL import SSL
 
-from . import crypto
+from .channel_binding import EXPORTER_LABEL, EXPORTER_LEN
+
+_IO_CHUNK = 65536
 
 
 class TlsError(Exception):
-    pass
-
-
-class PinMismatch(TlsError):
-    pass
-
-
-class UnsupportedCertificateKeyType(TlsError):
-    pass
-
-
-class CertificateExpired(TlsError):
     pass
 
 
@@ -58,62 +40,121 @@ def extract_hostname(host_port: str) -> str:
     return host or host_port
 
 
-def _leaf_public_key_fingerprint(der_bytes: bytes) -> str:
-    """Extract the SPKI raw public-key bytes from a DER certificate and
-    return their SHA-256 hex fingerprint — the same value
-    `crates/linkkeys/src/tcp/tls.rs` computes from `spki.subject_public_key.data`."""
-    try:
-        cert = x509.load_der_x509_certificate(der_bytes)
-    except ValueError as e:
-        raise TlsError(f"peer certificate could not be parsed: {e}") from e
-
-    not_before = cert.not_valid_before_utc
-    not_after = cert.not_valid_after_utc
-    now = datetime.now(timezone.utc)
-    if now < not_before or now > not_after:
-        raise CertificateExpired("peer certificate is not within its validity period")
-
-    public_key = cert.public_key()
-    if not isinstance(public_key, Ed25519PublicKey):
-        raise UnsupportedCertificateKeyType(
-            f"expected an Ed25519 certificate public key, got {type(public_key).__name__}"
-        )
-    raw = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return crypto.fingerprint(raw)
+def client_context() -> SSL.Context:
+    """The client TLS context: TLS 1.3 only, no certificate check (see the
+    module docs)."""
+    ctx = SSL.Context(SSL.TLS_CLIENT_METHOD)
+    ctx.set_min_proto_version(SSL.TLS1_3_VERSION)
+    ctx.set_max_proto_version(SSL.TLS1_3_VERSION)
+    ctx.set_verify(SSL.VERIFY_NONE, None)
+    return ctx
 
 
-def dial_tls_pinned(raw_sock: socket.socket, server_hostname: str, expected_fingerprints: List[str]) -> ssl.SSLSocket:
-    """Wrap `raw_sock` in a TLS client connection pinned to
-    `expected_fingerprints`, presenting no client certificate (public
-    domain-key/revocation fetch and ticket redemption must not require
-    mutual TLS — design doc, "Required Network Access"). Raises `TlsError`
-    and closes the socket if the peer's certificate does not pin to any of
-    `expected_fingerprints`.
-    """
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
+class TlsStream:
+    """A TLS connection over a socket-like object (`sendall`, `recv`,
+    `close`). OpenSSL reads and writes memory BIOs; this class moves the
+    bytes between the BIOs and the socket."""
 
-    try:
-        tls_sock = context.wrap_socket(raw_sock, server_hostname=server_hostname)
-    except Exception:
-        # The handshake itself failed (network error, protocol mismatch,
-        # etc, as opposed to our own pin check below) -- close the raw
-        # socket ourselves since wrap_socket never handed back an object
-        # that owns it.
-        raw_sock.close()
-        raise
-    try:
-        der_bytes = tls_sock.getpeercert(binary_form=True)
-        if der_bytes is None:
-            raise TlsError("peer presented no certificate")
-        fp = _leaf_public_key_fingerprint(der_bytes)
-        expected_lower = {f.lower() for f in expected_fingerprints}
-        if fp.lower() not in expected_lower:
-            raise PinMismatch(
-                f"certificate fingerprint {fp} does not match any expected fingerprint"
-            )
-    except Exception:
-        tls_sock.close()
-        raise
-    return tls_sock
+    def __init__(self, conn: SSL.Connection, sock) -> None:
+        self._conn = conn
+        self._sock = sock
+
+    @classmethod
+    def connect(cls, sock, server_hostname: str, context: Optional[SSL.Context] = None) -> "TlsStream":
+        """Do a client handshake on `sock`. Closes `sock` and raises
+        `TlsError` when the handshake fails."""
+        conn = SSL.Connection(context or client_context(), None)
+        if server_hostname:
+            conn.set_tlsext_host_name(server_hostname.encode("idna"))
+        conn.set_connect_state()
+        stream = cls(conn, sock)
+        try:
+            stream.handshake()
+        except Exception:
+            stream.close()
+            raise
+        return stream
+
+    def _flush(self) -> None:
+        while True:
+            try:
+                data = self._conn.bio_read(_IO_CHUNK)
+            except SSL.WantReadError:
+                return
+            if not data:
+                return
+            self._sock.sendall(data)
+
+    def _fill(self) -> bool:
+        data = self._sock.recv(_IO_CHUNK)
+        if not data:
+            return False
+        self._conn.bio_write(data)
+        return True
+
+    def handshake(self) -> None:
+        while True:
+            try:
+                self._conn.do_handshake()
+                self._flush()
+                return
+            except SSL.WantReadError:
+                self._flush()
+                if not self._fill():
+                    raise TlsError("TLS handshake: connection closed")
+            except SSL.Error as e:
+                self._flush_quietly()
+                raise TlsError(f"TLS handshake: {e}") from e
+
+    def _flush_quietly(self) -> None:
+        try:
+            self._flush()
+        except OSError:
+            pass
+
+    def exporter(self) -> bytes:
+        """The 32-byte exporter value of this session: label
+        `EXPORTER-linkkeys-binding`, no context."""
+        try:
+            return self._conn.export_keying_material(EXPORTER_LABEL, EXPORTER_LEN, None)
+        except SSL.Error as e:
+            raise TlsError(f"TLS exporter: {e}") from e
+
+    def negotiated_group(self) -> Optional[str]:
+        return self._conn.get_group_name()
+
+    def protocol_version(self) -> str:
+        return self._conn.get_protocol_version_name()
+
+    def sendall(self, data: bytes) -> None:
+        view = memoryview(data)
+        try:
+            while view:
+                sent = self._conn.send(bytes(view[:_IO_CHUNK]))
+                view = view[sent:]
+                self._flush()
+        except SSL.Error as e:
+            raise TlsError(f"TLS write: {e}") from e
+
+    def recv(self, n: int) -> bytes:
+        """Up to `n` bytes; `b""` at end of stream."""
+        while True:
+            try:
+                return self._conn.recv(n)
+            except SSL.WantReadError:
+                self._flush()
+                if not self._fill():
+                    return b""
+            except SSL.ZeroReturnError:
+                return b""
+            except SSL.Error as e:
+                raise TlsError(f"TLS read: {e}") from e
+
+    def close(self) -> None:
+        try:
+            self._conn.shutdown()
+            self._flush()
+        except (SSL.Error, OSError):
+            pass
+        finally:
+            self._sock.close()

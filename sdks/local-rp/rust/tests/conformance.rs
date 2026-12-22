@@ -13,8 +13,9 @@
 //! verification, DNS TXT record parsing).
 //!
 //! Covers: `keys.json`, `envelopes.json`, `callback_box.json`,
-//! `url_params.json`, `dns.json`, `tickets.json`, `expirations.json` — every
-//! file in the conformance directory, positive and negative cases.
+//! `url_params.json`, `dns.json`, `tickets.json`, `expirations.json`,
+//! `channel_binding.json` — positive and negative cases. `claims.json` and
+//! `revocations.json` have their own test files.
 
 use liblinkkeys::crypto::{self, AeadSuite, SigningAlgorithm};
 use liblinkkeys::dns::{self as lk_dns, DnsParseError};
@@ -72,8 +73,9 @@ fn keys_fingerprints_round_trip_through_sdk_fingerprint_helpers() {
             .unwrap();
         let public = hex_decode(path["public_key_hex"].as_str().unwrap());
         let expected_fp = path["fingerprint_hex"].as_str().unwrap();
-        let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
-        assert_eq!(sk.verifying_key().as_bytes().to_vec(), public);
+        assert_eq!(path["algorithm"].as_str().unwrap(), "ml_dsa_65");
+        let (derived, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
+        assert_eq!(derived, public);
 
         let computed = crypto::fingerprint(&public);
         assert_eq!(computed, expected_fp);
@@ -81,6 +83,23 @@ fn keys_fingerprints_round_trip_through_sdk_fingerprint_helpers() {
         // Round-trip through the SDK's own fingerprint string helpers.
         let s = fingerprint_to_string(&computed);
         assert_eq!(fingerprint_from_string(&s).unwrap(), expected_fp);
+    }
+
+    // X-Wing encryption keys derive from their 32-byte seed.
+    for path in [
+        &d["local_rp"]["encryption"],
+        &d["domain_encryption_recipient"],
+    ] {
+        assert_eq!(path["algorithm"].as_str().unwrap(), "x_wing");
+        let seed: [u8; 32] = hex_decode(path["private_key_hex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let (derived, _) = crypto::kem_keypair_from_seed(&seed);
+        assert_eq!(derived.len(), crypto::X_WING_PUBLIC_KEY_LEN);
+        assert_eq!(
+            derived,
+            hex_decode(path["public_key_hex"].as_str().unwrap())
+        );
     }
 
     // fingerprint_from_string must reject non-fingerprint strings even when
@@ -109,7 +128,7 @@ fn check_envelope_case(case: &Value) {
     );
 
     let result = crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &computed_sig_input,
         &signature,
         &verify_key,
@@ -222,6 +241,36 @@ fn callback_box_positive_cases_open_via_sdk_dependency() {
             plaintext,
             hex_decode(case["plaintext_cbor_hex"].as_str().unwrap())
         );
+        assert_eq!(header.kem.as_str(), case["kem"].as_str().unwrap());
+        assert_eq!(header.kem.to_number(), case["kem_number"].as_i64().unwrap());
+        assert_eq!(
+            header.kem_ciphertext,
+            hex_decode(case["kem_ciphertext_hex"].as_str().unwrap())
+        );
+
+        // Sealing with the vector's fixed randomness gives the same bytes.
+        let kem_randomness: [u8; 64] = hex_decode(case["kem_randomness_hex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let aead_nonce: [u8; 12] = hex_decode(case["aead_nonce_hex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let resealed = liblinkkeys::local_rp::seal_local_rp_callback_with_randomness(
+            &signed_payload,
+            &header.suite,
+            &header.kem,
+            &hex_decode(case["recipient_public_key_hex"].as_str().unwrap()),
+            &header.fingerprint,
+            header.nonce.clone(),
+            header.state.clone(),
+            header.issued_at,
+            header.expires_at,
+            &kem_randomness,
+            &aead_nonce,
+        )
+        .unwrap();
+        assert_eq!(resealed.header, header_bytes);
+        assert_eq!(resealed.ciphertext, encrypted.ciphertext);
     }
 }
 
@@ -229,7 +278,7 @@ fn callback_box_positive_cases_open_via_sdk_dependency() {
 fn callback_box_negative_cases_fail() {
     let d = load("callback_box.json");
     let cases = d["negative_cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 13);
+    assert_eq!(cases.len(), 17);
 
     for case in cases {
         let header_bytes = hex_decode(case["header_cbor_hex"].as_str().unwrap());
@@ -468,4 +517,110 @@ fn expirations_check_timestamps_skew_boundaries_are_exact() {
         let result = liblinkkeys::local_rp::check_timestamps(issued_at, expires_at, now, skew);
         assert_eq!(result.is_ok(), expected_valid, "now={now}");
     }
+}
+
+// ---------------------------------------------------------------------
+// channel_binding.json
+// ---------------------------------------------------------------------
+
+#[test]
+fn channel_binding_vector_payloads_and_proof() {
+    use liblinkkeys::channel_binding;
+    use liblinkkeys::generated::types::{ChannelBindRequest, ChannelBindingRole};
+
+    let d = load("channel_binding.json");
+    let domain = d["domain"].as_str().unwrap();
+    assert_eq!(
+        d["tag"].as_str().unwrap(),
+        channel_binding::CHANNEL_BINDING_TAG
+    );
+    let label: Vec<u8> = d["exporter_label"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap() as u8)
+        .collect();
+    assert_eq!(label, channel_binding::EXPORTER_LABEL);
+    assert!(d["exporter_context"].is_null());
+    assert_eq!(
+        d["exporter_len"].as_u64().unwrap() as usize,
+        channel_binding::EXPORTER_LEN
+    );
+    assert_eq!(
+        d["roles"]["server"].as_i64().unwrap(),
+        ChannelBindingRole::Server.to_number()
+    );
+    assert_eq!(
+        d["roles"]["client"].as_i64().unwrap(),
+        ChannelBindingRole::Client.to_number()
+    );
+
+    let exporter: [u8; 32] = hex_decode(d["exporter_hex"].as_str().unwrap())
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        channel_binding::binding_payload(domain, &ChannelBindingRole::Server, &exporter),
+        hex_decode(d["server_payload_hex"].as_str().unwrap())
+    );
+    assert_eq!(
+        channel_binding::binding_payload(domain, &ChannelBindingRole::Client, &exporter),
+        hex_decode(d["client_payload_hex"].as_str().unwrap())
+    );
+
+    // The SDK's bind request: no client proof.
+    assert_eq!(
+        generated::encode_channel_bind_request(&ChannelBindRequest { client_proof: None }).unwrap(),
+        hex_decode(d["bind_request_cbor_hex"].as_str().unwrap())
+    );
+
+    let response = generated::decode_channel_bind_response(&hex_decode(
+        d["bind_response_cbor_hex"].as_str().unwrap(),
+    ))
+    .unwrap();
+    assert!(response.client_domain.is_none());
+    let proof = &response.server_proof;
+    assert_eq!(
+        proof.public_key,
+        hex_decode(d["server_public_key_hex"].as_str().unwrap())
+    );
+    assert_eq!(
+        proof.signature,
+        hex_decode(d["server_signature_hex"].as_str().unwrap())
+    );
+    let pinned = vec![d["server_fingerprint"].as_str().unwrap().to_string()];
+    assert_eq!(
+        channel_binding::verify_proof(proof, ChannelBindingRole::Server, None, &exporter, &pinned)
+            .unwrap(),
+        domain
+    );
+
+    // Negative: another session's exporter (a relayed proof), the wrong
+    // role, and a key that is not in the DNS set.
+    let other: [u8; 32] = hex_decode(d["negative"]["other_exporter_hex"].as_str().unwrap())
+        .try_into()
+        .unwrap();
+    assert!(channel_binding::verify_proof(
+        proof,
+        ChannelBindingRole::Server,
+        None,
+        &other,
+        &pinned
+    )
+    .is_err());
+    assert!(channel_binding::verify_proof(
+        proof,
+        ChannelBindingRole::Client,
+        None,
+        &exporter,
+        &pinned
+    )
+    .is_err());
+    assert!(channel_binding::verify_proof(
+        proof,
+        ChannelBindingRole::Server,
+        None,
+        &exporter,
+        &["0".repeat(64)]
+    )
+    .is_err());
 }

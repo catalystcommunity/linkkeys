@@ -46,7 +46,8 @@ DateTime ts(String s) => Cbor.parseTimestamp(s);
 DateTime? tsOpt(String? s) => s == null ? null : ts(s);
 
 /// A fixture's `algorithm` label as a [KeyAlgorithm].
-KeyAlgorithm alg(String s) => KeyAlgorithm.values.byName(s);
+KeyAlgorithm alg(String s) =>
+    KeyAlgorithm.fromLabel(s) ?? (throw ArgumentError('unknown algorithm $s'));
 
 /// A fixture's `key_usage` label as a [KeyUsage].
 KeyUsage usage(String s) => KeyUsage.values.byName(s);

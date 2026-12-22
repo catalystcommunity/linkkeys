@@ -283,11 +283,13 @@ static void test_begin_act_as(void) {
         const cbor_value *psig = cbor_map_get(proof, "signature");
         ok = ok && cbor_get_bytes(pdesc, "descriptor", &desc_bytes, &err) == 0 &&
              cbor_decode(desc_bytes.data, desc_bytes.len, &desc, &err) == 0 &&
-             cbor_get_bytes(desc, "signing_public_key", &pub, &err) == 0 && pub.len == 32 &&
+             cbor_get_bytes(desc, "signing_public_key", &pub, &err) == 0 &&
+             pub.len == LRP_ML_DSA_65_PUBLIC_KEY_LEN &&
              cbor_get_bytes(psig, "signature", &sig, &err) == 0 &&
              lrp_envelope_signature_input(LRP_ACT_AS_TAG_GRANT_REQUEST, request.data, request.len,
                                           &input, &err) == 0 &&
-             lrp_ed25519_verify(pub.data, input.data, input.len, sig.data, sig.len, &err) == 0;
+             lrp_ml_dsa_65_verify(pub.data, pub.len, input.data, input.len, sig.data, sig.len, NULL,
+                                  0, &err) == 0;
         T_CHECK(ok, "begin act-as: request verifies with the descriptor key");
         lrp_bytes_free(&signed_req);
         lrp_bytes_free(&request);
@@ -400,7 +402,10 @@ static void test_act_as_callback(void) {
 }
 
 int run_act_as_tests(void) {
+    /* The vectors are signed deterministically; match them byte for byte. */
+    lrp_test_set_deterministic_signing(1);
     test_act_as_vector_bytes();
+    lrp_test_set_deterministic_signing(0);
     test_begin_act_as();
     test_act_as_callback();
     return 0;

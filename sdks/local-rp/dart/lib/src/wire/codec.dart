@@ -52,9 +52,17 @@ class Codec {
       publicKey: Cbor.requireBytes(m, 'public_key'),
       fingerprint: Cbor.requireText(m, 'fingerprint'),
       algorithm: Cbor.requireEnum(
-          m, 'algorithm', 'KeyAlgorithm', KeyAlgorithm.fromNumber),
-      keyUsage:
-          Cbor.requireEnum(m, 'key_usage', 'KeyUsage', KeyUsage.fromNumber),
+        m,
+        'algorithm',
+        'KeyAlgorithm',
+        KeyAlgorithm.fromNumber,
+      ),
+      keyUsage: Cbor.requireEnum(
+        m,
+        'key_usage',
+        'KeyUsage',
+        KeyUsage.fromNumber,
+      ),
       createdAt: Cbor.requireTime(m, 'created_at'),
       expiresAt: Cbor.requireTime(m, 'expires_at'),
       revokedAt: Cbor.optTime(m, 'revoked_at'),
@@ -76,10 +84,14 @@ class Codec {
   static Uint8List encodeGetDomainKeysResponse(GetDomainKeysResponse v) {
     final e = <CborMapEntry>[];
     Cbor.putText(e, 'domain', v.domain);
-    e.add(Cbor.entry(
-        'keys', Cbor.varray(v.keys.map(_encDomainPublicKey).toList())));
+    e.add(
+      Cbor.entry('keys', Cbor.varray(v.keys.map(_encDomainPublicKey).toList())),
+    );
     Cbor.putOptBool(
-        e, 'recent_revocations_available', v.recentRevocationsAvailable);
+      e,
+      'recent_revocations_available',
+      v.recentRevocationsAvailable,
+    );
     return Cbor.encode(Cbor.vmap(e));
   }
 
@@ -87,11 +99,14 @@ class Codec {
     final m = Cbor.decode(data);
     return GetDomainKeysResponse(
       domain: Cbor.requireText(m, 'domain'),
-      keys: Cbor.asArray(Cbor.require(m, 'keys'))
-          .map(_decDomainPublicKey)
-          .toList(),
-      recentRevocationsAvailable:
-          Cbor.optBool(m, 'recent_revocations_available'),
+      keys:
+          Cbor.asArray(
+            Cbor.require(m, 'keys'),
+          ).map(_decDomainPublicKey).toList(),
+      recentRevocationsAvailable: Cbor.optBool(
+        m,
+        'recent_revocations_available',
+      ),
     );
   }
 
@@ -131,8 +146,12 @@ class Codec {
     Cbor.putText(e, 'target_key_id', v.targetKeyId);
     Cbor.putText(e, 'target_fingerprint', v.targetFingerprint);
     Cbor.putTime(e, 'revoked_at', v.revokedAt);
-    e.add(Cbor.entry('signatures',
-        Cbor.varray(v.signatures.map(_encClaimSignature).toList())));
+    e.add(
+      Cbor.entry(
+        'signatures',
+        Cbor.varray(v.signatures.map(_encClaimSignature).toList()),
+      ),
+    );
     return Cbor.vmap(e);
   }
 
@@ -141,25 +160,31 @@ class Codec {
       targetKeyId: Cbor.requireText(m, 'target_key_id'),
       targetFingerprint: Cbor.requireText(m, 'target_fingerprint'),
       revokedAt: Cbor.requireTime(m, 'revoked_at'),
-      signatures: Cbor.asArray(Cbor.require(m, 'signatures'))
-          .map(_decClaimSignature)
-          .toList(),
+      signatures:
+          Cbor.asArray(
+            Cbor.require(m, 'signatures'),
+          ).map(_decClaimSignature).toList(),
     );
   }
 
   static Uint8List encodeGetRevocationsResponse(GetRevocationsResponse v) {
     final e = <CborMapEntry>[];
-    e.add(Cbor.entry('revocations',
-        Cbor.varray(v.revocations.map(_encRevocationCertificate).toList())));
+    e.add(
+      Cbor.entry(
+        'revocations',
+        Cbor.varray(v.revocations.map(_encRevocationCertificate).toList()),
+      ),
+    );
     return Cbor.encode(Cbor.vmap(e));
   }
 
   static GetRevocationsResponse decodeGetRevocationsResponse(Uint8List data) {
     final m = Cbor.decode(data);
     return GetRevocationsResponse(
-      revocations: Cbor.asArray(Cbor.require(m, 'revocations'))
-          .map(_decRevocationCertificate)
-          .toList(),
+      revocations:
+          Cbor.asArray(
+            Cbor.require(m, 'revocations'),
+          ).map(_decRevocationCertificate).toList(),
     );
   }
 
@@ -173,8 +198,12 @@ class Codec {
     Cbor.putText(e, 'user_id', v.userId);
     Cbor.putText(e, 'claim_type', v.claimType);
     Cbor.putBytes(e, 'claim_value', v.claimValue);
-    e.add(Cbor.entry('signatures',
-        Cbor.varray(v.signatures.map(_encClaimSignature).toList())));
+    e.add(
+      Cbor.entry(
+        'signatures',
+        Cbor.varray(v.signatures.map(_encClaimSignature).toList()),
+      ),
+    );
     Cbor.putTime(e, 'attested_at', v.attestedAt);
     Cbor.putTime(e, 'created_at', v.createdAt);
     Cbor.putOptTime(e, 'expires_at', v.expiresAt);
@@ -188,9 +217,10 @@ class Codec {
       userId: Cbor.requireText(m, 'user_id'),
       claimType: Cbor.requireText(m, 'claim_type'),
       claimValue: Cbor.requireBytes(m, 'claim_value'),
-      signatures: Cbor.asArray(Cbor.require(m, 'signatures'))
-          .map(_decClaimSignature)
-          .toList(),
+      signatures:
+          Cbor.asArray(
+            Cbor.require(m, 'signatures'),
+          ).map(_decClaimSignature).toList(),
       attestedAt: Cbor.requireTime(m, 'attested_at'),
       createdAt: Cbor.requireTime(m, 'created_at'),
       expiresAt: Cbor.optTime(m, 'expires_at'),
@@ -210,13 +240,17 @@ class Codec {
     final e = <CborMapEntry>[];
     Cbor.putText(e, 'app_name', v.appName);
     Cbor.putOptText(e, 'local_domain_hint', v.localDomainHint);
+    Cbor.putEnum(e, 'signing_algorithm', v.signingAlgorithm.number);
     Cbor.putBytes(e, 'signing_public_key', v.signingPublicKey);
+    Cbor.putEnum(e, 'encryption_algorithm', v.encryptionAlgorithm.number);
     Cbor.putBytes(e, 'encryption_public_key', v.encryptionPublicKey);
     Cbor.putText(e, 'fingerprint', v.fingerprint);
-    e.add(Cbor.entry(
+    e.add(
+      Cbor.entry(
         'supported_suites',
-        Cbor.varray(
-            v.supportedSuites.map((s) => Cbor.vint(s.number)).toList())));
+        Cbor.varray(v.supportedSuites.map((s) => Cbor.vint(s.number)).toList()),
+      ),
+    );
     Cbor.putTime(e, 'created_at', v.createdAt);
     Cbor.putTime(e, 'expires_at', v.expiresAt);
     return Cbor.vmap(e);
@@ -227,12 +261,25 @@ class Codec {
     return LocalRpDescriptor(
       appName: Cbor.requireText(m, 'app_name'),
       localDomainHint: Cbor.optText(m, 'local_domain_hint'),
+      signingAlgorithm: Cbor.requireEnum(
+        m,
+        'signing_algorithm',
+        'KeyAlgorithm',
+        KeyAlgorithm.fromNumber,
+      ),
       signingPublicKey: Cbor.requireBytes(m, 'signing_public_key'),
+      encryptionAlgorithm: Cbor.requireEnum(
+        m,
+        'encryption_algorithm',
+        'KeyAlgorithm',
+        KeyAlgorithm.fromNumber,
+      ),
       encryptionPublicKey: Cbor.requireBytes(m, 'encryption_public_key'),
       fingerprint: Cbor.requireText(m, 'fingerprint'),
-      supportedSuites: suites
-          .map((s) => Cbor.asEnum(s, 'AeadSuite', AeadSuite.fromNumber))
-          .toList(),
+      supportedSuites:
+          suites
+              .map((s) => Cbor.asEnum(s, 'AeadSuite', AeadSuite.fromNumber))
+              .toList(),
       createdAt: Cbor.requireTime(m, 'created_at'),
       expiresAt: Cbor.requireTime(m, 'expires_at'),
     );
@@ -262,8 +309,8 @@ class Codec {
       Cbor.encode(_encSignedLocalRpDescriptor(v));
 
   static SignedLocalRpDescriptor decodeSignedLocalRpDescriptor(
-          Uint8List data) =>
-      _decSignedLocalRpDescriptor(Cbor.decode(data));
+    Uint8List data,
+  ) => _decSignedLocalRpDescriptor(Cbor.decode(data));
 
   // -----------------------------------------------------------------
   // LocalRpLoginRequest / SignedLocalRpLoginRequest
@@ -275,10 +322,18 @@ class Codec {
     Cbor.putText(e, 'callback_url', v.callbackUrl);
     Cbor.putBytes(e, 'nonce', v.nonce);
     Cbor.putBytes(e, 'state', v.state);
-    e.add(Cbor.entry('requested_claims',
-        Cbor.varray(v.requestedClaims.map(Cbor.vtext).toList())));
-    e.add(Cbor.entry('required_claims',
-        Cbor.varray(v.requiredClaims.map(Cbor.vtext).toList())));
+    e.add(
+      Cbor.entry(
+        'requested_claims',
+        Cbor.varray(v.requestedClaims.map(Cbor.vtext).toList()),
+      ),
+    );
+    e.add(
+      Cbor.entry(
+        'required_claims',
+        Cbor.varray(v.requiredClaims.map(Cbor.vtext).toList()),
+      ),
+    );
     Cbor.putTime(e, 'issued_at', v.issuedAt);
     Cbor.putTime(e, 'expires_at', v.expiresAt);
     return Cbor.vmap(e);
@@ -290,12 +345,14 @@ class Codec {
       callbackUrl: Cbor.requireText(m, 'callback_url'),
       nonce: Cbor.requireBytes(m, 'nonce'),
       state: Cbor.requireBytes(m, 'state'),
-      requestedClaims: Cbor.asArray(Cbor.require(m, 'requested_claims'))
-          .map(Cbor.asText)
-          .toList(),
-      requiredClaims: Cbor.asArray(Cbor.require(m, 'required_claims'))
-          .map(Cbor.asText)
-          .toList(),
+      requestedClaims:
+          Cbor.asArray(
+            Cbor.require(m, 'requested_claims'),
+          ).map(Cbor.asText).toList(),
+      requiredClaims:
+          Cbor.asArray(
+            Cbor.require(m, 'required_claims'),
+          ).map(Cbor.asText).toList(),
       issuedAt: Cbor.requireTime(m, 'issued_at'),
       expiresAt: Cbor.requireTime(m, 'expires_at'),
     );
@@ -322,12 +379,12 @@ class Codec {
   }
 
   static Uint8List encodeSignedLocalRpLoginRequest(
-          SignedLocalRpLoginRequest v) =>
-      Cbor.encode(_encSignedLocalRpLoginRequest(v));
+    SignedLocalRpLoginRequest v,
+  ) => Cbor.encode(_encSignedLocalRpLoginRequest(v));
 
   static SignedLocalRpLoginRequest decodeSignedLocalRpLoginRequest(
-          Uint8List data) =>
-      _decSignedLocalRpLoginRequest(Cbor.decode(data));
+    Uint8List data,
+  ) => _decSignedLocalRpLoginRequest(Cbor.decode(data));
 
   // -----------------------------------------------------------------
   // LocalRpCallbackHeader / LocalRpEncryptedCallback
@@ -339,7 +396,8 @@ class Codec {
     Cbor.putBytes(e, 'nonce', v.nonce);
     Cbor.putBytes(e, 'state', v.state);
     Cbor.putEnum(e, 'suite', v.suite.number);
-    Cbor.putBytes(e, 'ephemeral_public_key', v.ephemeralPublicKey);
+    Cbor.putEnum(e, 'kem', v.kem.number);
+    Cbor.putBytes(e, 'kem_ciphertext', v.kemCiphertext);
     Cbor.putBytes(e, 'aead_nonce', v.aeadNonce);
     Cbor.putTime(e, 'issued_at', v.issuedAt);
     Cbor.putTime(e, 'expires_at', v.expiresAt);
@@ -352,7 +410,8 @@ class Codec {
       nonce: Cbor.requireBytes(m, 'nonce'),
       state: Cbor.requireBytes(m, 'state'),
       suite: Cbor.requireEnum(m, 'suite', 'AeadSuite', AeadSuite.fromNumber),
-      ephemeralPublicKey: Cbor.requireBytes(m, 'ephemeral_public_key'),
+      kem: Cbor.requireEnum(m, 'kem', 'KeyAlgorithm', KeyAlgorithm.fromNumber),
+      kemCiphertext: Cbor.requireBytes(m, 'kem_ciphertext'),
       aeadNonce: Cbor.requireBytes(m, 'aead_nonce'),
       issuedAt: Cbor.requireTime(m, 'issued_at'),
       expiresAt: Cbor.requireTime(m, 'expires_at'),
@@ -383,8 +442,8 @@ class Codec {
       Cbor.encode(_encLocalRpEncryptedCallback(v));
 
   static LocalRpEncryptedCallback decodeLocalRpEncryptedCallback(
-          Uint8List data) =>
-      _decLocalRpEncryptedCallback(Cbor.decode(data));
+    Uint8List data,
+  ) => _decLocalRpEncryptedCallback(Cbor.decode(data));
 
   // -----------------------------------------------------------------
   // LocalRpCallbackPayload / SignedLocalRpCallbackPayload
@@ -425,7 +484,8 @@ class Codec {
       _decLocalRpCallbackPayload(Cbor.decode(data));
 
   static CborValue _encSignedLocalRpCallbackPayload(
-      SignedLocalRpCallbackPayload v) {
+    SignedLocalRpCallbackPayload v,
+  ) {
     final e = <CborMapEntry>[];
     Cbor.putBytes(e, 'payload', v.payload);
     Cbor.putText(e, 'signing_key_id', v.signingKeyId);
@@ -434,7 +494,8 @@ class Codec {
   }
 
   static SignedLocalRpCallbackPayload _decSignedLocalRpCallbackPayload(
-      CborValue m) {
+    CborValue m,
+  ) {
     return SignedLocalRpCallbackPayload(
       payload: Cbor.requireBytes(m, 'payload'),
       signingKeyId: Cbor.requireText(m, 'signing_key_id'),
@@ -443,19 +504,20 @@ class Codec {
   }
 
   static Uint8List encodeSignedLocalRpCallbackPayload(
-          SignedLocalRpCallbackPayload v) =>
-      Cbor.encode(_encSignedLocalRpCallbackPayload(v));
+    SignedLocalRpCallbackPayload v,
+  ) => Cbor.encode(_encSignedLocalRpCallbackPayload(v));
 
   static SignedLocalRpCallbackPayload decodeSignedLocalRpCallbackPayload(
-          Uint8List data) =>
-      _decSignedLocalRpCallbackPayload(Cbor.decode(data));
+    Uint8List data,
+  ) => _decSignedLocalRpCallbackPayload(Cbor.decode(data));
 
   // -----------------------------------------------------------------
   // LocalRpTicketRedemptionRequest / SignedLocalRpTicketRedemptionRequest
   // -----------------------------------------------------------------
 
   static CborValue _encLocalRpTicketRedemptionRequest(
-      LocalRpTicketRedemptionRequest v) {
+    LocalRpTicketRedemptionRequest v,
+  ) {
     final e = <CborMapEntry>[];
     Cbor.putBytes(e, 'claim_ticket', v.claimTicket);
     Cbor.putText(e, 'fingerprint', v.fingerprint);
@@ -464,7 +526,8 @@ class Codec {
   }
 
   static LocalRpTicketRedemptionRequest _decLocalRpTicketRedemptionRequest(
-      CborValue m) {
+    CborValue m,
+  ) {
     return LocalRpTicketRedemptionRequest(
       claimTicket: Cbor.requireBytes(m, 'claim_ticket'),
       fingerprint: Cbor.requireText(m, 'fingerprint'),
@@ -473,15 +536,16 @@ class Codec {
   }
 
   static Uint8List encodeLocalRpTicketRedemptionRequest(
-          LocalRpTicketRedemptionRequest v) =>
-      Cbor.encode(_encLocalRpTicketRedemptionRequest(v));
+    LocalRpTicketRedemptionRequest v,
+  ) => Cbor.encode(_encLocalRpTicketRedemptionRequest(v));
 
   static LocalRpTicketRedemptionRequest decodeLocalRpTicketRedemptionRequest(
-          Uint8List data) =>
-      _decLocalRpTicketRedemptionRequest(Cbor.decode(data));
+    Uint8List data,
+  ) => _decLocalRpTicketRedemptionRequest(Cbor.decode(data));
 
   static CborValue _encSignedLocalRpTicketRedemptionRequest(
-      SignedLocalRpTicketRedemptionRequest v) {
+    SignedLocalRpTicketRedemptionRequest v,
+  ) {
     final e = <CborMapEntry>[];
     Cbor.putBytes(e, 'request', v.request);
     Cbor.putBytes(e, 'signature', v.signature);
@@ -489,7 +553,7 @@ class Codec {
   }
 
   static SignedLocalRpTicketRedemptionRequest
-      _decSignedLocalRpTicketRedemptionRequest(CborValue m) {
+  _decSignedLocalRpTicketRedemptionRequest(CborValue m) {
     return SignedLocalRpTicketRedemptionRequest(
       request: Cbor.requireBytes(m, 'request'),
       signature: Cbor.requireBytes(m, 'signature'),
@@ -497,19 +561,20 @@ class Codec {
   }
 
   static Uint8List encodeSignedLocalRpTicketRedemptionRequest(
-          SignedLocalRpTicketRedemptionRequest v) =>
-      Cbor.encode(_encSignedLocalRpTicketRedemptionRequest(v));
+    SignedLocalRpTicketRedemptionRequest v,
+  ) => Cbor.encode(_encSignedLocalRpTicketRedemptionRequest(v));
 
   static SignedLocalRpTicketRedemptionRequest
-      decodeSignedLocalRpTicketRedemptionRequest(Uint8List data) =>
-          _decSignedLocalRpTicketRedemptionRequest(Cbor.decode(data));
+  decodeSignedLocalRpTicketRedemptionRequest(Uint8List data) =>
+      _decSignedLocalRpTicketRedemptionRequest(Cbor.decode(data));
 
   // -----------------------------------------------------------------
   // LocalRpTicketRedemptionResponse
   // -----------------------------------------------------------------
 
   static CborValue _encLocalRpTicketRedemptionResponse(
-      LocalRpTicketRedemptionResponse v) {
+    LocalRpTicketRedemptionResponse v,
+  ) {
     final e = <CborMapEntry>[];
     Cbor.putText(e, 'user_id', v.userId);
     Cbor.putText(e, 'user_domain', v.userDomain);
@@ -519,7 +584,8 @@ class Codec {
   }
 
   static LocalRpTicketRedemptionResponse _decLocalRpTicketRedemptionResponse(
-      CborValue m) {
+    CborValue m,
+  ) {
     return LocalRpTicketRedemptionResponse(
       userId: Cbor.requireText(m, 'user_id'),
       userDomain: Cbor.requireText(m, 'user_domain'),
@@ -529,10 +595,77 @@ class Codec {
   }
 
   static Uint8List encodeLocalRpTicketRedemptionResponse(
-          LocalRpTicketRedemptionResponse v) =>
-      Cbor.encode(_encLocalRpTicketRedemptionResponse(v));
+    LocalRpTicketRedemptionResponse v,
+  ) => Cbor.encode(_encLocalRpTicketRedemptionResponse(v));
 
   static LocalRpTicketRedemptionResponse decodeLocalRpTicketRedemptionResponse(
-          Uint8List data) =>
-      _decLocalRpTicketRedemptionResponse(Cbor.decode(data));
+    Uint8List data,
+  ) => _decLocalRpTicketRedemptionResponse(Cbor.decode(data));
+
+  // -----------------------------------------------------------------
+  // ChannelBindingProof / ChannelBindRequest / ChannelBindResponse
+  // -----------------------------------------------------------------
+
+  static CborValue _encChannelBindingProof(ChannelBindingProof v) {
+    final e = <CborMapEntry>[];
+    Cbor.putText(e, 'domain', v.domain);
+    Cbor.putEnum(e, 'role', v.role.number);
+    Cbor.putEnum(e, 'algorithm', v.algorithm.number);
+    Cbor.putBytes(e, 'public_key', v.publicKey);
+    Cbor.putBytes(e, 'signature', v.signature);
+    return Cbor.vmap(e);
+  }
+
+  static ChannelBindingProof _decChannelBindingProof(CborValue m) {
+    return ChannelBindingProof(
+      domain: Cbor.requireText(m, 'domain'),
+      role: Cbor.requireEnum(
+        m,
+        'role',
+        'ChannelBindingRole',
+        ChannelBindingRole.fromNumber,
+      ),
+      algorithm: Cbor.requireEnum(
+        m,
+        'algorithm',
+        'KeyAlgorithm',
+        KeyAlgorithm.fromNumber,
+      ),
+      publicKey: Cbor.requireBytes(m, 'public_key'),
+      signature: Cbor.requireBytes(m, 'signature'),
+    );
+  }
+
+  static Uint8List encodeChannelBindRequest(ChannelBindRequest v) {
+    final e = <CborMapEntry>[];
+    if (v.clientProof != null) {
+      e.add(
+        Cbor.entry('client_proof', _encChannelBindingProof(v.clientProof!)),
+      );
+    }
+    return Cbor.encode(Cbor.vmap(e));
+  }
+
+  static ChannelBindRequest decodeChannelBindRequest(Uint8List data) {
+    final m = Cbor.decode(data);
+    final p = Cbor.mapGet(m, 'client_proof');
+    return ChannelBindRequest(
+      clientProof: p == null ? null : _decChannelBindingProof(p),
+    );
+  }
+
+  static Uint8List encodeChannelBindResponse(ChannelBindResponse v) {
+    final e = <CborMapEntry>[];
+    e.add(Cbor.entry('server_proof', _encChannelBindingProof(v.serverProof)));
+    Cbor.putOptText(e, 'client_domain', v.clientDomain);
+    return Cbor.encode(Cbor.vmap(e));
+  }
+
+  static ChannelBindResponse decodeChannelBindResponse(Uint8List data) {
+    final m = Cbor.decode(data);
+    return ChannelBindResponse(
+      serverProof: _decChannelBindingProof(Cbor.require(m, 'server_proof')),
+      clientDomain: Cbor.optText(m, 'client_domain'),
+    );
+  }
 }

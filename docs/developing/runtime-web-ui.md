@@ -44,9 +44,10 @@ applications, local applications, and act-as grants), email verification,
 password recovery, and administration: accounts, policy, approvals, issuing
 claims for another domain's request, and domain settings.
 
-The server renders no HTML pages. The entry links that applications send
-people to (`/auth/authorize`, `/auth/act-as`, `/auth/local-rp`) verify the
-request and redirect into the app. A refused request redirects to
+The server renders one HTML page only: the `/auth/return` page (see below).
+The entry links that applications send people to (`/auth/authorize`,
+`/auth/act-as`, `/auth/local-rp`) verify the request and send the browser
+into the app. A refused request redirects to
 `/app/error?reason=<code>`; the app shows the text for that code. A browser GET
 that fails on any other non-API path also goes to that page.
 
@@ -128,12 +129,37 @@ configuration, notification capability, contact verification, and recovery
 operations. Implement these generated contracts. Do not create hand-written
 UI data types that duplicate them.
 
-`GET /auth/authorize` validates the signed relying-party request before it
-redirects to `/app/authorize`. It puts the signed request in the URL fragment.
-The SPA keeps the value in session storage until authorization finishes. A
-signed-in browser calls `BrowserAuthorization/inspect` to get the consent
-screen and calls `BrowserAuthorization/complete` to get the relying-party
-redirect URL.
+`/auth/authorize` validates the signed relying-party request before it sends
+the browser to `/app/authorize`. The SPA keeps the signed request in session
+storage until authorization finishes. A signed-in browser calls
+`BrowserAuthorization/inspect` to get the consent screen. It calls
+`BrowserAuthorization/complete` to get `callback_url` and `encrypted_token`.
+`/auth/local-rp` and `/auth/act-as` work in the same way.
+
+The entry routes accept two forms:
+
+- `GET` with the fields in the query. The server redirects to the `/app/...`
+  path and puts the signed request in the URL fragment.
+- `POST` with the same fields in an `application/x-www-form-urlencoded` body.
+  The server sends the UI `index.html` with one more element before
+  `</head>`:
+  `<script type="application/json" id="linkkeys-handoff">{"path": ..., "request": ...}</script>`.
+  `path` is the `/app/...` path, with the `username` query when there is one.
+  `request` is the signed request. The UI reads the element and removes it.
+  Then it changes the address to `path` with `history.replaceState`. The
+  signed request does not go into a URL. A replacement UI must read this
+  element to support the `POST` entry.
+
+The UI sends the browser to the application with a form `POST`. The CSP of
+the UI pages has `form-action 'self'`, so the UI cannot post to the
+application directly. The UI posts `callback_url` and `encrypted_token` to
+`POST /auth/return` on its own origin. That route refuses a request that is
+not same-origin (`Sec-Fetch-Site`, or else `Origin` against `Host`). It sends
+a page that posts `encrypted_token` to `callback_url`. The page has its own
+CSP with one nonce-marked inline script and no `form-action` directive. A
+`form-action` directive also blocks a callback that redirects to a different
+origin. The page has a "Continue" button for a browser without JavaScript.
+A replacement UI must use `/auth/return` in the same way.
 
 ## Asset and route paths
 

@@ -171,8 +171,9 @@ The home domain MUST refuse the request unless all of these are true:
 - `application_id` and `instance_id` are valid identifiers, and the nonce is
   16 to 64 bytes.
 - `requested_at` is within the permitted clock skew of the current time.
-- The signing key is an Ed25519 `sign` key of that instance in the records of
-  the home domain. It is not revoked and not expired.
+- The signing key is a `sign` key of that instance in the records of the
+  home domain, with a signing algorithm (`ml_dsa_65`, or `ed25519` before the
+  classical sunset, [`../keys.md`](../keys.md) §3.1). It is not revoked and not expired.
 - The signature verifies.
 - The nonce was not used before by that instance, within the time that
   `requested_at` stays acceptable.

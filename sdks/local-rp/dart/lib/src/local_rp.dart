@@ -14,9 +14,10 @@
 //     against the local RP's own signing key (self-asserted identity,
 //     SSH-host style). The callback payload envelope verifies against
 //     DOMAIN public keys, keyed by `signing_key_id`.
-//   * The callback ciphertext is a variant of a sealed-box construction,
-//     extended with negotiated-suite selection and cleartext-header AAD
-//     binding.
+//   * Every local RP signature is ML-DSA-65. The descriptor names its
+//     algorithms (`ml_dsa_65`, `x_wing`); a verifier refuses others.
+//   * The callback ciphertext is a KEM box on X-Wing, with negotiated-suite
+//     selection and cleartext-header AAD binding.
 //
 // This module performs no I/O and (aside from `checkSigningKeyValid`'s
 // deliberate wall-clock exception, mirroring
@@ -53,6 +54,12 @@ class LocalRp {
   static const String _localRpCallbackBoxTag =
       'linkkeys-local-rp-callback-box-v1alpha';
 
+  /// The only local RP signing algorithm.
+  static const KeyAlgorithm signingAlgorithm = KeyAlgorithm.mlDsa65;
+
+  /// The only local RP encryption (KEM) algorithm.
+  static const KeyAlgorithm encryptionAlgorithm = KeyAlgorithm.xWing;
+
   // -----------------------------------------------------------------
   // Envelope signature input
   // -----------------------------------------------------------------
@@ -63,9 +70,12 @@ class LocalRp {
   /// second (encoded as a CBOR byte string, never re-serialized).
   /// Deliberately NOT a bare `context || payload` concatenation.
   static Uint8List envelopeSignatureInput(
-      String context, List<int> payloadBytes) {
+    String context,
+    List<int> payloadBytes,
+  ) {
     return Cbor.encode(
-        Cbor.tuple([Cbor.vtext(context), Cbor.vbytes(payloadBytes)]));
+      Cbor.tuple([Cbor.vtext(context), Cbor.vbytes(payloadBytes)]),
+    );
   }
 
   // -----------------------------------------------------------------
@@ -73,7 +83,11 @@ class LocalRp {
   // -----------------------------------------------------------------
 
   static void checkTimestamps(
-      DateTime issued, DateTime expires, DateTime now, int skewSeconds) {
+    DateTime issued,
+    DateTime expires,
+    DateTime now,
+    int skewSeconds,
+  ) {
     final skew = Duration(seconds: skewSeconds);
     if (now.add(skew).isBefore(issued)) {
       throw LocalRpError(LocalRpErrorKind.notYetValid, null);
@@ -108,8 +122,12 @@ class LocalRp {
   /// early return), not a short-circuiting byte compare -- nonce/state gate
   /// CSRF/replay protection, so how many leading bytes matched must not
   /// leak via timing.
-  static void verifyNonceState(List<int> expectedNonce, List<int> expectedState,
-      List<int> actualNonce, List<int> actualState) {
+  static void verifyNonceState(
+    List<int> expectedNonce,
+    List<int> expectedState,
+    List<int> actualNonce,
+    List<int> actualState,
+  ) {
     if (!Crypto.constantTimeEquals(expectedNonce, actualNonce)) {
       throw LocalRpError(LocalRpErrorKind.nonceMismatch, null);
     }
@@ -119,7 +137,9 @@ class LocalRp {
   }
 
   static void verifyAudience(
-      String payloadAudienceFingerprint, String localRpFingerprint) {
+    String payloadAudienceFingerprint,
+    String localRpFingerprint,
+  ) {
     if (payloadAudienceFingerprint != localRpFingerprint) {
       throw LocalRpError(LocalRpErrorKind.audienceMismatch, null);
     }
@@ -148,7 +168,9 @@ class LocalRp {
   static void checkSigningKeyValid(DomainPublicKey key) {
     if (key.keyUsage != KeyUsage.sign) {
       throw LocalRpError(
-          LocalRpErrorKind.signatureInvalid, "key_usage is not 'sign'");
+        LocalRpErrorKind.signatureInvalid,
+        "key_usage is not 'sign'",
+      );
     }
     if (key.revokedAt != null) {
       throw LocalRpError(LocalRpErrorKind.keyRevoked, key.keyId);
@@ -175,7 +197,9 @@ class LocalRp {
     return LocalRpDescriptor(
       appName: appName,
       localDomainHint: localDomainHint,
+      signingAlgorithm: signingAlgorithm,
       signingPublicKey: signingPublicKey,
+      encryptionAlgorithm: encryptionAlgorithm,
       encryptionPublicKey: encryptionPublicKey,
       fingerprint: fp,
       supportedSuites: supportedSuites,
@@ -185,39 +209,68 @@ class LocalRp {
   }
 
   static Future<SignedLocalRpDescriptor> signLocalRpDescriptor(
-      LocalRpDescriptor descriptor, List<int> privateKeySeed) async {
+    LocalRpDescriptor descriptor,
+    List<int> privateKeySeed,
+  ) async {
     final descriptorBytes = Codec.encodeLocalRpDescriptor(descriptor);
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpDescriptor, descriptorBytes);
-    final signature = await Crypto.signEd25519(sigInput, privateKeySeed);
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpDescriptor,
+      descriptorBytes,
+    );
+    final signature = await Crypto.signMlDsa65(sigInput, privateKeySeed);
     return SignedLocalRpDescriptor(
-        descriptor: descriptorBytes, signature: signature);
+      descriptor: descriptorBytes,
+      signature: signature,
+    );
   }
 
   static Future<LocalRpDescriptor> verifyLocalRpDescriptor(
-      SignedLocalRpDescriptor signed, DateTime now, int skewSeconds) async {
+    SignedLocalRpDescriptor signed,
+    DateTime now,
+    int skewSeconds,
+  ) async {
     final LocalRpDescriptor descriptor;
     try {
       descriptor = Codec.decodeLocalRpDescriptor(signed.descriptor);
     } catch (e) {
       throw LocalRpError(LocalRpErrorKind.decode, e.toString(), cause: e);
     }
-    if (descriptor.signingPublicKey.length != 32) {
+    // PQ only: a classical descriptor is refused. An SDK makes new keys on
+    // upgrade (D14, `identity.dart`).
+    if (descriptor.signingAlgorithm != signingAlgorithm ||
+        descriptor.encryptionAlgorithm != encryptionAlgorithm) {
+      throw LocalRpError(
+        LocalRpErrorKind.unsupportedAlgorithm,
+        'local RP keys must be ${signingAlgorithm.label} and ${encryptionAlgorithm.label}',
+      );
+    }
+    if (descriptor.signingPublicKey.length != mlDsa65PublicKeyLen ||
+        descriptor.encryptionPublicKey.length != xWingPublicKeyLen) {
       throw LocalRpError(LocalRpErrorKind.invalidKeyLength, null);
     }
-    final expectedFingerprint =
-        await Crypto.fingerprint(descriptor.signingPublicKey);
+    final expectedFingerprint = await Crypto.fingerprint(
+      descriptor.signingPublicKey,
+    );
     if (descriptor.fingerprint != expectedFingerprint) {
       throw LocalRpError(LocalRpErrorKind.fingerprintMismatch, null);
     }
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpDescriptor, signed.descriptor);
-    if (!await Crypto.verifyEd25519(
-        sigInput, signed.signature, descriptor.signingPublicKey)) {
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpDescriptor,
+      signed.descriptor,
+    );
+    if (!await Crypto.verifyMlDsa65(
+      sigInput,
+      signed.signature,
+      descriptor.signingPublicKey,
+    )) {
       throw LocalRpError(LocalRpErrorKind.signatureInvalid, null);
     }
     checkTimestamps(
-        descriptor.createdAt, descriptor.expiresAt, now, skewSeconds);
+      descriptor.createdAt,
+      descriptor.expiresAt,
+      now,
+      skewSeconds,
+    );
     return descriptor;
   }
 
@@ -248,30 +301,47 @@ class LocalRp {
   }
 
   static Future<SignedLocalRpLoginRequest> signLocalRpLoginRequest(
-      LocalRpLoginRequest request, List<int> privateKeySeed) async {
+    LocalRpLoginRequest request,
+    List<int> privateKeySeed,
+  ) async {
     final requestBytes = Codec.encodeLocalRpLoginRequest(request);
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpLoginRequest, requestBytes);
-    final signature = await Crypto.signEd25519(sigInput, privateKeySeed);
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpLoginRequest,
+      requestBytes,
+    );
+    final signature = await Crypto.signMlDsa65(sigInput, privateKeySeed);
     return SignedLocalRpLoginRequest(
-        request: requestBytes, signature: signature);
+      request: requestBytes,
+      signature: signature,
+    );
   }
 
   static Future<LocalRpLoginRequest> verifyLocalRpLoginRequest(
-      SignedLocalRpLoginRequest signed, DateTime now, int skewSeconds) async {
+    SignedLocalRpLoginRequest signed,
+    DateTime now,
+    int skewSeconds,
+  ) async {
     final LocalRpLoginRequest request;
     try {
       request = Codec.decodeLocalRpLoginRequest(signed.request);
     } catch (e) {
       throw LocalRpError(LocalRpErrorKind.decode, e.toString(), cause: e);
     }
-    final descriptor =
-        await verifyLocalRpDescriptor(request.descriptor, now, skewSeconds);
+    final descriptor = await verifyLocalRpDescriptor(
+      request.descriptor,
+      now,
+      skewSeconds,
+    );
 
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpLoginRequest, signed.request);
-    if (!await Crypto.verifyEd25519(
-        sigInput, signed.signature, descriptor.signingPublicKey)) {
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpLoginRequest,
+      signed.request,
+    );
+    if (!await Crypto.verifyMlDsa65(
+      sigInput,
+      signed.signature,
+      descriptor.signingPublicKey,
+    )) {
       throw LocalRpError(LocalRpErrorKind.signatureInvalid, null);
     }
     checkTimestamps(request.issuedAt, request.expiresAt, now, skewSeconds);
@@ -283,7 +353,10 @@ class LocalRp {
   // -----------------------------------------------------------------
 
   static LocalRpTicketRedemptionRequest buildLocalRpTicketRedemptionRequest(
-      Uint8List claimTicket, String fingerprint, DateTime issuedAt) {
+    Uint8List claimTicket,
+    String fingerprint,
+    DateTime issuedAt,
+  ) {
     return LocalRpTicketRedemptionRequest(
       claimTicket: claimTicket,
       fingerprint: fingerprint,
@@ -292,14 +365,20 @@ class LocalRp {
   }
 
   static Future<SignedLocalRpTicketRedemptionRequest>
-      signLocalRpTicketRedemptionRequest(LocalRpTicketRedemptionRequest request,
-          List<int> privateKeySeed) async {
+  signLocalRpTicketRedemptionRequest(
+    LocalRpTicketRedemptionRequest request,
+    List<int> privateKeySeed,
+  ) async {
     final requestBytes = Codec.encodeLocalRpTicketRedemptionRequest(request);
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpTicketRedemption, requestBytes);
-    final signature = await Crypto.signEd25519(sigInput, privateKeySeed);
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpTicketRedemption,
+      requestBytes,
+    );
+    final signature = await Crypto.signMlDsa65(sigInput, privateKeySeed);
     return SignedLocalRpTicketRedemptionRequest(
-        request: requestBytes, signature: signature);
+      request: requestBytes,
+      signature: signature,
+    );
   }
 
   /// Verify a ticket-redemption request's possession proof: `signingPublicKey`
@@ -308,14 +387,20 @@ class LocalRp {
   /// the request's embedded fingerprint field must both equal
   /// `expectedFingerprint`.
   static Future<LocalRpTicketRedemptionRequest>
-      verifyLocalRpTicketRedemptionRequest(
-          SignedLocalRpTicketRedemptionRequest signed,
-          Uint8List signingPublicKey,
-          String expectedFingerprint) async {
-    final sigInput =
-        envelopeSignatureInput(ctxLocalRpTicketRedemption, signed.request);
-    if (!await Crypto.verifyEd25519(
-        sigInput, signed.signature, signingPublicKey)) {
+  verifyLocalRpTicketRedemptionRequest(
+    SignedLocalRpTicketRedemptionRequest signed,
+    Uint8List signingPublicKey,
+    String expectedFingerprint,
+  ) async {
+    final sigInput = envelopeSignatureInput(
+      ctxLocalRpTicketRedemption,
+      signed.request,
+    );
+    if (!await Crypto.verifyMlDsa65(
+      sigInput,
+      signed.signature,
+      signingPublicKey,
+    )) {
       throw LocalRpError(LocalRpErrorKind.signatureInvalid, null);
     }
     final LocalRpTicketRedemptionRequest request;
@@ -360,19 +445,28 @@ class LocalRp {
     );
   }
 
-  /// Sign a callback payload with one of the issuing domain's signing keys.
-  /// Server-side (IDP) operation, exposed here only because it is a pure
-  /// protocol helper -- a local-RP SDK never calls this in production, only
-  /// test fixtures (fake IDPs) do.
+  /// Sign a callback payload with one of the issuing domain's signing keys
+  /// (ML-DSA-65; [algorithm] `ed25519` gives a classical signature, for a
+  /// fake IDP that has not migrated). Server-side (IDP) operation, exposed
+  /// here only because it is a pure protocol helper -- a local-RP SDK never
+  /// calls this in production, only test fixtures (fake IDPs) do.
   static Future<SignedLocalRpCallbackPayload> signLocalRpCallbackPayload(
-      LocalRpCallbackPayload payload,
-      String keyId,
-      List<int> privateKeySeed) async {
+    LocalRpCallbackPayload payload,
+    String keyId,
+    List<int> privateKeySeed, {
+    KeyAlgorithm algorithm = KeyAlgorithm.mlDsa65,
+  }) async {
     final payloadBytes = Codec.encodeLocalRpCallbackPayload(payload);
     final sigInput = envelopeSignatureInput(ctxLocalRpCallback, payloadBytes);
-    final signature = await Crypto.signEd25519(sigInput, privateKeySeed);
+    final signature =
+        algorithm == KeyAlgorithm.ed25519
+            ? await Crypto.signEd25519ForTesting(sigInput, privateKeySeed)
+            : await Crypto.signMlDsa65(sigInput, privateKeySeed);
     return SignedLocalRpCallbackPayload(
-        payload: payloadBytes, signingKeyId: keyId, signature: signature);
+      payload: payloadBytes,
+      signingKeyId: keyId,
+      signature: signature,
+    );
   }
 
   /// Verify a domain-signed callback payload envelope against a set of
@@ -380,10 +474,11 @@ class LocalRp {
   /// revoked/expired/non-signing key, verify the envelope signature, decode,
   /// then check `issued_at`/`expires_at` bounds.
   static Future<LocalRpCallbackPayload> verifyLocalRpCallbackPayload(
-      SignedLocalRpCallbackPayload signed,
-      List<DomainPublicKey> domainPublicKeys,
-      DateTime now,
-      int skewSeconds) async {
+    SignedLocalRpCallbackPayload signed,
+    List<DomainPublicKey> domainPublicKeys,
+    DateTime now,
+    int skewSeconds,
+  ) async {
     DomainPublicKey? key;
     for (final k in domainPublicKeys) {
       if (k.keyId == signed.signingKeyId) {
@@ -397,13 +492,21 @@ class LocalRp {
 
     checkSigningKeyValid(key);
 
-    if (key.algorithm != KeyAlgorithm.ed25519) {
-      throw LocalRpError(
-          LocalRpErrorKind.unsupportedAlgorithm, key.algorithm.label);
-    }
+    // liblinkkeys `resolve_and_verify`: ML-DSA-65, or Ed25519 before the
+    // classical sunset (a domain whose DNS still pins classical keys).
     final sigInput = envelopeSignatureInput(ctxLocalRpCallback, signed.payload);
-    if (!await Crypto.verifyEd25519(
-        sigInput, signed.signature, key.publicKey)) {
+    final bool ok;
+    try {
+      ok = await Crypto.verifyWithAlgorithm(
+        key.algorithm,
+        sigInput,
+        signed.signature,
+        key.publicKey,
+      );
+    } on UnsupportedAlgorithmException catch (e) {
+      throw LocalRpError(LocalRpErrorKind.unsupportedAlgorithm, e.algorithm);
+    }
+    if (!ok) {
       throw LocalRpError(LocalRpErrorKind.signatureInvalid, null);
     }
 
@@ -423,7 +526,9 @@ class LocalRp {
   /// verifier must still consult the signed copies rather than trusting the
   /// header alone.
   static void checkCallbackHeaderMatchesPayload(
-      LocalRpCallbackHeader header, LocalRpCallbackPayload payload) {
+    LocalRpCallbackHeader header,
+    LocalRpCallbackPayload payload,
+  ) {
     if (header.fingerprint != payload.audienceFingerprint) {
       throw LocalRpError(LocalRpErrorKind.headerPayloadMismatch, 'fingerprint');
     }
@@ -445,23 +550,23 @@ class LocalRp {
   // Callback sealed box (Wire Precision: "Callback sealed box")
   // -----------------------------------------------------------------
 
+  /// `kem_box_kdf`: context = `tag || suite_id || kem_id || kem_ciphertext
+  /// || recipient_public`; AEAD key = HKDF-SHA256(no salt, shared secret,
+  /// info = context). The context is also the AAD prefix.
   static Future<_KdfResult> _localRpCallbackKdf(
-      AeadSuite suite,
-      Uint8List ephemeralPublic,
-      Uint8List recipientPublic,
-      Uint8List sharedSecret) async {
-    final tagBytes = _asciiBytes(_localRpCallbackBoxTag);
-    final suiteIdBytes = _asciiBytes(suite.wireId);
-    final context = Uint8List(tagBytes.length + suiteIdBytes.length + 32 + 32);
-    var pos = 0;
-    context.setAll(pos, tagBytes);
-    pos += tagBytes.length;
-    context.setAll(pos, suiteIdBytes);
-    pos += suiteIdBytes.length;
-    context.setAll(pos, ephemeralPublic);
-    pos += 32;
-    context.setAll(pos, recipientPublic);
-
+    AeadSuite suite,
+    KeyAlgorithm kem,
+    Uint8List kemCiphertext,
+    Uint8List recipientPublic,
+    Uint8List sharedSecret,
+  ) async {
+    final context = Uint8List.fromList([
+      ..._asciiBytes(_localRpCallbackBoxTag),
+      ..._asciiBytes(suite.wireId),
+      ..._asciiBytes(kem.label),
+      ...kemCiphertext,
+      ...recipientPublic,
+    ]);
     final key = await Crypto.hkdfSha256(sharedSecret, context, 32);
     return _KdfResult(key, context);
   }
@@ -469,8 +574,9 @@ class LocalRp {
   static Uint8List _asciiBytes(String s) => Uint8List.fromList(s.codeUnits);
 
   /// Seal a [SignedLocalRpCallbackPayload] into a [LocalRpEncryptedCallback]
-  /// for `recipientEncryptionPublicKey`, using `suite`. Production path:
-  /// fresh random ephemeral X25519 keypair and AEAD nonce.
+  /// for the X-Wing key `recipientEncryptionPublicKey`, using `suite`.
+  /// Production path: fresh KEM randomness and AEAD nonce. Server-side (IDP)
+  /// operation; this SDK's tests use it as a fake IDP.
   static Future<LocalRpEncryptedCallback> sealLocalRpCallback(
     SignedLocalRpCallbackPayload signedPayload,
     AeadSuite suite,
@@ -480,29 +586,23 @@ class LocalRp {
     Uint8List state,
     DateTime issuedAt,
     DateTime expiresAt,
-  ) async {
-    final ephemeral = await Crypto.generateX25519KeyPair();
-    final aeadNonce = Crypto.randomBytes(12);
-    return _sealLocalRpCallbackInner(
-      signedPayload,
-      suite,
-      recipientEncryptionPublicKey,
-      fingerprint,
-      nonce,
-      state,
-      issuedAt,
-      expiresAt,
-      ephemeral.privateKey,
-      ephemeral.publicKey,
-      aeadNonce,
-    );
-  }
+  ) => sealLocalRpCallbackWithRandomness(
+    signedPayload,
+    suite,
+    recipientEncryptionPublicKey,
+    fingerprint,
+    nonce,
+    state,
+    issuedAt,
+    expiresAt,
+    Crypto.randomBytes(64),
+    Crypto.randomBytes(12),
+  );
 
-  /// Deterministic variant of [sealLocalRpCallback]: the caller supplies the
-  /// ephemeral X25519 private key and AEAD nonce instead of sourcing them
-  /// from the CSPRNG. Production code must always use [sealLocalRpCallback];
-  /// this variant exists solely so tests can reproduce the checked-in
-  /// conformance vectors' exact ciphertexts.
+  /// Deterministic variant of [sealLocalRpCallback]: the caller supplies
+  /// the 64 bytes of KEM randomness and the AEAD nonce. Production code must
+  /// always use [sealLocalRpCallback]; this variant exists solely so tests
+  /// can reproduce the conformance vectors' exact ciphertexts.
   static Future<LocalRpEncryptedCallback> sealLocalRpCallbackWithRandomness(
     SignedLocalRpCallbackPayload signedPayload,
     AeadSuite suite,
@@ -512,50 +612,22 @@ class LocalRp {
     Uint8List state,
     DateTime issuedAt,
     DateTime expiresAt,
-    Uint8List ephemeralPrivateKey,
-    Uint8List aeadNonce,
-  ) async {
-    final ephemeralPublic =
-        await Crypto.derivePublicFromX25519Private(ephemeralPrivateKey);
-    return _sealLocalRpCallbackInner(
-      signedPayload,
-      suite,
-      recipientEncryptionPublicKey,
-      fingerprint,
-      nonce,
-      state,
-      issuedAt,
-      expiresAt,
-      ephemeralPrivateKey,
-      ephemeralPublic,
-      aeadNonce,
-    );
-  }
-
-  static Future<LocalRpEncryptedCallback> _sealLocalRpCallbackInner(
-    SignedLocalRpCallbackPayload signedPayload,
-    AeadSuite suite,
-    Uint8List recipientEncryptionPublicKey,
-    String fingerprint,
-    Uint8List nonce,
-    Uint8List state,
-    DateTime issuedAt,
-    DateTime expiresAt,
-    Uint8List ephemeralPrivateKey,
-    Uint8List ephemeralPublicKey,
+    Uint8List kemRandomness,
     Uint8List aeadNonce,
   ) async {
     final plaintext = Codec.encodeSignedLocalRpCallbackPayload(signedPayload);
-
-    final sharedSecret = await Crypto.x25519DiffieHellman(
-        ephemeralPrivateKey, recipientEncryptionPublicKey);
+    final (kemCiphertext, sharedSecret) = await Crypto.xWingEncapsulate(
+      recipientEncryptionPublicKey,
+      randomness: kemRandomness,
+    );
 
     final header = LocalRpCallbackHeader(
       fingerprint: fingerprint,
       nonce: nonce,
       state: state,
       suite: suite,
-      ephemeralPublicKey: ephemeralPublicKey,
+      kem: encryptionAlgorithm,
+      kemCiphertext: kemCiphertext,
       aeadNonce: aeadNonce,
       issuedAt: issuedAt,
       expiresAt: expiresAt,
@@ -563,31 +635,43 @@ class LocalRp {
     final headerBytes = Codec.encodeLocalRpCallbackHeader(header);
 
     final kdf = await _localRpCallbackKdf(
-        suite, ephemeralPublicKey, recipientEncryptionPublicKey, sharedSecret);
+      suite,
+      encryptionAlgorithm,
+      kemCiphertext,
+      recipientEncryptionPublicKey,
+      sharedSecret,
+    );
+    final aad = Uint8List.fromList([...kdf.context, ...headerBytes]);
 
-    final aad = Uint8List(kdf.context.length + headerBytes.length);
-    aad.setAll(0, kdf.context);
-    aad.setAll(kdf.context.length, headerBytes);
-
-    final ciphertext =
-        await Crypto.aeadEncrypt(suite, kdf.key, aeadNonce, aad, plaintext);
+    final ciphertext = await Crypto.aeadEncrypt(
+      suite,
+      kdf.key,
+      aeadNonce,
+      aad,
+      plaintext,
+    );
     return LocalRpEncryptedCallback(
-        header: headerBytes, ciphertext: ciphertext);
+      header: headerBytes,
+      ciphertext: ciphertext,
+    );
   }
 
-  /// Open a [LocalRpEncryptedCallback] with the local RP's encryption
-  /// private key. `allowedSuites` is the local RP's own supported-suite list
-  /// (from its descriptor): a header advertising a suite NOT in that list is
-  /// rejected even if it is otherwise a valid registry id.
+  /// Open a [LocalRpEncryptedCallback] with the local RP's X-Wing seed.
+  /// `allowedSuites` is the local RP's own supported-suite list (from its
+  /// descriptor): a header advertising a suite NOT in that list is rejected
+  /// even if it is otherwise a valid registry id. A KEM other than `x_wing`,
+  /// or a KEM ciphertext that is not 1120 bytes, is rejected before
+  /// decapsulation.
   ///
   /// Returns the decoded header and the still domain-signature-unverified
   /// [SignedLocalRpCallbackPayload] -- callers must still call
   /// [verifyLocalRpCallbackPayload] against fetched domain keys, and then
   /// [checkCallbackHeaderMatchesPayload], before trusting the result.
   static Future<OpenedCallback> openLocalRpCallback(
-      LocalRpEncryptedCallback encrypted,
-      Uint8List recipientEncryptionPrivateKey,
-      List<AeadSuite> allowedSuites) async {
+    LocalRpEncryptedCallback encrypted,
+    Uint8List recipientEncryptionPrivateKey,
+    List<AeadSuite> allowedSuites,
+  ) async {
     final LocalRpCallbackHeader header;
     try {
       header = Codec.decodeLocalRpCallbackHeader(encrypted.header);
@@ -600,38 +684,50 @@ class LocalRp {
     if (!allowedSuites.contains(suite)) {
       throw LocalRpError(LocalRpErrorKind.suiteNotAdvertised, suite.wireId);
     }
-
-    if (header.ephemeralPublicKey.length != 32) {
+    if (header.kem != encryptionAlgorithm) {
+      throw LocalRpError(
+        LocalRpErrorKind.unsupportedAlgorithm,
+        header.kem.label,
+      );
+    }
+    if (header.kemCiphertext.length != xWingCiphertextLen ||
+        header.aeadNonce.length != 12) {
       throw LocalRpError(LocalRpErrorKind.invalidKeyLength, null);
     }
-    if (header.aeadNonce.length != 12) {
-      throw LocalRpError(LocalRpErrorKind.invalidKeyLength, null);
-    }
-
-    final recipientPublic = await Crypto.derivePublicFromX25519Private(
-        recipientEncryptionPrivateKey);
 
     final Uint8List sharedSecret;
+    final Uint8List recipientPublic;
     try {
-      sharedSecret = await Crypto.x25519DiffieHellman(
-          recipientEncryptionPrivateKey, header.ephemeralPublicKey);
+      (sharedSecret, recipientPublic) = await Crypto.xWingDecapsulate(
+        recipientEncryptionPrivateKey,
+        header.kemCiphertext,
+      );
     } on CryptoException catch (e) {
       throw LocalRpError(
-          LocalRpErrorKind.crypto, 'non-contributory ephemeral key',
-          cause: e);
+        LocalRpErrorKind.crypto,
+        'KEM decapsulation failed',
+        cause: e,
+      );
     }
 
     final kdf = await _localRpCallbackKdf(
-        suite, header.ephemeralPublicKey, recipientPublic, sharedSecret);
-
-    final aad = Uint8List(kdf.context.length + encrypted.header.length);
-    aad.setAll(0, kdf.context);
-    aad.setAll(kdf.context.length, encrypted.header);
+      suite,
+      header.kem,
+      header.kemCiphertext,
+      recipientPublic,
+      sharedSecret,
+    );
+    final aad = Uint8List.fromList([...kdf.context, ...encrypted.header]);
 
     final Uint8List plaintext;
     try {
       plaintext = await Crypto.aeadDecrypt(
-          suite, kdf.key, header.aeadNonce, aad, encrypted.ciphertext);
+        suite,
+        kdf.key,
+        header.aeadNonce,
+        aad,
+        encrypted.ciphertext,
+      );
     } on CryptoException catch (e) {
       throw LocalRpError(LocalRpErrorKind.crypto, 'decrypt failed', cause: e);
     }

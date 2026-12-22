@@ -34,15 +34,19 @@ int lrp_sign_envelope(const char *context, const uint8_t *payload, size_t payloa
     if (lrp_envelope_signature_input(context, payload, payload_len, &sig_input, err) != 0) {
         return -1;
     }
-    uint8_t sig[64];
-    int rc = lrp_ed25519_sign(signing_private_key, sig_input.data, sig_input.len, sig, err);
+    uint8_t *heap_sig = (uint8_t *)malloc(LRP_ML_DSA_65_SIGNATURE_LEN);
+    if (heap_sig == NULL) {
+        lrp_bytes_free(&sig_input);
+        return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
+    }
+    int rc = lrp_ml_dsa_65_sign(signing_private_key, sig_input.data, sig_input.len, heap_sig, err);
     lrp_bytes_free(&sig_input);
-    if (rc != 0) return -1;
-    uint8_t *heap_sig = (uint8_t *)malloc(64);
-    if (heap_sig == NULL) return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
-    memcpy(heap_sig, sig, 64);
+    if (rc != 0) {
+        free(heap_sig);
+        return -1;
+    }
     out_signature->data = heap_sig;
-    out_signature->len = 64;
+    out_signature->len = LRP_ML_DSA_65_SIGNATURE_LEN;
     return 0;
 }
 
@@ -230,14 +234,16 @@ int lrp_verify_local_rp_callback_payload(const lrp_w_signed_callback_payload *si
 /* Callback sealed box                                                   */
 /* --------------------------------------------------------------------- */
 
-int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t ephemeral_public[32],
-                               const uint8_t recipient_public[32], const uint8_t *shared_secret,
+int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t *kem_ciphertext,
+                               const uint8_t *recipient_public, const uint8_t *shared_secret,
                                size_t shared_secret_len, uint8_t out_key[32], lrp_bytes *out_context,
                                lrp_error *err) {
     const char *suite_id = lrp_aead_suite_str(suite);
     size_t suite_id_len = strlen(suite_id);
     size_t tag_len = sizeof(LOCAL_RP_CALLBACK_BOX_TAG) - 1;
-    size_t ctx_len = tag_len + suite_id_len + 32 + 32;
+    size_t kem_id_len = sizeof(LRP_KEM_ID) - 1;
+    size_t ctx_len = tag_len + suite_id_len + kem_id_len + LRP_X_WING_CIPHERTEXT_LEN +
+                     LRP_X_WING_PUBLIC_KEY_LEN;
     uint8_t *ctx = (uint8_t *)malloc(ctx_len);
     if (ctx == NULL) return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
     size_t off = 0;
@@ -245,10 +251,12 @@ int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t ephemeral_publ
     off += tag_len;
     memcpy(ctx + off, suite_id, suite_id_len);
     off += suite_id_len;
-    memcpy(ctx + off, ephemeral_public, 32);
-    off += 32;
-    memcpy(ctx + off, recipient_public, 32);
-    off += 32;
+    memcpy(ctx + off, LRP_KEM_ID, kem_id_len);
+    off += kem_id_len;
+    memcpy(ctx + off, kem_ciphertext, LRP_X_WING_CIPHERTEXT_LEN);
+    off += LRP_X_WING_CIPHERTEXT_LEN;
+    memcpy(ctx + off, recipient_public, LRP_X_WING_PUBLIC_KEY_LEN);
+    off += LRP_X_WING_PUBLIC_KEY_LEN;
 
     if (lrp_hkdf_sha256(shared_secret, shared_secret_len, ctx, ctx_len, out_key, err) != 0) {
         free(ctx);
@@ -269,7 +277,6 @@ static int suite_in_list(const char *suite_str, const char *const *allowed, size
 int lrp_open_local_rp_callback(const uint8_t *header_bytes, size_t header_len,
                                 const uint8_t *ciphertext, size_t ciphertext_len,
                                 const uint8_t recipient_private_key[32],
-                                const uint8_t recipient_public_key[32],
                                 const char *const *allowed_suites, size_t allowed_suites_count,
                                 lrp_w_callback_header *out_header,
                                 lrp_w_signed_callback_payload *out_signed_payload,
@@ -290,18 +297,31 @@ int lrp_open_local_rp_callback(const uint8_t *header_bytes, size_t header_len,
         goto fail_header;
     }
 
+    /* Only the X-Wing KEM opens a box; the KEM ciphertext length is
+     * checked before decapsulation. */
+    if (strcmp(out_header->kem.data, LRP_KEM_ID) != 0) {
+        lrp_fail(err, LRP_ERR_VERIFICATION, "unsupported callback KEM: %s", out_header->kem.data);
+        goto fail_header;
+    }
+    if (out_header->kem_ciphertext.len != LRP_X_WING_CIPHERTEXT_LEN) {
+        lrp_fail(err, LRP_ERR_VERIFICATION, "invalid KEM ciphertext length");
+        goto fail_header;
+    }
+
     uint8_t shared_secret[32];
-    if (lrp_x25519_ecdh(recipient_private_key, out_header->ephemeral_public_key, shared_secret,
-                         err) != 0) {
+    uint8_t recipient_public[LRP_X_WING_PUBLIC_KEY_LEN];
+    if (lrp_x_wing_decapsulate(recipient_private_key, out_header->kem_ciphertext.data,
+                               out_header->kem_ciphertext.len, shared_secret, recipient_public,
+                               err) != 0) {
         goto fail_header;
     }
 
     uint8_t aead_key[32];
     lrp_bytes kdf_context = {0};
-    if (lrp_local_rp_callback_kdf(suite, out_header->ephemeral_public_key, recipient_public_key,
-                                   shared_secret, 32, aead_key, &kdf_context, err) != 0) {
-        goto fail_header;
-    }
+    int krc = lrp_local_rp_callback_kdf(suite, out_header->kem_ciphertext.data, recipient_public,
+                                        shared_secret, 32, aead_key, &kdf_context, err);
+    OPENSSL_cleanse(shared_secret, sizeof(shared_secret));
+    if (krc != 0) goto fail_header;
 
     uint8_t *aad = (uint8_t *)malloc(kdf_context.len + header_len);
     if (aad == NULL) {
@@ -317,6 +337,7 @@ int lrp_open_local_rp_callback(const uint8_t *header_bytes, size_t header_len,
     lrp_bytes plaintext = {0};
     int drc = lrp_aead_decrypt(suite, aead_key, out_header->aead_nonce, aad, aad_len, ciphertext,
                                 ciphertext_len, &plaintext, err);
+    OPENSSL_cleanse(aead_key, sizeof(aead_key));
     free(aad);
     if (drc != 0) goto fail_header;
 

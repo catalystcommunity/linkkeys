@@ -1,4 +1,3 @@
-using System.Text;
 using LinkKeys.LocalRp.Crypto;
 using LinkKeys.LocalRp.Tests.TestUtil;
 
@@ -18,12 +17,10 @@ public class KeysConformanceTests
             var expectedPublic = Fixtures.Hex(node.Get("public_key_hex").AsString());
             var expectedFp = node.Get("fingerprint_hex").AsString();
 
-            // Confirm seed and public key correspond to the same Ed25519 keypair:
-            // signing with the seed and verifying against the fixture's public key
-            // must succeed.
-            var message = Encoding.UTF8.GetBytes("conformance-check");
-            var sig = Crypto.Crypto.SignEd25519(message, seed);
-            Assert.True(Crypto.Crypto.VerifyEd25519(message, sig, expectedPublic));
+            // The FIPS 204 seed gives exactly the fixture's public key.
+            Assert.Equal(expectedPublic, Crypto.Crypto.MlDsa65KeyPairFromSeed(seed).PublicKey);
+            Assert.Equal(Crypto.Crypto.MlDsa65PublicKeyLen, expectedPublic.Length);
+            Assert.Equal(Crypto.Crypto.MlDsa65, node.Get("algorithm").AsString());
 
             var computed = Crypto.Crypto.Fingerprint(expectedPublic);
             Assert.Equal(expectedFp, computed);
@@ -41,14 +38,16 @@ public class KeysConformanceTests
     }
 
     [Fact]
-    public void X25519PublicKeysDeriveFromPrivateKeys()
+    public void XWingPublicKeysDeriveFromSeeds()
     {
         var d = Fixtures.Load("keys.json");
         foreach (var node in new[] { d.Get("local_rp").Get("encryption"), d.Get("domain_encryption_recipient") })
         {
-            var priv = Fixtures.Hex(node.Get("private_key_hex").AsString());
+            var seed = Fixtures.Hex(node.Get("private_key_hex").AsString());
             var expectedPublic = Fixtures.Hex(node.Get("public_key_hex").AsString());
-            Assert.Equal(expectedPublic, Crypto.Crypto.DerivePublicFromX25519Private(priv));
+            Assert.Equal(32, seed.Length);
+            Assert.Equal(expectedPublic, Crypto.Crypto.XWingKeyPairFromSeed(seed).PublicKey);
+            Assert.Equal(Crypto.Crypto.XWing, node.Get("algorithm").AsString());
         }
     }
 }

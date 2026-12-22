@@ -2,7 +2,9 @@ package localrp
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,10 +16,17 @@ import (
 // "SDK API Shape", "Byte Storage Helpers"). Mirrors
 // sdks/local-rp/rust/src/identity.rs.
 //
-// A local RP identity is exactly one Ed25519 signing keypair, one X25519
-// encryption keypair, and a self-signed SignedLocalRpDescriptor binding them
-// together. There is no continuity story across rotation — generating a new
-// identity means a new fingerprint, full stop.
+// A local RP identity is one ML-DSA-65 signing key pair, one X-Wing
+// encryption key pair, and a self-signed SignedLocalRpDescriptor that binds
+// them together. Each private key is its 32-byte seed; the public key comes
+// from the seed. There is no continuity across rotation: a new identity has
+// a new fingerprint.
+//
+// Upgrade (docs/post-quantum-migration.md, D14): an identity that an older
+// SDK made has Ed25519 and X25519 keys. The IDP refuses it.
+// LoadLocalRpIdentity sees such a bundle and makes a new post-quantum
+// identity. The app saves the new bundle, and only then deletes the old one.
+// The operator approves the new fingerprint at the IDP again.
 //
 // Security note (design doc, "Byte Storage Helpers"): the private key
 // fields in LocalRpKeyMaterial do not directly identify a user, but they
@@ -59,10 +68,10 @@ type GenerateLocalRpIdentityConfig struct {
 // carries app_name, local_domain_hint, supported_suites, and the
 // created/expires timestamps), and the identity fingerprint.
 type LocalRpKeyMaterial struct {
-	SigningPrivateKey    [32]byte // Ed25519 seed
-	SigningPublicKey     [32]byte
-	EncryptionPrivateKey [32]byte
-	EncryptionPublicKey  [32]byte
+	SigningPrivateKey    [32]byte // ML-DSA-65 seed
+	SigningPublicKey     []byte   // ML-DSA-65, 1952 bytes
+	EncryptionPrivateKey [32]byte // X-Wing seed
+	EncryptionPublicKey  []byte   // X-Wing, 1216 bytes
 	// Descriptor is the self-signed envelope, reused as-is in every
 	// BeginLocalLogin call rather than re-signed per login, so the
 	// identity's descriptor stays a single stable object for the key's
@@ -75,7 +84,7 @@ type LocalRpKeyMaterial struct {
 
 // GenerateLocalRpIdentity implements `generate_local_rp_identity(config) ->
 // LocalRpKeyMaterial` (design doc, "SDK API Shape"). Generates a fresh
-// Ed25519 signing keypair and a *separate* X25519 encryption keypair (never
+// ML-DSA-65 signing keypair and a *separate* X-Wing encryption keypair (never
 // algebraically derived), builds and self-signs the SignedLocalRpDescriptor
 // binding them, and returns everything the app needs to persist.
 func GenerateLocalRpIdentity(config GenerateLocalRpIdentityConfig) (*LocalRpKeyMaterial, error) {
@@ -83,11 +92,11 @@ func GenerateLocalRpIdentity(config GenerateLocalRpIdentityConfig) (*LocalRpKeyM
 		return nil, &InvalidInputError{Detail: "app_name must not be empty"}
 	}
 
-	signingPublicKey, signingPrivateKey, err := generateEd25519Keypair()
+	signingPublicKey, signingPrivateKey, err := generateMLDSA65Keypair()
 	if err != nil {
 		return nil, err
 	}
-	encryptionPrivateKey, encryptionPublicKey, err := generateX25519Keypair()
+	encryptionPrivateKey, encryptionPublicKey, err := generateXWingKeypair()
 	if err != nil {
 		return nil, err
 	}
@@ -128,31 +137,31 @@ func GenerateLocalRpIdentity(config GenerateLocalRpIdentityConfig) (*LocalRpKeyM
 // Byte storage helpers (design doc: "Byte Storage Helpers")
 // ---------------------------------------------------------------------
 
-// SigningKeyToBytes returns the raw 32-byte signing key (public or private)
-// bytes.
+// SigningKeyToBytes returns the signing private key (its 32-byte seed) as
+// bytes. The public key travels in the descriptor; it is not stored apart.
 func SigningKeyToBytes(key [32]byte) []byte { return append([]byte{}, key[:]...) }
 
-// SigningKeyFromBytes parses a raw 32-byte signing key. Errors if the input
+// SigningKeyFromBytes parses a signing private key seed. Errors if the input
 // is not exactly 32 bytes.
 func SigningKeyFromBytes(b []byte) ([32]byte, error) {
 	var out [32]byte
-	if len(b) != 32 {
-		return out, &InvalidInputError{Detail: fmt.Sprintf("signing key must be 32 bytes, got %d", len(b))}
+	if len(b) != PrivateKeySeedSize {
+		return out, &InvalidInputError{Detail: fmt.Sprintf("signing private key must be 32 bytes, got %d", len(b))}
 	}
 	copy(out[:], b)
 	return out, nil
 }
 
-// EncryptionKeyToBytes returns the raw 32-byte encryption key (public or
-// private) bytes.
+// EncryptionKeyToBytes returns the encryption private key (its 32-byte X-Wing
+// seed) as bytes.
 func EncryptionKeyToBytes(key [32]byte) []byte { return append([]byte{}, key[:]...) }
 
-// EncryptionKeyFromBytes parses a raw 32-byte encryption key. Errors if the
+// EncryptionKeyFromBytes parses an encryption private key seed. Errors if the
 // input is not exactly 32 bytes.
 func EncryptionKeyFromBytes(b []byte) ([32]byte, error) {
 	var out [32]byte
-	if len(b) != 32 {
-		return out, &InvalidInputError{Detail: fmt.Sprintf("encryption key must be 32 bytes, got %d", len(b))}
+	if len(b) != PrivateKeySeedSize {
+		return out, &InvalidInputError{Detail: fmt.Sprintf("encryption private key must be 32 bytes, got %d", len(b))}
 	}
 	copy(out[:], b)
 	return out, nil
@@ -178,9 +187,16 @@ func FingerprintFromString(s string) (string, error) {
 // identityBundleMagic is the magic prefix for the identity-bundle byte
 // format below. This is an SDK-local storage convenience, NOT a protocol
 // wire format — nothing in dns-less-local-rp-design.md's Wire Precision
-// governs it, and no conformance vector covers it. Versioned so a future
-// incompatible layout change fails loudly instead of silently misparsing.
-var identityBundleMagic = []byte("LKI1")
+// governs it, and no conformance vector covers it. "LKI2" holds ML-DSA-65 and
+// X-Wing seeds.
+var identityBundleMagic = []byte("LKI2")
+
+// classicalIdentityBundleMagic is the magic of a bundle from an SDK before
+// the post-quantum release: Ed25519 and X25519 keys, same layout.
+// LoadLocalRpIdentity re-keys it.
+var classicalIdentityBundleMagic = []byte("LKI1")
+
+const identityBundleHeaderLen = 4 + 32 + 32 + 4
 
 // LocalRpIdentityToBytes implements `local_rp_identity_to_bytes(identity) ->
 // bytes` (design doc, "SDK API Shape" + "Byte Storage Helpers": "identity
@@ -195,7 +211,7 @@ func LocalRpIdentityToBytes(identity *LocalRpKeyMaterial) ([]byte, error) {
 	if err != nil {
 		return nil, encodeFailed("SignedLocalRpDescriptor", err)
 	}
-	out := make([]byte, 0, 4+32+32+4+len(descriptorBytes))
+	out := make([]byte, 0, identityBundleHeaderLen+len(descriptorBytes))
 	out = append(out, identityBundleMagic...)
 	out = append(out, identity.SigningPrivateKey[:]...)
 	out = append(out, identity.EncryptionPrivateKey[:]...)
@@ -206,15 +222,22 @@ func LocalRpIdentityToBytes(identity *LocalRpKeyMaterial) ([]byte, error) {
 	return out, nil
 }
 
-// LocalRpIdentityFromBytes is the inverse of LocalRpIdentityToBytes. Public
-// keys and the fingerprint are read back out of the embedded descriptor
-// rather than re-derived from the private keys, exactly mirroring what was
-// stored; this function does no signature/expiry verification (that is
-// CheckExpirations's and the protocol verification chain's job).
+// LocalRpIdentityFromBytes is the inverse of LocalRpIdentityToBytes. The
+// public keys and the fingerprint come from the embedded descriptor. The
+// function checks that the descriptor names ML-DSA-65 and X-Wing and that
+// both public keys come from the stored seeds, so a damaged or mixed-up
+// bundle fails here and not at first use. It does no signature or expiry
+// check (that is CheckExpirations's and the protocol verification chain's
+// job).
+//
+// A classical bundle (from an SDK before the post-quantum release) gives
+// ErrClassicalIdentity. Use LoadLocalRpIdentity to re-key it.
 func LocalRpIdentityFromBytes(b []byte) (*LocalRpKeyMaterial, error) {
-	const headerLen = 4 + 32 + 32 + 4
-	if len(b) < headerLen {
+	if len(b) < identityBundleHeaderLen {
 		return nil, &InvalidInputError{Detail: "identity bundle too short"}
+	}
+	if bytes.Equal(b[0:4], classicalIdentityBundleMagic) {
+		return nil, ErrClassicalIdentity
 	}
 	if !bytes.Equal(b[0:4], identityBundleMagic) {
 		return nil, &InvalidInputError{Detail: "identity bundle has an unrecognized magic prefix"}
@@ -225,10 +248,10 @@ func LocalRpIdentityFromBytes(b []byte) (*LocalRpKeyMaterial, error) {
 	copy(encPriv[:], b[36:68])
 	descLen := binary.BigEndian.Uint32(b[68:72])
 
-	if uint64(headerLen)+uint64(descLen) > uint64(len(b)) {
+	if uint64(identityBundleHeaderLen)+uint64(descLen) > uint64(len(b)) {
 		return nil, &InvalidInputError{Detail: "identity bundle descriptor length exceeds available bytes"}
 	}
-	descriptorBytes := b[headerLen : uint64(headerLen)+uint64(descLen)]
+	descriptorBytes := b[identityBundleHeaderLen : uint64(identityBundleHeaderLen)+uint64(descLen)]
 
 	signedDescriptor, err := api.DecodeSignedLocalRpDescriptor(descriptorBytes)
 	if err != nil {
@@ -239,15 +262,14 @@ func LocalRpIdentityFromBytes(b []byte) (*LocalRpKeyMaterial, error) {
 		return nil, &DecodeError{Detail: "identity bundle descriptor payload: " + err.Error()}
 	}
 
-	if len(descriptor.SigningPublicKey) != 32 {
-		return nil, &InvalidInputError{Detail: "descriptor signing_public_key was not 32 bytes"}
+	if descriptor.SigningAlgorithm != api.KeyAlgorithmMlDsa65 || descriptor.EncryptionAlgorithm != api.KeyAlgorithmXWing {
+		return nil, ErrClassicalIdentity
 	}
-	if len(descriptor.EncryptionPublicKey) != 32 {
-		return nil, &InvalidInputError{Detail: "descriptor encryption_public_key was not 32 bytes"}
+	signingPub := mldsa65PublicKey(signingPriv)
+	encPub := xwingPublicKey(encPriv)
+	if !bytes.Equal(signingPub, descriptor.SigningPublicKey) || !bytes.Equal(encPub, descriptor.EncryptionPublicKey) {
+		return nil, &InvalidInputError{Detail: "identity bundle private keys do not match its descriptor"}
 	}
-	var signingPub, encPub [32]byte
-	copy(signingPub[:], descriptor.SigningPublicKey)
-	copy(encPub[:], descriptor.EncryptionPublicKey)
 
 	return &LocalRpKeyMaterial{
 		SigningPrivateKey:    signingPriv,
@@ -257,6 +279,53 @@ func LocalRpIdentityFromBytes(b []byte) (*LocalRpKeyMaterial, error) {
 		Descriptor:           signedDescriptor,
 		Fingerprint:          descriptor.Fingerprint,
 	}, nil
+}
+
+// LoadedLocalRpIdentity is what LoadLocalRpIdentity returns.
+type LoadedLocalRpIdentity struct {
+	// Identity is the identity to use.
+	Identity *LocalRpKeyMaterial
+	// ReplacedFingerprint is set when the stored bundle was classical and
+	// this call made a new identity. It is the fingerprint of the old
+	// identity, so the operator can revoke it at the IDP. When it is set, the
+	// app must save Identity (LocalRpIdentityToBytes) and only then delete
+	// the old bundle.
+	ReplacedFingerprint *string
+}
+
+// LoadLocalRpIdentity loads a stored identity bundle, and re-keys it when it
+// is classical (docs/post-quantum-migration.md, D14). Call it at each start
+// of the app.
+//
+//   - A post-quantum bundle loads as LocalRpIdentityFromBytes loads it, and
+//     config is not used.
+//   - A classical bundle (Ed25519 + X25519, from an older SDK) is not
+//     deleted and not changed. The function makes a new ML-DSA-65 + X-Wing
+//     identity from config and returns it with the old fingerprint. The app
+//     saves the new bundle first, then deletes the old one. On the next
+//     login, the IDP shows the new descriptor, and the operator approves it
+//     again.
+//   - Any other bad bundle is an error. The function never replaces a bundle
+//     that it cannot read: that can be damage, not an old format.
+func LoadLocalRpIdentity(b []byte, config GenerateLocalRpIdentityConfig) (*LoadedLocalRpIdentity, error) {
+	identity, err := LocalRpIdentityFromBytes(b)
+	if err == nil {
+		return &LoadedLocalRpIdentity{Identity: identity}, nil
+	}
+	if !errors.Is(err, ErrClassicalIdentity) {
+		return nil, err
+	}
+	fresh, err := GenerateLocalRpIdentity(config)
+	if err != nil {
+		return nil, err
+	}
+	loaded := &LoadedLocalRpIdentity{Identity: fresh}
+	if len(b) >= 36 && bytes.Equal(b[0:4], classicalIdentityBundleMagic) {
+		// An Ed25519 public key comes from its 32-byte seed.
+		old := Fingerprint(ed25519.NewKeyFromSeed(b[4:36]).Public().(ed25519.PublicKey))
+		loaded.ReplacedFingerprint = &old
+	}
+	return loaded, nil
 }
 
 // CheckExpirations implements `check_expirations(identity, now) ->

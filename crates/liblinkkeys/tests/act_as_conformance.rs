@@ -4,7 +4,12 @@
 //! from the JSON alone, the way another language's SDK must.
 //!
 //! Regenerate the vectors with
-//! `cargo run -p liblinkkeys --example generate_act_as_vectors`.
+//! `cargo run -p liblinkkeys --features deterministic-signatures --example generate_act_as_vectors -- sdks/regular-rp/conformance/`.
+//!
+//! Signatures in the vectors are ML-DSA-65 in the FIPS 204 deterministic
+//! variant. Without the `deterministic-signatures` feature the library signs
+//! hedged, so the grantee-signing checks compare the unsigned bytes exactly
+//! and verify both signatures instead of comparing signature bytes.
 
 use liblinkkeys::act_as::{
     self, AudienceContext, DomainTermBounds, RefreshDecision, RevokedKeyPolicy,
@@ -432,16 +437,25 @@ fn grantee_signing_vectors() {
         local["signed_descriptor_cbor_hex"].as_str().unwrap(),
     ))
     .unwrap();
+    let app_public = unhex(app_key["public_key_hex"].as_str().unwrap());
+    let local_public = generated::decode_local_rp_descriptor(&local_descriptor.descriptor)
+        .unwrap()
+        .signing_public_key;
 
     for case in v["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let grantee = grantee(&case["grantee"]);
+        let grantee_public = if grantee.application.is_some() {
+            &app_public
+        } else {
+            &local_public
+        };
         let signer = if grantee.application.is_some() {
             GranteeSigner::Application {
                 instance_id: &app_instance,
                 signer: ApplicationSigner {
                     key_id: &app_key_id,
-                    algorithm: SigningAlgorithm::Ed25519,
+                    algorithm: SigningAlgorithm::MlDsa65,
                     private_key_bytes: &app_private,
                 },
             }
@@ -475,10 +489,23 @@ fn grantee_signing_vectors() {
             unhex(g["request_cbor_hex"].as_str().unwrap()),
             "{name}: grant request bytes"
         );
-        assert_eq!(
+        let expected = generated::decode_signed_act_as_grant_request(&unhex(
+            g["signed_cbor_hex"].as_str().unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(signed.request, expected.request, "{name}: grant request");
+        check_proof(
+            &format!("{name}: grant request"),
+            &signed.proof,
+            &expected.proof,
+            act_as::GRANT_REQUEST_TAG,
+            &signed.request,
+            grantee_public,
+        );
+        assert_deterministic_eq(
             generated::encode_signed_act_as_grant_request(&signed).unwrap(),
             unhex(g["signed_cbor_hex"].as_str().unwrap()),
-            "{name}: signed grant request"
+            &format!("{name}: signed grant request"),
         );
 
         let r = &case["refresh_request"];
@@ -491,10 +518,23 @@ fn grantee_signing_vectors() {
             nonce: s(&i["nonce"]),
         };
         let signed = act_as::sign_refresh_request(&refresh, &signer).unwrap();
-        assert_eq!(
+        let expected = generated::decode_signed_act_as_refresh_request(&unhex(
+            r["signed_cbor_hex"].as_str().unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(signed.request, expected.request, "{name}: refresh request");
+        check_proof(
+            &format!("{name}: refresh request"),
+            &signed.proof,
+            &expected.proof,
+            act_as::REFRESH_REQUEST_TAG,
+            &signed.request,
+            grantee_public,
+        );
+        assert_deterministic_eq(
             generated::encode_signed_act_as_refresh_request(&signed).unwrap(),
             unhex(r["signed_cbor_hex"].as_str().unwrap()),
-            "{name}: signed refresh request"
+            &format!("{name}: signed refresh request"),
         );
 
         let p = &case["presentation"];
@@ -517,10 +557,72 @@ fn grantee_signing_vectors() {
             unhex(p["grant_hash_hex"].as_str().unwrap()),
             "{name}: grant hash"
         );
+        let expected =
+            generated::decode_act_as_credential(&unhex(p["credential_cbor_hex"].as_str().unwrap()))
+                .unwrap();
+        assert_eq!(credential.grant, expected.grant, "{name}: credential grant");
         assert_eq!(
+            credential.presentation.presentation,
+            unhex(p["presentation_cbor_hex"].as_str().unwrap()),
+            "{name}: presentation bytes"
+        );
+        assert_eq!(
+            credential.presentation.presentation, expected.presentation.presentation,
+            "{name}: presentation"
+        );
+        check_proof(
+            &format!("{name}: presentation"),
+            &credential.presentation.proof,
+            &expected.presentation.proof,
+            act_as::PRESENTATION_TAG,
+            &credential.presentation.presentation,
+            grantee_public,
+        );
+        assert_deterministic_eq(
             generated::encode_act_as_credential(&credential).unwrap(),
             unhex(p["credential_cbor_hex"].as_str().unwrap()),
-            "{name}: credential"
+            &format!("{name}: credential"),
         );
+    }
+}
+
+/// Compare a grantee proof that this run made with the vector's proof: every
+/// field but the signature bytes must be equal, and both signatures must
+/// verify with the grantee key over `CBOR([tag, payload])`.
+fn check_proof(
+    name: &str,
+    produced: &generated::types::GranteeProof,
+    expected: &generated::types::GranteeProof,
+    tag: &str,
+    payload: &[u8],
+    grantee_public: &[u8],
+) {
+    use liblinkkeys::crypto::{self, SigningAlgorithm};
+    assert_eq!(
+        produced.application_instance_id, expected.application_instance_id,
+        "{name}: proof instance id"
+    );
+    assert_eq!(
+        produced.local_rp_descriptor, expected.local_rp_descriptor,
+        "{name}: proof descriptor"
+    );
+    assert_eq!(
+        produced.signature.signed_by_key_id, expected.signature.signed_by_key_id,
+        "{name}: proof key id"
+    );
+    let message = liblinkkeys::local_rp::envelope_signature_input(tag, payload);
+    for (who, sig) in [
+        ("produced", &produced.signature.signature),
+        ("vector", &expected.signature.signature),
+    ] {
+        crypto::verify_with_algorithm(SigningAlgorithm::MlDsa65, &message, sig, grantee_public)
+            .unwrap_or_else(|e| panic!("{name}: {who} signature does not verify: {e}"));
+    }
+}
+
+/// Exact signed bytes are reproducible only with deterministic signing.
+fn assert_deterministic_eq(produced: Vec<u8>, expected: Vec<u8>, name: &str) {
+    if cfg!(feature = "deterministic-signatures") {
+        assert_eq!(produced, expected, "{name}");
     }
 }

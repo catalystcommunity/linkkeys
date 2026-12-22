@@ -10,6 +10,9 @@ import {
   BROWSER_ROUTE_AUTHORIZE,
   BROWSER_ROUTE_LOCAL_RP,
   buildBrowserEndpoint,
+  buildBrowserFormPost,
+  encryptedTokenFromCallback,
+  renderAutoSubmitPage,
   resolveBrowserBase,
 } from "../src/browser.ts";
 import { defaultDnsResolver } from "../src/defaults.ts";
@@ -166,4 +169,66 @@ test("buildBrowserEndpoint joins base, route and signed_request", () => {
     assert.throws(() => buildBrowserEndpoint(bad, BROWSER_ROUTE_LOCAL_RP, "s"), Error, bad);
   }
   assert.throws(() => buildBrowserEndpoint("https://h.example.test", "auth/no-leading-slash", "s"));
+});
+
+// ---------------------------------------------------------------------
+// Form POST hand-offs (D8)
+// ---------------------------------------------------------------------
+
+test("begin returns a form POST to /auth/local-rp with signed_request and username", async () => {
+  const dns = apisResolver("v=lk1 https=login.example.test/linkkeys");
+  const { form, redirect } = await beginLocalLogin({
+    keyMaterial,
+    callbackUrl: CALLBACK_URL,
+    userDomain: `alice@${BROWSER_TEST_DOMAIN}`,
+    now,
+    dns,
+  });
+  assert.equal(form.method, "POST");
+  assert.equal(form.action, "https://login.example.test/linkkeys/auth/local-rp");
+  assert.deepEqual(Object.keys(form.fields), ["signed_request", "username"]);
+  assert.equal(form.fields.username, "alice");
+  // The same signed request as the GET URL carries.
+  assert.equal(form.fields.signed_request, new URL(redirect.redirectUrl).searchParams.get("signed_request"));
+  const signed = signedLocalRpLoginRequestFromUrlParam(form.fields.signed_request!);
+  assert.equal(fromLocalRpLoginRequestCbor(signed.request).callbackUrl, CALLBACK_URL);
+});
+
+test("buildBrowserFormPost omits username when absent and keeps the path prefix", () => {
+  const form = buildBrowserFormPost("https://login.example.test/prefix/", BROWSER_ROUTE_AUTHORIZE, "abc");
+  assert.equal(form.action, "https://login.example.test/prefix/auth/authorize");
+  assert.deepEqual(form.fields, { signed_request: "abc" });
+  assert.throws(() => buildBrowserFormPost("http://login.example.test", BROWSER_ROUTE_AUTHORIZE, "abc"));
+});
+
+test("renderAutoSubmitPage escapes every value, uses the nonce, and has a no-JS button", () => {
+  const html = renderAutoSubmitPage(
+    {
+      action: "https://idp.example.test/auth/local-rp?a=1&b=2",
+      method: "POST",
+      fields: { signed_request: '"><script>alert(1)</script>', username: "o'neil" },
+    },
+    { scriptNonce: "n0nce", continueLabel: "Go <now>" },
+  );
+  assert.ok(html.includes('action="https://idp.example.test/auth/local-rp?a=1&amp;b=2"'));
+  assert.ok(html.includes('value="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
+  assert.ok(html.includes('value="o&#39;neil"'));
+  assert.ok(html.includes('<script nonce="n0nce">'));
+  assert.ok(html.includes('<button type="submit">Go &lt;now&gt;</button>'));
+  assert.ok(!html.includes("<script>alert"));
+  assert.throws(() =>
+    renderAutoSubmitPage({ action: "javascript:alert(1)", method: "POST", fields: {} }),
+  );
+});
+
+test("encryptedTokenFromCallback reads the POST form body, then the GET query", () => {
+  assert.equal(encryptedTokenFromCallback({ body: "encrypted_token=abc-_123&x=1" }), "abc-_123");
+  assert.equal(encryptedTokenFromCallback({ body: new URLSearchParams({ encrypted_token: "def" }) }), "def");
+  assert.equal(encryptedTokenFromCallback({ url: "http://app.lan/cb?encrypted_token=ghi" }), "ghi");
+  assert.equal(
+    encryptedTokenFromCallback({ body: "encrypted_token=body", url: "http://app.lan/cb?encrypted_token=query" }),
+    "body",
+  );
+  assert.throws(() => encryptedTokenFromCallback({ body: "x=1", url: "http://app.lan/cb" }));
+  assert.throws(() => encryptedTokenFromCallback({}));
 });

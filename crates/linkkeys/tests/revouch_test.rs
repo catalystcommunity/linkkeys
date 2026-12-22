@@ -22,7 +22,7 @@ fn sign_vouch_with_tag(tag: &str, fp: &str, expires_at: &str, sk: &[u8]) -> Vec<
     let payload = (tag, fp, expires_at);
     let mut bytes = Vec::new();
     ciborium::ser::into_writer(&payload, &mut bytes).unwrap();
-    crypto::sign_with_algorithm(crypto::SigningAlgorithm::Ed25519, &bytes, sk).unwrap()
+    crypto::sign_with_algorithm(crypto::CURRENT_SIGNING_ALGORITHM, &bytes, sk).unwrap()
 }
 
 /// Create a signing key plus an encryption key whose stored vouch was signed
@@ -35,7 +35,7 @@ fn setup_keys(pool: &DbPool, tag: &str) -> (DomainKey, String) {
     )
     .unwrap();
 
-    let (enc_pub, enc_priv) = crypto::generate_x25519_keypair();
+    let (enc_pub, enc_priv) = crypto::generate_kem_keypair();
     let enc_fp = crypto::fingerprint(&enc_pub);
     let enc_priv_encrypted =
         crypto::encrypt_private_key(&enc_priv, TEST_PASSPHRASE.as_bytes()).unwrap();

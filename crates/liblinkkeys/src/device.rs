@@ -38,9 +38,11 @@
 //! # Scope of this version
 //!
 //! - Enrollment uses a one-time token that an authenticated party makes.
-//! - Only `ed25519` device keys are accepted. Other algorithms get
-//!   [`DeviceError::UnsupportedAlgorithm`]. To add an algorithm, change
-//!   [`device_signing_algorithm`] and [`check_device_public_key`].
+//! - A new device key must be `ml_dsa_65`. An existing `ed25519` key still
+//!   signs proofs until the classical sunset, so that the device can re-key.
+//!   Other algorithms get [`DeviceError::UnsupportedAlgorithm`]. To add an
+//!   algorithm, change [`device_signing_algorithm`] and
+//!   [`check_device_public_key`].
 //! - No evidence checks. `evidence_verified` is always false.
 
 use crate::claims::{ClaimSigner, DomainKeySet};
@@ -139,7 +141,10 @@ impl fmt::Display for DeviceError {
             Decode(e) => write!(f, "could not decode device payload: {e}"),
             Encode(e) => write!(f, "could not encode device payload: {e}"),
             UnsupportedAlgorithm(a) => {
-                write!(f, "device key algorithm {a} is not supported; use ed25519")
+                write!(
+                    f,
+                    "device key algorithm {a} is not supported; use ml_dsa_65"
+                )
             }
             MalformedPublicKey => write!(f, "device public key is not well formed"),
             BadPrivateKey => write!(f, "device private key is not usable for this enrollment"),
@@ -217,24 +222,47 @@ pub fn enrollment_status_signature_input(status_bytes: &[u8]) -> Vec<u8> {
 // Device key rules
 // ---------------------------------------------------------------------------
 
-/// The signing algorithm for a device key algorithm. Only `ed25519` now. To
-/// add P-256, add the variant here and in [`check_device_public_key`].
+/// The signing algorithm for a device key algorithm. A new enrollment is
+/// always ML-DSA-65 ([`check_new_device_algorithm`]). An `ed25519` device key
+/// enrolled before the post-quantum migration still verifies until the
+/// classical sunset, so the device can sign its own re-enrollment (D14). To
+/// add P-256 for hardware keys, add the variant here and in
+/// [`check_device_public_key`].
 pub fn device_signing_algorithm(algorithm: KeyAlgorithm) -> Result<SigningAlgorithm, DeviceError> {
     match algorithm {
+        KeyAlgorithm::MlDsa65 => Ok(SigningAlgorithm::MlDsa65),
         KeyAlgorithm::Ed25519 => Ok(SigningAlgorithm::Ed25519),
-        KeyAlgorithm::X25519 => Err(DeviceError::UnsupportedAlgorithm(
+        KeyAlgorithm::X25519 | KeyAlgorithm::XWing => Err(DeviceError::UnsupportedAlgorithm(
             algorithm.as_str().to_string(),
         )),
     }
 }
 
-/// Check that `public_key` is a well-formed key of `algorithm`. An Ed25519
-/// key must be 32 bytes, decode to a curve point, and not have small order.
+/// Refuse a classical algorithm for a NEW device key.
+pub fn check_new_device_algorithm(algorithm: KeyAlgorithm) -> Result<(), DeviceError> {
+    if algorithm == crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm() {
+        Ok(())
+    } else {
+        Err(DeviceError::UnsupportedAlgorithm(
+            algorithm.as_str().to_string(),
+        ))
+    }
+}
+
+/// Check that `public_key` is a well-formed key of `algorithm`. An ML-DSA-65
+/// key must have its fixed length and decode. An Ed25519 key must be 32 bytes,
+/// decode to a curve point, and not have small order.
 pub fn check_device_public_key(
     algorithm: KeyAlgorithm,
     public_key: &[u8],
 ) -> Result<(), DeviceError> {
     match device_signing_algorithm(algorithm)? {
+        SigningAlgorithm::MlDsa65 => {
+            if public_key.len() != crypto::ML_DSA_65_PUBLIC_KEY_LEN {
+                return Err(DeviceError::MalformedPublicKey);
+            }
+            Ok(())
+        }
         SigningAlgorithm::Ed25519 => {
             let bytes: &[u8; 32] = public_key
                 .try_into()
@@ -251,15 +279,7 @@ pub fn check_device_public_key(
 
 /// The public key that belongs to `private_key`, for `algorithm`.
 fn public_key_of(algorithm: SigningAlgorithm, private_key: &[u8]) -> Result<Vec<u8>, DeviceError> {
-    match algorithm {
-        SigningAlgorithm::Ed25519 => {
-            let bytes: &[u8; 32] = private_key
-                .try_into()
-                .map_err(|_| DeviceError::BadPrivateKey)?;
-            let sk = ed25519_dalek::SigningKey::from_bytes(bytes);
-            Ok(sk.verifying_key().as_bytes().to_vec())
-        }
-    }
+    crypto::signing_public_key(algorithm, private_key).map_err(|_| DeviceError::BadPrivateKey)
 }
 
 fn device_sign(
@@ -364,6 +384,7 @@ pub fn sign_enrollment_request(
     request: &DeviceEnrollmentRequest,
     private_key: &[u8],
 ) -> Result<SignedDeviceEnrollmentRequest, DeviceError> {
+    check_new_device_algorithm(request.algorithm)?;
     check_device_public_key(request.algorithm, &request.public_key)?;
     let bytes = crate::generated::encode_device_enrollment_request(request)
         .map_err(|e| DeviceError::Encode(e.to_string()))?;
@@ -429,6 +450,7 @@ pub fn verify_enrollment_request(
 ) -> Result<VerifiedEnrollmentRequest, DeviceError> {
     let request = crate::generated::decode_device_enrollment_request(&signed.request)
         .map_err(|e| DeviceError::Decode(e.to_string()))?;
+    check_new_device_algorithm(request.algorithm)?;
     check_device_public_key(request.algorithm, &request.public_key)?;
     device_verify(
         request.algorithm,
@@ -853,10 +875,7 @@ mod tests {
     }
 
     fn public_of(seed: &[u8; 32]) -> Vec<u8> {
-        ed25519_dalek::SigningKey::from_bytes(seed)
-            .verifying_key()
-            .as_bytes()
-            .to_vec()
+        crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, seed).0
     }
 
     fn domain_key(seed: &[u8; 32], key_id: &str) -> DomainPublicKey {
@@ -865,7 +884,7 @@ mod tests {
             key_id: key_id.to_string(),
             fingerprint: crypto::fingerprint(&public_key),
             public_key,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             created_at: t("2026-01-01T00:00:00Z"),
             expires_at: t("2027-01-01T00:00:00Z"),
@@ -886,7 +905,7 @@ mod tests {
         ClaimSigner {
             domain: DOMAIN,
             key_id: DOMAIN_KEY_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: seed,
         }
     }
@@ -894,7 +913,7 @@ mod tests {
     fn request() -> DeviceEnrollmentRequest {
         DeviceEnrollmentRequest {
             subject_domain: DOMAIN.to_string(),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: public_of(&DEVICE_SEED),
             protection: DeviceKeyProtection::Software,
             token_digest: token_digest(TOKEN).to_vec(),
@@ -902,11 +921,11 @@ mod tests {
         }
     }
 
-    /// Sign `bytes` under `tag` with an Ed25519 seed. Tests use it to make
+    /// Sign `bytes` under `tag` with an ML-DSA-65 seed. Tests use it to make
     /// signatures that the module functions refuse to make.
     fn raw_sign(tag: &str, bytes: &[u8], seed: &[u8; 32]) -> Vec<u8> {
         crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &envelope_signature_input(tag, bytes),
             seed,
         )
@@ -962,7 +981,7 @@ mod tests {
         DeviceProof {
             subject_user_id: USER.to_string(),
             subject_domain: DOMAIN.to_string(),
-            device_key_id: device_key_id(KeyAlgorithm::Ed25519, &public_of(&DEVICE_SEED)),
+            device_key_id: device_key_id(KeyAlgorithm::MlDsa65, &public_of(&DEVICE_SEED)),
             audience: AUDIENCE.to_string(),
             challenge: challenge().to_vec(),
             issued_at: now(),
@@ -996,7 +1015,7 @@ mod tests {
         DeviceEnrollmentStatus {
             subject_user_id: USER.to_string(),
             subject_domain: DOMAIN.to_string(),
-            device_key_id: device_key_id(KeyAlgorithm::Ed25519, &public_of(&DEVICE_SEED)),
+            device_key_id: device_key_id(KeyAlgorithm::MlDsa65, &public_of(&DEVICE_SEED)),
             state,
             revoked_at: match state {
                 DeviceEnrollmentState::Revoked => Some(t("2026-12-02T00:00:00Z")),
@@ -1007,7 +1026,7 @@ mod tests {
     }
 
     fn device_id() -> String {
-        device_key_id(KeyAlgorithm::Ed25519, &public_of(&DEVICE_SEED))
+        device_key_id(KeyAlgorithm::MlDsa65, &public_of(&DEVICE_SEED))
     }
 
     // --- derivations ---
@@ -1016,7 +1035,7 @@ mod tests {
     fn device_key_id_is_the_key_fingerprint() {
         let pk = public_of(&DEVICE_SEED);
         assert_eq!(
-            device_key_id(KeyAlgorithm::Ed25519, &pk),
+            device_key_id(KeyAlgorithm::MlDsa65, &pk),
             crypto::fingerprint(&pk)
         );
     }
@@ -1051,7 +1070,7 @@ mod tests {
     fn request_round_trip() {
         let v = verified_request();
         assert_eq!(v.subject_domain(), DOMAIN);
-        assert_eq!(v.algorithm(), KeyAlgorithm::Ed25519);
+        assert_eq!(v.algorithm(), KeyAlgorithm::MlDsa65);
         assert_eq!(v.public_key(), public_of(&DEVICE_SEED).as_slice());
         assert_eq!(v.protection(), DeviceKeyProtection::Software);
         assert_eq!(v.device_key_id(), device_id());
@@ -1104,12 +1123,12 @@ mod tests {
     #[test]
     fn unsupported_algorithm_is_refused() {
         let mut req = request();
-        req.algorithm = KeyAlgorithm::X25519;
+        req.algorithm = KeyAlgorithm::XWing;
         assert_eq!(
             sign_enrollment_request(&req, &DEVICE_SEED).unwrap_err(),
-            DeviceError::UnsupportedAlgorithm("x25519".to_string())
+            DeviceError::UnsupportedAlgorithm(KeyAlgorithm::XWing.as_str().to_string())
         );
-        // A request that claims x25519 but carries an Ed25519 signature.
+        // A request that claims x-wing but carries an ML-DSA-65 signature.
         let bytes = crate::generated::encode_device_enrollment_request(&req).unwrap();
         let signed = SignedDeviceEnrollmentRequest {
             signature: raw_sign(ENROLLMENT_REQUEST_TAG, &bytes, &DEVICE_SEED),
@@ -1117,18 +1136,44 @@ mod tests {
         };
         assert_eq!(
             verify_enrollment_request(&signed, DOMAIN, TOKEN, now(), SKEW).unwrap_err(),
-            DeviceError::UnsupportedAlgorithm("x25519".to_string())
+            DeviceError::UnsupportedAlgorithm(KeyAlgorithm::XWing.as_str().to_string())
+        );
+    }
+
+    /// A new device key is always ML-DSA-65: an Ed25519 enrollment request
+    /// is refused before and after the classical sunset.
+    #[test]
+    fn a_classical_new_device_key_is_refused() {
+        let (pk, sk) = crypto::keypair_from_seed(SigningAlgorithm::Ed25519, &DEVICE_SEED);
+        let mut req = request();
+        req.algorithm = KeyAlgorithm::Ed25519;
+        req.public_key = pk;
+        let expected =
+            DeviceError::UnsupportedAlgorithm(KeyAlgorithm::Ed25519.as_str().to_string());
+        assert_eq!(sign_enrollment_request(&req, &sk).unwrap_err(), expected);
+        let bytes = crate::generated::encode_device_enrollment_request(&req).unwrap();
+        let signed = SignedDeviceEnrollmentRequest {
+            signature: crypto::sign_with_algorithm(
+                SigningAlgorithm::Ed25519,
+                &envelope_signature_input(ENROLLMENT_REQUEST_TAG, &bytes),
+                &sk,
+            )
+            .unwrap(),
+            request: bytes,
+        };
+        assert_eq!(
+            verify_enrollment_request(&signed, DOMAIN, TOKEN, now(), SKEW).unwrap_err(),
+            expected
         );
     }
 
     #[test]
     fn malformed_public_key_is_refused() {
-        for bad in [vec![0u8; 31], vec![0u8; 33], {
-            // The identity point has small order.
-            let mut k = vec![0u8; 32];
-            k[0] = 1;
-            k
-        }] {
+        for bad in [
+            vec![0u8; crypto::ML_DSA_65_PUBLIC_KEY_LEN - 1],
+            vec![0u8; crypto::ML_DSA_65_PUBLIC_KEY_LEN + 1],
+            vec![0u8; 32],
+        ] {
             let mut req = request();
             req.public_key = bad;
             let bytes = crate::generated::encode_device_enrollment_request(&req).unwrap();
@@ -1208,7 +1253,7 @@ mod tests {
         assert_eq!(v.subject_user_id(), USER);
         assert_eq!(v.subject_domain(), DOMAIN);
         assert_eq!(v.device_key_id(), device_id());
-        assert_eq!(v.algorithm(), KeyAlgorithm::Ed25519);
+        assert_eq!(v.algorithm(), KeyAlgorithm::MlDsa65);
         assert_eq!(v.public_key(), public_of(&DEVICE_SEED).as_slice());
         assert_eq!(v.protection(), DeviceKeyProtection::Software);
         assert!(!v.evidence_verified());
@@ -1309,7 +1354,7 @@ mod tests {
     #[test]
     fn enrollment_with_wrong_device_key_id_is_refused() {
         let mut record = enrollment_record();
-        record.device_key_id = device_key_id(KeyAlgorithm::Ed25519, &public_of(&OTHER_DEVICE_SEED));
+        record.device_key_id = device_key_id(KeyAlgorithm::MlDsa65, &public_of(&OTHER_DEVICE_SEED));
         let signed = raw_enrollment(&record, ENROLLMENT_TAG, &DOMAIN_SEED);
         assert_eq!(
             verify_device_enrollment(&signed, &home_keys()).unwrap_err(),
@@ -1320,11 +1365,11 @@ mod tests {
     #[test]
     fn enrollment_with_unsupported_algorithm_is_refused() {
         let mut record = enrollment_record();
-        record.algorithm = KeyAlgorithm::X25519;
+        record.algorithm = KeyAlgorithm::XWing;
         let signed = raw_enrollment(&record, ENROLLMENT_TAG, &DOMAIN_SEED);
         assert_eq!(
             verify_device_enrollment(&signed, &home_keys()).unwrap_err(),
-            DeviceError::UnsupportedAlgorithm("x25519".to_string())
+            DeviceError::UnsupportedAlgorithm(KeyAlgorithm::XWing.as_str().to_string())
         );
     }
 
@@ -1374,7 +1419,7 @@ mod tests {
         assert_eq!(v.subject_user_id(), USER);
         assert_eq!(v.subject_domain(), DOMAIN);
         assert_eq!(v.device_key_id(), device_id());
-        assert_eq!(v.algorithm(), KeyAlgorithm::Ed25519);
+        assert_eq!(v.algorithm(), KeyAlgorithm::MlDsa65);
         assert_eq!(v.public_key(), public_of(&DEVICE_SEED).as_slice());
         assert_eq!(v.protection(), DeviceKeyProtection::Software);
         assert_eq!(v.issued_at(), now());
@@ -1529,7 +1574,7 @@ mod tests {
             (
                 |p| {
                     p.device_key_id =
-                        device_key_id(KeyAlgorithm::Ed25519, &public_of(&OTHER_DEVICE_SEED))
+                        device_key_id(KeyAlgorithm::MlDsa65, &public_of(&OTHER_DEVICE_SEED))
                 },
                 "device_key_id",
             ),
@@ -1600,7 +1645,7 @@ mod tests {
 
     #[test]
     fn status_for_another_device_or_subject_is_refused() {
-        let other_device = device_key_id(KeyAlgorithm::Ed25519, &public_of(&OTHER_DEVICE_SEED));
+        let other_device = device_key_id(KeyAlgorithm::MlDsa65, &public_of(&OTHER_DEVICE_SEED));
         assert_eq!(
             verify_enrollment_status(&signed_status(), &home_keys(), USER, &other_device)
                 .unwrap_err(),

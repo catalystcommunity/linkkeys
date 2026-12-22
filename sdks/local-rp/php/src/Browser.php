@@ -120,23 +120,78 @@ final class Browser
         return self::unparseUrl($u, $path, $query);
     }
 
+    /** The form field that carries the signed request in a browser POST. */
+    public const SIGNED_REQUEST_FIELD = 'signed_request';
+    /** The optional form field that carries the username hint. */
+    public const USERNAME_FIELD = 'username';
+    /** The form field of the sealed token in the IDP's POST to the callback URL. */
+    public const ENCRYPTED_TOKEN_FIELD = 'encrypted_token';
+
     /**
-     * The begin-flow composition: discover the identity domain's browser
-     * base and build the route URL, falling back to `https://<identityDomain>`
-     * when DNS lookup fails, no valid record carries `https=`, or the
-     * discovered base is invalid. The fallback preserves the pre-discovery
-     * behavior, so a domain that serves its browser routes at the apex
-     * keeps working without a `_linkkeys_apis` record.
+     * The form POST for `$route` under `$browserBase` (the same base and
+     * path rules as {@see self::buildBrowserEndpoint}), D8. A post-quantum
+     * signed request is 10 KB or more, which is too long for a URL on many
+     * proxies, so the browser sends it in a form body.
+     */
+    public static function buildBrowserForm(string $browserBase, string $route, string $signedRequest, ?string $username = null): BrowserForm
+    {
+        $u = self::validateBrowserBase($browserBase);
+        if (!str_starts_with($route, '/')) {
+            throw new \InvalidArgumentException("route \"{$route}\" must start with /");
+        }
+        $action = self::unparseUrl($u, rtrim($u['path'] ?? '', '/') . $route, '');
+        $fields = [[self::SIGNED_REQUEST_FIELD, $signedRequest]];
+        if ($username !== null && $username !== '') {
+            $fields[] = [self::USERNAME_FIELD, $username];
+        }
+        return new BrowserForm($action, $fields);
+    }
+
+    /**
+     * The value of `$field` in an `application/x-www-form-urlencoded`
+     * body, or null when the field is not there. Use it in the callback
+     * handler to read {@see self::ENCRYPTED_TOKEN_FIELD} from the IDP's POST
+     * body (or use `$_POST['encrypted_token']`).
+     */
+    public static function formField(string $body, string $field): ?string
+    {
+        foreach (explode('&', $body) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $parts = explode('=', $pair, 2);
+            if (urldecode($parts[0]) === $field) {
+                return urldecode($parts[1] ?? '');
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The begin-flow base: the identity domain's discovered browser base,
+     * or `https://<identityDomain>` when DNS lookup fails, no valid record
+     * carries `https=`, or the discovered base is invalid. The fallback
+     * keeps a domain that serves its browser routes at the apex working
+     * without a `_linkkeys_apis` record.
+     */
+    public static function browserBaseOrApex(DnsResolver $dns, string $identityDomain): string
+    {
+        try {
+            return self::resolveBrowserBase($dns, $identityDomain);
+        } catch (\Throwable $e) {
+            // Any lookup/selection failure falls back, as in Go.
+            return 'https://' . $identityDomain;
+        }
+    }
+
+    /**
+     * The GET URL for `$route` under the discovered base (or the apex
+     * fallback). Prefer {@see self::buildBrowserForm}: GET works only for
+     * small requests.
      */
     public static function resolveBrowserEndpoint(DnsResolver $dns, string $identityDomain, string $route, string $signedRequest): string
     {
-        try {
-            $base = self::resolveBrowserBase($dns, $identityDomain);
-        } catch (\Throwable $e) {
-            // Any lookup/selection failure falls back, as in Go.
-            $base = 'https://' . $identityDomain;
-        }
-        return self::buildBrowserEndpoint($base, $route, $signedRequest);
+        return self::buildBrowserEndpoint(self::browserBaseOrApex($dns, $identityDomain), $route, $signedRequest);
     }
 
     /**
@@ -150,5 +205,55 @@ final class Browser
     {
         $authority = $u['host'] . (isset($u['port']) ? ':' . $u['port'] : '');
         return $u['scheme'] . '://' . $authority . $path . ($query === '' ? '' : '?' . $query);
+    }
+}
+
+/**
+ * A browser form POST to an IDP route (docs/post-quantum-migration.md, D8):
+ * `POST <action>`, `application/x-www-form-urlencoded`, with `fields`.
+ */
+final class BrowserForm
+{
+    /** The absolute https URL of the route, with no query. */
+    public string $action;
+    /** @var array<int, array{0: string, 1: string}> Fields in order: `signed_request`, then `username` if set. */
+    public array $fields;
+
+    /** @param array<int, array{0: string, 1: string}> $fields */
+    public function __construct(string $action, array $fields)
+    {
+        $this->action = $action;
+        $this->fields = $fields;
+    }
+
+    /** The fields as a name => value map. */
+    public function fieldMap(): array
+    {
+        $out = [];
+        foreach ($this->fields as [$name, $value]) {
+            $out[$name] = $value;
+        }
+        return $out;
+    }
+
+    /**
+     * A small HTML page that posts the form when it loads. Without
+     * JavaScript (or when a Content-Security-Policy blocks inline scripts),
+     * the person selects "Continue". Serve it with `Cache-Control: no-store`:
+     * it holds a signed request.
+     */
+    public function autoSubmitHtml(): string
+    {
+        $e = fn (string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
+        $inputs = '';
+        foreach ($this->fields as [$name, $value]) {
+            $inputs .= '<input type="hidden" name="' . $e($name) . '" value="' . $e($value) . '">';
+        }
+        return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+            . '<title>Continue to sign in</title></head><body>'
+            . '<form id="linkkeys-post" method="post" action="' . $e($this->action) . '">' . $inputs
+            . '<button type="submit">Continue</button></form>'
+            . '<script>document.getElementById("linkkeys-post").submit();</script>'
+            . '</body></html>';
     }
 }

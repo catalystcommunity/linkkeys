@@ -114,6 +114,8 @@ public sealed class HandshakeClient(ICsilTransport transport)
 {
     public HandshakeResponse Handshake(HandshakeRequest handshakeRequest) =>
         Codec.Decode<HandshakeResponse>(transport.Call("Handshake", "handshake", Codec.Encode(handshakeRequest)));
+    public ChannelBindResponse Bind(ChannelBindRequest channelBindRequest) =>
+        Codec.Decode<ChannelBindResponse>(transport.Call("Handshake", "bind", Codec.Encode(channelBindRequest)));
 }
 
 /// <summary>Typed RPC client for the I18n service. The client owns

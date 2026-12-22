@@ -166,4 +166,41 @@ class TestBrowser < Minitest::Test
       LinkkeysLocalRp.build_browser_endpoint('https://h.example.test', 'auth/no-leading-slash', 's')
     end
   end
+
+  def test_build_browser_form_has_no_query_and_carries_fields
+    form = LinkkeysLocalRp::Browser.build_browser_form(
+      'https://login.example.test/linkkeys', LinkkeysLocalRp::Browser::BROWSER_ROUTE_LOCAL_RP, 'abc_-123', 'alice'
+    )
+    assert_equal 'https://login.example.test/linkkeys/auth/local-rp', form.action
+    assert_equal [%w[signed_request abc_-123], %w[username alice]], form.fields
+    without = LinkkeysLocalRp::Browser.build_browser_form('https://x.test', '/auth/act-as', 'v', '')
+    assert_equal 1, without.fields.length
+  end
+
+  def test_auto_submit_html_escapes_values_and_has_a_no_js_button
+    form = LinkkeysLocalRp::Browser::BrowserForm.new(
+      action: 'https://x.test/auth/local-rp', fields: [['username', 'a"><script>']]
+    )
+    html = form.auto_submit_html
+    assert_includes html, 'value="a&quot;&gt;&lt;script&gt;"'
+    assert_includes html, 'method="post" action="https://x.test/auth/local-rp"'
+    assert_includes html, '<button type="submit">Continue</button>'
+  end
+
+  def test_form_field_reads_and_decodes_the_body
+    body = 'state=x&encrypted_token=ab%2Bc_-d&other=1'
+    assert_equal 'ab+c_-d', LinkkeysLocalRp::Browser.form_field(body, 'encrypted_token')
+    assert_nil LinkkeysLocalRp::Browser.form_field(body, 'missing')
+    assert_raises(LinkkeysLocalRp::Browser::Error) do
+      LinkkeysLocalRp::Browser.form_field('encrypted_token=a&encrypted_token=b', 'encrypted_token')
+    end
+  end
+
+  def test_callback_encrypted_token_prefers_the_post_body
+    complete = LinkkeysLocalRp::Complete
+    assert_equal 'body', complete.callback_encrypted_token('encrypted_token=body', 'http://localhost/cb?encrypted_token=query')
+    assert_equal 'query', complete.callback_encrypted_token('', 'http://localhost/cb?encrypted_token=query')
+    assert_equal 'query', complete.callback_encrypted_token(nil, 'http://localhost/cb?x=1&encrypted_token=query')
+    assert_nil complete.callback_encrypted_token('other=1', 'http://localhost/cb')
+  end
 end

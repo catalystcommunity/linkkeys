@@ -8,9 +8,8 @@ use linkkeys::services::{admin, auth};
 use serde_json::Value;
 
 fn create_test_user_key(pool: &linkkeys::db::DbPool, user_id: &str) {
-    let (vk, sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
-    let private_key = sk.to_bytes();
+    let (public_key, private_key) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::crypto::SigningAlgorithm::MlDsa65);
     let encrypted = liblinkkeys::crypto::encrypt_private_key(&private_key, b"test-passphrase")
         .expect("encrypt key");
     let fingerprint = liblinkkeys::crypto::fingerprint(&public_key);
@@ -19,7 +18,7 @@ fn create_test_user_key(pool: &linkkeys::db::DbPool, user_id: &str) {
         &public_key,
         &encrypted,
         &fingerprint,
-        "ed25519",
+        "ml_dsa_65",
         liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365),
     )
     .expect("create user key");

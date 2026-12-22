@@ -109,6 +109,9 @@ class HandshakeAsyncClient(private val transport: AsyncTransport) {
     suspend fun handshake(request: HandshakeRequest): HandshakeResponse {
         return decode<HandshakeResponse>(transport.call("Handshake", "handshake", encode(request)))
     }
+    suspend fun bind(request: ChannelBindRequest): ChannelBindResponse {
+        return decode<ChannelBindResponse>(transport.call("Handshake", "bind", encode(request)))
+    }
 }
 
 /** Typed client for the I18n service. The client owns (de)serialization;

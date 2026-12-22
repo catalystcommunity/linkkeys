@@ -99,7 +99,7 @@ function flowSetup(\DateTimeImmutable $now): FlowFixture
     $fx->now = $now;
     $fx->keyMaterial = Identity::generateLocalRpIdentity(new GenerateLocalRpIdentityConfig('Flow Test App', $now));
 
-    [$fx->domainSigningPublic, $fx->domainSigningPrivate] = Crypto::generateEd25519Keypair();
+    [$fx->domainSigningPublic, $fx->domainSigningPrivate] = Crypto::generateSigningKeypair();
     $fx->domainFingerprint = Crypto::fingerprint($fx->domainSigningPublic);
 
     $linkkeysTxt = 'v=lk1 fp=' . $fx->domainFingerprint;
@@ -110,7 +110,7 @@ function flowSetup(\DateTimeImmutable $now): FlowFixture
         'key_id' => FLOW_DOMAIN_KEY_ID,
         'public_key' => $fx->domainSigningPublic,
         'fingerprint' => $fx->domainFingerprint,
-        'algorithm' => 'ed25519',
+        'algorithm' => 'ml_dsa_65',
         'key_usage' => 'sign',
         'created_at' => Time::toRfc3339($now->sub(new \DateInterval('P1D'))),
         'expires_at' => Time::toRfc3339($now->add(new \DateInterval('P365D'))),
@@ -157,7 +157,7 @@ function flowBuildEncryptedToken(FlowFixture $fx, array $overrides = []): string
         $issuedAt,
         $expiresAt
     );
-    $signedPayload = LocalRp::signLocalRpCallbackPayload($payload, FLOW_DOMAIN_KEY_ID, Crypto::ALGORITHM_ED25519, $fx->domainSigningPrivate);
+    $signedPayload = LocalRp::signLocalRpCallbackPayload($payload, FLOW_DOMAIN_KEY_ID, Crypto::ALGORITHM_ML_DSA_65, $fx->domainSigningPrivate);
     $encrypted = LocalRp::sealLocalRpCallback(
         $signedPayload,
         $suite,
@@ -171,7 +171,8 @@ function flowBuildEncryptedToken(FlowFixture $fx, array $overrides = []): string
     return Encoding::localRpEncryptedCallbackToUrlParam($encrypted);
 }
 
-function flowArrivedUrl(FlowFixture $fx, string $encryptedToken): string
+/** The URL of a GET callback (the one-release compatibility form). */
+function flowArrivedGetUrl(FlowFixture $fx, string $encryptedToken): string
 {
     return $fx->requestFromUrl->callbackUrl . '?encrypted_token=' . $encryptedToken;
 }
@@ -285,7 +286,7 @@ function flowMakeRevocationCertificate(string $targetKeyId, string $targetFinger
     $payload = \LinkKeys\LocalRp\Revocation::revocationPayload($targetKeyId, $targetFingerprint, $revokedAt, FLOW_USER_DOMAIN);
     $sigs = array_map(function (array $signer) use ($payload) {
         [$keyId, $privateKey] = $signer;
-        $sig = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ED25519, $payload, $privateKey);
+        $sig = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ML_DSA_65, $payload, $privateKey);
         return new ClaimSignature(['domain' => FLOW_USER_DOMAIN, 'signed_by_key_id' => $keyId, 'signature' => $sig]);
     }, $signerPrivateKeys);
     return new RevocationCertificate([
@@ -300,7 +301,7 @@ function flowMakeClaim(FlowFixture $fx, string $claimId, string $type, string $v
 {
     $attestedAt = Time::toRfc3339($now);
     $payload = Claims::claimSignPayload($claimId, $type, $value, $userId, FLOW_USER_DOMAIN, FLOW_USER_DOMAIN, null, $attestedAt);
-    $sig = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ED25519, $payload, $fx->domainSigningPrivate);
+    $sig = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ML_DSA_65, $payload, $fx->domainSigningPrivate);
     return new Claim([
         'claim_id' => $claimId,
         'user_id' => $userId,
@@ -332,18 +333,26 @@ function flowAssertThrowsLocalRpErrorKind(callable $fn, string $expectedKind, st
     throw new \RuntimeException("{$message}: expected an exception, none was thrown");
 }
 
-function flowRunComplete(FlowFixture $fx, string $encryptedToken, callable $responder, ?\DateTimeImmutable $now = null): \LinkKeys\LocalRp\VerifiedLocalLogin
+/**
+ * Complete a login the way the IDP delivers it now: a form POST to the
+ * callback URL with the field `encrypted_token` (D8). The arrived URL is the
+ * callback URL itself; the token comes from the form body. `$arrivedUrl`
+ * overrides the URL (e.g. for the GET compatibility form).
+ */
+function flowRunComplete(FlowFixture $fx, string $encryptedToken, callable $responder, ?\DateTimeImmutable $now = null, ?string $arrivedUrl = null, ?array $binding = null): \LinkKeys\LocalRp\VerifiedLocalLogin
 {
-    // FakeTransport implements OpaqueTransport, so Rpc::dialTls() skips its
-    // real TLS-pinning wrap for this transport instance only — no
-    // process-global state to set up or reset (see OpaqueTransport's
-    // docblock in src/Transport.php).
-    $transport = new FakeTransport($responder);
+    // FakeTransport implements OpaqueTransport: Rpc skips the TLS handshake
+    // for this transport instance only, but the channel binding still runs.
+    // The fake proves FLOW_USER_DOMAIN with the domain signing key, which
+    // the fake DNS pins.
+    $transport = new FakeTransport($responder, $binding ?? [FLOW_USER_DOMAIN, $fx->domainSigningPublic, $fx->domainSigningPrivate]);
+    $body = http_build_query([\LinkKeys\LocalRp\Browser::ENCRYPTED_TOKEN_FIELD => $encryptedToken]);
+    $token = \LinkKeys\LocalRp\Browser::formField($body, \LinkKeys\LocalRp\Browser::ENCRYPTED_TOKEN_FIELD);
     return Complete::completeLocalLogin(new CompleteLocalLoginConfig(
         $fx->keyMaterial,
         $fx->pending,
-        $encryptedToken,
-        flowArrivedUrl($fx, $encryptedToken),
+        $token,
+        $arrivedUrl ?? $fx->requestFromUrl->callbackUrl,
         $now ?? $fx->now,
         $transport,
         $fx->dns
@@ -377,6 +386,54 @@ TestKit::test('flow.happy_path_full_login_succeeds', function () {
     TestKit::assertEquals(2, count($verified->claims));
 });
 
+TestKit::test('flow.get_callback_with_token_in_query_still_succeeds', function () {
+    // One-release compatibility: the IDP can still send a GET with
+    // ?encrypted_token=; the SDK strips it before the callback URL check.
+    $now = new \DateTimeImmutable('2026-01-01T00:00:00+00:00');
+    $fx = flowSetup($now);
+    $redemption = new LocalRpTicketRedemptionResponse([
+        'user_id' => 'user-1',
+        'user_domain' => FLOW_USER_DOMAIN,
+        'claims' => [flowMakeClaim($fx, 'c1', 'handle', 'flowuser', $now)],
+        'ticket_expires_at' => Time::toRfc3339($now->add(new \DateInterval('PT1H'))),
+    ]);
+    $token = flowBuildEncryptedToken($fx);
+    $verified = flowRunComplete($fx, $token, flowResponder($fx, $redemption), null, flowArrivedGetUrl($fx, $token));
+    TestKit::assertEquals('user-1', $verified->userId);
+});
+
+TestKit::test('flow.begin_returns_a_form_post_with_the_signed_request', function () {
+    $now = new \DateTimeImmutable('2026-01-01T00:00:00+00:00');
+    $fx = flowSetup($now);
+    [$redirect, ] = Begin::beginLocalLogin(new BeginLocalLoginConfig($fx->keyMaterial, FLOW_CALLBACK_URL, 'alice@' . FLOW_USER_DOMAIN, $now, null, null, null, new FlowOfflineDns()));
+    TestKit::assertEquals('https://' . FLOW_USER_DOMAIN . '/auth/local-rp', $redirect->form->action);
+    $fields = $redirect->form->fieldMap();
+    TestKit::assertEquals(['signed_request', 'username'], array_keys($fields));
+    TestKit::assertEquals('alice', $fields['username']);
+    // The field holds a request that verifies, with the ML-DSA descriptor.
+    $request = LocalRp::verifyLocalRpLoginRequest(Encoding::signedLocalRpLoginRequestFromUrlParam($fields['signed_request']), $now, LocalRp::DEFAULT_CLOCK_SKEW_SECONDS);
+    TestKit::assertEquals(FLOW_CALLBACK_URL, $request->callbackUrl);
+    TestKit::assertTrue(str_contains($redirect->form->autoSubmitHtml(), '<button type="submit">Continue</button>'));
+});
+
+TestKit::test('flow.binding_key_not_in_dns_set_fails_before_any_request', function () {
+    // The fake server proves the domain with a key that DNS does not pin
+    // (a man in the middle with its own key). The SDK must refuse the
+    // binding and send no DomainKeys/LocalRp request at all.
+    $now = new \DateTimeImmutable('2026-01-01T00:00:00+00:00');
+    $fx = flowSetup($now);
+    [$evilPublic, $evilSeed] = Crypto::generateSigningKeypair();
+    $seen = [];
+    $inner = flowResponder($fx, null);
+    $responder = function (string $service, string $op, string $payload) use (&$seen, $inner) {
+        $seen[] = "{$service}/{$op}";
+        return $inner($service, $op, $payload);
+    };
+    $token = flowBuildEncryptedToken($fx);
+    TestKit::assertThrows(fn () => flowRunComplete($fx, $token, $responder, null, null, [FLOW_USER_DOMAIN, $evilPublic, $evilSeed]));
+    TestKit::assertEquals([], $seen, 'no request after a refused binding');
+});
+
 TestKit::test('flow.happy_path_chacha20_suite_succeeds', function () {
     $now = new \DateTimeImmutable('2026-01-01T00:00:00+00:00');
     $fx = flowSetup($now);
@@ -399,7 +456,7 @@ TestKit::test('flow.happy_path_chacha20_suite_succeeds', function () {
 TestKit::test('flow.wrong_recipient_encryption_key_fails', function () {
     $now = new \DateTimeImmutable('2026-01-01T00:00:00+00:00');
     $fx = flowSetup($now);
-    [$otherEncPub, ] = Crypto::generateX25519Keypair();
+    [$otherEncPub, ] = Crypto::generateKemKeypair();
     $token = flowBuildEncryptedToken($fx, ['recipient_encryption_public_key' => $otherEncPub]);
     TestKit::assertThrows(fn () => flowRunComplete($fx, $token, flowResponder($fx, null)));
 });
@@ -471,7 +528,7 @@ TestKit::test('flow.revoked_domain_signing_key_fails', function () {
         'key_id' => FLOW_DOMAIN_KEY_ID,
         'public_key' => $fx->domainSigningPublic,
         'fingerprint' => $fx->domainFingerprint,
-        'algorithm' => 'ed25519',
+        'algorithm' => 'ml_dsa_65',
         'key_usage' => 'sign',
         'created_at' => Time::toRfc3339($now->sub(new \DateInterval('P1D'))),
         'expires_at' => Time::toRfc3339($now->add(new \DateInterval('P365D'))),
@@ -621,13 +678,13 @@ TestKit::test('flow.hostile_idp_certificate_revoked_signing_key_fails_closed', f
 
     // Two sibling signing keys for the domain, distinct from the key that
     // signed the callback envelope — enough for Revocation::QUORUM (2).
-    [$sibling1Public, $sibling1Private] = Crypto::generateEd25519Keypair();
-    [$sibling2Public, $sibling2Private] = Crypto::generateEd25519Keypair();
+    [$sibling1Public, $sibling1Private] = Crypto::generateSigningKeypair();
+    [$sibling2Public, $sibling2Private] = Crypto::generateSigningKeypair();
     $makeSiblingKey = fn (string $id, string $pub) => new DomainPublicKey([
         'key_id' => $id,
         'public_key' => $pub,
         'fingerprint' => Crypto::fingerprint($pub),
-        'algorithm' => 'ed25519',
+        'algorithm' => 'ml_dsa_65',
         'key_usage' => 'sign',
         'created_at' => Time::toRfc3339($now->sub(new \DateInterval('P1D'))),
         'expires_at' => Time::toRfc3339($now->add(new \DateInterval('P365D'))),

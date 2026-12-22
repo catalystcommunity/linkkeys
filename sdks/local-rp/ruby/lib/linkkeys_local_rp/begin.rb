@@ -51,9 +51,15 @@ module LinkkeysLocalRp
       keyword_init: true
     )
 
-    # The redirect URL the app should send the user's browser to. The SDK
-    # never performs the redirect itself (design doc: "Browser-only Flow").
-    LocalLoginRedirect = Struct.new(:redirect_url, keyword_init: true)
+    # Where the app sends the user's browser. The SDK never does the
+    # hand-off itself (design doc: "Browser-only Flow").
+    #
+    # Use `form` (docs/post-quantum-migration.md, D8): serve
+    # `form.auto_submit_html`, or post `form.fields` to `form.action` from
+    # your own page. A post-quantum signed request is about 13 KB, which is
+    # too long for a URL on many proxies. `redirect_url` is the same request
+    # as a GET URL, for clients that cannot post a form.
+    LocalLoginRedirect = Struct.new(:redirect_url, :form, keyword_init: true)
 
     # The state begin_local_login returns for the app to persist (e.g. in
     # a server-side session tied to the browser) and pass unchanged to
@@ -148,14 +154,17 @@ module LinkkeysLocalRp
 
       encoded = UrlParams.signed_local_rp_login_request_to_url_param(signed)
 
-      # Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-      # -- mirrors the existing GET /auth/authorize?signed_request=... route
-      # shape. The host comes from `_linkkeys_apis.<user_domain>` discovery
-      # (with a fallback to the identity domain itself); PendingLogin's
-      # user_domain stays the identity domain -- verification is bound to
-      # it, never to the discovered service host.
+      # Begin route: `POST /auth/local-rp` with the form fields
+      # `signed_request` and optional `username` (D8); the GET form
+      # `?signed_request=<...>` still works for small requests. The host
+      # comes from `_linkkeys_apis.<user_domain>` discovery (with a fallback
+      # to the identity domain itself); PendingLogin's user_domain stays the
+      # identity domain -- verification is bound to it, never to the
+      # discovered service host.
       dns = config.dns || Dns::SystemDnsResolver.new
-      redirect_url = Browser.resolve_browser_endpoint(dns, domain, Browser::BROWSER_ROUTE_LOCAL_RP, encoded)
+      base = Browser.browser_base_or_apex(dns, domain)
+      redirect_url = Browser.build_browser_endpoint(base, Browser::BROWSER_ROUTE_LOCAL_RP, encoded)
+      form = Browser.build_browser_form(base, Browser::BROWSER_ROUTE_LOCAL_RP, encoded, username)
       if username
         redirect = URI.parse(redirect_url)
         redirect.query = URI.encode_www_form(URI.decode_www_form(redirect.query) << ['username', username])
@@ -163,7 +172,7 @@ module LinkkeysLocalRp
       end
 
       [
-        LocalLoginRedirect.new(redirect_url: redirect_url),
+        LocalLoginRedirect.new(redirect_url: redirect_url, form: form),
         PendingLogin.new(
           nonce: nonce, state: state, user_domain: domain, callback_url: config.callback_url,
           required_claims: required_claims

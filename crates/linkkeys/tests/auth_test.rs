@@ -121,8 +121,11 @@ fn test_create_domain_key() {
     let dk = common::data_factory::create_domain_key(&pool);
 
     assert!(!dk.id.is_empty());
-    assert_eq!(dk.algorithm, "ed25519");
-    assert!(!dk.public_key.is_empty());
+    assert_eq!(dk.algorithm, "ml_dsa_65");
+    assert_eq!(
+        dk.public_key.len(),
+        liblinkkeys::crypto::ML_DSA_65_PUBLIC_KEY_LEN
+    );
     assert!(!dk.private_key_encrypted.is_empty());
     assert_eq!(dk.fingerprint.len(), 64); // SHA-256 hex
     assert!(dk.revoked_at.is_none());
@@ -133,7 +136,7 @@ fn test_domain_key_private_key_encrypted() {
     let pool = common::create_test_pool();
     let dk = common::data_factory::create_domain_key(&pool);
 
-    // The stored private key should not be the raw 32-byte seed
+    // The stored private key should not be the raw 32-byte ML-DSA-65 seed
     assert_ne!(
         dk.private_key_encrypted.len(),
         32,

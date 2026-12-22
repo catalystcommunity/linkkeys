@@ -14,8 +14,8 @@ namespace LinkKeys.LocalRp.Dns;
 /// stdlib TXT lookup on .NET (design doc, C#/.NET column: "add the DnsClient NuGet
 /// package ... OR hand-roll a minimal UDP DNS TXT query reading /etc/resolv.conf like
 /// a sibling might; pick one and justify"). This SDK already carries exactly one
-/// justified runtime dependency (NSec.Cryptography, for Ed25519/X25519 — the BCL has
-/// no support for either). A DNS TXT query is a small, stable, well-specified wire
+/// justified runtime dependency (BouncyCastle.Cryptography, for ML-DSA-65, ML-KEM-768,
+/// X25519 and a TLS 1.3 client with an exporter). A DNS TXT query is a small, stable, well-specified wire
 /// format (RFC 1035 §4) — build query, parse header + one answer section, handle
 /// name-compression pointers and the truncation-then-TCP-retry case — well within
 /// what AGENTS.md's "every dependency is a liability, prefer standard library where

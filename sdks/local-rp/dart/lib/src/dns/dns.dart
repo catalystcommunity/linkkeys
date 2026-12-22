@@ -104,7 +104,8 @@ bool isValidFingerprint(String fp) {
   if (fp.length != 64) return false;
   for (var i = 0; i < fp.length; i++) {
     final c = fp.codeUnitAt(i);
-    final hex = (c >= 0x30 && c <= 0x39) ||
+    final hex =
+        (c >= 0x30 && c <= 0x39) ||
         (c >= 0x61 && c <= 0x66) ||
         (c >= 0x41 && c <= 0x46);
     if (!hex) return false;
@@ -117,7 +118,9 @@ bool isValidFingerprint(String fp) {
 /// `fingerprint` field, which is attacker-controlled) and keep only keys
 /// whose recomputed fingerprint is a member of [pinned].
 Future<List<DomainPublicKey>> pinKeysToFingerprints(
-    List<DomainPublicKey> keys, List<String> pinned) async {
+  List<DomainPublicKey> keys,
+  List<String> pinned,
+) async {
   final pinnedLower = <String>{
     for (final f in pinned)
       if (isValidFingerprint(f)) f.toLowerCase(),
@@ -135,18 +138,22 @@ const String _keyVouchTag = 'linkkeys-key-vouch-v1alpha';
 /// The key-vouch tuple. `encExpiresAtSeconds` is whole Unix seconds (a
 /// CBOR integer).
 List<int> _keyVouchPayload(String encFingerprint, int encExpiresAtSeconds) {
-  return Cbor.encode(Cbor.tuple([
-    Cbor.vtext(_keyVouchTag),
-    Cbor.vtext(encFingerprint),
-    Cbor.vint(encExpiresAtSeconds),
-  ]));
+  return Cbor.encode(
+    Cbor.tuple([
+      Cbor.vtext(_keyVouchTag),
+      Cbor.vtext(encFingerprint),
+      Cbor.vint(encExpiresAtSeconds),
+    ]),
+  );
 }
 
 /// Verify that [signingKey] vouches for [encKey]: the encryption key names
 /// this signing key, the signing key is itself valid, and its signature
 /// covers the recomputed encrypt-key fingerprint + expiry.
 Future<bool> verifyKeyVouch(
-    DomainPublicKey encKey, DomainPublicKey signingKey) async {
+  DomainPublicKey encKey,
+  DomainPublicKey signingKey,
+) async {
   if (encKey.signedByKeyId == null ||
       encKey.signedByKeyId != signingKey.keyId) {
     return false;
@@ -157,14 +164,18 @@ Future<bool> verifyKeyVouch(
     return false;
   }
   if (encKey.keySignature == null) return false;
-  if (signingKey.algorithm != KeyAlgorithm.ed25519) return false;
+  if (!Crypto.signingAlgorithmAccepted(signingKey.algorithm)) return false;
   // An expiry with a fraction of a second was never signed.
   final expiresSeconds = Rfc3339.signedSeconds(encKey.expiresAt);
   if (expiresSeconds == null) return false;
   final recomputedFp = await Crypto.fingerprint(encKey.publicKey);
   final payload = _keyVouchPayload(recomputedFp, expiresSeconds);
-  return Crypto.verifyEd25519(
-      payload, encKey.keySignature!, signingKey.publicKey);
+  return Crypto.verifyWithAlgorithm(
+    signingKey.algorithm,
+    payload,
+    encKey.keySignature!,
+    signingKey.publicKey,
+  );
 }
 
 /// Establish the trusted key set from a fetched key list and the DNS-pinned
@@ -172,7 +183,9 @@ Future<bool> verifyKeyVouch(
 /// directly; encryption keys (`key_usage == "encrypt"`) are trusted only
 /// when a DNS-pinned signing key vouches for them.
 Future<List<DomainPublicKey>> trustKeys(
-    List<DomainPublicKey> keys, List<String> pinned) async {
+  List<DomainPublicKey> keys,
+  List<String> pinned,
+) async {
   final signing = keys.where((k) => k.keyUsage == KeyUsage.sign).toList();
   final pinnedSigning = await pinKeysToFingerprints(signing, pinned);
 

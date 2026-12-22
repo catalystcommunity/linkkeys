@@ -1,7 +1,6 @@
 package localrp
 
 import (
-	"crypto/ed25519"
 	"time"
 
 	api "github.com/catalystcommunity/linkkeys/sdks/local-rp/go/generated"
@@ -57,7 +56,8 @@ func revocationPayload(targetKeyID, targetFingerprint string, revokedAt time.Tim
 //  2. For the rest, recompute the payload from the signature's WIRE domain
 //     field (never from the verify-domain parameter — this is what makes a
 //     signature computed over another domain's payload fail even when its
-//     wire domain claims this one) and Ed25519-verify.
+//     wire domain claims this one) and verify with the key's algorithm
+//     (ML-DSA-65; Ed25519 only before ClassicalSunset).
 //  3. Count distinct signed_by_key_id values that verified.
 func CountRevocationSigners(cert api.RevocationCertificate, domainKeys []api.DomainPublicKey, domain string) int {
 	// A revocation time with a fraction of a second was never signed by a
@@ -94,8 +94,7 @@ func CountRevocationSigners(cert api.RevocationCertificate, domainKeys []api.Dom
 		if err != nil {
 			return 0
 		}
-		if key.Algorithm == api.KeyAlgorithmEd25519 && len(key.PublicKey) == ed25519.PublicKeySize &&
-			ed25519.Verify(ed25519.PublicKey(key.PublicKey), payload, sig.Signature) {
+		if resolveAndVerify(key.Algorithm, payload, sig.Signature, key.PublicKey) == nil {
 			validSigners[sig.SignedByKeyId] = true
 		}
 	}
@@ -104,7 +103,7 @@ func CountRevocationSigners(cert api.RevocationCertificate, domainKeys []api.Dom
 }
 
 // RevocationSigner is one sibling signer of a revocation certificate: a
-// single key, owned by Domain, used to produce one signature.
+// single ML-DSA-65 key (its 32-byte seed), owned by Domain, used to produce one signature.
 type RevocationSigner struct {
 	Domain         string
 	KeyID          string
@@ -128,7 +127,10 @@ func SignRevocationCertificate(targetKeyID, targetFingerprint string, revokedAt 
 		if err != nil {
 			return api.RevocationCertificate{}, err
 		}
-		sig := signEd25519(signer.PrivateKeySeed, payload)
+		sig, err := signMLDSA65(signer.PrivateKeySeed, payload)
+		if err != nil {
+			return api.RevocationCertificate{}, err
+		}
 		signatures = append(signatures, api.ClaimSignature{
 			Domain:        signer.Domain,
 			SignedByKeyId: signer.KeyID,

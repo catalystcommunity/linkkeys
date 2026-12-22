@@ -48,7 +48,7 @@ let local_rp_grantee (km : Identity.key_material) : Types.Grantee_ref.t =
    signature in a local-RP [GranteeProof] that carries the signed
    descriptor. *)
 let prove (km : Identity.key_material) (tag : string) (payload : string) : Types.Grantee_proof.t =
-  let signature = Crypto.sign_ed25519 km.signing_private_key (Local_rp.envelope_signature_input tag payload) in
+  let signature = Local_rp.sign_local km.signing_private_key (Local_rp.envelope_signature_input tag payload) in
   {
     application_instance_id = None;
     local_rp_descriptor = Some km.descriptor;
@@ -97,7 +97,10 @@ let make_begin_config ~key_material ~user_domain ~scope_set ?requested_lifetime_
     request_window;
   }
 
-type act_as_redirect = { redirect_url : string }
+(* [form] is the form POST to [/auth/act-as] (use it, see
+   [Begin_login.local_login_redirect]); [redirect_url] is the same request
+   as a GET URL, for a small request only. *)
+type act_as_redirect = { redirect_url : string; form : Browser.form_post }
 
 (* What the app keeps between [begin_act_as] and [complete_act_as]. Single
    use: discard it after one completion attempt. [user_domain] is the
@@ -138,8 +141,10 @@ let begin_act_as_exn (config : begin_config) : act_as_redirect * pending_act_as 
   let dns = match config.dns with Some d -> d | None -> Dns.default_resolver in
   (* Same discovery and fallback as [begin_local_login]. The act-as route
      takes no username hint. *)
-  let redirect_url = Browser.resolve_browser_endpoint_exn dns domain Browser.browser_route_act_as encoded in
-  ({ redirect_url }, { nonce; user_domain = domain; callback_url = config.callback_url })
+  let base = match Browser.resolve_browser_base dns domain with Ok b -> b | Error _ -> "https://" ^ domain in
+  let redirect_url = Browser.build_browser_endpoint_exn base Browser.browser_route_act_as encoded in
+  let form = Browser.build_browser_form_post_exn base Browser.browser_route_act_as encoded in
+  ({ redirect_url; form }, { nonce; user_domain = domain; callback_url = config.callback_url })
 
 let begin_act_as (config : begin_config) : (act_as_redirect * pending_act_as, Error.t) result =
   Error.capture (fun () -> begin_act_as_exn config)

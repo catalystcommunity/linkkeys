@@ -32,7 +32,13 @@ final class LocalRp
 
     public const DEFAULT_CLOCK_SKEW_SECONDS = 300;
 
-    private const LOCAL_RP_CALLBACK_BOX_TAG = 'linkkeys-local-rp-callback-box-v1alpha';
+    public const LOCAL_RP_CALLBACK_BOX_TAG = 'linkkeys-local-rp-callback-box-v1alpha';
+
+    /**
+     * The one signing algorithm of a local RP identity key. Local RPs are
+     * PQ-only: no classical path (docs/post-quantum-migration.md, D14).
+     */
+    public const LOCAL_RP_SIGNING_ALGORITHM = Crypto::ALGORITHM_ML_DSA_65;
 
     /**
      * The signature input for every local-RP signed structure:
@@ -152,7 +158,9 @@ final class LocalRp
         return new LocalRpDescriptor([
             'app_name' => $appName,
             'local_domain_hint' => $localDomainHint,
+            'signing_algorithm' => Crypto::CURRENT_SIGNING_ALGORITHM,
             'signing_public_key' => $signingPublicKey,
+            'encryption_algorithm' => Crypto::CURRENT_KEM_ALGORITHM,
             'encryption_public_key' => $encryptionPublicKey,
             'fingerprint' => Crypto::fingerprint($signingPublicKey),
             'supported_suites' => $supportedSuites,
@@ -165,7 +173,7 @@ final class LocalRp
     {
         $descriptorBytes = Wire::encodeLocalRpDescriptor($descriptor);
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_DESCRIPTOR, $descriptorBytes);
-        $signature = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $privateKeyBytes);
+        $signature = Crypto::signWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $privateKeyBytes);
         return new SignedLocalRpDescriptor([
             'descriptor' => $descriptorBytes,
             'signature' => $signature,
@@ -176,7 +184,15 @@ final class LocalRp
     {
         $descriptor = Wire::decodeLocalRpDescriptor($signed->descriptor);
 
-        if (strlen($descriptor->signingPublicKey) !== 32) {
+        // A local RP is PQ-only: ML-DSA-65 identity key, X-Wing encryption
+        // key. A classical descriptor is refused; the SDK makes new keys on
+        // upgrade (D14, Identity::loadLocalRpIdentity).
+        if ($descriptor->signingAlgorithm !== self::LOCAL_RP_SIGNING_ALGORITHM
+            || $descriptor->encryptionAlgorithm !== Crypto::CURRENT_KEM_ALGORITHM) {
+            throw new LocalRpError(LocalRpError::CRYPTO, 'local RP keys must be ml_dsa_65 and x_wing');
+        }
+        if (strlen((string) $descriptor->signingPublicKey) !== Crypto::publicKeyLength($descriptor->signingAlgorithm)
+            || strlen((string) $descriptor->encryptionPublicKey) !== Crypto::publicKeyLength($descriptor->encryptionAlgorithm)) {
             throw new LocalRpError(LocalRpError::INVALID_KEY_LENGTH);
         }
 
@@ -186,7 +202,7 @@ final class LocalRp
         }
 
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_DESCRIPTOR, $signed->descriptor);
-        Crypto::verifyWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $signed->signature, $descriptor->signingPublicKey);
+        Crypto::verifyWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $signed->signature, $descriptor->signingPublicKey);
 
         self::checkTimestamps($descriptor->createdAt, $descriptor->expiresAt, $now, $skewSeconds);
 
@@ -223,7 +239,7 @@ final class LocalRp
     {
         $requestBytes = Wire::encodeLocalRpLoginRequest($request);
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_LOGIN_REQUEST, $requestBytes);
-        $signature = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $privateKeyBytes);
+        $signature = Crypto::signWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $privateKeyBytes);
         return new SignedLocalRpLoginRequest([
             'request' => $requestBytes,
             'signature' => $signature,
@@ -236,7 +252,7 @@ final class LocalRp
         $descriptor = self::verifyLocalRpDescriptor($request->descriptor, $now, $skewSeconds);
 
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_LOGIN_REQUEST, $signed->request);
-        Crypto::verifyWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $signed->signature, $descriptor->signingPublicKey);
+        Crypto::verifyWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $signed->signature, $descriptor->signingPublicKey);
 
         self::checkTimestamps($request->issuedAt, $request->expiresAt, $now, $skewSeconds);
 
@@ -260,7 +276,7 @@ final class LocalRp
     {
         $requestBytes = Wire::encodeLocalRpTicketRedemptionRequest($request);
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_TICKET_REDEMPTION, $requestBytes);
-        $signature = Crypto::signWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $privateKeyBytes);
+        $signature = Crypto::signWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $privateKeyBytes);
         return new SignedLocalRpTicketRedemptionRequest([
             'request' => $requestBytes,
             'signature' => $signature,
@@ -270,7 +286,7 @@ final class LocalRp
     public static function verifyLocalRpTicketRedemptionRequest(SignedLocalRpTicketRedemptionRequest $signed, string $signingPublicKey, string $expectedFingerprint): LocalRpTicketRedemptionRequest
     {
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_TICKET_REDEMPTION, $signed->request);
-        Crypto::verifyWithAlgorithm(Crypto::ALGORITHM_ED25519, $sigInput, $signed->signature, $signingPublicKey);
+        Crypto::verifyWithAlgorithm(self::LOCAL_RP_SIGNING_ALGORITHM, $sigInput, $signed->signature, $signingPublicKey);
 
         $request = Wire::decodeLocalRpTicketRedemptionRequest($signed->request);
 
@@ -359,7 +375,7 @@ final class LocalRp
         self::checkSigningKeyValid($key, $now);
 
         $sigInput = self::envelopeSignatureInput(self::CTX_LOCAL_RP_CALLBACK, $signed->payload);
-        Crypto::resolveAndVerify($key->algorithm, $sigInput, $signed->signature, $key->publicKey);
+        Crypto::resolveAndVerify($key->algorithm, $sigInput, $signed->signature, $key->publicKey, $now);
 
         $payload = Wire::decodeLocalRpCallbackPayload($signed->payload);
 
@@ -414,27 +430,24 @@ final class LocalRp
     // -------------------------------------------------------------------
 
     /**
-     * Derive the AEAD key and construct the KDF `info`/AAD-prefix context:
-     * `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`.
+     * The KDF of the callback box: {@see Crypto::kemBoxKdf} with this
+     * construction's tag. Context =
+     * `tag || suite_id || kem_id || kem_ciphertext || recipient_public`.
+     * Public so the conformance tests can check `kdf_context_hex` alone.
      *
      * @return array{0: string, 1: string} [aeadKey(32), kdfContext]
      */
-    /**
-     * `public` (rather than the module-private helper `liblinkkeys` keeps
-     * internal) so conformance tests can unit-test HKDF derivation
-     * independent of a full decrypt, per the conformance README's
-     * `kdf_context_hex` field.
-     */
-    public static function localRpCallbackKdf(string $suite, string $ephemeralPublic, string $recipientPublic, string $sharedSecret): array
+    public static function localRpCallbackKdf(string $suite, string $kem, string $kemCiphertext, string $recipientPublic, string $sharedSecret): array
     {
-        $context = self::LOCAL_RP_CALLBACK_BOX_TAG . $suite . $ephemeralPublic . $recipientPublic;
-        $key = Crypto::hkdfSha256Expand($sharedSecret, $context, 32);
-        return [$key, $context];
+        return Crypto::kemBoxKdf(self::LOCAL_RP_CALLBACK_BOX_TAG, $suite, $kem, $kemCiphertext, $recipientPublic, $sharedSecret);
     }
 
     /**
      * Seal a `SignedLocalRpCallbackPayload` into a `LocalRpEncryptedCallback`
-     * for `recipientEncryptionPublicKey`, using `suite`.
+     * for the local RP's X-Wing key, using `suite`. An IDP-side operation:
+     * this SDK only opens callbacks. It exists for flow tests.
+     * `$kemRandomness` (64 bytes) and `$aeadNonce` are for deterministic
+     * tests only; production leaves them null.
      */
     public static function sealLocalRpCallback(
         SignedLocalRpCallbackPayload $signedPayload,
@@ -445,30 +458,29 @@ final class LocalRp
         string $state,
         string $issuedAt,
         string $expiresAt,
-        ?string $ephemeralPrivateKey = null,
+        ?string $kemRandomness = null,
         ?string $aeadNonce = null
     ): LocalRpEncryptedCallback {
-        $ephemeralPrivateKey ??= random_bytes(32);
+        $kem = Crypto::CURRENT_KEM_ALGORITHM;
         $aeadNonce ??= random_bytes(12);
 
         $plaintext = Wire::encodeSignedLocalRpCallbackPayload($signedPayload);
-        $ephemeralPublic = Crypto::x25519PublicFromPrivate($ephemeralPrivateKey);
-
-        $sharedSecret = Crypto::x25519DiffieHellman($ephemeralPrivateKey, $recipientEncryptionPublicKey);
+        [$kemCiphertext, $sharedSecret] = Crypto::kemEncapsulate($kem, $recipientEncryptionPublicKey, $kemRandomness);
 
         $header = new LocalRpCallbackHeader([
             'fingerprint' => $fingerprint,
             'nonce' => $nonce,
             'state' => $state,
             'suite' => $suite,
-            'ephemeral_public_key' => $ephemeralPublic,
+            'kem' => $kem,
+            'kem_ciphertext' => $kemCiphertext,
             'aead_nonce' => $aeadNonce,
             'issued_at' => $issuedAt,
             'expires_at' => $expiresAt,
         ]);
         $headerBytes = Wire::encodeLocalRpCallbackHeader($header);
 
-        [$aeadKey, $kdfContext] = self::localRpCallbackKdf($suite, $ephemeralPublic, $recipientEncryptionPublicKey, $sharedSecret);
+        [$aeadKey, $kdfContext] = self::localRpCallbackKdf($suite, $kem, $kemCiphertext, $recipientEncryptionPublicKey, $sharedSecret);
 
         $aad = $kdfContext . $headerBytes;
         $ciphertext = Crypto::aeadEncrypt($suite, $aeadKey, $aeadNonce, $aad, $plaintext);
@@ -481,9 +493,11 @@ final class LocalRp
 
     /**
      * Open a `LocalRpEncryptedCallback` with the local RP's encryption
-     * private key. `$allowedSuites` is the local RP's own supported-suite
-     * list: a header advertising a suite NOT in that list is rejected even
-     * if it is otherwise a valid registry id.
+     * private key (the 32-byte X-Wing seed). `$allowedSuites` is the local
+     * RP's own supported-suite list: a header advertising a suite NOT in
+     * that list is rejected even if it is otherwise a valid registry id.
+     * A KEM other than X-Wing, or a KEM ciphertext that is not 1120 bytes,
+     * is rejected before decapsulation.
      *
      * @param string[] $allowedSuites
      * @return array{0: LocalRpCallbackHeader, 1: SignedLocalRpCallbackPayload}
@@ -499,19 +513,17 @@ final class LocalRp
         if (!in_array($suite, $allowedSuites, true)) {
             throw new LocalRpError(LocalRpError::SUITE_NOT_ADVERTISED, $header->suite);
         }
-
-        if (strlen($header->ephemeralPublicKey) !== 32 || strlen($header->aeadNonce) !== 12) {
+        if ($header->kem !== Crypto::CURRENT_KEM_ALGORITHM) {
+            throw new LocalRpError(LocalRpError::CRYPTO, "unsupported KEM: {$header->kem}");
+        }
+        if (strlen((string) $header->kemCiphertext) !== Pq::X_WING_CIPHERTEXT_LEN || strlen((string) $header->aeadNonce) !== 12) {
             throw new LocalRpError(LocalRpError::INVALID_KEY_LENGTH);
         }
 
-        $recipientPublic = Crypto::x25519PublicFromPrivate($recipientEncryptionPrivateKey);
-        $sharedSecret = Crypto::x25519DiffieHellman($recipientEncryptionPrivateKey, $header->ephemeralPublicKey);
-
-        [$aeadKey, $kdfContext] = self::localRpCallbackKdf($suite, $header->ephemeralPublicKey, $recipientPublic, $sharedSecret);
-
-        $aad = $kdfContext . $encrypted->header;
-
         try {
+            [$sharedSecret, $recipientPublic] = Crypto::kemDecapsulate($header->kem, $header->kemCiphertext, $recipientEncryptionPrivateKey);
+            [$aeadKey, $kdfContext] = self::localRpCallbackKdf($suite, $header->kem, $header->kemCiphertext, $recipientPublic, $sharedSecret);
+            $aad = $kdfContext . $encrypted->header;
             $plaintext = Crypto::aeadDecrypt($suite, $aeadKey, $header->aeadNonce, $aad, $encrypted->ciphertext);
         } catch (CryptoError $e) {
             throw new LocalRpError(LocalRpError::CRYPTO, $e->getMessage(), $e);

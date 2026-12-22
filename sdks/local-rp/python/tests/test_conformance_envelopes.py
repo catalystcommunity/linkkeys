@@ -20,7 +20,7 @@ def _check_case(case: dict) -> None:
     assert computed_sig_input == expected_sig_input, case.get("structure")
 
     try:
-        crypto.verify_with_algorithm(crypto.SigningAlgorithm.ED25519, computed_sig_input, signature, verify_key)
+        crypto.verify_with_algorithm(crypto.SigningAlgorithm.ML_DSA_65, computed_sig_input, signature, verify_key)
         valid = True
     except crypto.CryptoError:
         valid = False

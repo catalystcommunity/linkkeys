@@ -1,8 +1,10 @@
-(* CSIL-RPC over the injected [Transport.t], TLS-pinned to a domain's DNS
-   [fp=] records -- this SDK's only network surface (design doc, "Required
-   Network Access"): domain public keys, revocations, and claim-ticket
-   redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same
-   way [crates/linkkeys/src/tcp/tls.rs] pins the S2S path.
+(* CSIL-RPC over the injected [Transport.t], bound to a domain's DNS [fp=]
+   records -- this SDK's only network surface (design doc, "Required
+   Network Access"): domain public keys, revocations, claim-ticket
+   redemption, and act-as refresh. On each TCP connection the server proves
+   its domain with a channel binding proof over the TLS 1.3 exporter
+   ([bind]) before this SDK sends a request; the TLS certificate is not
+   pinned (docs/post-quantum-migration.md section 2.1).
 
    There is no csilgen OCaml target yet (a request has been filed at
    ~/repos/catalystcommunity/csilgen/docs/csilgen-requests/), so this
@@ -127,28 +129,67 @@ let discover_domain_endpoint (dns : Dns.resolver) (domain : string) : domain_end
   { fingerprints; tcp_addr }
 
 (* ------------------------------------------------------------------ *)
-(* One request/response over a fresh TLS connection                    *)
+(* One request/response over a fresh, bound TLS connection             *)
 (* ------------------------------------------------------------------ *)
 
+(* Send one framed request and read one framed reply on [tls]. A non-zero
+   status is [Error.Server_error]. *)
+let exchange (tls : Tls_client.t) (service : string) (op : string) (payload : string) : string =
+  let request_bytes = encode_request service op payload in
+  (try send_frame (Tls_client.write tls) request_bytes with Tls_client.Error msg -> Error.raise_ (Error.Transport_error msg));
+  let response_bytes = try read_frame (Tls_client.read_exact tls) with Tls_client.Error msg -> Error.raise_ (Error.Transport_error msg) in
+  let status, error, resp_payload = decode_response response_bytes in
+  if status <> 0 then Error.raise_ (Error.Server_error (status, Option.value error ~default:"unknown error"));
+  resp_payload
+
+(* Bind the session (docs/post-quantum-migration.md section 2.1): the
+   FIRST frame is [Handshake/bind] with [ChannelBindRequest{}] (this SDK
+   speaks for no domain, so it sends no client proof). The server must
+   answer with a proof of role [server], signed over THIS session's
+   exporter value by a key whose fingerprint is in [fingerprints] (the
+   DNS [fp=] set of the domain). [client_domain] must be absent. Any
+   failure raises, and the caller then closes the connection without
+   sending a request. Returns the domain that the server proved. *)
+let bind ~(now : float) (tls : Tls_client.t) (fingerprints : string list) : string =
+  if fingerprints = [] then Error.raise_ (Error.Channel_binding_failed "no pinned fingerprints for the server");
+  let exporter = try Tls_client.exporter tls with Tls_client.Error msg -> Error.raise_ (Error.Tls_error msg) in
+  let request = Types.Channel_bind_request.to_cbor { client_proof = None } in
+  let reply = exchange tls Channel_binding.bind_service Channel_binding.bind_op request in
+  let response =
+    try Types.Channel_bind_response.of_cbor reply
+    with Cbor.Decode_error msg -> Error.raise_ (Error.Protocol_error (Printf.sprintf "bind response: %s" msg))
+  in
+  let server_domain =
+    match
+      Channel_binding.verify_proof ~now ~expected_role:Channel_binding.role_server ~exporter ~pinned_fingerprints:fingerprints
+        response.server_proof
+    with
+    | Ok domain -> domain
+    | Error f -> Error.raise_ (Error.Channel_binding_failed (Printf.sprintf "server proof refused: %s" (Channel_binding.failure_to_string f)))
+  in
+  (match response.client_domain with
+  | None -> ()
+  | Some _ -> Error.raise_ (Error.Channel_binding_failed "the server confirmed a client domain that this client did not prove"));
+  server_domain
+
+(* Dial [endpoint], do the TLS 1.3 handshake, bind the session to the
+   domain's DNS-pinned keys, and only then send one CSIL-RPC request.
+   Returns the decoded success payload. *)
 let call (transport : Transport.t) (endpoint : domain_endpoint) ~(now : float) (service : string) (op : string)
     (payload : string) : string =
   let raw = try transport.dial endpoint.tcp_addr with Transport.Connect_failed msg -> Error.raise_ (Error.Transport_error msg) in
   let hostname = Tls_client.extract_hostname endpoint.tcp_addr in
   let tls =
-    try Tls_client.connect ~server_hostname:hostname ~expected_fingerprints:endpoint.fingerprints ~now raw
-    with
-    | Tls_client.Error msg -> Error.raise_ (Error.Tls_error msg)
-    | Tls_client.Pin_mismatch msg -> Error.raise_ (Error.Tls_error msg)
+    try Tls_client.connect ~server_hostname:hostname raw
+    with Tls_client.Error msg ->
+      (try Unix.close raw with _ -> ());
+      Error.raise_ (Error.Tls_error msg)
   in
   Fun.protect
     ~finally:(fun () -> try Tls_client.close tls with _ -> ())
     (fun () ->
-      let request_bytes = encode_request service op payload in
-      (try send_frame (Tls_client.write tls) request_bytes with Tls_client.Error msg -> Error.raise_ (Error.Transport_error msg));
-      let response_bytes = try read_frame (Tls_client.read_exact tls) with Tls_client.Error msg -> Error.raise_ (Error.Transport_error msg) in
-      let status, error, resp_payload = decode_response response_bytes in
-      if status <> 0 then Error.raise_ (Error.Server_error (status, Option.value error ~default:"unknown error"));
-      resp_payload)
+      let _server_domain = bind ~now tls endpoint.fingerprints in
+      exchange tls service op payload)
 
 (* ------------------------------------------------------------------ *)
 (* The two operations this SDK needs                                   *)

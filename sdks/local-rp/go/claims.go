@@ -1,7 +1,7 @@
 package localrp
 
 import (
-	"crypto/ed25519"
+	"errors"
 	"sort"
 	"time"
 
@@ -65,8 +65,8 @@ type ClaimSpec struct {
 	AttestedAt time.Time
 }
 
-// ClaimSigner is one signer of a claim: a single key, owned by Domain, used
-// to produce one api.ClaimSignature.
+// ClaimSigner is one signer of a claim: a single ML-DSA-65 key (its 32-byte
+// seed), owned by Domain, used to produce one api.ClaimSignature.
 type ClaimSigner struct {
 	Domain         string
 	KeyID          string
@@ -90,7 +90,10 @@ func SignClaim(spec ClaimSpec, signers []ClaimSigner) (api.Claim, error) {
 		if err != nil {
 			return api.Claim{}, err
 		}
-		sig := signEd25519(signer.PrivateKeySeed, payload)
+		sig, err := signMLDSA65(signer.PrivateKeySeed, payload)
+		if err != nil {
+			return api.Claim{}, err
+		}
 		signatures = append(signatures, api.ClaimSignature{
 			Domain:        signer.Domain,
 			SignedByKeyId: signer.KeyID,
@@ -147,10 +150,11 @@ func verifyOneClaimSignature(sig api.ClaimSignature, payload []byte, keys []api.
 		return &ClaimError{Kind: ClaimErrKindKeyExpired, Detail: key.KeyId}
 	}
 
-	if key.Algorithm != api.KeyAlgorithmEd25519 {
-		return &ClaimError{Kind: ClaimErrKindUnsupportedAlgorithm, Detail: keyAlgorithmLabel(key.Algorithm)}
-	}
-	if len(key.PublicKey) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(key.PublicKey), payload, sig.Signature) {
+	if err := resolveAndVerify(key.Algorithm, payload, sig.Signature, key.PublicKey); err != nil {
+		var lrErr *LocalRpError
+		if errors.As(err, &lrErr) && lrErr.Kind == ErrKindUnsupportedAlgorithm {
+			return &ClaimError{Kind: ClaimErrKindUnsupportedAlgorithm, Detail: keyAlgorithmLabel(key.Algorithm)}
+		}
 		return &ClaimError{Kind: ClaimErrKindSignatureInvalid}
 	}
 	return nil

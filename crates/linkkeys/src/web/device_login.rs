@@ -36,7 +36,7 @@
 //! so a device revoked during the fetch gets no assertion.
 //!
 //! The rest is the same code as the browser path: the signed request check,
-//! the app access policies, and `finalize_login_url` (nonce burn, assertion,
+//! the app access policies, and `finalize_login` (nonce burn, assertion,
 //! and encryption for the application).
 
 use liblinkkeys::generated::services::ServiceError;
@@ -45,7 +45,7 @@ use liblinkkeys::generated::types::{
 };
 
 use super::{
-    domain_policy_for, finalize_login_url, nonce_store, requested_types, silent_authorization,
+    domain_policy_for, finalize_login, nonce_store, requested_types, silent_authorization,
     validate_signed_request, FinalizeError, LoginFinalization, RenewedClaims, SavedApprovalUse,
 };
 use crate::db::DbPool;
@@ -170,7 +170,7 @@ pub(crate) async fn authorize(
         }
     };
 
-    let finalized = finalize_login_url(LoginFinalization {
+    let finalized = finalize_login(LoginFinalization {
         pool,
         net,
         nonces,
@@ -185,8 +185,10 @@ pub(crate) async fn authorize(
         approval,
     })
     .await;
+    // A device client gets the callback over TCP, not in a browser URL, so
+    // the token stays in the query of `redirect_url`.
     let redirect_url = match finalized {
-        Ok(url) => url,
+        Ok(callback) => callback.query_url(),
         // The approval was revoked, expired or replaced while the sign-in
         // ran. The user corrects this in a browser, so it is the typed
         // refusal, the same as when no approval was there at the start.

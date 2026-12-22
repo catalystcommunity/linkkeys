@@ -1,20 +1,23 @@
 //! LinkKeys CSIL-RPC client transport.
 //!
 //! A blocking, length-prefixed CBOR-over-TLS client for the LinkKeys protocol.
-//! It frames a request envelope (`service`/`op`/`payload`/optional `auth`),
-//! performs the TLS round-trip with fingerprint-pinned verification, and decodes
-//! the response envelope. It owns no DNS resolution and no key storage: callers
-//! resolve the peer's fingerprints (DNS or a pin) and optionally load their own
-//! domain cert, then call [`send_request`] (or [`send_request_with_config`] with
-//! a prebuilt config). This keeps the crate usable by the server's outbound
-//! paths, the CLI, and the demo site without dragging in diesel or the net seam.
+//! It does the TLS 1.3 handshake, binds the session to the peer's DNS-pinned
+//! domain key (`binding`), frames a request envelope
+//! (`service`/`op`/`payload`/optional `auth`), and decodes the response
+//! envelope. It owns no DNS resolution and no key storage: callers resolve the
+//! peer's fingerprints (DNS or a pin) and optionally load their own domain
+//! identity, then call [`call`] / [`send_request`], or open a
+//! [`BoundConnection`] on a socket of their own. This keeps the crate usable
+//! by the server's outbound paths, the CLI, the SDK, and the demo site
+//! without dragging in diesel or the net seam.
 
+pub mod binding;
 pub mod tls;
 
-use csilgen_transport::rpc::{RpcRequest, RpcResponse};
+pub use binding::{answer_bind, BoundConnection, DomainIdentity};
+
 use std::io::{Read, Write};
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Bound on the TCP connect so a slow/blackholed peer target can't tie up a
@@ -106,7 +109,13 @@ pub enum ClientError {
     Connection(String),
     Protocol(String),
     Tls(String),
-    ServerError { status: i32, message: String },
+    /// The channel binding failed: the peer did not prove the expected
+    /// domain, or it did not confirm ours.
+    Binding(String),
+    ServerError {
+        status: i32,
+        message: String,
+    },
 }
 
 impl std::fmt::Display for ClientError {
@@ -115,6 +124,7 @@ impl std::fmt::Display for ClientError {
             ClientError::Connection(msg) => write!(f, "connection error: {}", msg),
             ClientError::Protocol(msg) => write!(f, "protocol error: {}", msg),
             ClientError::Tls(msg) => write!(f, "TLS error: {}", msg),
+            ClientError::Binding(msg) => write!(f, "channel binding error: {}", msg),
             ClientError::ServerError { status, message } => {
                 write!(f, "server error ({}): {}", status, message)
             }
@@ -140,7 +150,7 @@ pub fn extract_hostname(server: &str) -> &str {
 }
 
 /// Send a frame: 4-byte big-endian length prefix + payload.
-fn send_frame(stream: &mut impl Write, data: &[u8]) -> Result<(), ClientError> {
+pub(crate) fn send_frame(stream: &mut impl Write, data: &[u8]) -> Result<(), ClientError> {
     let len = (data.len() as u32).to_be_bytes();
     stream
         .write_all(&len)
@@ -159,7 +169,7 @@ fn send_frame(stream: &mut impl Write, data: &[u8]) -> Result<(), ClientError> {
 const MAX_FRAME_SIZE: usize = 1024 * 1024;
 
 /// Read a frame: 4-byte big-endian length prefix + payload.
-fn read_frame(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
+pub(crate) fn read_frame(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     let mut len_buf = [0u8; 4];
     stream
         .read_exact(&mut len_buf)
@@ -178,45 +188,6 @@ fn read_frame(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     Ok(resp_buf)
 }
 
-/// Send a request envelope and receive the response over an established stream.
-/// Uses the canonical CSIL-RPC envelope codec (tag-24 payload framing) so the
-/// wire format matches the server exactly.
-fn send_and_receive(
-    stream: &mut (impl Read + Write),
-    request: &RpcRequest,
-) -> Result<RpcResponse, ClientError> {
-    let envelope_bytes = request
-        .encode()
-        .map_err(|e| ClientError::Protocol(format!("encode RPC envelope: {}", e)))?;
-    send_frame(stream, &envelope_bytes)?;
-
-    let resp_buf = read_frame(stream)?;
-
-    RpcResponse::decode(&resp_buf)
-        .map_err(|e| ClientError::Protocol(format!("decode RPC response: {}", e)))
-}
-
-/// Send a pre-encoded CBOR `payload` to a LinkKeys server over a caller-provided
-/// TLS config, returning the raw success-response payload bytes.
-///
-/// `hostname` is the SNI name presented in the handshake (and routed on by an
-/// SNI-aware gateway / TLSRoute). The config's verifier pins the server's cert
-/// to its DNS-published fingerprints; if the config carries a client cert the
-/// server can verify us back (mutual TLS). A non-zero server status is returned
-/// as [`ClientError::ServerError`].
-pub fn send_raw_with_config(
-    server: &str,
-    tls_config: Arc<rustls::ClientConfig>,
-    hostname: &str,
-    service: &str,
-    op: &str,
-    payload: Vec<u8>,
-    api_key: Option<&str>,
-) -> Result<Vec<u8>, ClientError> {
-    send_reply_with_config(server, tls_config, hostname, service, op, payload, api_key)
-        .map(|reply| reply.payload)
-}
-
 /// A status-0 reply: the CSIL type name of the arm it carries (`None` for an
 /// operation with one output type) and the payload.
 #[derive(Debug, Clone)]
@@ -225,22 +196,28 @@ pub struct TypedReply {
     pub payload: Vec<u8>,
 }
 
-/// [`send_raw_with_config`] that keeps the reply `variant`, for an operation
-/// with several output arms (for example `RpSignResponse / RpError`).
-pub fn send_reply_with_config(
+/// Connect to `server` (`host:port`, through the SSRF guard), bind the
+/// session, and send one request. Returns the status-0 reply with its
+/// `variant`, for an operation with several output arms (for example
+/// `RpSignResponse / RpError`).
+///
+/// `hostname` is the SNI name (an SNI-aware gateway routes on it).
+/// `fingerprints` is the DNS-pinned set of the domain the caller wants to
+/// reach; the server must prove that domain with one of those keys before
+/// the request is sent (see [`BoundConnection::open`]). `identity`, when
+/// given, proves this caller's own domain to the server. A non-zero server
+/// status is [`ClientError::ServerError`].
+#[allow(clippy::too_many_arguments)]
+pub fn call(
     server: &str,
-    tls_config: Arc<rustls::ClientConfig>,
     hostname: &str,
+    fingerprints: &[String],
+    identity: Option<&DomainIdentity>,
     service: &str,
     op: &str,
     payload: Vec<u8>,
     api_key: Option<&str>,
 ) -> Result<TypedReply, ClientError> {
-    let mut request = RpcRequest::new(service, op, payload);
-    if let Some(key) = api_key {
-        request = request.with_auth(key);
-    }
-
     let stream = connect_guarded(server)?;
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
@@ -248,66 +225,53 @@ pub fn send_reply_with_config(
     stream
         .set_write_timeout(Some(Duration::from_secs(30)))
         .map_err(|e| ClientError::Connection(e.to_string()))?;
-
-    let server_name = rustls::pki_types::ServerName::try_from(hostname.to_string())
-        .map_err(|e| ClientError::Tls(format!("invalid server name: {}", e)))?;
-    let tls_conn = rustls::ClientConnection::new(tls_config, server_name)
-        .map_err(|e| ClientError::Tls(format!("TLS connection setup: {}", e)))?;
-    let mut tls_stream = rustls::StreamOwned::new(tls_conn, stream);
-
-    let resp = send_and_receive(&mut tls_stream, &request)?;
-
-    if !resp.status.is_ok() {
-        return Err(ClientError::ServerError {
-            status: resp.status.code() as i32,
-            message: resp.error.unwrap_or_else(|| "Unknown error".to_string()),
-        });
-    }
-
-    Ok(TypedReply {
-        variant: resp.variant,
-        payload: resp.payload,
-    })
+    BoundConnection::open(stream, hostname, fingerprints, identity)?
+        .call(service, op, payload, api_key)
 }
 
-/// Send a pre-encoded CBOR `payload` to a LinkKeys server, pinning its
-/// certificate to `fingerprints`, and return the raw success-response payload
-/// bytes. When `client_cert` is `Some((cert_der, key_der))` the client presents
-/// it for mutual TLS so the server can verify us back; otherwise it connects
-/// without a client cert and relies on `api_key` for app-layer auth. SNI is
-/// derived from `server` (the host portion of `host:port`). The caller encodes
-/// the request and decodes the response with the CSIL codec.
-#[allow(clippy::too_many_arguments)]
+/// [`send_request_reply`] that returns only the payload.
 pub fn send_request(
     server: &str,
-    fingerprints: Vec<String>,
-    client_cert: Option<(Vec<u8>, Vec<u8>)>,
+    fingerprints: &[String],
+    identity: Option<&DomainIdentity>,
     service: &str,
     op: &str,
     payload: Vec<u8>,
     api_key: Option<&str>,
 ) -> Result<Vec<u8>, ClientError> {
-    let hostname = extract_hostname(server).to_string();
-    let tls_config = tls::client_config(fingerprints, client_cert)
-        .map_err(|e| ClientError::Tls(format!("TLS config: {}", e)))?;
-    send_raw_with_config(server, tls_config, &hostname, service, op, payload, api_key)
+    send_request_reply(
+        server,
+        fingerprints,
+        identity,
+        service,
+        op,
+        payload,
+        api_key,
+    )
+    .map(|reply| reply.payload)
 }
 
-/// [`send_request`] that keeps the reply `variant`; see [`TypedReply`].
-#[allow(clippy::too_many_arguments)]
+/// [`call`] with the SNI name taken from `server` (the host part of
+/// `host:port`).
 pub fn send_request_reply(
     server: &str,
-    fingerprints: Vec<String>,
-    client_cert: Option<(Vec<u8>, Vec<u8>)>,
+    fingerprints: &[String],
+    identity: Option<&DomainIdentity>,
     service: &str,
     op: &str,
     payload: Vec<u8>,
     api_key: Option<&str>,
 ) -> Result<TypedReply, ClientError> {
-    let hostname = extract_hostname(server).to_string();
-    let tls_config = tls::client_config(fingerprints, client_cert)
-        .map_err(|e| ClientError::Tls(format!("TLS config: {}", e)))?;
-    send_reply_with_config(server, tls_config, &hostname, service, op, payload, api_key)
+    call(
+        server,
+        extract_hostname(server),
+        fingerprints,
+        identity,
+        service,
+        op,
+        payload,
+        api_key,
+    )
 }
 
 #[cfg(test)]

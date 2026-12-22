@@ -192,8 +192,10 @@ them are recognized as out of scope.
   class of bug that invariant exists to prevent: a party verifying a signature
   over bytes that are not the bytes that were signed. Browsers reach the full
   protocol surface over the same CBOR RPC carrier every other client uses.
-- **Legacy algorithm compatibility.** No accommodation for pre-Ed25519/X25519
-  systems. Proxying is their operator's problem.
+- **Legacy algorithm compatibility.** No accommodation for algorithms outside
+  [`keys.md`](keys.md) §3.1. The classical algorithms (Ed25519, X25519) are
+  accepted only for the migration to post-quantum keys, until the classical
+  sunset. Proxying is the operator's problem.
 - **Nation-state adversaries as a primary design target.** Geographic
   distribution helps. Beyond that, out of scope.
 
@@ -246,7 +248,7 @@ normative; the delegation surface itself is this implementation's design.
 | Browser redirect and consent flow | Extension | Normative | I2, R2. |
 | Signing authorities / web of trust | Extension | **Reserved** | No implementation. Raises assurance atop I-3; never replaces it. |
 | Application keys | Extension | Normative | Implemented; conformance vectors in `sdks/regular-rp/conformance/`. Initial enrollment and key-set classification stay Reserved: implemented, no vectors. |
-| Device keys | Extension | **Reserved** | A first part is implemented: Ed25519 software keys, enrollment with a one-time token, device proofs, sign-in without a browser, and the status lookup. Conformance vectors exist (`device_*.json`). No specification page yet. Governed by I-6. |
+| Device keys | Extension | **Reserved** | A first part is implemented: ML-DSA-65 software keys, enrollment with a one-time token, device proofs, sign-in without a browser, and the status lookup. Conformance vectors exist (`device_*.json`). No specification page yet. Governed by I-6. |
 | App-key coupling, cascade revocation | Extension | **Reserved** | No implementation. Governed in advance by I-6. |
 | Application claims | Extension | **Reserved** | Implemented in the server and the Go SDK, with conformance vectors. Reserved until more implementations consume the vectors. |
 | Application sessions | Extension | **Reserved** | Implemented in the library and the Go SDK, with conformance vectors. The audience application serves the messages; no LinkKeys service carries them. |

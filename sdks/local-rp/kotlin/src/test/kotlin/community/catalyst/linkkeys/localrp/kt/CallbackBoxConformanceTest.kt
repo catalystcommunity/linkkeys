@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import community.catalyst.linkkeys.localrp.kt.protocol.CallbackBox
+import community.catalyst.linkkeys.localrp.kt.protocol.Crypto
 import community.catalyst.linkkeys.localrp.kt.testutil.Fixtures
 import community.catalyst.linkkeys.localrp.kt.testutil.MiniJson.JsonValue
 
@@ -33,6 +34,14 @@ class CallbackBoxConformanceTest {
             assertArrayEquals(Fixtures.hex(c.get("state_hex").asString()), opened.header.state)
             assertEquals(Fixtures.time(c.get("issued_at").asString()), opened.header.issuedAt)
             assertEquals(Fixtures.time(c.get("expires_at").asString()), opened.header.expiresAt)
+            assertEquals(c.get("kem").asString(), opened.header.kem)
+            assertArrayEquals(Fixtures.hex(c.get("kem_ciphertext_hex").asString()), opened.header.kemCiphertext)
+            assertArrayEquals(Fixtures.hex(c.get("aead_nonce_hex").asString()), opened.header.aeadNonce)
+            // The KEM step alone: decapsulation gives the published shared secret.
+            assertArrayEquals(
+                Fixtures.hex(c.get("kem_shared_secret_hex").asString()),
+                Crypto.xWingDecapsulate(Fixtures.hex(c.get("kem_ciphertext_hex").asString()), decryptKey),
+            )
 
             assertArrayEquals(Fixtures.hex(c.get("plaintext_cbor_hex").asString()), opened.signedPayloadCbor)
         }
@@ -42,7 +51,7 @@ class CallbackBoxConformanceTest {
     fun negativeCasesFail() {
         val d = Fixtures.load("callback_box.json")
         val cases = d.get("negative_cases").asArray()
-        assertEquals(13, cases.size)
+        assertEquals(17, cases.size)
 
         for (c in cases) {
             val headerBytes = Fixtures.hex(c.get("header_cbor_hex").asString())

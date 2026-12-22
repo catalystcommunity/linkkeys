@@ -67,7 +67,8 @@ Why:
 
 The fingerprint format is the existing LinkKeys format: SHA-256 of the raw
 public key bytes, hex-encoded, exactly as `liblinkkeys::crypto::fingerprint`
-produces today and as DNS `fp=` records and TLS pinning already consume.
+produces today and as DNS `fp=` records and the TCP channel binding already
+consume.
 
 Do not introduce a second fingerprint encoding. The earlier draft's
 `bytes .size 32` is dropped. In CSIL, fingerprints are `text` (hex), matching
@@ -102,8 +103,9 @@ Do not algebraically derive the encryption key from the signing key.
 
 Why:
 
-- Ed25519 and X25519 conversion support differs across language ecosystems.
-- Conversion is a footgun for SDK implementers.
+- An ML-DSA-65 signing key and an X-Wing KEM key are different key types.
+  There is no conversion between them.
+- Conversion between key types is a footgun for SDK implementers.
 - Separate signing and encryption key material keeps protocol intent explicit.
 - A signed descriptor gives the same binding without relying on cross-language
   conversion behavior.
@@ -123,19 +125,24 @@ the single biggest cross-language conformance footgun available to us.
 
 ### Signature Context Strings Are Mandatory
 
-Every signature is computed over `context || payload_bytes` with a fixed
-context string unique to the structure:
+Every signature is computed over `CBOR([context, payload_bytes])` (see "Wire
+Precision") with a fixed context string unique to the structure:
 
 - `linkkeys-local-rp-descriptor-v1alpha`
 - `linkkeys-local-rp-login-request-v1alpha`
 - `linkkeys-local-rp-callback-v1alpha`
 - `linkkeys-local-rp-ticket-redemption-v1alpha`
 
-A signature over one structure must never verify as another. Signatures are
-Ed25519, period. There is no signature versioning story and there must never be
-a "v2" of any signature scheme: algorithm agility lives in cipher negotiation
-(below), and any future signature-algorithm change is a new protocol mode with
-new context strings, not a version bump of this one.
+A signature over one structure must never verify as another.
+
+A local RP signs with ML-DSA-65 only (`LOCAL_RP_SIGNING_ALGORITHM` in
+`crates/liblinkkeys/src/local_rp.rs`). The descriptor names the algorithm in
+`signing_algorithm`. A verifier refuses a descriptor with another algorithm.
+Local RPs have no classical migration path. The domain signature on the
+callback payload uses the algorithm of the domain key that made it
+(`DomainPublicKey.algorithm`). The context strings do not change when an
+algorithm changes. The context strings have no version other than the
+`-v1alpha` protocol epoch.
 
 ### Cipher Suites Are Negotiated
 
@@ -145,10 +152,10 @@ The AEAD suite used to encrypt the callback payload is negotiated, not fixed:
   preference order.
 - The IDP picks one it supports and records the chosen suite in the callback
   header, bound into the AEAD associated data so it cannot be tampered.
-- Mandatory-to-implement baseline: `aes-256-gcm` — this is the existing
-  sealed-box construction in `liblinkkeys::crypto` (ephemeral-static X25519 +
-  HKDF-SHA256 + AES-256-GCM with context AAD and low-order-point rejection).
-  Reuse it; do not invent a parallel construction.
+- Mandatory-to-implement baseline: `aes-256-gcm` — with the KEM-based box of
+  `liblinkkeys::crypto` (X-Wing encapsulation + HKDF-SHA256 + AEAD, with the
+  KDF context bound as AAD, `kem_box_kdf`). Reuse it; do not invent a
+  parallel construction.
 - Optional second suite: `chacha20-poly1305` (same KDF and binding, different
   AEAD).
 
@@ -224,9 +231,10 @@ Ticket semantics:
 
 Why:
 
-- The browser round-trip stays small — the callback fits comfortably in a GET
-  redirect query parameter, which removes the response-size problem entirely
-  (no SAML-style form POST needed).
+- The browser round-trip stays small. The callback carries a ticket, not
+  claims. With post-quantum keys the callback is still several KB, so it goes
+  in a form `POST` body, not in a URL
+  (`docs/post-quantum-migration.md`, D8).
 - Claims move over a direct, verifiable RP↔IDP channel instead of through the
   browser.
 - It matches where LinkKeys is going: server-to-server traffic on TCP.
@@ -346,8 +354,9 @@ setup explicitly.
     suite. The cleartext callback header (fingerprint, nonce, state, chosen
     suite, timestamps) is routing/decryption metadata only and is bound as AEAD
     associated data; the authoritative copies are inside the ciphertext.
-11. Browser is GET-redirected to the local callback URL with the encrypted
-    payload.
+11. The browser posts the encrypted payload to the local callback URL in a
+    form `POST` (field `encrypted_token`,
+    `application/x-www-form-urlencoded`). The callback URL has no added query.
 12. App passes the callback data, the pending-login state from step 5, the URL
     the callback actually arrived at, and `now` to `complete_local_login`.
 13. SDK:
@@ -414,19 +423,21 @@ Transport and trust anchor:
   hand-provides only the TCP socket transport. This is the same pattern as the
   existing csilgen transport libraries.
 - Domain keys fetched this way are authenticated by pinning against DNS `fp=`
-  records, the same trust anchor the existing S2S TCP path uses
-  (`crates/linkkeys/src/tcp/tls.rs`). Every SDK therefore needs a DNS TXT
-  lookup capability; given the SDK already requires network access, this is a
-  small addition.
+  records, the same trust anchor the existing S2S TCP path uses. The TCP
+  connection itself is authenticated by the channel binding (see "SDK
+  endpoint discovery and channel binding"). Every SDK therefore needs a DNS
+  TXT lookup capability; given the SDK already requires network access, this
+  is a small addition.
 - The DNS resolver is configurable (e.g. a DoH endpoint for operators who want
   hardening against LAN resolver spoofing), but the default is the easiest
   path: the system resolver. Resolver spoofing is not a meaningful added risk
   for most apps in the local-LAN scenario this mode serves, and it matches
   LinkKeys' existing DNS-anchored trust model.
 - Public domain-key fetch, revocation fetch, and ticket redemption must not
-  require mutual TLS auth. (The TCP dispatch already allows unauthenticated
-  peers for domain-key/ops calls — svc-02; ticket redemption authenticates at
-  the application layer via the signed redemption request instead.)
+  require a client proof. The SDK sends `Handshake/bind` with no
+  `client_proof`. (The TCP dispatch allows a peer with no client domain for
+  domain-key/ops calls — svc-02; ticket redemption authenticates at the
+  application layer via the signed redemption request instead.)
 - There are no HTTP routes for any of this. HTTPS is browser-only in LinkKeys;
   RP↔IDP traffic is TCP-first, and this mode should reinforce that, not erode
   it.
@@ -452,15 +463,20 @@ Likely CSIL datatypes (envelope pattern throughout; fingerprints are hex `text`
 to match existing types):
 
 ```csil
-;; Advertised/negotiated AEAD suites. Registry, not free text.
-;; "aes-256-gcm" is mandatory-to-implement; "chacha20-poly1305" optional.
-AeadSuite = text
+;; Advertised/negotiated AEAD suites. A registry: the wire carries the number.
+;; aes_256_gcm is mandatory-to-implement; chacha20_poly1305 is optional.
+AeadSuite = &( aes_256_gcm: 1, chacha20_poly1305: 2 )
+
+;; Key algorithms. A local RP uses ml_dsa_65 (signing) and x_wing (KEM).
+KeyAlgorithm = &( ed25519: 1, x25519: 2, ml_dsa_65: 3, x_wing: 4 )
 
 LocalRpDescriptor = {
     app_name: text,
     ? local_domain_hint: text,
-    signing_public_key: bytes .size 32,
-    encryption_public_key: bytes .size 32,
+    signing_algorithm: KeyAlgorithm,      ;; ml_dsa_65
+    signing_public_key: bytes,            ;; 1952 bytes
+    encryption_algorithm: KeyAlgorithm,   ;; x_wing
+    encryption_public_key: bytes,         ;; 1216 bytes
     fingerprint: text,                    ;; sha256 hex of signing_public_key
     supported_suites: [* AeadSuite],      ;; preference order
     created_at: timestamp,
@@ -469,7 +485,7 @@ LocalRpDescriptor = {
 
 SignedLocalRpDescriptor = {
     descriptor: bytes,                    ;; exact CBOR of LocalRpDescriptor
-    signature: bytes                      ;; ed25519 over context || descriptor
+    signature: bytes                      ;; ml_dsa_65 over CBOR([context, descriptor])
 }
 
 LocalRpLoginRequest = {
@@ -497,7 +513,8 @@ LocalRpCallbackHeader = {
     nonce: bytes,                         ;; protocol nonce from the request
     state: bytes,
     suite: AeadSuite,
-    ephemeral_public_key: bytes .size 32,
+    kem: KeyAlgorithm,                    ;; x_wing
+    kem_ciphertext: bytes,                ;; 1120 bytes
     aead_nonce: bytes .size 12,
     issued_at: timestamp,
     expires_at: timestamp
@@ -598,36 +615,80 @@ payload bytes and is trivially reproducible in every target language.
 - ticket redemption: context `linkkeys-local-rp-ticket-redemption-v1alpha`, payload =
   `SignedLocalRpTicketRedemptionRequest.request`
 
+### Key algorithms and sizes
+
+A local RP has one signing key and one encryption key. Both are
+post-quantum. A local RP has no classical keys.
+
+| Key | `KeyAlgorithm` | Number | Public key | Private key | Output |
+| --- | --- | --- | --- | --- | --- |
+| Signing | `ml_dsa_65` (FIPS 204, pure, empty context) | 3 | 1952 bytes | 32-byte seed | signature, 3309 bytes |
+| Encryption | `x_wing` (draft-connolly-cfrg-xwing-kem-06) | 4 | 1216 bytes | 32-byte seed | KEM ciphertext, 1120 bytes |
+
+- The descriptor carries the algorithms in `signing_algorithm` and
+  `encryption_algorithm`. A verifier refuses a descriptor whose
+  `signing_algorithm` is not `ml_dsa_65` or whose `encryption_algorithm` is
+  not `x_wing`. It also refuses a public key of the wrong length.
+- The private key is the 32-byte seed. The SDK derives the full key pair from
+  the seed.
+- The SDK signs in hedged (randomized) mode. A verifier accepts the hedged
+  and the deterministic variants.
+- The callback payload is signed by a domain key. Its algorithm is
+  `DomainPublicKey.algorithm` of the key that `signing_key_id` names. That is
+  `ml_dsa_65` after the domain migration. An `ed25519` domain signature
+  verifies only before the classical sunset (`CLASSICAL_SUNSET_UNIX` =
+  1800489600, 2027-01-21T00:00:00Z).
+- Re-key on upgrade: an SDK that loads a stored identity with a classical key
+  (`ed25519` signing or `x25519` encryption) makes a new ML-DSA-65 and X-Wing
+  identity. The new identity has a new fingerprint, so it is a new local RP.
+  The domain admin approves it again. The SDK keeps the old identity until it
+  has saved the new one.
+
 ### Callback sealed box
 
-The callback encryption is the existing sealed-box construction from
-`crates/liblinkkeys/src/crypto.rs` (`sealed_box_encrypt`/`sealed_box_decrypt`),
-extended with suite selection and header binding. Exactly:
+The callback box uses the KEM box of
+`crates/liblinkkeys/src/crypto.rs` (`kem_box_kdf`, the same construction as
+`sealed_box_encrypt`/`sealed_box_decrypt`), with its own tag, suite selection
+and header binding. The reference is `seal_local_rp_callback` and
+`open_local_rp_callback` in `crates/liblinkkeys/src/local_rp.rs`. Exactly:
 
-1. Ephemeral X25519 keypair; ECDH with the local RP encryption public key;
-   reject an all-zero shared secret (`reject_low_order`).
-2. `context = tag || suite_id_utf8 || ephemeral_public(32) ||
-   recipient_public(32)` — raw concatenation, matching `sealed_box_kdf`'s
-   existing layout, with tag `linkkeys-local-rp-callback-box-v1alpha` and the suite id
-   inserted after the tag.
-3. AEAD key = HKDF-SHA256(salt = none, ikm = shared_secret).expand(info =
+1. Encapsulate to the local RP encryption public key with X-Wing. The result
+   is `kem_ciphertext` (1120 bytes) and a 32-byte shared secret. The
+   encapsulation uses 64 bytes of fresh randomness. On open, decapsulation
+   refuses a non-contributory X25519 component (the Rust reference uses
+   `x_wing::DecapsulationKeyRejectNonContrib`).
+2. Build `LocalRpCallbackHeader` with `kem` = `x_wing`, `kem_ciphertext`,
+   the random 12-byte `aead_nonce`, the suite and the routing fields. Encode
+   it to `header_bytes`.
+3. `context = tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext ||
+   recipient_public` — raw concatenation. `tag` is
+   `linkkeys-local-rp-callback-box-v1alpha`. `suite_id_utf8` is the suite
+   text id (`aes-256-gcm` or `chacha20-poly1305`). `kem_id_utf8` is the KEM
+   text id (`x_wing`). `recipient_public` is the 1216-byte encryption public
+   key. The opener derives it from its own seed.
+4. AEAD key = HKDF-SHA256(salt = none, ikm = shared_secret).expand(info =
    context, 32 bytes).
-4. AEAD = the negotiated suite (`aes-256-gcm` baseline, `chacha20-poly1305`
-   optional), random 12-byte nonce.
-5. AAD = `context || header_bytes`, where `header_bytes` is the exact CBOR of
+5. AEAD = the negotiated suite (`aes-256-gcm` baseline, `chacha20-poly1305`
+   optional), with `aead_nonce` from the header.
+6. AAD = `context || header_bytes`, where `header_bytes` is the exact CBOR of
    `LocalRpCallbackHeader` as shipped in `LocalRpEncryptedCallback.header`.
-   (The header contains the ephemeral key and AEAD nonce; both exist before
-   encryption. Only the ciphertext itself is outside the header.)
+   (The header contains the KEM ciphertext and the AEAD nonce; both exist
+   before encryption. Only the ciphertext itself is outside the header.)
+7. The plaintext is the CBOR of `SignedLocalRpCallbackPayload`.
 
 The SDK must decrypt only with a suite listed in its own descriptor and must
 compare the header's authoritative twins inside the decrypted payload
 (nonce/state/fingerprint/timestamps) after AAD verification.
 
+Vectors: `sdks/local-rp/conformance/callback_box.json`, `envelopes.json` and
+`keys.json`.
+
 ### AEAD suite registry
 
-Suite ids are exact strings: `aes-256-gcm`, `chacha20-poly1305`. The registry
-lives in `liblinkkeys` next to `SigningAlgorithm` (same
-parse/as_str/all_supported shape in `crypto.rs`). Two advertisement surfaces,
+The wire carries the CSIL number of `AeadSuite`: `aes_256_gcm` = 1,
+`chacha20_poly1305` = 2. The KDF context uses the text ids `aes-256-gcm` and
+`chacha20-poly1305` (`AeadSuite::kdf_label` in `crypto.rs`). These text ids
+are part of the derived key and do not change. Two advertisement surfaces,
 one registry: `LocalRpDescriptor.supported_suites` (browser path) and
 `AlgorithmSupport.encryption` via the `Handshake` service (S2S path).
 
@@ -644,13 +705,14 @@ helpers in `crates/liblinkkeys/src/encoding.rs` (`Base64UrlUnpadded`). Add
 `local_rp_login_request_to_url_param`/`_from_url_param` (and callback
 equivalents) beside the existing helpers.
 
-- Begin route: `GET /auth/local-rp?signed_request=<b64url CBOR
-  SignedLocalRpLoginRequest>` — mirroring the existing
-  `GET /auth/authorize?signed_request=...` route shape in `web/mod.rs`.
-- Callback delivery: append `encrypted_token=<b64url CBOR
-  LocalRpEncryptedCallback>` to the callback URL, using the existing `?`/`&`
-  separator logic (`web/mod.rs` does exactly this for the DNS-pinned flow's
-  `encrypted_token` parameter — same name, same mechanics).
+- Begin route: `POST /auth/local-rp` with the form fields `signed_request`
+  (b64url CBOR `SignedLocalRpLoginRequest`) and an optional `username`. The
+  same as `POST /auth/authorize`. The server also accepts the old
+  `GET /auth/local-rp?signed_request=...` form for a small request.
+- Callback delivery: the browser posts `encrypted_token=<b64url CBOR
+  LocalRpEncryptedCallback>` to the callback URL in a form body, through the
+  `/auth/return` page (`web/browser_post.rs`). The DNS-pinned flow uses the
+  same field name and the same mechanics.
 - Consent flows follow the DNS-pinned flow's browser-app pattern: the begin
   route verifies the request and redirects to `/app/local-rp#request=...`; the
   app calls `BrowserAuthorization/inspect-local-rp` and `complete-local-rp`
@@ -673,16 +735,43 @@ equivalents) beside the existing helpers.
 - Server-side replay/nonce needs use the existing `web/nonce_store.rs`
   (DB-backed, TTL) — do not build a second store.
 
-### SDK endpoint discovery and pinning
+### SDK endpoint discovery and channel binding
 
 - Trust anchor: `_linkkeys.{domain}` TXT, format `v=lk1 fp={hex} fp={hex} ...`
   (parser precedent: `crates/liblinkkeys/src/dns.rs`).
 - Endpoint discovery: `_linkkeys_apis.{domain}` TXT with `tcp=host:port`
   (`https=` exists for browser traffic; SDKs use `tcp=`).
-- TLS to the TCP port: verify the server certificate's SPKI public-key
-  fingerprint is in the `fp=` set, exactly as
-  `crates/linkkeys/src/tcp/tls.rs` does. WebPKI validity of the cert is not
-  the anchor; the pin is.
+- TLS to the TCP port: TLS 1.3 only. Offer the `X25519MLKEM768` key
+  exchange first when the TLS library has it, else `X25519`. The server
+  certificate is a throwaway self-signed certificate. It carries no trust and
+  no party pins it. Accept any certificate, but the TLS library must still
+  verify the handshake signature.
+- Channel binding: after the handshake, export 32 bytes of keying material
+  (RFC 8446 §7.5) with the label `EXPORTER-linkkeys-binding` and no context.
+  Where the API makes a difference between no context and an empty context,
+  pass no context.
+- The first frame on the stream is a normal 4-byte big-endian length-prefixed
+  `RpcRequest`: service `Handshake`, op `bind`, payload
+  `ChannelBindRequest{client_proof: null}`. A local RP does not speak for a
+  domain, so it sends no client proof. A non-zero reply status is an error.
+  Decode the payload as `ChannelBindResponse`.
+- Verify `server_proof` before you send any other request:
+  - `role` is `server` (1).
+  - `fingerprint(public_key)` (SHA-256 hex, recomputed) is in the `fp=` set
+    of the domain.
+  - `algorithm` is a signing algorithm (`ml_dsa_65`; `ed25519` only before
+    the classical sunset).
+  - `signature` verifies over `binding_payload` = the deterministic CBOR
+    array `["linkkeys-tls-binding-v1alpha", server_proof.domain, 1,
+    bstr(exporter)]`.
+  - `client_domain` is null.
+- On any failure, close the connection and send nothing. Only after the proof
+  verifies, send the requests on the same stream.
+- References: `crates/linkkeys-rpc-client/src/binding.rs` (client),
+  `crates/liblinkkeys/src/channel_binding.rs` (proof format),
+  `crates/linkkeys/src/tcp/binding.rs` (server), spec
+  `docs/spec/trust-and-anchors.md` §5. Vectors:
+  `sdks/local-rp/conformance/channel_binding.json`.
 - The Rust `linkkeys-rpc-client` refuses non-public peer addresses — that is a
   server-side SSRF guard. SDKs must make address policy configurable and
   default to permissive: connecting from a LAN box to wherever
@@ -741,8 +830,9 @@ Likely pure functionality:
 
 - local RP descriptor build/sign/verify (envelope + context string)
 - login request build/sign/verify (envelope + context string)
-- callback payload build/sign/verify and seal/open (reusing the existing
-  sealed-box construction, extended with suite negotiation and header AAD)
+- callback payload build/sign/verify and seal/open (reusing the KEM box KDF
+  of the sealed box, `kem_box_kdf`, with its own tag, suite negotiation and
+  header AAD)
 - ticket redemption request build/sign/verify
 - local RP fingerprint calculation (delegating to the existing
   `crypto::fingerprint`)
@@ -835,11 +925,10 @@ key material in a database or file without inventing encodings.
 
 Canonical formats:
 
-- signing public key: 32 bytes
-- signing private seed/key: 32 bytes where safe, otherwise the language's
-  canonical raw private key bytes
-- encryption public key: 32 bytes
-- encryption private key: 32 bytes
+- signing public key: the ML-DSA-65 public key, 1952 bytes
+- signing private key: the 32-byte ML-DSA-65 seed
+- encryption public key: the X-Wing public key, 1216 bytes
+- encryption private key: the 32-byte X-Wing seed
 - fingerprint: hex string, `sha256(signing_public_key_bytes)` hex-encoded —
   the existing LinkKeys fingerprint format, everywhere, with no bytes variant
 
@@ -928,6 +1017,15 @@ Research date: 2026-07-12. Suite baseline is aes-256-gcm (with optional
 chacha20-poly1305), which is why libsodium-centric routes are avoided:
 libsodium's AES-256-GCM is AES-NI-hardware-gated and not portable.
 
+> **Status.** This matrix is the research of 2026-07-12, for the classical
+> algorithms (Ed25519 and X25519). The post-quantum release replaced them
+> with ML-DSA-65 and X-Wing, and replaced the certificate pin with the TCP
+> channel binding (TLS 1.3 exporter). The README of each SDK names its
+> current crypto and TLS sources. The AEAD, HKDF and SHA-256 notes stay
+> correct. The Dart and Zig TLS notes in this table do not apply now: the
+> server certificate is ECDSA P-256 and no party pins it. A TLS stack now
+> needs a TLS 1.3 exporter instead.
+
 | Language | Likely SDK status | Crypto source | Notes |
 |---|---:|---|---|
 | Rust | Strong | `ed25519-dalek`, `x25519-dalek`, `aes-gcm`, `hkdf`, `sha2` | Already liblinkkeys' dependencies; the SDK is largely a wrapper over liblinkkeys itself. |
@@ -954,11 +1052,14 @@ libsodium's AES-256-GCM is AES-NI-hardware-gated and not portable.
   - `~/repos/catalystcommunity/csilgen/docs/csil-rpc-transport.md`
   - `~/repos/catalystcommunity/csilgen/docs/serving-csil-rpc-http-and-tcp.md`
 - Existing constructions to reuse:
-  - `crates/liblinkkeys/src/crypto.rs` — sealed box (X25519 + HKDF-SHA256 +
-    AES-256-GCM, context AAD, low-order rejection), `fingerprint`
+  - `crates/liblinkkeys/src/crypto.rs` — sealed box (X-Wing KEM +
+    HKDF-SHA256 + AEAD, context AAD, `kem_box_kdf`), ML-DSA-65 signing,
+    `fingerprint`
   - `crates/liblinkkeys/src/assertions.rs` — signed envelope pattern
   - `crates/liblinkkeys/src/revocation.rs` — signature context string precedent
-  - `crates/linkkeys/src/tcp/tls.rs` — DNS `fp=` pinning
+  - `crates/liblinkkeys/src/channel_binding.rs` and
+    `crates/linkkeys-rpc-client/src/binding.rs` — TCP channel binding to the
+    DNS `fp=` set
 - Go:
   - <https://pkg.go.dev/crypto/ecdh>
   - <https://pkg.go.dev/crypto/ed25519>
@@ -1033,8 +1134,8 @@ revoked-RP and wrong-key rejection.
 
 **Phase 6 — browser routes and UI.** `GET /auth/local-rp` begin route,
 request/descriptor/policy validation, consent UI additions (unverified-name
-warning, callback host, short fingerprint, first-seen), callback redirect with
-`encrypted_token=`, scheme validation with the friendly i18n-cataloged error
+warning, callback host, short fingerprint, first-seen), callback form `POST`
+with `encrypted_token`, scheme validation with the friendly i18n-cataloged error
 page, pending/denied pages. (The pages are now in the browser app; see
 "URL and parameter conventions".) All new user-facing strings go through the i18n
 catalog.
@@ -1096,7 +1197,12 @@ Minimum tests:
 - denied/revoked local RP is rejected, with no redirect to its callback URL
 - non-http(s) callback URL rejected with the friendly error page
 - approved local RP succeeds
-- public domain-key and revocation fetch work without mutual auth over TCP
+- public domain-key and revocation fetch work over TCP with no client proof
+- channel binding: a server proof over another exporter (a relay), with the
+  wrong role, or with a key that is not in the DNS `fp=` set fails, and the
+  SDK sends no request
+- a classical descriptor (`ed25519` or `x25519`) is refused; a stored
+  classical identity is re-keyed
 - DNS `fp=` pin mismatch fails key acceptance
 - SDK byte/hex round trips across conformance vectors
 - every SDK passes the shared conformance vectors, including negative cases
@@ -1111,10 +1217,12 @@ jobs for the new SDKs in the first pass.
   fingerprint only, with metadata drift warnings.
 - Fingerprint is the existing hex SHA-256 of canonical signing public key bytes.
 - All signatures use the envelope pattern over exact shipped bytes.
-- All signatures use mandatory per-structure context strings; Ed25519 only; no
-  signature versioning, ever.
+- All signatures use mandatory per-structure context strings. Local RP keys
+  are ML-DSA-65 (signing) and X-Wing (encryption) only.
 - Fetched domain keys are authenticated via DNS `fp=` pinning over TCP
   CSIL-RPC — the SDK never trusts unpinned key material.
+- The SDK verifies the server channel-binding proof before it sends a
+  request on a TCP connection. It never pins the TLS certificate.
 - Issuer binding: the response domain equals the domain the login began with.
 - Returned identity comes from the signed, envelope-verified, issuer-bound
   callback payload (`payload.user_id`/`payload.user_domain`), never from the
@@ -1148,7 +1256,7 @@ jobs for the new SDKs in the first pass.
   server-advertised freshness/availability hint, and treats a
   `get-revocations` RPC error as fatal — it fails closed rather than
   proceeding with an unfiltered key set.
-- Public key fetch without mutual auth exposes only public verification
+- Public key fetch without a client proof exposes only public verification
   material.
 - Admin approval is the default domain policy; pending queue is
   authenticated-attempt-gated, deduped, and capped.
@@ -1183,13 +1291,10 @@ jobs for the new SDKs in the first pass.
   system; not in this pass.
 - How much caching the SDK should expose for domain public keys and revocations
   without owning app storage (protocol-level cache hints preferred).
-- Ed25519 verification strictness across SDK backends (dalek `verify` vs
-  `verify_strict`, OpenSSL, libsodium, JCA, BoringSSL, OTP): implementations
-  genuinely differ on malleability edge cases (non-canonical S, small-order A)
-  that the conformance vectors do not currently cover. All signatures in this
-  protocol are produced by honest signers over envelope bytes, so acceptance
-  divergence has no known exploit here, but adding malleability-edge vectors
-  would pin the behavior deliberately rather than by backend accident.
+- Ed25519 verification strictness across SDK backends: closed by the
+  post-quantum release. Local RP keys sign with ML-DSA-65 only. A domain
+  signature with Ed25519 verifies only before the classical sunset
+  (2027-01-21). The Rust reference uses `verify_strict` for it.
 
 ## Decided (previously open)
 

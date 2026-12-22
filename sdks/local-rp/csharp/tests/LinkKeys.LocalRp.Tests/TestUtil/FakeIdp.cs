@@ -1,50 +1,59 @@
-using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using LinkKeys.LocalRp.Dns;
 using LinkKeys.LocalRp.Rpc;
+using LinkKeys.LocalRp.Wire;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Security;
+using Org.BouncyCastle.Tls;
+using Org.BouncyCastle.Tls.Crypto;
+using Org.BouncyCastle.Tls.Crypto.Impl.BC;
+using static LinkKeys.LocalRp.Wire.Types;
+using ChannelBinding = LinkKeys.LocalRp.Rpc.ChannelBinding;
 
 namespace LinkKeys.LocalRp.Tests.TestUtil;
 
+/// <summary>How the fake IDP answers the <c>Handshake/bind</c> frame.</summary>
+public enum BindMode
+{
+    /// <summary>A correct server proof over this session's exporter.</summary>
+    Good,
+
+    /// <summary>A proof over another exporter value: a relayed proof from another session.</summary>
+    WrongExporter,
+
+    /// <summary>A correct signature, but for the client role.</summary>
+    WrongRole,
+
+    /// <summary>A correct proof, signed by a key that is not in the DNS <c>fp=</c> set.</summary>
+    UnpinnedKey,
+
+    /// <summary>A correct proof, but the response confirms a client domain that the client did not prove.</summary>
+    ClientDomainSet,
+
+    /// <summary>A non-zero RPC status in reply to the bind frame.</summary>
+    ErrorStatus,
+}
+
 /// <summary>
-/// A fake LinkKeys IDP TLS+CSIL-RPC endpoint for <see cref="FlowTests"/>, backed by the
-/// real system <c>openssl s_server</c> process rather than an in-process .NET
-/// <see cref="System.Net.Security.SslStream"/> server.
+/// A fake LinkKeys IDP TCP endpoint for flow tests: an in-process BouncyCastle TLS 1.3
+/// server with a throwaway self-signed certificate. It answers the
+/// <c>Handshake/bind</c> frame with a channel binding proof signed by the ML-DSA-65
+/// domain key of <c>domainSeed</c> over the exporter of the session, as the real server
+/// does. Then it reads one request frame and writes the canned response for it.
 ///
-/// <para><b>Why an external process instead of an in-process server (unlike the
-/// Java/TypeScript sibling SDKs' flow tests).</b> A runtime spike confirmed .NET 8's
-/// crypto stack cannot construct a usable Ed25519 private key object at all — even
-/// <see cref="System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPemFile"/>
-/// throws <c>CryptographicException: '1.3.101.112' is not a known key algorithm</c> — so
-/// there is no way to make .NET's <see cref="System.Net.Security.SslStream"/> present an
-/// Ed25519 server certificate; that capability simply does not exist on this platform, as
-/// distinct from merely being awkward. (The *client* side is fully supported and is this
-/// SDK's actual production code path — verified separately: a .NET
-/// <see cref="System.Net.Security.SslStream"/> client completes a TLS 1.3 handshake
-/// against a real `openssl s_server`-terminated Ed25519 certificate without issue, and
-/// <see cref="TlsPinning"/> is exercised for real by every scenario here.)</para>
-///
-/// <para>Each fake-IDP interaction in this SDK's own production code
-/// (<see cref="RpcClient"/>) opens a brand-new TLS connection per RPC call rather than
-/// reusing one — so a single-shot <c>openssl s_server -naccept 1</c> process, preloaded
-/// via stdin with exactly the one CSIL-RPC response frame it should hand back, is a
-/// faithful substitute for "one call, one connection, one canned reply": as soon as the
-/// TLS handshake completes, `s_server` forwards whatever bytes are waiting on its stdin
-/// to the client, independent of what the client itself sent (verified by a runtime
-/// spike). One process is spawned per expected call, each on ITS OWN loopback port; a
-/// call-order-aware <see cref="IDnsResolver"/> (<see cref="RotatingDnsResolver"/>)
-/// advertises a different port per successive <c>_linkkeys_apis</c> TXT lookup, so the
-/// real production <see cref="RpcClient"/>/<see cref="TlsPinning"/>/<see cref="StreamFraming"/>
-/// code paths run unmodified against each in turn. (A real domain would of course
-/// advertise one stable <c>tcp=</c> endpoint; the port-per-call indirection here is a
-/// pure test-harness artifact to work around the one-shot-process design, not a protocol
-/// concept.)</para>
+/// <para>The production <see cref="RpcClient"/> opens one connection for each RPC call.
+/// Thus this fake opens one listener for each expected call, each on its own loopback
+/// port, and <see cref="RotatingDnsResolver"/> gives a different port for each
+/// <c>_linkkeys_apis</c> lookup. This is a test-harness artifact, not a protocol
+/// concept.</para>
 /// </summary>
 public sealed class FakeIdp : IDisposable
 {
-    private readonly List<Process> _processes = [];
+    private readonly List<TcpListener> _listeners = [];
     private readonly List<Task<byte[]>> _received = [];
 
-    /// <summary>The loopback ports allocated for each pre-spawned single-shot server, in call order.</summary>
+    /// <summary>The loopback ports, one for each expected call, in call order.</summary>
     public IReadOnlyList<int> Ports { get; }
 
     private FakeIdp(IReadOnlyList<int> ports)
@@ -53,170 +62,250 @@ public sealed class FakeIdp : IDisposable
     }
 
     /// <summary>
-    /// Spawn one single-shot <c>openssl s_server</c> per entry in
-    /// <paramref name="framedResponses"/>, each presenting a certificate derived from
-    /// <paramref name="domainSeed"/> and preloaded with that call's exact framed
-    /// CSIL-RPC response bytes. Blocks until every spawned server is confirmed
-    /// listening.
-    ///
-    /// <para>With <paramref name="captureRequests"/>, each server's stdin stays open after
-    /// the response is written. <c>s_server</c> closes the connection as soon as its stdin
-    /// reaches EOF, before it reads the client's request; with stdin open it reads the
-    /// request, writes it to stdout (see <see cref="ReceivedBytes"/>), and exits when the
-    /// client closes.</para>
+    /// Start one single-connection TLS server for each entry in
+    /// <paramref name="framedResponses"/>. <paramref name="certificate"/> selects the
+    /// throwaway certificate algorithm (Ed25519 by default, as the real server uses for a
+    /// client that does not offer ML-DSA). <paramref name="captureRequests"/> is kept for
+    /// call-site compatibility: requests are always captured. <paramref name="cipherSuites"/>
+    /// limits the TLS 1.3 suites of the server (null = the BouncyCastle default).
     /// </summary>
     public static FakeIdp Start(
-        string domain, byte[] domainSeed, IReadOnlyList<byte[]> framedResponses, bool captureRequests = false)
+        string domain,
+        byte[] domainSeed,
+        IReadOnlyList<byte[]> framedResponses,
+        bool captureRequests = false,
+        BindMode bindMode = BindMode.Good,
+        ThrowawayCertificate.Algorithm certificate = ThrowawayCertificate.Algorithm.Ed25519,
+        int[]? cipherSuites = null)
     {
-        var (certPath, keyPath) = CertFixtures.GenerateDomainTlsCert(domain, domainSeed);
-        var fakeIdp = new FakeIdp(AllocatePorts(framedResponses.Count));
-
-        for (int i = 0; i < framedResponses.Count; i++)
+        _ = captureRequests;
+        var domainKey = Crypto.Crypto.MlDsa65KeyPairFromSeed(domainSeed);
+        var listeners = framedResponses.Select(_ =>
         {
-            var port = fakeIdp.Ports[i];
-            var psi = new ProcessStartInfo
-            {
-                FileName = "openssl",
-                ArgumentList =
-                {
-                    "s_server", "-accept", port.ToString(), "-cert", certPath, "-key", keyPath, "-naccept", "1", "-quiet",
-                },
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            var proc = Process.Start(psi) ?? throw new InvalidOperationException("failed to start openssl s_server");
-            fakeIdp._processes.Add(proc);
+            var l = new TcpListener(IPAddress.Loopback, 0);
+            l.Start();
+            return l;
+        }).ToList();
+        var fake = new FakeIdp(listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port).ToList());
+        fake._listeners.AddRange(listeners);
+        var cert = ThrowawayCertificate.Make(certificate);
 
+        for (int i = 0; i < listeners.Count; i++)
+        {
+            var listener = listeners[i];
             var response = framedResponses[i];
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await proc.StandardInput.BaseStream.WriteAsync(response);
-                    if (captureRequests)
-                    {
-                        await proc.StandardInput.BaseStream.FlushAsync();
-                    }
-                    else
-                    {
-                        proc.StandardInput.BaseStream.Close();
-                    }
-                }
-                catch (IOException)
-                {
-                    // The client may abort the handshake before ever reading a reply
-                    // (the "bad pin" scenario) -- nothing to deliver in that case.
-                }
-            });
-            // Drain stdout/stderr so the child process never blocks on a full pipe buffer.
-            // `s_server` writes the bytes it received from the client to stdout, so
-            // stdout is kept (as raw bytes) for tests that inspect the request.
-            fakeIdp._received.Add(Task.Run(async () =>
-            {
-                using var received = new MemoryStream();
-                await proc.StandardOutput.BaseStream.CopyToAsync(received);
-                return received.ToArray();
-            }));
-            _ = proc.StandardError.ReadToEndAsync();
+            fake._received.Add(Task.Run(() => ServeOne(listener, domain, domainKey, response, bindMode, cert, cipherSuites)));
         }
 
-        foreach (var port in fakeIdp.Ports)
+        return fake;
+    }
+
+    private static byte[] ServeOne(
+        TcpListener listener, string domain, Crypto.Crypto.SigningKeyPair domainKey, byte[] response, BindMode mode,
+        ThrowawayCertificate cert, int[]? cipherSuites)
+    {
+        using var socket = listener.AcceptSocket();
+        socket.ReceiveTimeout = 10_000;
+        socket.SendTimeout = 10_000;
+        var protocol = new TlsServerProtocol(new NetworkStream(socket, ownsSocket: false));
+        var server = new FakeTlsServer(cert, cipherSuites);
+        try
         {
-            WaitUntilListening(port, TimeSpan.FromSeconds(5));
+            protocol.Accept(server);
+            var stream = protocol.Stream;
+
+            var bind = RpcEnvelope.DecodeRequest(StreamFraming.ReadFrame(stream));
+            if (bind.Service != BoundConnection.BindService || bind.Op != BoundConnection.BindOp)
+            {
+                throw new InvalidOperationException($"first frame is {bind.Service}/{bind.Op}, not Handshake/bind");
+            }
+
+            if (Codec.DecodeChannelBindRequest(bind.Payload).ClientProof is not null)
+            {
+                throw new InvalidOperationException("an SDK must not send a client proof");
+            }
+
+            StreamFraming.SendFrame(stream, BindReply(server.Exporter(), domain, domainKey, mode).Encode());
+
+            byte[] request;
+            try
+            {
+                request = StreamFraming.ReadFrame(stream);
+            }
+            catch (Exception e) when (e is IOException or TlsFatalAlertReceived or TlsNoCloseNotifyException or SdkException)
+            {
+                // The client refused the binding and closed: no request was sent.
+                return [];
+            }
+
+            stream.Write(response);
+            stream.Flush();
+            var framed = new byte[4 + request.Length];
+            framed[0] = (byte)(request.Length >> 24);
+            framed[1] = (byte)(request.Length >> 16);
+            framed[2] = (byte)(request.Length >> 8);
+            framed[3] = (byte)request.Length;
+            request.CopyTo(framed, 4);
+            return framed;
+        }
+        catch (Exception e) when (e is IOException or TlsFatalAlert or TlsFatalAlertReceived or TlsNoCloseNotifyException)
+        {
+            return [];
+        }
+        finally
+        {
+            try
+            {
+                protocol.Close();
+            }
+            catch (Exception e) when (e is IOException or TlsFatalAlert or ObjectDisposedException)
+            {
+                // best-effort cleanup only
+            }
+        }
+    }
+
+    private static RpcEnvelope.Response BindReply(byte[] exporter, string domain, Crypto.Crypto.SigningKeyPair domainKey, BindMode mode)
+    {
+        if (mode == BindMode.ErrorStatus)
+        {
+            return RpcEnvelope.Response.TransportError(RpcEnvelope.Status.Forbidden, "bind refused");
         }
 
-        return fakeIdp;
+        var key = mode == BindMode.UnpinnedKey ? Crypto.Crypto.GenerateMlDsa65KeyPair() : domainKey;
+        var signedExporter = mode == BindMode.WrongExporter ? exporter.Select(b => (byte)(b ^ 0x01)).ToArray() : exporter;
+        var proof = ChannelBinding.MakeProof(domain, ChannelBinding.RoleServer, signedExporter, key.PublicKey, key.PrivateKeySeed);
+        if (mode == BindMode.WrongRole)
+        {
+            var clientProof = ChannelBinding.MakeProof(domain, ChannelBinding.RoleClient, exporter, key.PublicKey, key.PrivateKeySeed);
+            proof = proof with { Signature = clientProof.Signature, Role = ChannelBinding.RoleClient };
+        }
+
+        var clientDomain = mode == BindMode.ClientDomainSet ? "other.test" : null;
+        return RpcEnvelope.Response.Ok("ChannelBindResponse", Codec.EncodeChannelBindResponse(new ChannelBindResponse(proof, clientDomain)));
     }
 
     /// <summary>
-    /// The raw bytes the client sent to the <paramref name="index"/>-th server (the framed
-    /// CSIL-RPC request), available once that server's single connection has closed.
-    /// Needs <c>captureRequests: true</c> in <see cref="Start"/>.
+    /// The framed request (4-byte length + RPC envelope) that the client sent after the
+    /// bind frame to the <paramref name="index"/>-th server. Empty when the client sent
+    /// none (it refused the binding).
     /// </summary>
     public byte[] ReceivedBytes(int index, TimeSpan timeout)
     {
         if (!_received[index].Wait(timeout))
         {
-            throw new TimeoutException($"fake IDP server {index} never closed its connection");
+            throw new TimeoutException($"fake IDP server {index} never finished its connection");
         }
 
         return _received[index].Result;
     }
 
-    private static List<int> AllocatePorts(int count)
-    {
-        var ports = new List<int>(count);
-        for (int i = 0; i < count; i++)
-        {
-            using var probe = new TcpListener(System.Net.IPAddress.Loopback, 0);
-            probe.Start();
-            ports.Add(((System.Net.IPEndPoint)probe.LocalEndpoint).Port);
-            probe.Stop();
-        }
-
-        return ports;
-    }
-
-    /// <summary>
-    /// Waits for <paramref name="port"/> to be bound, WITHOUT ever completing a TCP
-    /// connection to it. A connect-based readiness probe would be wrong here: each
-    /// spawned server is <c>-naccept 1</c> (accepts exactly one connection, then exits),
-    /// so a probe connection would itself consume that one slot and starve the real
-    /// client (confirmed the hard way -- an earlier connect-based probe here produced
-    /// consistent "connection refused" on every real dial). Instead, this repeatedly
-    /// tries to bind the SAME port itself: while nothing is listening, our own bind
-    /// succeeds (and is immediately released); once `openssl s_server` has bound it,
-    /// our bind fails with `AddressAlreadyInUse`, which is exactly the transition we're
-    /// waiting for.
-    /// </summary>
-    private static void WaitUntilListening(int port, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-                probe.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port));
-                // Bind succeeded -- nobody is listening on this port yet. Release it and retry.
-            }
-            catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse)
-            {
-                // Something (presumably our just-spawned openssl process) is now bound
-                // to this port -- ready, without ever occupying its single accept slot.
-                return;
-            }
-
-            Thread.Sleep(25);
-        }
-
-        throw new TimeoutException($"openssl s_server never started listening on port {port}");
-    }
-
     public void Dispose()
     {
-        foreach (var proc in _processes)
+        foreach (var l in _listeners)
         {
-            try
-            {
-                if (!proc.HasExited)
-                {
-                    proc.Kill(entireProcessTree: true);
-                }
-
-                proc.WaitForExit(2000);
-            }
-            catch (InvalidOperationException)
-            {
-                // already exited between the check and the kill -- fine.
-            }
-            finally
-            {
-                proc.Dispose();
-            }
+            l.Stop();
         }
+    }
+
+    private sealed class FakeTlsServer(ThrowawayCertificate cert, int[]? cipherSuites) : DefaultTlsServer(new BcTlsCrypto(new SecureRandom()))
+    {
+        // A restricted suite list models a rustls server that allows one suite only.
+        protected override int[] GetSupportedCipherSuites() => cipherSuites ?? base.GetSupportedCipherSuites();
+
+        protected override ProtocolVersion[] GetSupportedVersions() => ProtocolVersion.TLSv13.Only();
+
+        // The LinkKeys server prefers X25519MLKEM768 (rustls aws-lc-rs), then X25519.
+        public override int[] GetSupportedGroups() => [NamedGroup.X25519MLKEM768, NamedGroup.x25519];
+
+        public override TlsCredentials GetCredentials() => cert.Signer((BcTlsCrypto)Crypto, m_context);
+
+        private byte[]? _exporter;
+
+        public override void NotifyHandshakeComplete()
+        {
+            base.NotifyHandshakeComplete();
+            _exporter = m_context.ExportKeyingMaterial(ChannelBinding.ExporterLabel, null, ChannelBinding.ExporterLen);
+        }
+
+        public byte[] Exporter() => _exporter ?? throw new InvalidOperationException("no exporter yet");
+    }
+}
+
+/// <summary>A throwaway self-signed TLS certificate, as the LinkKeys server makes at startup (§2.1).</summary>
+public sealed class ThrowawayCertificate
+{
+    public enum Algorithm
+    {
+        Ed25519,
+        MlDsa65,
+
+        /// <summary>
+        /// An Ed25519 certificate whose server signs CertificateVerify with ANOTHER key: the
+        /// client must refuse the handshake even though it accepts any certificate.
+        /// </summary>
+        Ed25519WrongHandshakeKey,
+    }
+
+    private readonly byte[] _der;
+    private readonly AsymmetricKeyParameter _privateKey;
+    private readonly SignatureAndHashAlgorithm _sigAlg;
+
+    private ThrowawayCertificate(byte[] der, AsymmetricKeyParameter privateKey, SignatureAndHashAlgorithm sigAlg)
+    {
+        _der = der;
+        _privateKey = privateKey;
+        _sigAlg = sigAlg;
+    }
+
+    public static ThrowawayCertificate Make(Algorithm algorithm)
+    {
+        var random = new SecureRandom();
+        AsymmetricCipherKeyPair keyPair;
+        string sigName;
+        SignatureAndHashAlgorithm sigAlg;
+        if (algorithm is Algorithm.Ed25519 or Algorithm.Ed25519WrongHandshakeKey)
+        {
+            var gen = new Org.BouncyCastle.Crypto.Generators.Ed25519KeyPairGenerator();
+            gen.Init(new Org.BouncyCastle.Crypto.Parameters.Ed25519KeyGenerationParameters(random));
+            keyPair = gen.GenerateKeyPair();
+            sigName = "Ed25519";
+            sigAlg = SignatureAndHashAlgorithm.ed25519;
+        }
+        else
+        {
+            var gen = new Org.BouncyCastle.Crypto.Generators.MLDsaKeyPairGenerator();
+            gen.Init(new Org.BouncyCastle.Crypto.Parameters.MLDsaKeyGenerationParameters(
+                random, Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65));
+            keyPair = gen.GenerateKeyPair();
+            sigName = "ML-DSA-65";
+            sigAlg = SignatureScheme.GetSignatureAndHashAlgorithm(SignatureScheme.mldsa65);
+        }
+
+        var name = new Org.BouncyCastle.Asn1.X509.X509Name("CN=linkkeys-throwaway");
+        var certGen = new Org.BouncyCastle.X509.X509V3CertificateGenerator();
+        certGen.SetSerialNumber(Org.BouncyCastle.Math.BigInteger.One);
+        certGen.SetIssuerDN(name);
+        certGen.SetSubjectDN(name);
+        certGen.SetNotBefore(DateTime.UtcNow.AddMinutes(-5));
+        certGen.SetNotAfter(DateTime.UtcNow.AddDays(1));
+        certGen.SetPublicKey(keyPair.Public);
+        var cert = certGen.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory(sigName, keyPair.Private, random));
+        var signingKey = keyPair.Private;
+        if (algorithm == Algorithm.Ed25519WrongHandshakeKey)
+        {
+            var other = new Org.BouncyCastle.Crypto.Generators.Ed25519KeyPairGenerator();
+            other.Init(new Org.BouncyCastle.Crypto.Parameters.Ed25519KeyGenerationParameters(random));
+            signingKey = other.GenerateKeyPair().Private;
+        }
+
+        return new ThrowawayCertificate(cert.GetEncoded(), signingKey, sigAlg);
+    }
+
+    public TlsCredentialedSigner Signer(BcTlsCrypto crypto, TlsContext context)
+    {
+        var chain = new Certificate(TlsUtilities.EmptyBytes, [new CertificateEntry(crypto.CreateCertificate(_der), null)]);
+        return new BcDefaultTlsCredentialedSigner(new TlsCryptoParameters(context), crypto, _privateKey, chain, _sigAlg);
     }
 }
 
@@ -224,8 +313,7 @@ public sealed class FakeIdp : IDisposable
 /// A call-order-aware <see cref="IDnsResolver"/>: the <c>_linkkeys</c> (trust-anchor)
 /// answer is fixed, but each successive <c>_linkkeys_apis</c> lookup advances to the
 /// next port in <see cref="FakeIdp.Ports"/> (see that class's docs for why). Any lookup
-/// past the end of the port list repeats the last port, which only happens if a
-/// scenario's real call count exceeds what the test declared.
+/// past the end of the port list repeats the last port.
 /// </summary>
 public sealed class RotatingDnsResolver(string domain, string linkkeysFingerprint, IReadOnlyList<int> apiPorts) : IDnsResolver
 {

@@ -133,7 +133,6 @@ int lrp_complete_local_login(const lrp_complete_login_config *config, lrp_verifi
     rc = lrp_open_local_rp_callback(encrypted.header.data, encrypted.header.len,
                                      encrypted.ciphertext.data, encrypted.ciphertext.len,
                                      config->identity->encryption_private_key,
-                                     config->identity->encryption_public_key,
                                      (const char *const *)allowed_suites, allowed_suites_count,
                                      &header, &signed_payload, err);
     free_string_array(allowed_suites, allowed_suites_count);
@@ -236,7 +235,7 @@ int lrp_complete_local_login(const lrp_complete_login_config *config, lrp_verifi
 
     /* 7a. Identity binding (SEC fix): the ticket redemption response
      * carries no signature of its own — it is trusted only because it was
-     * fetched over the DNS-pinned TLS channel for the domain the SIGNED
+     * fetched over the channel-bound TLS connection for the domain the SIGNED
      * callback payload named. That is not the same as the redemption
      * response actually agreeing with the payload: a compromised/malicious
      * IDP could hand back claims for a different user than the one it

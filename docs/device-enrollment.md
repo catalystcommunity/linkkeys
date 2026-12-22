@@ -19,7 +19,7 @@ This guide describes the first part of that design that is built. See
 | Word | Meaning |
 | --- | --- |
 | Device | A program on a computer that holds one device key for one account. |
-| Device key | An Ed25519 key pair. The private key stays on the device. |
+| Device key | An ML-DSA-65 key pair. The private key (a 32-byte seed) stays on the device. |
 | `device_key_id` | The fingerprint of the public key. The home domain assigns no other ID. |
 | Enrollment token | A one-time secret text. An authenticated party makes it. The new device uses it to enroll. |
 | Enrollment record | A `DeviceEnrollment` that the home domain signs one time. It has no expiry. |
@@ -64,7 +64,7 @@ until one expires.
 
 The device:
 
-1. Makes a new Ed25519 key pair for this account.
+1. Makes a new ML-DSA-65 key pair for this account.
 2. Makes a `DeviceEnrollmentRequest`: the home domain name, the algorithm, the
    public key, the key protection, the SHA-256 of the token text, and the
    current time.
@@ -78,7 +78,8 @@ The home domain:
 1. Finds the token by its SHA-256. The token must be unused and not expired.
 2. Checks that the account can use devices.
 3. Checks the request. All of these must be true:
-   - The algorithm is `ed25519`.
+   - The algorithm is `ml_dsa_65`. The home domain refuses `ed25519` for a
+     new enrollment.
    - The public key is well formed.
    - The signature verifies.
    - The domain is this domain.
@@ -140,8 +141,9 @@ browser sign-in. See [Deploy a relying party](DEPLOYING-RP.md).
 4. The tool calls `Device/authorize` at the home domain of the user, with
    `signed_request` and the proof.
 5. The home domain sends `redirect_url`. This is the callback URL of the
-   application with `encrypted_token`, the same URL that a browser sign-in
-   ends with.
+   application with the `encrypted_token` query parameter. A browser sign-in
+   sends the same token to the same callback URL in a form `POST` body. This
+   value goes over TCP and not through a browser, so it can be long.
 6. The tool sends `redirect_url` to the backend.
 7. The backend handles the URL exactly as a browser callback:
    `Rp/decrypt-token`, `Rp/verify-assertion`, and `Rp/userinfo-fetch` when it
@@ -517,6 +519,34 @@ The key file is one of these:
 The key protection of each enrollment is `software`. The device states it;
 the home domain does not check it.
 
+## Re-key after the post-quantum upgrade
+
+Before the post-quantum release, device keys were Ed25519. A device with an
+Ed25519 key replaces it automatically. No user action is necessary.
+
+The re-key occurs at the first `linkkeys device token` or `linkkeys device
+authorize` after the upgrade. The command writes a message to stderr. Then it
+does these steps:
+
+1. The old key makes a one-time enrollment token for its own account.
+2. The command makes a new ML-DSA-65 key and enrolls it with that token.
+3. The store replaces the files of the old enrollment with the files of the
+   new enrollment. The new key file has the same protection as the old key
+   file. When the old file is encrypted, the command uses the same
+   passphrase for the new file.
+4. The command ends the old enrollment at the home domain (unenroll).
+5. The command writes the new `device_key_id` to stderr, and then does the
+   requested operation with the new key.
+
+If step 4 fails, the new enrollment stays. The old enrollment stays live at
+the home domain until you revoke it (`linkkeys account revoke-device`), or until
+the classical sunset (2027-01-21). After the sunset, no verifier accepts an
+Ed25519 signature.
+
+Do the re-key before the classical sunset. After the sunset, the old key
+cannot sign the enrollment token, and you must enroll the device again with
+a token from another source (see "Enroll the first device").
+
 ## Security notes
 
 - **The token is a secret.** A person who has the token can enroll a device
@@ -543,7 +573,9 @@ the home domain does not check it.
 
 Built:
 
-- Ed25519 software device keys.
+- ML-DSA-65 software device keys.
+- Automatic re-key of an Ed25519 device key from before the post-quantum
+  release. See "Re-key after the post-quantum upgrade".
 - Enrollment with a one-time token.
 - Device proofs, `Device/authorize`, the status lookup, unenroll, list, and
   revoke.
@@ -551,7 +583,8 @@ Built:
 
 Not built:
 
-- P-256 keys and hardware key stores. The server accepts only `ed25519`.
+- P-256 keys and hardware key stores. The server accepts only `ml_dsa_65`
+  for a new device key.
 - Evidence checks (TPM). `evidence_verified` is always false.
 - The device agent process.
 - The device ID in identity assertions. An application cannot see that a
@@ -632,9 +665,11 @@ The command talks to the home domain over TCP CSIL-RPC:
 - The server address is `--server host:port`. Without it, the command uses
   the `tcp=` endpoint of the `_linkkeys_apis` DNS record of the domain. Without
   that record, it uses `<domain>:` and the default TCP port.
-- TLS is pinned to the key fingerprints in the `_linkkeys` DNS record of the
-  domain. `LINKKEYS_FINGERPRINTS` (a comma-separated list) replaces the DNS
-  lookup.
+- The command does not trust the TLS certificate. After the TLS handshake,
+  the server signs the TLS exporter value with a domain signing key
+  (`Handshake/bind`). The command accepts the server only when the
+  fingerprint of that key is in the `_linkkeys` DNS record of the domain.
+  `LINKKEYS_FINGERPRINTS` (a comma-separated list) replaces the DNS lookup.
 - The command gets the domain keys with `DomainKeys/get-domain-keys` on the
   same connection. It keeps only the keys that match the pinned fingerprints.
   It refuses a server that answers for a different domain. `enroll` and

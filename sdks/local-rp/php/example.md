@@ -1,4 +1,4 @@
-# Accepting regular (DNS-pinned) LinkKeys logins in PHP
+# Accepting regular (DNS-trusted) LinkKeys logins in PHP
 
 This is a worked example for the **other** LinkKeys login mode. The rest of
 this directory (`sdks/local-rp/php/`) is the **local-RP** SDK — DNS-less,
@@ -8,14 +8,15 @@ domain (see the package [`README.md`](README.md) and
 
 This doc is for the *regular* case: a self-hosted PHP web app that has (or
 will get) a real public domain, and wants "Log in with LinkKeys" against a
-user's own DNS-pinned LinkKeys identity — the same kind of flow as "Sign in
+user's own DNS-published LinkKeys identity — the same kind of flow as "Sign in
 with Google," but where the identity provider is whichever LinkKeys domain
 the user tells you, not a fixed one you registered with in advance.
 
 There is **no packaged regular-RP client for PHP**. This doc shows you how
 to build the small amount of glue yourself, reusing pieces of the local-RP
-SDK sitting right next to it in this directory — its CBOR codec, its TLS
-pinning, and its TCP transport are all generic, not local-RP-specific.
+SDK sitting right next to it in this directory — its CBOR codec, its
+channel-bound TLS 1.3 connection, its browser form helper, and its TCP
+transport are all generic, not local-RP-specific.
 Every code block below was written to a real file and run — `php -l` for
 every file, plus a wire-format round-trip harness and two CLI-driven runs of
 `login.php`/`callback.php` themselves — through a `php:8.3-cli` container
@@ -34,7 +35,7 @@ not a copy-paste of untested prose.
 │  │ callback.php   │ CSIL-  │   RP-mode config)      │  │
 │  │                │  RPC   │  Holds domain keys     │  │
 │  │  Sessions      │        │  Signs auth requests   │  │
-│  │  Redirects     │        │  Decrypts tokens       │  │
+│  │  Form POSTs    │        │  Decrypts tokens       │  │
 │  └──────────────┘        └────────────────────────┘  │
 │                                                        │
 │  Your app never touches a private key. It calls its   │
@@ -127,9 +128,12 @@ linkkeys user create my-webapp "My Web Application" --application-id my-webapp -
 
 ### 4. DNS
 
-Publish this RP server's own `_linkkeys` and `_linkkeys_apis` TXT records —
-your PHP app pins its TCP connection to the RP server against the `fp=` set
-here, the same way any LinkKeys peer pins any other:
+Publish this RP server's own `_linkkeys` and `_linkkeys_apis` TXT records.
+Your PHP app trusts the RP server by the `fp=` set here, the same way any
+LinkKeys peer trusts any other domain. The RP server's TLS certificate is a
+throwaway certificate. After the TLS 1.3 handshake, the RP server signs the
+TLS exporter with one of these keys (channel binding). The app sends no
+request until that proof verifies:
 
 ```sh
 linkkeys domain dns-check
@@ -151,7 +155,7 @@ implementation of this exact flow):
 | Env var | Meaning |
 |---|---|
 | `RP_TCP_ADDR` | Your RP server's `host:port` (default TCP port is 4987) |
-| `RP_FINGERPRINTS` | Comma-separated `fp=` values from `linkkeys domain dns-check`, pinning the RP server's TLS cert |
+| `RP_FINGERPRINTS` | Comma-separated `fp=` values from `linkkeys domain dns-check`: the RP server must prove one of these keys on each connection |
 | `RP_API_KEY` | The API key from step 2 |
 | `RP_DOMAIN` | Your RP server's own domain name (used as the audience/relying-party identity) |
 | `PUBLIC_ORIGIN` | This app's own public origin, e.g. `https://yourapp.example.com`, used to build `callback_url` |
@@ -162,15 +166,19 @@ Same floor as the local-RP SDK in this directory, because this example
 reuses its crypto/TLS layer:
 
 - PHP **>= 8.1**
-- `ext-sodium`, `ext-openssl`, `ext-hash` (bundled with PHP; essentially
-  always present)
+- `ext-ffi`, `ext-sodium`, `ext-openssl`, `ext-hash`
+- OpenSSL **>= 3.5** (`libssl.so.3`) on the system. The SDK calls it through
+  `ext-ffi` for TLS 1.3, the TLS exporter and ML-DSA-65.
+- `ffi.enable=true` in `php.ini` for php-fpm and mod_php. The CLI allows FFI
+  by default.
 - No Composer required — see "Wiring it together" below.
 
-No system PHP on this box; every code sample here was verified against
-`php:8.3-cli`:
+The official `php:*-cli` images do not include `ext-ffi`. See the
+package [`README.md`](README.md), "Requirements", for how to add it. Syntax
+checks need no extension:
 
 ```sh
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l some_file.php
+sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.4-cli php -l some_file.php
 ```
 
 ## The flow
@@ -180,20 +188,24 @@ sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l some_file.ph
    signs an auth request with its domain key and hands back an opaque,
    already-signed `signed_request` string — your app never sees or touches
    a key.
-2. Your app redirects the user's browser to
-   `https://<user's-domain>/auth/authorize?signed_request=<...>` (optionally
-   `&username=<...>`). The IDP uses `signed_request` and the optional
-   `username`. It also accepts `user_hint` from old integrations. Everything
-   else about the request (callback URL, nonce, requested claims) travels
-   *inside* the signed request, not as separate query params.
+2. Your app sends the user's browser to the IDP with a form POST:
+   `POST https://<browser host>/auth/authorize` with the form fields
+   `signed_request` and the optional `username`. A post-quantum signed
+   request is about 13 KB, which is too long for a URL on many proxies. The
+   IDP also accepts `user_hint` from old integrations. Everything else about
+   the request (callback URL, nonce, requested claims) travels *inside* the
+   signed request, not as separate fields.
 3. The user authenticates at their own IDP and consents to the claim
-   request. The IDP redirects back to your `callback_url` with
-   `?encrypted_token=<...>`.
+   request. The IDP posts the form field `encrypted_token` to your
+   `callback_url`. For one release, an IDP can still send
+   `GET <callback_url>?encrypted_token=<...>`. This POST is a cross-site
+   navigation: the session cookie that finds the pending login must be
+   `SameSite=None; Secure`.
 4. Your app calls `Rp/decrypt-token` with that token. The RP server decrypts
    it with its domain encryption key and returns a `signed_assertion`.
 5. Your app calls `Rp/verify-assertion` with the `signed_assertion` and the
    `expected_domain` (the domain you started the login for). The RP server
-   fetches and pins that domain's published signing keys and verifies the
+   fetches that domain's DNS-trusted signing keys and verifies the
    assertion, returning the decoded `IdentityAssertion` plus `verified: true`.
 6. Your app checks the assertion's `nonce` against the one it generated in
    step 1, and its `domain` against the one it expected — **this is your
@@ -559,15 +571,18 @@ exactly what a PHP app is expected to hand-roll — it's structurally
 `sdks/local-rp/php/src/Rpc.php`'s `call()`/frame helpers (length-prefixed
 CBOR-over-TLS, tag-24 payload framing — see that file's own docblock for why
 it hand-builds the envelope instead of going through the generated client),
-reusing this SDK's `Cbor`, `Tls::dialTlsPinned()`, and `StdTransport`
+reusing this SDK's `Cbor`, `Rpc::openBoundChannel()`, and `StdTransport`
 directly (all three are generic — nothing in them is local-RP-specific).
+`Rpc::openBoundChannel()` opens TLS 1.3, then does the channel binding: the
+RP server signs the TLS exporter with a key in its DNS `fp=` set. If the
+proof is not correct, the call fails and sends no request.
 The one real addition versus `Rpc.php` is the envelope's optional `auth`
 field
 (`~/repos/catalystcommunity/csilgen/docs/csil-rpc-transport.md`, §1.1),
 carrying this app's API key: `Rp` is a caller-scoped service gated by
 `api_access` (see "Prerequisites" above), unlike the unauthenticated
 `LocalRp`/`DomainKeys` ops `Rpc.php` was built for, which authenticate by
-DNS-pinned TLS alone and carry no `auth` field.
+channel binding alone and carry no `auth` field.
 
 ```php
 <?php
@@ -587,15 +602,17 @@ use Csilgen\Generated\UserInfo;
 use LinkKeys\LocalRp\Cbor;
 use LinkKeys\LocalRp\CborBytes;
 use LinkKeys\LocalRp\CborTag;
+use LinkKeys\LocalRp\Channel;
+use LinkKeys\LocalRp\DomainEndpoint;
+use LinkKeys\LocalRp\Rpc;
 use LinkKeys\LocalRp\StdTransport;
-use LinkKeys\LocalRp\Tls;
 use LinkKeys\LocalRp\Transport;
 
 /**
  * A minimal CSIL-RPC client for the regular-RP browser login flow: dial this
- * app's own RP server over TCP, TLS-pin its certificate to the RP domain's
- * DNS `fp=` fingerprints (published via `linkkeys domain dns-check` -- see
- * example.md "Prerequisites"), and call the `Rp` service's four
+ * app's own RP server over TCP, open TLS 1.3, bind the channel to a key in
+ * the RP domain's DNS `fp=` set (published via `linkkeys domain dns-check`
+ * -- see example.md "Prerequisites"), and call the `Rp` service's four
  * browser-login ops.
  *
  * There is no packaged regular-RP client for PHP (unlike the local-RP flow,
@@ -608,7 +625,7 @@ use LinkKeys\LocalRp\Transport;
  * (crates/linkkeys/src/services/authorization.rs:
  * `"Rp" => Some(RELATION_API_ACCESS)`), unlike the unauthenticated
  * LocalRp/DomainKeys ops Rpc.php was built for, which authenticate by
- * DNS-pinned TLS alone.
+ * channel binding alone.
  */
 final class RpRpcClient
 {
@@ -655,26 +672,21 @@ final class RpRpcClient
     }
 
     /**
-     * Dial, TLS-pin, send one framed request, read one framed response, close.
+     * Dial, bind the channel, send one framed request, read one framed
+     * response, close. A failed binding throws before the request (and its
+     * API key) goes out.
      * A reply has status 0 and a `variant`: `$expectedVariant` on success, or
      * `RpError` when the server refused the request. An `RpError` reply
      * becomes an RpRpcRefusal with its typed code.
      */
     private function call(string $op, string $payload, string $expectedVariant): string
     {
-        $raw = $this->transport->dial($this->tcpAddr);
-        $hostname = Tls::extractHostname($this->tcpAddr);
+        $channel = Rpc::openBoundChannel($this->transport, new DomainEndpoint($this->fingerprints, $this->tcpAddr));
         try {
-            $stream = Tls::dialTlsPinned($raw, $hostname, $this->fingerprints);
-        } catch (\Throwable $e) {
-            fclose($raw);
-            throw $e;
-        }
-        try {
-            self::sendFrame($stream, $this->encodeRequest($op, $payload));
-            $respBytes = self::recvFrame($stream);
+            self::sendFrame($channel, $this->encodeRequest($op, $payload));
+            $respBytes = self::recvFrame($channel);
         } finally {
-            fclose($stream);
+            $channel->close();
         }
 
         $resp = self::decodeResponse($respBytes);
@@ -722,33 +734,17 @@ final class RpRpcClient
         ];
     }
 
-    /** @param resource $stream */
-    private static function sendFrame($stream, string $data): void
+    private static function sendFrame(Channel $channel, string $data): void
     {
-        self::writeAll($stream, pack('N', strlen($data)) . $data);
+        $channel->write(pack('N', strlen($data)) . $data);
     }
 
-    /** @param resource $stream */
-    private static function writeAll($stream, string $data): void
-    {
-        $total = strlen($data);
-        $written = 0;
-        while ($written < $total) {
-            $n = fwrite($stream, substr($data, $written));
-            if ($n === false || $n === 0) {
-                throw new RpRpcTransportError('connection closed or timed out while writing');
-            }
-            $written += $n;
-        }
-    }
-
-    /** @param resource $stream */
-    private static function readExact($stream, int $n): string
+    private static function readExact(Channel $channel, int $n): string
     {
         $buf = '';
         while (strlen($buf) < $n) {
-            $chunk = fread($stream, $n - strlen($buf));
-            if ($chunk === false || $chunk === '') {
+            $chunk = $channel->read($n - strlen($buf));
+            if ($chunk === '') {
                 throw new RpRpcProtocolError('connection closed before expected bytes were received');
             }
             $buf .= $chunk;
@@ -756,15 +752,14 @@ final class RpRpcClient
         return $buf;
     }
 
-    /** @param resource $stream */
-    private static function recvFrame($stream): string
+    private static function recvFrame(Channel $channel): string
     {
-        $lenBytes = self::readExact($stream, 4);
+        $lenBytes = self::readExact($channel, 4);
         $len = unpack('N', $lenBytes)[1];
         if ($len > self::MAX_FRAME_SIZE) {
             throw new RpRpcProtocolError("peer frame too large ({$len} bytes, max " . self::MAX_FRAME_SIZE . ')');
         }
-        return self::readExact($stream, $len);
+        return self::readExact($channel, $len);
     }
 }
 
@@ -817,8 +812,12 @@ use App\LinkKeysRp\RpRpcClient;
 use Csilgen\Generated\ClaimRequest;
 use Csilgen\Generated\RequestedClaim;
 use Csilgen\Generated\RpSignRequest;
+use LinkKeys\LocalRp\Browser;
 
-session_start();
+// The IDP posts the callback from its own site, a cross-site navigation. A
+// browser sends only a `SameSite=None; Secure` cookie with it, so the
+// session cookie must be that, or callback.php finds no pending login.
+session_start(['cookie_samesite' => 'None', 'cookie_secure' => true, 'cookie_httponly' => true]);
 
 $cfg = rp_config();
 if ($cfg['api_key'] === '' || $cfg['fingerprints'] === [] || $cfg['domain'] === '') {
@@ -871,12 +870,18 @@ $_SESSION['linkkeys_login'] = [
 
 $userHint = isset($_GET['identity']) && is_string($_GET['identity']) ? $_GET['identity'] : null;
 
-$redirectUrl = $_SESSION['linkkeys_login']['api_base'] . '/auth/authorize?' . http_build_query(array_filter([
-    'signed_request' => $signed->signedRequest,
-    'username' => $userHint,
-]));
-
-header('Location: ' . $redirectUrl, true, 302);
+// A post-quantum signed request is too long for a redirect URL, so send it
+// as a form POST. The page submits itself; a Continue button works with no
+// JavaScript. All values are HTML-escaped.
+$form = Browser::buildBrowserForm(
+    $_SESSION['linkkeys_login']['api_base'],
+    '/auth/authorize',
+    $signed->signedRequest,
+    $userHint
+);
+header('Content-Type: text/html; charset=utf-8');
+header('Cache-Control: no-store');
+echo $form->autoSubmitHtml();
 ```
 
 Note `$cfg['domain']` here is *this app's own* RP domain (used as
@@ -887,12 +892,12 @@ prompts them. `api_base` is resolved from the **RP's own** `_linkkeys_apis`
 `https=` record (falling back to `https://{domain}`) because
 `/auth/authorize` is served by the RP's own domain server in this
 architecture — the RP server IS the "IDP" here in the sense that matters for
-this redirect (it's whichever LinkKeys server holds the private key this
+this form POST (it's whichever LinkKeys server holds the private key this
 app's users authenticate against).
 
 ### `callback.php`
 
-Handles the IDP's redirect back: decrypts and verifies the token, checks the
+Handles the IDP's POST back: decrypts and verifies the token, checks the
 nonce/domain, fetches claims, and mints this app's own session.
 
 ```php
@@ -907,7 +912,8 @@ use Csilgen\Generated\RpDecryptRequest;
 use Csilgen\Generated\RpUserInfoRequest;
 use Csilgen\Generated\RpVerifyRequest;
 
-session_start();
+// The same cookie options as login.php.
+session_start(['cookie_samesite' => 'None', 'cookie_secure' => true, 'cookie_httponly' => true]);
 
 // 1. Retrieve and immediately clear the pending-login state. Burning it here
 // -- before any verification, and even if what follows fails -- is what
@@ -924,7 +930,9 @@ if ($pending === null) {
     exit;
 }
 
-$encryptedToken = $_GET['encrypted_token'] ?? null;
+// The IDP posts `encrypted_token` as a form field. For one release, an IDP
+// can still send it in the query string.
+$encryptedToken = $_POST['encrypted_token'] ?? $_GET['encrypted_token'] ?? null;
 if (!is_string($encryptedToken) || $encryptedToken === '') {
     http_response_code(400);
     echo 'Missing encrypted_token.';
@@ -942,7 +950,7 @@ try {
     ]));
 
     // 3. Verify the decrypted assertion against the issuing domain's
-    // published signing keys (the RP server fetches + pins those; this app
+    // published signing keys (the RP server fetches those by DNS; this app
     // never touches key material at any step).
     $verified = $client->verifyAssertion(new RpVerifyRequest([
         'signed_assertion' => $decrypted->signedAssertion,
@@ -1039,8 +1047,8 @@ problems; use the right one:
 
 | | local-RP (the SDK in this directory) | Regular RP (this example) |
 |---|---|---|
-| Who's logging in | Any LinkKeys user, at their own DNS-pinned domain | Same |
-| Your app's identity | A locally-generated Ed25519 key, SSH-host-key style | Your own DNS-published LinkKeys domain |
+| Who's logging in | Any LinkKeys user, at their own DNS-trusted domain | Same |
+| Your app's identity | A locally-generated ML-DSA-65 key, SSH-host-key style | Your own DNS-published LinkKeys domain |
 | Needs a public domain | No | Yes |
 | Needs its own LinkKeys server | No — `sdks/local-rp/php/` is a pure library, no I/O beyond the network calls it makes itself | Yes — a sidecar RP server holding your domain keys |
 | Typical app | LAN jukebox, desktop tool, self-hosted app with no public DNS | Any web app with a real domain wanting "Log in with LinkKeys" |
@@ -1054,31 +1062,30 @@ function calls.
 
 ## Verifying this example
 
-No system PHP on this box; every file above was written out and run through
-`php:8.3-cli` (the same container pattern `sdks/local-rp/php/run-tests.sh`
-documents as its fallback):
+Each file above was written out and checked in a PHP 8.4 container that has
+`ext-ffi` (see the package `README.md`, "Testing"):
 
 ```sh
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l bootstrap.php
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l login.php
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l callback.php
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l src/RpWire.php
-sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo php:8.3-cli php -l src/RpRpcClient.php
+php -l bootstrap.php
+php -l login.php
+php -l callback.php
+php -l src/RpWire.php
+php -l src/RpRpcClient.php
 ```
 
-All five lint clean. Beyond linting, the wire layer's encode/decode was
-round-tripped against hand-built CBOR maps (`RpWire.php`'s
-list-typed fields — `requested_claims.required`/`.optional`,
-`authorized_claims`, `claims`, `claims[].signatures` — were specifically
-checked to survive round-trip, since that's exactly the shape the
-generated-codec bug this file works around loses), and `login.php` /
-`callback.php` were each executed directly (with env-based config and
-`$_GET` set the way a real request would populate them) against a
-`127.0.0.1` address with nothing listening: both ran cleanly through all
-their non-network logic (config validation, claim-request construction,
-session/nonce bookkeeping, the TLS-pin dial attempt itself) and failed with
-the intended clean, user-facing error — not a PHP fatal — at the point where
-a real RP server would have answered. Running `callback.php` twice in a row
-against the same session (simulating a replayed `encrypted_token`) confirmed
-the second attempt is rejected immediately with "No pending login found,"
-without attempting a network call at all.
+All five lint clean. `login.php` was also run against the channel-binding
+interop server in `crates/linkkeys-rpc-client` (example
+`binding_interop_server`), which answers `Handshake/bind` with a real
+ML-DSA-65 proof:
+
+- With the server's fingerprint in `RP_FINGERPRINTS`, the TLS 1.3 handshake
+  (group `X25519MLKEM768`) and the binding succeeded, and the server got the
+  `Rp/sign-request` request. The interop server is not an RP server, so its
+  reply was refused with a clean "unexpected reply variant" error.
+- With a different fingerprint, the binding failed ("channel binding key is
+  not DNS-pinned") and the server got no request.
+
+The earlier run of this example (before the post-quantum change) also
+round-tripped the wire layer against hand-built CBOR maps and ran
+`callback.php` twice against one session: the second run was refused at once
+with "No pending login found," with no network call.

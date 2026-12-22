@@ -183,4 +183,37 @@ TestKit::test('browser.build_browser_endpoint', function () {
     TestKit::assertThrows(fn () => Browser::buildBrowserEndpoint('https://h.example.test', 'auth/no-leading-slash', 's'));
 });
 
+// The form POST: same route as the redirect URL, no query, the signed
+// request in a hidden field, and safe HTML.
+TestKit::test('browser.begin_form_posts_signed_request_to_route', function () {
+    [$redirect] = browserBeginWith(browserApisResolver('v=lk1 https=login.example.test/linkkeys'));
+    TestKit::assertEquals('https://login.example.test/linkkeys/auth/local-rp', $redirect->form->action);
+    parse_str((string) parse_url($redirect->redirectUrl, PHP_URL_QUERY), $q);
+    TestKit::assertEquals(['signed_request' => $q['signed_request']], $redirect->form->fieldMap());
+    $html = $redirect->form->autoSubmitHtml();
+    TestKit::assertTrue(str_contains($html, 'method="post"'), 'POST form');
+    TestKit::assertTrue(str_contains($html, '<button type="submit">Continue</button>'), 'no-JS Continue button');
+    TestKit::assertTrue(str_contains($html, 'value="' . $q['signed_request'] . '"'), 'signed_request field');
+});
+
+TestKit::test('browser.form_username_and_html_escaping', function () {
+    $form = Browser::buildBrowserForm('https://idp.example.test/x/', '/auth/local-rp', 'abc', '"><script>alert(1)</script>');
+    TestKit::assertEquals('https://idp.example.test/x/auth/local-rp', $form->action);
+    TestKit::assertEquals(['signed_request', 'username'], array_keys($form->fieldMap()));
+    $html = $form->autoSubmitHtml();
+    TestKit::assertFalse(str_contains($html, '<script>alert'), 'value is escaped');
+    TestKit::assertTrue(str_contains($html, '&quot;&gt;&lt;script&gt;'), $html);
+    TestKit::assertEquals(['signed_request'], array_keys(Browser::buildBrowserForm('https://idp.example.test', '/auth/local-rp', 'abc', '')->fieldMap()));
+    TestKit::assertThrows(fn () => Browser::buildBrowserForm('http://idp.example.test', '/auth/local-rp', 'abc'), 'https only');
+    TestKit::assertThrows(fn () => Browser::buildBrowserForm('https://idp.example.test', 'auth', 'abc'), 'route needs /');
+});
+
+TestKit::test('browser.form_field_reads_urlencoded_body', function () {
+    $body = http_build_query(['a' => '1', 'encrypted_token' => 'x+y/z=', 'b' => '']);
+    TestKit::assertEquals('x+y/z=', Browser::formField($body, Browser::ENCRYPTED_TOKEN_FIELD));
+    TestKit::assertEquals('', Browser::formField($body, 'b'));
+    TestKit::assertTrue(Browser::formField($body, 'missing') === null);
+    TestKit::assertTrue(Browser::formField('', 'a') === null);
+});
+
 exit(TestKit::summary('BrowserTest') === 0 ? 0 : 1);

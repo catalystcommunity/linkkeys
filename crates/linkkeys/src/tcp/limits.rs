@@ -63,9 +63,9 @@ pub struct TcpServerConfig {
     pub write_queue_bound: usize,
     /// `TCP_MTLS_DNS_SYNC_FALLBACK_CONCURRENCY` (default 4). Permits in the
     /// small, SEPARATE semaphore (never `handshake_concurrency`) that bounds
-    /// how many handshakes may, at once, fall back to a synchronous DNS
-    /// lookup on an mTLS pin-cache miss. See
-    /// `tcp::tls::FingerprintClientCertVerifier`'s `sync_fallback` field doc.
+    /// how many channel binds may, at once, wait on a DNS lookup of a client
+    /// domain on a pin-cache miss. See `tcp::binding::BindingContext`'s
+    /// `dns_lookups` field doc.
     /// (The pin cache's own TTLs/entry cap/background-refresh concurrency
     /// are configured separately, in `tcp::dns_pin_cache::DnsPinCacheConfig`
     /// — that cache is process-global, unlike this per-server-instance

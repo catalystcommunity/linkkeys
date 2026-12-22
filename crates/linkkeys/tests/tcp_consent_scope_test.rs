@@ -15,14 +15,12 @@ const TEST_PASSPHRASE: &[u8] = b"test-passphrase";
 /// Seed a signing key (returning its id + raw secret so the test can sign an
 /// assertion), and two claims for `user_id`.
 fn seed(pool: &linkkeys::db::DbPool, user_id: &str) -> (String, Vec<u8>) {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let enc = crypto::encrypt_private_key(&sk_bytes, TEST_PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365);
     let dk = pool
-        .create_domain_key(&pk, &enc, &fp, "ed25519", expires)
+        .create_domain_key(&pk, &enc, &fp, "ml_dsa_65", expires)
         .expect("create_domain_key");
 
     for (ct, val) in [("email", b"a@b.com".as_slice()), ("ssn", b"123".as_slice())] {
@@ -61,7 +59,7 @@ fn token(
         common::test_app_ref(),
     );
     let signed =
-        assertions::sign_assertion(&assertion, key_id, crypto::SigningAlgorithm::Ed25519, sk)
+        assertions::sign_assertion(&assertion, key_id, crypto::SigningAlgorithm::MlDsa65, sk)
             .unwrap();
     encoding::assertion_to_url_param(&signed)
         .unwrap()
@@ -102,7 +100,7 @@ fn tcp_get_user_info_releases_only_authorized_claims() {
     let (key_id, sk) = seed(&pool, &user.id);
     let audience = "rp.example";
 
-    // Authorize only "email"; the caller (mTLS client_domain) is the audience.
+    // Authorize only "email"; the caller (channel-bound client_domain) is the audience.
     let tok = token(
         &key_id,
         &sk,
@@ -155,7 +153,7 @@ fn tcp_get_user_info_wrong_audience_rejected() {
     let user = create_user(&pool, &DataMap::new());
     let (key_id, sk) = seed(&pool, &user.id);
 
-    // Assertion is for audience "rp.example" but the mTLS caller is someone else.
+    // Assertion is for audience "rp.example" but the channel-bound caller is someone else.
     let tok = token(
         &key_id,
         &sk,

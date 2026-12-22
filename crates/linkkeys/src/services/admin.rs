@@ -257,19 +257,8 @@ pub fn create_user(
         Some(key)
     };
 
-    // Generate keypairs
-    for years in &[2i64, 3, 4] {
-        let (verifying_key, signing_key) = liblinkkeys::crypto::generate_ed25519_keypair();
-        let pk_bytes = verifying_key.as_bytes().to_vec();
-        let sk_bytes = signing_key.to_bytes();
-        let encrypted = liblinkkeys::crypto::encrypt_private_key(&sk_bytes, passphrase.as_bytes())
-            .map_err(|e| svc_err(&format!("encrypt error: {}", e)))?;
-        let fp = liblinkkeys::crypto::fingerprint(&pk_bytes);
-        let expires =
-            liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365 * years);
-        pool.create_user_key(&user.id, &pk_bytes, &encrypted, &fp, "ed25519", expires)
-            .map_err(db_err)?;
-    }
+    crate::services::domain_keys::create_user_keys(pool, &passphrase, &user.id)
+        .map_err(|e| svc_err(&e))?;
 
     Ok(CreateUserResponse {
         user: user_to_admin_user(&user),
@@ -950,7 +939,9 @@ pub fn check_permission_handler(
 fn local_rp_to_admin(rp: &crate::db::models::LocalRp) -> AdminLocalRp {
     AdminLocalRp {
         fingerprint: rp.fingerprint.clone(),
+        signing_algorithm: liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM.key_algorithm(),
         signing_public_key: rp.signing_public_key.clone(),
+        encryption_algorithm: liblinkkeys::crypto::CURRENT_KEM_ALGORITHM,
         encryption_public_key: rp.encryption_public_key.clone(),
         app_name: rp.app_name.clone(),
         local_domain_hint: rp.local_domain_hint.clone(),

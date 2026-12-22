@@ -6,7 +6,9 @@ import java.util.Map;
 
 public enum KeyAlgorithm {
     ED25519("ed25519", 1L),
-    X25519("x25519", 2L);
+    X25519("x25519", 2L),
+    ML_DSA_65("ml_dsa_65", 3L),
+    X_WING("x_wing", 4L);
 
     private final String value;
 

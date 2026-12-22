@@ -20,8 +20,12 @@ enum SdkExceptionKind {
   /// The TCP transport could not reach a domain's endpoint.
   transport,
 
-  /// TLS handshake / certificate pinning failed.
+  /// The TLS handshake or the TLS record layer failed.
   tls,
+
+  /// The server's TCP channel binding proof was refused (wrong exporter,
+  /// wrong role, a key outside the DNS `fp=` set, or a bad signature).
+  channelBinding,
 
   /// The CSIL-RPC envelope could not be encoded/decoded, or wire framing was
   /// malformed.
@@ -43,13 +47,14 @@ class SdkException implements Exception {
   SdkException(this.kind, this.message, {this.cause}) : serverStatus = 0;
 
   SdkException.server(this.serverStatus, this.message)
-      : kind = SdkExceptionKind.server,
-        cause = null;
+    : kind = SdkExceptionKind.server,
+      cause = null;
 
   @override
-  String toString() => kind == SdkExceptionKind.server
-      ? 'SdkException: server error ($serverStatus): $message'
-      : 'SdkException(${kind.name}): $message';
+  String toString() =>
+      kind == SdkExceptionKind.server
+          ? 'SdkException: server error ($serverStatus): $message'
+          : 'SdkException(${kind.name}): $message';
 }
 
 /// A local-RP protocol verification failure: signature, envelope, timestamp,
@@ -96,9 +101,10 @@ class LocalRpError implements Exception {
   LocalRpError(this.kind, this.detail, {this.cause});
 
   @override
-  String toString() => detail == null
-      ? 'LocalRpError(${kind.name})'
-      : 'LocalRpError(${kind.name}): $detail';
+  String toString() =>
+      detail == null
+          ? 'LocalRpError(${kind.name})'
+          : 'LocalRpError(${kind.name}): $detail';
 }
 
 /// A claim signature/revocation/expiry verification failure.
@@ -139,9 +145,10 @@ class ClaimError implements Exception {
   ClaimError(this.kind, this.detail);
 
   @override
-  String toString() => detail == null
-      ? 'ClaimError(${kind.name})'
-      : 'ClaimError(${kind.name}): $detail';
+  String toString() =>
+      detail == null
+          ? 'ClaimError(${kind.name})'
+          : 'ClaimError(${kind.name}): $detail';
 }
 
 /// A sibling-signed revocation certificate failed to meet quorum.
@@ -157,7 +164,7 @@ class RevocationError implements Exception {
 }
 
 /// Thrown for any cryptographic failure: signature verification failure, AEAD
-/// authentication failure, a non-contributory (low-order) X25519 key, a
+/// authentication failure, a non-contributory X25519 part of a KEM, a
 /// malformed key length, or an unexpected backend error. Never carries key
 /// material, shared secrets, or plaintext in its message.
 class CryptoException implements Exception {
@@ -187,15 +194,16 @@ class DnsParseError implements Exception {
 
   /// The symbolic string `dns.json`'s `expected_error` field uses.
   String get symbol => switch (kind) {
-        DnsParseErrorKind.noLinkkeysRecord => 'no_linkkeys_record',
-        DnsParseErrorKind.missingVersion => 'missing_version',
-        DnsParseErrorKind.unsupportedVersion => 'unsupported_version',
-        DnsParseErrorKind.missingApisEndpoint => 'missing_apis_endpoint',
-        DnsParseErrorKind.invalidFormat => 'invalid_format',
-      };
+    DnsParseErrorKind.noLinkkeysRecord => 'no_linkkeys_record',
+    DnsParseErrorKind.missingVersion => 'missing_version',
+    DnsParseErrorKind.unsupportedVersion => 'unsupported_version',
+    DnsParseErrorKind.missingApisEndpoint => 'missing_apis_endpoint',
+    DnsParseErrorKind.invalidFormat => 'invalid_format',
+  };
 
   @override
-  String toString() => detail == null
-      ? 'DnsParseError(${kind.name})'
-      : 'DnsParseError(${kind.name}): $detail';
+  String toString() =>
+      detail == null
+          ? 'DnsParseError(${kind.name})'
+          : 'DnsParseError(${kind.name}): $detail';
 }

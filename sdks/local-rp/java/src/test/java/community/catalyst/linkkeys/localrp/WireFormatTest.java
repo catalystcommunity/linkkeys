@@ -81,7 +81,7 @@ class WireFormatTest {
 
     @Test
     void domainKeyWithUntaggedTimeFailsToDecode() {
-        byte[] good = Codec.encodeDomainPublicKey(key("ed25519", "sign", T));
+        byte[] good = Codec.encodeDomainPublicKey(key("ml_dsa_65", "sign", T));
         Codec.decodeDomainPublicKey(good);
         List<Cbor.Entry> entries = new ArrayList<>();
         for (Cbor.Entry e : ((Cbor.VMap) Cbor.decode(good)).entries()) {
@@ -136,9 +136,9 @@ class WireFormatTest {
 
     @Test
     void fractionalClaimTimeFailsVerificationAndIsNotRounded() {
-        Crypto.Ed25519KeyPair signer = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair signer = Crypto.generateMlDsa65KeyPair();
         DomainPublicKey signerKey = new DomainPublicKey(
-                "k1", signer.publicKey(), Crypto.fingerprint(signer.publicKey()), "ed25519", "sign", T,
+                "k1", signer.publicKey(), Crypto.fingerprint(signer.publicKey()), "ml_dsa_65", "sign", T,
                 Instant.now().plusSeconds(3600), null, null, null);
         Claims.ClaimSpec spec = new Claims.ClaimSpec("c1", "handle", new byte[] {1}, "u1", "example.com", null, T);
         Claim claim = Claims.signClaim(
@@ -165,38 +165,59 @@ class WireFormatTest {
     @Test
     void fractionalRevocationTimeCountsNoSigners() {
         Instant later = Instant.now().plusSeconds(3600);
-        Crypto.Ed25519KeyPair s1 = Crypto.generateEd25519KeyPair();
-        Crypto.Ed25519KeyPair s2 = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair s1 = Crypto.generateMlDsa65KeyPair();
+        Crypto.MlDsa65KeyPair s2 = Crypto.generateMlDsa65KeyPair();
         List<DomainPublicKey> keys = List.of(
-                new DomainPublicKey("s1", s1.publicKey(), "fp1", "ed25519", "sign", T, later, null, null, null),
-                new DomainPublicKey("s2", s2.publicKey(), "fp2", "ed25519", "sign", T, later, null, null, null));
+                new DomainPublicKey("s1", s1.publicKey(), "fp1", "ml_dsa_65", "sign", T, later, null, null, null),
+                new DomainPublicKey("s2", s2.publicKey(), "fp2", "ml_dsa_65", "sign", T, later, null, null, null));
         byte[] payload = Revocation.revocationPayload("target", "fp", T, "example.com");
         List<ClaimSignature> sigs = List.of(
-                new ClaimSignature("example.com", "s1", Crypto.signEd25519(payload, s1.privateKeySeed())),
-                new ClaimSignature("example.com", "s2", Crypto.signEd25519(payload, s2.privateKeySeed())));
+                new ClaimSignature("example.com", "s1", Crypto.signMlDsa65(payload, s1.privateKeySeed())),
+                new ClaimSignature("example.com", "s2", Crypto.signMlDsa65(payload, s2.privateKeySeed())));
         assertEquals(2, Revocation.countValidSigners(new RevocationCertificate("target", "fp", T, sigs), keys, "example.com"));
         RevocationCertificate fractional = new RevocationCertificate("target", "fp", T.plusNanos(1), sigs);
         assertEquals(0, Revocation.countValidSigners(fractional, keys, "example.com"));
     }
 
+    /** Ed25519 domain keys verify only before the classical sunset (explicit instants, no wall clock). */
+    @Test
+    void ed25519VerifiesOnlyBeforeTheClassicalSunset() {
+        Crypto.Ed25519KeyPair classical = Crypto.generateEd25519KeyPair();
+        byte[] msg = {1, 2, 3};
+        byte[] sig = Crypto.signEd25519(msg, classical.privateKeySeed());
+        Instant before = Crypto.CLASSICAL_SUNSET.minusSeconds(1);
+        assertEquals(Instant.parse("2027-01-21T00:00:00Z"), Crypto.CLASSICAL_SUNSET);
+        assertTrue(Crypto.verifySignatureAt("ed25519", msg, sig, classical.publicKey(), before));
+        assertFalse(Crypto.verifySignatureAt("ed25519", msg, sig, classical.publicKey(), Crypto.CLASSICAL_SUNSET));
+        // A KEM algorithm never verifies a signature.
+        assertFalse(Crypto.verifySignatureAt("x_wing", msg, sig, classical.publicKey(), before));
+        assertFalse(Crypto.verifySignatureAt("x25519", msg, sig, classical.publicKey(), before));
+        Crypto.MlDsa65KeyPair pq = Crypto.generateMlDsa65KeyPair();
+        byte[] pqSig = Crypto.signMlDsa65(msg, pq.privateKeySeed());
+        assertTrue(Crypto.verifySignatureAt("ml_dsa_65", msg, pqSig, pq.publicKey(), Crypto.CLASSICAL_SUNSET.plusSeconds(1)));
+        // An ML-DSA signature does not verify as an Ed25519 one, and the reverse.
+        assertFalse(Crypto.verifySignatureAt("ed25519", msg, pqSig, pq.publicKey(), before));
+        assertFalse(Crypto.verifySignatureAt("ml_dsa_65", msg, sig, classical.publicKey(), before));
+    }
+
     @Test
     void fractionalKeyVouchExpiryIsRefused() {
-        Crypto.Ed25519KeyPair signing = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair signing = Crypto.generateMlDsa65KeyPair();
         DomainPublicKey signingKey = new DomainPublicKey(
-                "k1", signing.publicKey(), Crypto.fingerprint(signing.publicKey()), "ed25519", "sign", T,
+                "k1", signing.publicKey(), Crypto.fingerprint(signing.publicKey()), "ml_dsa_65", "sign", T,
                 Instant.parse("2126-01-01T00:00:00Z"), null, null, null);
-        byte[] encPublic = Crypto.generateX25519KeyPair().publicKey();
+        byte[] encPublic = Crypto.generateXWingKeyPair().publicKey();
         Instant expires = Instant.parse("2126-01-01T00:00:00Z");
         byte[] vouchPayload = Cbor.encode(Cbor.tuple(
                 Cbor.vtext("linkkeys-key-vouch-v1alpha"),
                 Cbor.vtext(Crypto.fingerprint(encPublic)),
                 Cbor.vint(expires.getEpochSecond())));
-        byte[] vouch = Crypto.signEd25519(vouchPayload, signing.privateKeySeed());
+        byte[] vouch = Crypto.signMlDsa65(vouchPayload, signing.privateKeySeed());
         DomainPublicKey enc = new DomainPublicKey(
-                "e1", encPublic, Crypto.fingerprint(encPublic), "x25519", "encrypt", T, expires, null, "k1", vouch);
+                "e1", encPublic, Crypto.fingerprint(encPublic), "x_wing", "encrypt", T, expires, null, "k1", vouch);
         assertTrue(Dns.verifyKeyVouch(enc, signingKey));
         DomainPublicKey fractional = new DomainPublicKey(
-                "e1", encPublic, Crypto.fingerprint(encPublic), "x25519", "encrypt", T, expires.plusMillis(500), null,
+                "e1", encPublic, Crypto.fingerprint(encPublic), "x_wing", "encrypt", T, expires.plusMillis(500), null,
                 "k1", vouch);
         assertFalse(Dns.verifyKeyVouch(fractional, signingKey));
     }

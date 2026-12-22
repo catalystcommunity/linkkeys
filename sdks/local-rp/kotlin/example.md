@@ -2,7 +2,7 @@
 
 This directory's package (`linkkeys-local-rp-kotlin`) implements the **DNS-less
 local-RP** identity mode — an app whose identity is a locally-generated
-Ed25519 key fingerprint, no public DNS required (see this repo's
+ML-DSA-65 key fingerprint, no public DNS required (see this repo's
 `dns-less-local-rp-design.md` and this directory's `README.md`).
 
 This document is the *other* mode: **regular, DNS-pinned LinkKeys login**,
@@ -125,9 +125,9 @@ application { mainClass = 'example.AppKt' }
 ```
 
 The Java SDK's `wire`/`rpc` packages are the only reason this works without
-hand-rolling CBOR and TLS pinning again: they're already byte-verified
-against the conformance vectors and run on the exact JCA provider (JDK 17
-`SunEC`) this project also targets — see this directory's own README,
+hand-rolling CBOR and the TLS 1.3 channel binding again: they're already
+byte-verified against the conformance vectors and run on the exact JVM
+(JDK 17, with BouncyCastle) this project also targets — see this directory's own README,
 "Architecture decision", for the fuller argument (it applies here too, just
 for the `Rp` service instead of the local-RP protocol).
 
@@ -139,7 +139,8 @@ service-agnostic and public:
 | Reused from the Java SDK (public) | Inlined here (package-private in the SDK) |
 |---|---|
 | `rpc.RpcClient.discoverDomainEndpoint` — DNS `fp=`/`tcp=` lookup | `rpc.StreamFraming`'s 4-byte length-prefix framing |
-| `rpc.TlsPinning.connectPinned` — mandatory SPKI pin check | `rpc.RpcClient.call`'s dial→TLS→frame→decode orchestration |
+| `rpc.ChannelBinding.openBound` — TLS 1.3 + the server's proof of its domain, before any request | `rpc.RpcClient.call`'s dial→bind→frame→decode orchestration |
+| `Browser.FormPost`, `Complete.encryptedTokenFromFormBody` — the auto-submit form page and the callback body | — |
 | `rpc.RpcEnvelope.Request`/`Response` — the CSIL-RPC envelope, incl. the `auth` field | — |
 | `rpc.Transport`/`StdTransport` — the dial seam | — |
 | `dns.DnsResolver`/`SystemDnsResolver` | — |
@@ -161,12 +162,14 @@ of this document.
    auth (the CSIL-RPC `auth` field, not an HTTP header) carries the API key.
    The request has no `application_id`: the RP server finds the application
    from the API key.
-2. Your app redirects the browser to
-   `https://<user's home domain>/auth/authorize?signed_request=<...>`
-   (optionally `&username=<...>` to pre-fill a username).
+2. Your app sends the browser a page that posts a form to
+   `https://<user's home domain>/auth/authorize` with the field
+   `signed_request` (and, as an option, `username` to pre-fill a username).
+   A post-quantum signed request is too large for a URL query.
 3. The user authenticates at their home IDP and approves the request. The
-   browser is redirected back to your `callback_url` with
-   `?encrypted_token=<...>`.
+   browser posts the form field `encrypted_token` to your `callback_url`.
+   For one release, an old IDP can still use a GET with
+   `?encrypted_token=<...>`; the handler below accepts both.
 4. Your app calls `Rp/decrypt-token` — `{encrypted_token}` → `{signed_assertion}`.
 5. Your app calls `Rp/verify-assertion` — `{signed_assertion, expected_domain}`
    → `{assertion, verified}`. `expected_domain` must be the home domain your
@@ -362,8 +365,8 @@ import community.catalyst.linkkeys.localrp.dns.DnsResolver
 import community.catalyst.linkkeys.localrp.dns.SystemDnsResolver
 import community.catalyst.linkkeys.localrp.rpc.RpcClient
 import community.catalyst.linkkeys.localrp.rpc.RpcEnvelope
+import community.catalyst.linkkeys.localrp.rpc.ChannelBinding
 import community.catalyst.linkkeys.localrp.rpc.StdTransport
-import community.catalyst.linkkeys.localrp.rpc.TlsPinning
 import community.catalyst.linkkeys.localrp.rpc.Transport
 import java.io.InputStream
 import java.io.OutputStream
@@ -379,8 +382,9 @@ import java.io.OutputStream
  *
  *  - [RpcClient.discoverDomainEndpoint] -- DNS `_linkkeys`/`_linkkeys_apis`
  *    TXT lookup for the RP server's own domain, fail-closed.
- *  - [TlsPinning.connectPinned] -- mandatory SPKI-fingerprint pin check
- *    before any application byte is sent or read.
+ *  - [ChannelBinding.openBound] -- TLS 1.3, then the RP server proves its
+ *    domain with a DNS-pinned key over this TLS session, before any
+ *    request is sent.
  *  - [RpcEnvelope.Request]/[RpcEnvelope.Response] -- the CSIL-RPC envelope
  *    (tag-24 payload, `service`/`op`/`auth`), including the `auth` field
  *    that carries the API key -- this is how TCP requests authenticate
@@ -408,15 +412,15 @@ class RegularRpClient(
     /** Send one `Rp/<op>` request and return the success payload.
      *  [expectedVariant] is the op's result type name, for example
      *  `"RpSignResponse"`. Throws [RpRefusedException] for a typed `RpError`,
-     *  and [SdkException] on any transport/TLS/server-status failure. */
+     *  and [SdkException] on any transport/TLS/channel-binding/server-status failure. */
     fun call(op: String, expectedVariant: String, payload: ByteArray): ByteArray {
         val endpoint = RpcClient.discoverDomainEndpoint(dns, rpDomain)
         val hostname = extractHostname(endpoint.tcpAddr())
         val raw = transport.dial(endpoint.tcpAddr())
-        TlsPinning.connectPinned(raw, hostname, endpoint.fingerprints()).use { tls ->
+        ChannelBinding.openBound(raw, hostname, rpDomain, endpoint.fingerprints()).use { channel ->
             val request = RpcEnvelope.Request("Rp", op, null, payload, apiKey)
-            sendFrame(tls.outputStream, request.encode())
-            val response = RpcEnvelope.decodeResponse(readFrame(tls.inputStream))
+            sendFrame(channel.output(), request.encode())
+            val response = RpcEnvelope.decodeResponse(readFrame(channel.input()))
             if (!response.isOk) {
                 throw SdkException(response.status, response.error ?: "unknown error")
             }
@@ -502,6 +506,9 @@ package example
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
+import community.catalyst.linkkeys.localrp.Browser
+import community.catalyst.linkkeys.localrp.Complete
+import community.catalyst.linkkeys.localrp.SdkException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -577,8 +584,8 @@ fun main() {
 /**
  * GET /login?domain=<home-domain>
  *
- * Signs an auth request for the user's identity domain and redirects the
- * browser there. This flow supports any DNS-pinned LinkKeys domain per
+ * Signs an auth request for the user's identity domain and sends the
+ * browser there with an auto-submitted form POST. This flow supports any DNS-pinned LinkKeys domain per
  * login -- unlike a fixed single-IDP integration, `domain` is whatever the
  * user tells you (a form field, a remembered preference, ...), not a
  * compile-time constant.
@@ -603,19 +610,28 @@ private class LoginHandler(
         )
         val signedRequest = decodeRpSignResponse(signResponse)
 
-        // signed_request is base64url (URL-safe, unpadded per
-        // liblinkkeys::encoding), so it drops into the query string as-is.
-        val redirectUrl = "https://$homeDomain/auth/authorize?signed_request=$signedRequest"
+        // The signed request is too large for a URL: post it in a form.
+        val form = Browser.FormPost(
+            "https://$homeDomain/auth/authorize",
+            listOf(Browser.FormField("signed_request", signedRequest)),
+        )
+        val page = form.autoSubmitHtml().toByteArray(StandardCharsets.UTF_8)
 
-        exchange.responseHeaders.add("Set-Cookie", "lk_session=$sessionId; Path=/; HttpOnly; SameSite=Lax")
-        exchange.responseHeaders.add("Location", redirectUrl)
-        exchange.sendResponseHeaders(302, -1)
-        exchange.close()
+        // The callback is a cross-site POST from the IDP. A browser sends a
+        // cookie with it only when the cookie is SameSite=None; Secure.
+        // Browsers treat http://localhost as secure, so this works for local
+        // development; in production, serve the app over HTTPS.
+        exchange.responseHeaders.add("Set-Cookie", "lk_session=$sessionId; Path=/; HttpOnly; SameSite=None; Secure")
+        exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+        exchange.responseHeaders.add("Cache-Control", "no-store")
+        exchange.sendResponseHeaders(200, page.size.toLong())
+        exchange.responseBody.use { it.write(page) }
     }
 }
 
 /**
- * GET /auth/callback?encrypted_token=<...>
+ * POST /auth/callback   (body: encrypted_token=<...>)
+ * GET  /auth/callback?encrypted_token=<...>   (old IDPs, one release)
  *
  * Where the browser lands after the user approves (or denies) the login at
  * their identity domain. This uses the TCP CSIL-RPC `Rp` service
@@ -626,7 +642,21 @@ private class CallbackHandler(
     private val sessions: SessionStore,
 ) : HttpHandler {
     override fun handle(exchange: HttpExchange) {
-        val encryptedToken = parseQuery(exchange.requestURI)["encrypted_token"]
+        val encryptedToken = if (exchange.requestMethod == "POST") {
+            // A sealed token is about 15 KB of base64 at most; refuse much more.
+            val raw = exchange.requestBody.use { it.readNBytes(64 * 1024 + 1) }
+            if (raw.size > 64 * 1024) {
+                respond(exchange, 413, "Callback body too large")
+                return
+            }
+            try {
+                Complete.encryptedTokenFromFormBody(String(raw, StandardCharsets.UTF_8))
+            } catch (e: SdkException) {
+                null
+            }
+        } else {
+            parseQuery(exchange.requestURI)["encrypted_token"]
+        }
         val sessionId = readCookie(exchange, "lk_session")
         if (encryptedToken.isNullOrBlank() || sessionId == null) {
             respond(exchange, 400, "Missing encrypted_token or session cookie")
@@ -750,7 +780,7 @@ boundary this directory's own README draws for the local-RP mode:
 
 | | Local-RP (this directory's SDK) | Regular, DNS-pinned (this document) |
 |---|---|---|
-| App identity | Fingerprint of a locally-generated Ed25519 key | A real domain name, published in DNS |
+| App identity | Fingerprint of a locally-generated ML-DSA-65 key | A real domain name, published in DNS |
 | Requires public DNS | No | Yes |
 | Requires its own RP server | No — the app embeds the SDK directly | Yes — a `linkkeys` server in RP mode |
 | Approval model | Per-fingerprint admin approval at each IDP (`linkkeys local-rp approve`) | Ordinary DNS-pinned trust; no per-app approval step |

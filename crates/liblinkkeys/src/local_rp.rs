@@ -32,19 +32,15 @@
 //! WASM-viable.
 
 use crate::assertions::{check_signing_key_valid, VerifyError};
-use crate::crypto::{self, AeadSuite, CryptoError, SigningAlgorithm};
+use crate::crypto::{self, AeadSuite, CryptoError, KeyAlgorithm, SigningAlgorithm};
 use crate::generated::types::{
     DomainPublicKey, LocalRpCallbackHeader, LocalRpCallbackPayload, LocalRpDescriptor,
     LocalRpEncryptedCallback, LocalRpLoginRequest, LocalRpTicketRedemptionRequest,
     SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest,
     SignedLocalRpTicketRedemptionRequest,
 };
-use getrandom::{rand_core::UnwrapErr, SysRng};
-use hkdf::Hkdf;
-use sha2::Sha256;
 use std::fmt;
 use time::OffsetDateTime;
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
 
 /// Signature context for [`SignedLocalRpDescriptor`].
 pub const CTX_LOCAL_RP_DESCRIPTOR: &str = "linkkeys-local-rp-descriptor-v1alpha";
@@ -66,6 +62,10 @@ pub const DEFAULT_CLOCK_SKEW_SECONDS: i64 = 300;
 /// context, and binds the cleartext header into the AEAD associated data, so
 /// it is its own construction rather than a call-site of the generic one.
 const LOCAL_RP_CALLBACK_BOX_TAG: &[u8] = b"linkkeys-local-rp-callback-box-v1alpha";
+
+/// The one signing algorithm of a local RP identity key. Local RPs are
+/// PQ-only: there is no classical migration path for them (D14).
+pub const LOCAL_RP_SIGNING_ALGORITHM: SigningAlgorithm = SigningAlgorithm::MlDsa65;
 
 #[derive(Debug)]
 pub enum LocalRpError {
@@ -369,8 +369,8 @@ pub fn verify_callback_url(
 pub fn build_local_rp_descriptor(
     app_name: &str,
     local_domain_hint: Option<&str>,
-    signing_public_key: &[u8; 32],
-    encryption_public_key: &[u8; 32],
+    signing_public_key: &[u8],
+    encryption_public_key: &[u8],
     supported_suites: Vec<AeadSuite>,
     created_at: OffsetDateTime,
     expires_at: OffsetDateTime,
@@ -378,7 +378,9 @@ pub fn build_local_rp_descriptor(
     LocalRpDescriptor {
         app_name: app_name.to_string(),
         local_domain_hint: local_domain_hint.map(|s| s.to_string()),
+        signing_algorithm: crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm(),
         signing_public_key: signing_public_key.to_vec(),
+        encryption_algorithm: crypto::CURRENT_KEM_ALGORITHM,
         encryption_public_key: encryption_public_key.to_vec(),
         fingerprint: crypto::fingerprint(signing_public_key),
         supported_suites,
@@ -398,7 +400,7 @@ pub fn sign_local_rp_descriptor(
     let descriptor_bytes = crate::generated::encode_local_rp_descriptor(descriptor)?;
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_DESCRIPTOR, &descriptor_bytes);
     let signature = crypto::sign_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         private_key_bytes,
     )?;
@@ -426,17 +428,26 @@ pub fn verify_local_rp_descriptor(
     let descriptor = crate::generated::decode_local_rp_descriptor(&signed.descriptor)
         .map_err(|e| LocalRpError::Decode(e.to_string()))?;
 
-    if descriptor.signing_public_key.len() != 32 {
-        return Err(LocalRpError::InvalidKeyLength);
+    // A local RP is PQ-only: its identity key is ML-DSA-65 and its encryption
+    // key is X-Wing. A classical descriptor is refused; the SDKs make new keys
+    // on upgrade (docs/post-quantum-migration.md, D14).
+    if descriptor.signing_algorithm != LOCAL_RP_SIGNING_ALGORITHM.key_algorithm()
+        || descriptor.encryption_algorithm != crypto::CURRENT_KEM_ALGORITHM
+    {
+        return Err(LocalRpError::Crypto(CryptoError::UnsupportedAlgorithm(
+            format!(
+                "local RP keys must be {} and {}",
+                LOCAL_RP_SIGNING_ALGORITHM,
+                crypto::CURRENT_KEM_ALGORITHM.as_str()
+            ),
+        )));
     }
-    // Defense in depth: the encryption key is only ever consumed later, as a
-    // `[u8; 32]` via `try_into` (e.g. `finalize_local_rp_login`'s
-    // `enc_pk: [u8; 32] = descriptor.encryption_public_key...try_into()`), so
-    // a malformed length would previously surface as a generic conversion
-    // failure far from verification. Reject it here instead, at the single
-    // point every descriptor is required to pass through, mirroring the
-    // signing-key check immediately above.
-    if descriptor.encryption_public_key.len() != 32 {
+    // Reject a malformed key length here, at the single point every
+    // descriptor passes through, rather than far away at first use.
+    if descriptor.signing_public_key.len() != crypto::public_key_len(&descriptor.signing_algorithm)
+        || descriptor.encryption_public_key.len()
+            != crypto::public_key_len(&descriptor.encryption_algorithm)
+    {
         return Err(LocalRpError::InvalidKeyLength);
     }
 
@@ -447,7 +458,7 @@ pub fn verify_local_rp_descriptor(
 
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_DESCRIPTOR, &signed.descriptor);
     crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         &signed.signature,
         &descriptor.signing_public_key,
@@ -503,7 +514,7 @@ pub fn sign_local_rp_login_request(
     let request_bytes = crate::generated::encode_local_rp_login_request(request)?;
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_LOGIN_REQUEST, &request_bytes);
     let signature = crypto::sign_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         private_key_bytes,
     )?;
@@ -530,7 +541,7 @@ pub fn verify_local_rp_login_request(
 
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_LOGIN_REQUEST, &signed.request);
     crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         &signed.signature,
         &descriptor.signing_public_key,
@@ -567,7 +578,7 @@ pub fn sign_local_rp_ticket_redemption_request(
     let request_bytes = crate::generated::encode_local_rp_ticket_redemption_request(request)?;
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_TICKET_REDEMPTION, &request_bytes);
     let signature = crypto::sign_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         private_key_bytes,
     )?;
@@ -593,7 +604,7 @@ pub fn verify_local_rp_ticket_redemption_request(
 ) -> Result<LocalRpTicketRedemptionRequest, LocalRpError> {
     let signature_input = envelope_signature_input(CTX_LOCAL_RP_TICKET_REDEMPTION, &signed.request);
     crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         &signature_input,
         &signed.signature,
         signing_public_key,
@@ -732,50 +743,22 @@ pub fn check_callback_header_matches_payload(
 // Callback sealed box (Wire Precision: "Callback sealed box")
 // ---------------------------------------------------------------------
 
-/// Derive the AEAD key and construct the KDF `info`/AAD-prefix context for
-/// the local-RP callback sealed box:
-/// `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`,
-/// raw concatenation, matching `crate::crypto`'s `sealed_box_kdf` layout with
-/// the suite id inserted after the tag. HKDF-SHA256 with no salt, expanded to
-/// 32 bytes.
-fn local_rp_callback_kdf(
-    suite: &AeadSuite,
-    ephemeral_public: &[u8; 32],
-    recipient_public: &[u8; 32],
-    shared_secret: &[u8],
-) -> Result<([u8; 32], Vec<u8>), CryptoError> {
-    let suite_id = suite.kdf_label().as_bytes();
-    let mut context = Vec::with_capacity(LOCAL_RP_CALLBACK_BOX_TAG.len() + suite_id.len() + 64);
-    context.extend_from_slice(LOCAL_RP_CALLBACK_BOX_TAG);
-    context.extend_from_slice(suite_id);
-    context.extend_from_slice(ephemeral_public);
-    context.extend_from_slice(recipient_public);
-
-    let hk = Hkdf::<Sha256>::new(None, shared_secret);
-    let mut key = [0u8; 32];
-    hk.expand(&context, &mut key)
-        .map_err(|_| CryptoError::EncryptionFailed("HKDF expand failed".to_string()))?;
-    Ok((key, context))
-}
-
-// AEAD dispatch (encrypt/decrypt per suite) lives in `crate::crypto`
-// (`aead_encrypt`/`aead_decrypt`), shared with the generic sealed box in
-// `crypto::sealed_box_encrypt`/`sealed_box_decrypt` — one dispatch point per
-// direction for every negotiated-suite AEAD use in this crate.
+// The KDF is `crypto::kem_box_kdf` with this construction's own tag:
+// context = `tag || suite_id || kem_id || kem_ciphertext || recipient_public`,
+// HKDF-SHA256 with no salt. AEAD dispatch is `crypto::aead_encrypt` /
+// `aead_decrypt`, shared with the generic sealed box.
 
 /// Seal a [`SignedLocalRpCallbackPayload`] (the exact bytes to encrypt — the
 /// domain-signed envelope, per Wire Precision) into a
-/// [`LocalRpEncryptedCallback`] for `recipient_encryption_public_key`, using
-/// `suite`.
+/// [`LocalRpEncryptedCallback`] for the local RP's encryption key
+/// (`recipient_kem`, `recipient_encryption_public_key`), using `suite`.
 ///
 /// Steps (Wire Precision, "Callback sealed box"):
-/// 1. Generate an ephemeral X25519 keypair; ECDH with the recipient key;
-///    reject an all-zero (low-order) shared secret.
-/// 2. Build the header (which contains the ephemeral public key and AEAD
-///    nonce — both exist before encryption) and encode it to its exact CBOR
-///    bytes.
-/// 3. Derive the AEAD key via HKDF-SHA256 over the shared secret
-///    ([`local_rp_callback_kdf`]).
+/// 1. Encapsulate to the recipient KEM key (X-Wing).
+/// 2. Build the header (which carries the KEM, the KEM ciphertext and the
+///    AEAD nonce — all exist before encryption) and encode it to its exact
+///    CBOR bytes.
+/// 3. Derive the AEAD key via HKDF-SHA256 over the shared secret.
 /// 4. Encrypt with the negotiated suite, random 12-byte nonce.
 /// 5. AAD = kdf context || header bytes, so the header cannot be swapped
 ///    without invalidating the ciphertext.
@@ -783,115 +766,90 @@ fn local_rp_callback_kdf(
 pub fn seal_local_rp_callback(
     signed_payload: &SignedLocalRpCallbackPayload,
     suite: &AeadSuite,
-    recipient_encryption_public_key: &[u8; 32],
+    recipient_kem: &KeyAlgorithm,
+    recipient_encryption_public_key: &[u8],
     fingerprint: &str,
     nonce: Vec<u8>,
     state: Vec<u8>,
     issued_at: OffsetDateTime,
     expires_at: OffsetDateTime,
 ) -> Result<LocalRpEncryptedCallback, LocalRpError> {
-    let ephemeral_secret = X25519StaticSecret::random_from_rng(&mut UnwrapErr(SysRng));
+    let mut kem_randomness = [0u8; 64];
+    getrandom::fill(&mut kem_randomness).map_err(|e| {
+        LocalRpError::Crypto(CryptoError::EncryptionFailed(format!("OS RNG failed: {e}")))
+    })?;
     let aead_nonce: [u8; 12] = rand::random();
-    seal_local_rp_callback_inner(
+    seal_local_rp_callback_with_randomness(
         signed_payload,
         suite,
+        recipient_kem,
         recipient_encryption_public_key,
         fingerprint,
         nonce,
         state,
         issued_at,
         expires_at,
-        ephemeral_secret,
-        aead_nonce,
+        &kem_randomness,
+        &aead_nonce,
     )
 }
 
 /// Deterministic variant of [`seal_local_rp_callback`]: the caller supplies
-/// the ephemeral X25519 private key and AEAD nonce instead of sourcing them
+/// the 64 bytes of KEM randomness and the AEAD nonce instead of sourcing them
 /// from the OS RNG.
 ///
-/// Production code must always use [`seal_local_rp_callback`] — real
-/// ephemeral keys and nonces must be unpredictable. This variant exists
-/// solely so conformance-vector generation
-/// (`examples/generate_conformance_vectors.rs`) can produce byte-identical
-/// ciphertexts on every regeneration, per the design doc's Phase 8
-/// requirement that "randomness" inputs be injected as fixed constants for
-/// checked-in vectors.
+/// Production code must always use [`seal_local_rp_callback`]. This variant
+/// exists solely so conformance-vector generation
+/// (`examples/generate_conformance_vectors.rs`) produces byte-identical
+/// ciphertexts on every regeneration.
 #[allow(clippy::too_many_arguments)]
 pub fn seal_local_rp_callback_with_randomness(
     signed_payload: &SignedLocalRpCallbackPayload,
     suite: &AeadSuite,
-    recipient_encryption_public_key: &[u8; 32],
+    recipient_kem: &KeyAlgorithm,
+    recipient_encryption_public_key: &[u8],
     fingerprint: &str,
     nonce: Vec<u8>,
     state: Vec<u8>,
     issued_at: OffsetDateTime,
     expires_at: OffsetDateTime,
-    ephemeral_private_key: &[u8; 32],
+    kem_randomness: &[u8; 64],
     aead_nonce: &[u8; 12],
-) -> Result<LocalRpEncryptedCallback, LocalRpError> {
-    let ephemeral_secret = X25519StaticSecret::from(*ephemeral_private_key);
-    seal_local_rp_callback_inner(
-        signed_payload,
-        suite,
-        recipient_encryption_public_key,
-        fingerprint,
-        nonce,
-        state,
-        issued_at,
-        expires_at,
-        ephemeral_secret,
-        *aead_nonce,
-    )
-}
-
-/// Shared core of [`seal_local_rp_callback`] and
-/// [`seal_local_rp_callback_with_randomness`]: everything except where the
-/// ephemeral secret and AEAD nonce come from.
-#[allow(clippy::too_many_arguments)]
-fn seal_local_rp_callback_inner(
-    signed_payload: &SignedLocalRpCallbackPayload,
-    suite: &AeadSuite,
-    recipient_encryption_public_key: &[u8; 32],
-    fingerprint: &str,
-    nonce: Vec<u8>,
-    state: Vec<u8>,
-    issued_at: OffsetDateTime,
-    expires_at: OffsetDateTime,
-    ephemeral_secret: X25519StaticSecret,
-    aead_nonce: [u8; 12],
 ) -> Result<LocalRpEncryptedCallback, LocalRpError> {
     let plaintext = crate::generated::encode_signed_local_rp_callback_payload(signed_payload)?;
 
-    let recipient_pk = X25519PublicKey::from(*recipient_encryption_public_key);
-    let ephemeral_public = X25519PublicKey::from(&ephemeral_secret);
-
-    let shared_secret = ephemeral_secret.diffie_hellman(&recipient_pk);
-    crypto::reject_low_order(shared_secret.as_bytes())?;
+    let (kem_ciphertext, shared_secret) = crypto::kem_encapsulate_with_randomness(
+        recipient_kem,
+        recipient_encryption_public_key,
+        kem_randomness,
+    )?;
 
     let header = LocalRpCallbackHeader {
         fingerprint: fingerprint.to_string(),
         nonce,
         state,
         suite: *suite,
-        ephemeral_public_key: ephemeral_public.as_bytes().to_vec(),
+        kem: *recipient_kem,
+        kem_ciphertext: kem_ciphertext.clone(),
         aead_nonce: aead_nonce.to_vec(),
         issued_at,
         expires_at,
     };
     let header_bytes = crate::generated::encode_local_rp_callback_header(&header)?;
 
-    let (aead_key, kdf_context) = local_rp_callback_kdf(
+    let (aead_key, kdf_context) = crypto::kem_box_kdf(
+        LOCAL_RP_CALLBACK_BOX_TAG,
         suite,
-        ephemeral_public.as_bytes(),
+        recipient_kem,
+        &kem_ciphertext,
         recipient_encryption_public_key,
-        shared_secret.as_bytes(),
+        &shared_secret,
     )?;
 
     let mut aad = kdf_context;
     aad.extend_from_slice(&header_bytes);
 
-    let ciphertext = crypto::aead_encrypt(suite, &aead_key, &aead_nonce, &aad, &plaintext)?;
+    let ciphertext = crypto::aead_encrypt(suite, &aead_key, aead_nonce, &aad, &plaintext)?;
 
     Ok(LocalRpEncryptedCallback {
         header: header_bytes,
@@ -900,10 +858,11 @@ fn seal_local_rp_callback_inner(
 }
 
 /// Open a [`LocalRpEncryptedCallback`] with the local RP's encryption private
-/// key. `allowed_suites` is the local RP's own supported-suite list (from its
-/// descriptor): a header advertising a suite NOT in that list is rejected
-/// even if it is otherwise a valid registry id, per Wire Precision ("The SDK
-/// must decrypt only with a suite listed in its own descriptor").
+/// key (the 32-byte KEM seed). `allowed_suites` is the local RP's own
+/// supported-suite list (from its descriptor): a header advertising a suite
+/// NOT in that list is rejected even if it is otherwise a valid registry id,
+/// per Wire Precision ("The SDK must decrypt only with a suite listed in its
+/// own descriptor").
 ///
 /// Returns the decoded header (cleartext routing metadata) and the still-
 /// domain-signature-unverified [`SignedLocalRpCallbackPayload`] — callers
@@ -912,7 +871,7 @@ fn seal_local_rp_callback_inner(
 /// trusting the result.
 pub fn open_local_rp_callback(
     encrypted: &LocalRpEncryptedCallback,
-    recipient_encryption_private_key: &[u8; 32],
+    recipient_encryption_private_key: &[u8],
     allowed_suites: &[AeadSuite],
 ) -> Result<(LocalRpCallbackHeader, SignedLocalRpCallbackPayload), LocalRpError> {
     let header = crate::generated::decode_local_rp_callback_header(&encrypted.header)
@@ -923,30 +882,25 @@ pub fn open_local_rp_callback(
         return Err(LocalRpError::SuiteNotAdvertised(suite.as_str().to_string()));
     }
 
-    let ephemeral_pk_bytes: [u8; 32] = header
-        .ephemeral_public_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| LocalRpError::InvalidKeyLength)?;
-    let ephemeral_pk = X25519PublicKey::from(ephemeral_pk_bytes);
-
     let aead_nonce: [u8; 12] = header
         .aead_nonce
         .as_slice()
         .try_into()
         .map_err(|_| LocalRpError::InvalidKeyLength)?;
 
-    let recipient_secret = X25519StaticSecret::from(*recipient_encryption_private_key);
-    let recipient_public = X25519PublicKey::from(&recipient_secret);
+    let (shared_secret, recipient_public) = crypto::kem_decapsulate(
+        &header.kem,
+        &header.kem_ciphertext,
+        recipient_encryption_private_key,
+    )?;
 
-    let shared_secret = recipient_secret.diffie_hellman(&ephemeral_pk);
-    crypto::reject_low_order(shared_secret.as_bytes())?;
-
-    let (aead_key, kdf_context) = local_rp_callback_kdf(
+    let (aead_key, kdf_context) = crypto::kem_box_kdf(
+        LOCAL_RP_CALLBACK_BOX_TAG,
         &suite,
-        &ephemeral_pk_bytes,
-        recipient_public.as_bytes(),
-        shared_secret.as_bytes(),
+        &header.kem,
+        &header.kem_ciphertext,
+        &recipient_public,
+        &shared_secret,
     )?;
 
     let mut aad = kdf_context;
@@ -964,7 +918,7 @@ pub fn open_local_rp_callback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{fingerprint, generate_ed25519_keypair, generate_x25519_keypair};
+    use crate::crypto::{fingerprint, generate_kem_keypair, generate_signing_keypair};
     use time::Duration;
 
     fn now() -> OffsetDateTime {
@@ -976,7 +930,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -994,16 +948,8 @@ mod tests {
         created_at: OffsetDateTime,
         expires_at: OffsetDateTime,
     ) -> SignedLocalRpDescriptor {
-        let signing_pk_arr: [u8; 32] = signing_pk.try_into().unwrap();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
         let descriptor = build_local_rp_descriptor(
-            "Test App",
-            None,
-            &signing_pk_arr,
-            &enc_pk_arr,
-            suites,
-            created_at,
-            expires_at,
+            "Test App", None, signing_pk, enc_pk, suites, created_at, expires_at,
         );
         sign_local_rp_descriptor(&descriptor, signing_sk).unwrap()
     }
@@ -1025,7 +971,7 @@ mod tests {
             n,
             n + Duration::minutes(5),
         );
-        sign_local_rp_callback_payload(&payload, key_id, SigningAlgorithm::Ed25519, domain_sk)
+        sign_local_rp_callback_payload(&payload, key_id, SigningAlgorithm::MlDsa65, domain_sk)
             .unwrap()
     }
 
@@ -1035,12 +981,11 @@ mod tests {
 
     #[test]
     fn context_binding_wrong_context_fails_against_every_other_structure() {
-        let (pk, sk) = generate_ed25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
         let payload = b"some payload bytes".to_vec();
         let sig_input = envelope_signature_input(CTX_LOCAL_RP_DESCRIPTOR, &payload);
         let signature =
-            crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, &sig_input, &sk.to_bytes())
-                .unwrap();
+            crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &sig_input, &sk).unwrap();
 
         for wrong_ctx in [
             CTX_LOCAL_RP_LOGIN_REQUEST,
@@ -1049,20 +994,20 @@ mod tests {
         ] {
             let wrong_input = envelope_signature_input(wrong_ctx, &payload);
             assert!(crypto::verify_with_algorithm(
-                SigningAlgorithm::Ed25519,
+                SigningAlgorithm::MlDsa65,
                 &wrong_input,
                 &signature,
-                pk.as_bytes()
+                &pk
             )
             .is_err());
         }
 
         // Sanity: the correct context still verifies.
         assert!(crypto::verify_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &sig_input,
             &signature,
-            pk.as_bytes()
+            &pk
         )
         .is_ok());
     }
@@ -1141,12 +1086,12 @@ mod tests {
 
     #[test]
     fn descriptor_sign_verify_roundtrip() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _enc_sk) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _enc_sk) = generate_kem_keypair();
         let n = now();
         let signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1154,35 +1099,35 @@ mod tests {
         );
         let verified = verify_local_rp_descriptor(&signed, n, DEFAULT_CLOCK_SKEW_SECONDS).unwrap();
         assert_eq!(verified.app_name, "Test App");
-        assert_eq!(verified.fingerprint, fingerprint(pk.as_bytes()));
+        assert_eq!(verified.fingerprint, fingerprint(&pk));
     }
 
     #[test]
     fn fingerprint_matches_crypto_fingerprint_exactly() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
             n + Duration::days(3650),
         );
         let descriptor = crate::generated::decode_local_rp_descriptor(&signed.descriptor).unwrap();
-        assert_eq!(descriptor.fingerprint, fingerprint(pk.as_bytes()));
+        assert_eq!(descriptor.fingerprint, fingerprint(&pk));
         assert_eq!(descriptor.fingerprint.len(), 64);
     }
 
     #[test]
     fn descriptor_tampered_signature_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let mut signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1196,12 +1141,12 @@ mod tests {
 
     #[test]
     fn descriptor_tampered_payload_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let mut signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1215,13 +1160,13 @@ mod tests {
 
     #[test]
     fn descriptor_encryption_key_is_bound_by_signature() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
-        let (other_enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
+        let (other_enc_pk, _) = generate_kem_keypair();
         let n = now();
         let mut signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1242,12 +1187,12 @@ mod tests {
 
     #[test]
     fn descriptor_expired_rejected() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::days(400),
@@ -1261,12 +1206,12 @@ mod tests {
 
     #[test]
     fn descriptor_fingerprint_mismatch_rejected() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let mut signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1277,7 +1222,7 @@ mod tests {
         descriptor.fingerprint = "0".repeat(64);
         // Re-sign over the tampered descriptor bytes so the signature itself
         // is valid — isolating the fingerprint-binding check specifically.
-        signed = sign_local_rp_descriptor(&descriptor, &sk.to_bytes()).unwrap();
+        signed = sign_local_rp_descriptor(&descriptor, &sk).unwrap();
         assert!(matches!(
             verify_local_rp_descriptor(&signed, n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::FingerprintMismatch)
@@ -1290,12 +1235,12 @@ mod tests {
     /// itself stays valid, isolating the length check.
     #[test]
     fn descriptor_malformed_encryption_key_length_rejected() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1304,7 +1249,7 @@ mod tests {
         let mut descriptor =
             crate::generated::decode_local_rp_descriptor(&signed.descriptor).unwrap();
         descriptor.encryption_public_key = vec![1u8; 31]; // one byte short
-        let re_signed = sign_local_rp_descriptor(&descriptor, &sk.to_bytes()).unwrap();
+        let re_signed = sign_local_rp_descriptor(&descriptor, &sk).unwrap();
         assert!(matches!(
             verify_local_rp_descriptor(&re_signed, n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::InvalidKeyLength)
@@ -1344,10 +1289,10 @@ mod tests {
 
     #[test]
     fn login_request_sign_verify_roundtrip() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
-        let signed = make_login_request_signed(pk.as_bytes(), &sk.to_bytes(), &enc_pk, n);
+        let signed = make_login_request_signed(&pk, &sk, &enc_pk, n);
         let verified =
             verify_local_rp_login_request(&signed, n, DEFAULT_CLOCK_SKEW_SECONDS).unwrap();
         assert_eq!(verified.callback_url, "http://localhost:8080/callback");
@@ -1356,10 +1301,10 @@ mod tests {
 
     #[test]
     fn login_request_tampered_signature_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
-        let mut signed = make_login_request_signed(pk.as_bytes(), &sk.to_bytes(), &enc_pk, n);
+        let mut signed = make_login_request_signed(&pk, &sk, &enc_pk, n);
         if let Some(b) = signed.signature.first_mut() {
             *b ^= 0xff;
         }
@@ -1368,10 +1313,10 @@ mod tests {
 
     #[test]
     fn login_request_tampered_payload_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
-        let mut signed = make_login_request_signed(pk.as_bytes(), &sk.to_bytes(), &enc_pk, n);
+        let mut signed = make_login_request_signed(&pk, &sk, &enc_pk, n);
         if let Some(b) = signed.request.last_mut() {
             *b ^= 0xff;
         }
@@ -1380,12 +1325,12 @@ mod tests {
 
     #[test]
     fn login_request_expired_rejected() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let (enc_pk, _) = generate_x25519_keypair();
+        let (pk, sk) = generate_signing_keypair();
+        let (enc_pk, _) = generate_kem_keypair();
         let n = now();
         let descriptor_signed = make_descriptor_signed(
-            pk.as_bytes(),
-            &sk.to_bytes(),
+            &pk,
+            &sk,
             &enc_pk,
             vec![AeadSuite::Aes256Gcm],
             n - Duration::minutes(1),
@@ -1401,7 +1346,7 @@ mod tests {
             n - Duration::minutes(10),
             n - Duration::seconds(DEFAULT_CLOCK_SKEW_SECONDS + 1),
         );
-        let signed = sign_local_rp_login_request(&request, &sk.to_bytes()).unwrap();
+        let signed = sign_local_rp_login_request(&request, &sk).unwrap();
         assert!(matches!(
             verify_local_rp_login_request(&signed, n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::Expired)
@@ -1414,50 +1359,49 @@ mod tests {
 
     #[test]
     fn ticket_redemption_sign_verify_roundtrip() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let fp = fingerprint(pk.as_bytes());
+        let (pk, sk) = generate_signing_keypair();
+        let fp = fingerprint(&pk);
         let request = build_local_rp_ticket_redemption_request(vec![1u8; 32], &fp, now());
-        let signed = sign_local_rp_ticket_redemption_request(&request, &sk.to_bytes()).unwrap();
-        let verified =
-            verify_local_rp_ticket_redemption_request(&signed, pk.as_bytes(), &fp).unwrap();
+        let signed = sign_local_rp_ticket_redemption_request(&request, &sk).unwrap();
+        let verified = verify_local_rp_ticket_redemption_request(&signed, &pk, &fp).unwrap();
         assert_eq!(verified.fingerprint, fp);
     }
 
     #[test]
     fn ticket_redemption_tampered_signature_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let fp = fingerprint(pk.as_bytes());
+        let (pk, sk) = generate_signing_keypair();
+        let fp = fingerprint(&pk);
         let request = build_local_rp_ticket_redemption_request(vec![1u8; 32], &fp, now());
-        let mut signed = sign_local_rp_ticket_redemption_request(&request, &sk.to_bytes()).unwrap();
+        let mut signed = sign_local_rp_ticket_redemption_request(&request, &sk).unwrap();
         if let Some(b) = signed.signature.first_mut() {
             *b ^= 0xff;
         }
-        assert!(verify_local_rp_ticket_redemption_request(&signed, pk.as_bytes(), &fp).is_err());
+        assert!(verify_local_rp_ticket_redemption_request(&signed, &pk, &fp).is_err());
     }
 
     #[test]
     fn ticket_redemption_possession_proof_wrong_key_fails() {
-        let (pk1, sk1) = generate_ed25519_keypair();
-        let (pk2, _sk2) = generate_ed25519_keypair();
-        let fp = fingerprint(pk1.as_bytes());
+        let (pk1, sk1) = generate_signing_keypair();
+        let (pk2, _sk2) = generate_signing_keypair();
+        let fp = fingerprint(&pk1);
         let request = build_local_rp_ticket_redemption_request(vec![1u8; 32], &fp, now());
-        let signed = sign_local_rp_ticket_redemption_request(&request, &sk1.to_bytes()).unwrap();
+        let signed = sign_local_rp_ticket_redemption_request(&request, &sk1).unwrap();
         // A stolen request cannot be "redeemed" against a different key: the
         // signature was produced by sk1, so verifying against pk2 must fail.
-        assert!(verify_local_rp_ticket_redemption_request(&signed, pk2.as_bytes(), &fp).is_err());
+        assert!(verify_local_rp_ticket_redemption_request(&signed, &pk2, &fp).is_err());
     }
 
     #[test]
     fn ticket_redemption_fingerprint_mismatch_fails() {
-        let (pk, sk) = generate_ed25519_keypair();
-        let fp = fingerprint(pk.as_bytes());
+        let (pk, sk) = generate_signing_keypair();
+        let fp = fingerprint(&pk);
         let other_fp = "0".repeat(64);
         let request = build_local_rp_ticket_redemption_request(vec![1u8; 32], &fp, now());
-        let signed = sign_local_rp_ticket_redemption_request(&request, &sk.to_bytes()).unwrap();
+        let signed = sign_local_rp_ticket_redemption_request(&request, &sk).unwrap();
         // signing_public_key matches the signature, but the caller resolved
         // it under a DIFFERENT fingerprint than the request claims.
         assert!(matches!(
-            verify_local_rp_ticket_redemption_request(&signed, pk.as_bytes(), &other_fp),
+            verify_local_rp_ticket_redemption_request(&signed, &pk, &other_fp),
             Err(LocalRpError::FingerprintMismatch)
         ));
     }
@@ -1468,11 +1412,10 @@ mod tests {
 
     #[test]
     fn callback_payload_sign_verify_roundtrip() {
-        let (domain_pk, domain_sk) = generate_ed25519_keypair();
+        let (domain_pk, domain_sk) = generate_signing_keypair();
         let n = now();
-        let signed =
-            make_callback_signed_payload(&domain_sk.to_bytes(), "key-1", n, "rp-fingerprint");
-        let domain_key = make_domain_key("key-1", domain_pk.as_bytes());
+        let signed = make_callback_signed_payload(&domain_sk, "key-1", n, "rp-fingerprint");
+        let domain_key = make_domain_key("key-1", &domain_pk);
         let payload =
             verify_local_rp_callback_payload(&signed, &[domain_key], n, DEFAULT_CLOCK_SKEW_SECONDS)
                 .unwrap();
@@ -1482,13 +1425,13 @@ mod tests {
 
     #[test]
     fn callback_payload_tampered_signature_fails() {
-        let (domain_pk, domain_sk) = generate_ed25519_keypair();
+        let (domain_pk, domain_sk) = generate_signing_keypair();
         let n = now();
-        let mut signed = make_callback_signed_payload(&domain_sk.to_bytes(), "key-1", n, "rp-fp");
+        let mut signed = make_callback_signed_payload(&domain_sk, "key-1", n, "rp-fp");
         if let Some(b) = signed.signature.first_mut() {
             *b ^= 0xff;
         }
-        let domain_key = make_domain_key("key-1", domain_pk.as_bytes());
+        let domain_key = make_domain_key("key-1", &domain_pk);
         assert!(matches!(
             verify_local_rp_callback_payload(&signed, &[domain_key], n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::Verify(VerifyError::SignatureInvalid))
@@ -1497,12 +1440,12 @@ mod tests {
 
     #[test]
     fn callback_payload_wrong_key_not_found() {
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (other_pk, _other_sk) = generate_ed25519_keypair();
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (other_pk, _other_sk) = generate_signing_keypair();
         let n = now();
-        let signed = make_callback_signed_payload(&domain_sk.to_bytes(), "key-1", n, "rp-fp");
+        let signed = make_callback_signed_payload(&domain_sk, "key-1", n, "rp-fp");
         // Only a DIFFERENT key id is supplied for verification.
-        let domain_key = make_domain_key("key-2", other_pk.as_bytes());
+        let domain_key = make_domain_key("key-2", &other_pk);
         assert!(matches!(
             verify_local_rp_callback_payload(&signed, &[domain_key], n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::Verify(VerifyError::KeyNotFound(_)))
@@ -1511,7 +1454,7 @@ mod tests {
 
     #[test]
     fn callback_payload_expired_rejected() {
-        let (domain_pk, domain_sk) = generate_ed25519_keypair();
+        let (domain_pk, domain_sk) = generate_signing_keypair();
         let n = now();
         let payload = build_local_rp_callback_payload(
             "user-1",
@@ -1527,11 +1470,11 @@ mod tests {
         let signed = sign_local_rp_callback_payload(
             &payload,
             "key-1",
-            SigningAlgorithm::Ed25519,
-            &domain_sk.to_bytes(),
+            SigningAlgorithm::MlDsa65,
+            &domain_sk,
         )
         .unwrap();
-        let domain_key = make_domain_key("key-1", domain_pk.as_bytes());
+        let domain_key = make_domain_key("key-1", &domain_pk);
         assert!(matches!(
             verify_local_rp_callback_payload(&signed, &[domain_key], n, DEFAULT_CLOCK_SKEW_SECONDS),
             Err(LocalRpError::Expired)
@@ -1589,13 +1532,14 @@ mod tests {
     fn seal_for_test(
         suite: AeadSuite,
         domain_sk: &[u8],
-        enc_pk: &[u8; 32],
+        enc_pk: &[u8],
         n: OffsetDateTime,
     ) -> LocalRpEncryptedCallback {
         let signed_payload = make_callback_signed_payload(domain_sk, "key-1", n, "rp-fp");
         seal_local_rp_callback(
             &signed_payload,
             &suite,
+            &KeyAlgorithm::XWing,
             enc_pk,
             "rp-fp",
             b"nonce".to_vec(),
@@ -1609,23 +1553,21 @@ mod tests {
     #[test]
     fn callback_seal_open_roundtrip_both_suites() {
         for suite in [AeadSuite::Aes256Gcm, AeadSuite::Chacha20Poly1305] {
-            let (domain_pk, domain_sk) = generate_ed25519_keypair();
-            let (enc_pk, enc_sk) = generate_x25519_keypair();
+            let (domain_pk, domain_sk) = generate_signing_keypair();
+            let (enc_pk, enc_sk) = generate_kem_keypair();
             let n = now();
-            let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-            let enc_sk_arr: [u8; 32] = enc_sk.try_into().unwrap();
 
-            let sealed = seal_for_test(suite, &domain_sk.to_bytes(), &enc_pk_arr, n);
+            let sealed = seal_for_test(suite, &domain_sk, &enc_pk, n);
 
             let (header, opened_signed_payload) = open_local_rp_callback(
                 &sealed,
-                &enc_sk_arr,
+                &enc_sk,
                 &[AeadSuite::Aes256Gcm, AeadSuite::Chacha20Poly1305],
             )
             .unwrap();
             assert_eq!(header.suite, suite);
 
-            let domain_key = make_domain_key("key-1", domain_pk.as_bytes());
+            let domain_key = make_domain_key("key-1", &domain_pk);
             let payload = verify_local_rp_callback_payload(
                 &opened_signed_payload,
                 &[domain_key],
@@ -1640,31 +1582,27 @@ mod tests {
 
     #[test]
     fn callback_decrypts_only_with_right_key() {
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (enc_pk, _enc_sk) = generate_x25519_keypair();
-        let (_, wrong_enc_sk) = generate_x25519_keypair();
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (enc_pk, _enc_sk) = generate_kem_keypair();
+        let (_, wrong_enc_sk) = generate_kem_keypair();
         let n = now();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-        let wrong_sk_arr: [u8; 32] = wrong_enc_sk.try_into().unwrap();
 
-        let sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk.to_bytes(), &enc_pk_arr, n);
+        let sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk, &enc_pk, n);
 
-        assert!(open_local_rp_callback(&sealed, &wrong_sk_arr, &[AeadSuite::Aes256Gcm]).is_err());
+        assert!(open_local_rp_callback(&sealed, &wrong_enc_sk, &[AeadSuite::Aes256Gcm]).is_err());
     }
 
     #[test]
     fn callback_ciphertext_tamper_fails() {
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (enc_pk, enc_sk) = generate_x25519_keypair();
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (enc_pk, enc_sk) = generate_kem_keypair();
         let n = now();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-        let enc_sk_arr: [u8; 32] = enc_sk.try_into().unwrap();
 
-        let mut sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk.to_bytes(), &enc_pk_arr, n);
+        let mut sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk, &enc_pk, n);
         if let Some(b) = sealed.ciphertext.first_mut() {
             *b ^= 0xff;
         }
-        assert!(open_local_rp_callback(&sealed, &enc_sk_arr, &[AeadSuite::Aes256Gcm]).is_err());
+        assert!(open_local_rp_callback(&sealed, &enc_sk, &[AeadSuite::Aes256Gcm]).is_err());
     }
 
     /// Reseal with a fresh keypair, apply `mutate` to the decoded header, then
@@ -1675,20 +1613,18 @@ mod tests {
         mutate: impl FnOnce(&mut LocalRpCallbackHeader),
         allowed_suites: &[AeadSuite],
     ) -> Result<(LocalRpCallbackHeader, SignedLocalRpCallbackPayload), LocalRpError> {
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (enc_pk, enc_sk) = generate_x25519_keypair();
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (enc_pk, enc_sk) = generate_kem_keypair();
         let n = now();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-        let enc_sk_arr: [u8; 32] = enc_sk.try_into().unwrap();
 
-        let sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk.to_bytes(), &enc_pk_arr, n);
+        let sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk, &enc_pk, n);
 
         let mut header = crate::generated::decode_local_rp_callback_header(&sealed.header).unwrap();
         mutate(&mut header);
         let mut tampered = sealed;
         tampered.header = crate::generated::encode_local_rp_callback_header(&header).unwrap();
 
-        open_local_rp_callback(&tampered, &enc_sk_arr, allowed_suites)
+        open_local_rp_callback(&tampered, &enc_sk, allowed_suites)
     }
 
     #[test]
@@ -1732,24 +1668,17 @@ mod tests {
 
     #[test]
     fn callback_open_rejects_unadvertised_suite() {
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (enc_pk, enc_sk) = generate_x25519_keypair();
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (enc_pk, enc_sk) = generate_kem_keypair();
         let n = now();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-        let enc_sk_arr: [u8; 32] = enc_sk.try_into().unwrap();
 
-        let sealed = seal_for_test(
-            AeadSuite::Chacha20Poly1305,
-            &domain_sk.to_bytes(),
-            &enc_pk_arr,
-            n,
-        );
+        let sealed = seal_for_test(AeadSuite::Chacha20Poly1305, &domain_sk, &enc_pk, n);
 
         // The SDK's own descriptor only advertised aes-256-gcm; a callback
         // that arrives using chacha20-poly1305 (however validly encrypted)
         // must be rejected rather than silently decrypted.
         assert!(matches!(
-            open_local_rp_callback(&sealed, &enc_sk_arr, &[AeadSuite::Aes256Gcm]),
+            open_local_rp_callback(&sealed, &enc_sk, &[AeadSuite::Aes256Gcm]),
             Err(LocalRpError::SuiteNotAdvertised(_))
         ));
     }
@@ -1758,16 +1687,9 @@ mod tests {
     fn callback_open_rejects_unrecognized_suite_number() {
         // A suite number outside the registry cannot become an AeadSuite, so
         // the header fails to decode before any key derivation.
-        let (_domain_pk, domain_sk) = generate_ed25519_keypair();
-        let (enc_pk, enc_sk) = generate_x25519_keypair();
-        let enc_pk_arr: [u8; 32] = enc_pk.try_into().unwrap();
-        let enc_sk_arr: [u8; 32] = enc_sk.try_into().unwrap();
-        let mut sealed = seal_for_test(
-            AeadSuite::Aes256Gcm,
-            &domain_sk.to_bytes(),
-            &enc_pk_arr,
-            now(),
-        );
+        let (_domain_pk, domain_sk) = generate_signing_keypair();
+        let (enc_pk, enc_sk) = generate_kem_keypair();
+        let mut sealed = seal_for_test(AeadSuite::Aes256Gcm, &domain_sk, &enc_pk, now());
 
         let mut header: ciborium::Value = ciborium::de::from_reader(&sealed.header[..]).unwrap();
         let entries = header.as_map_mut().unwrap();
@@ -1782,7 +1704,7 @@ mod tests {
         assert!(matches!(
             open_local_rp_callback(
                 &sealed,
-                &enc_sk_arr,
+                &enc_sk,
                 &[AeadSuite::Aes256Gcm, AeadSuite::Chacha20Poly1305]
             ),
             Err(LocalRpError::Decode(_))
@@ -1790,12 +1712,102 @@ mod tests {
     }
 
     #[test]
-    fn callback_open_rejects_low_order_ephemeral_key() {
+    fn callback_open_rejects_tampered_kem_ciphertext() {
+        let result =
+            open_with_tampered_header(|h| h.kem_ciphertext[0] ^= 0x01, &[AeadSuite::Aes256Gcm]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn callback_open_rejects_wrong_length_kem_ciphertext() {
         let result = open_with_tampered_header(
-            |h| h.ephemeral_public_key = vec![0u8; 32],
+            |h| {
+                h.kem_ciphertext.pop();
+            },
             &[AeadSuite::Aes256Gcm],
         );
         assert!(result.is_err());
+        let result = open_with_tampered_header(
+            |h| h.kem_ciphertext = vec![0u8; 32],
+            &[AeadSuite::Aes256Gcm],
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn callback_open_rejects_a_kem_that_is_not_x_wing() {
+        for kem in [
+            KeyAlgorithm::MlDsa65,
+            KeyAlgorithm::Ed25519,
+            KeyAlgorithm::X25519,
+        ] {
+            let result = open_with_tampered_header(|h| h.kem = kem, &[AeadSuite::Aes256Gcm]);
+            assert!(result.is_err(), "{kem:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn callback_seal_refuses_a_non_kem_recipient() {
+        let (domain_pk, domain_sk) = generate_signing_keypair();
+        let n = now();
+        let signed_payload = make_callback_signed_payload(&domain_sk, "key-1", n, "rp-fp");
+        // A signing key is not a KEM key.
+        assert!(seal_local_rp_callback(
+            &signed_payload,
+            &AeadSuite::Aes256Gcm,
+            &KeyAlgorithm::MlDsa65,
+            &domain_pk,
+            "rp-fp",
+            b"nonce".to_vec(),
+            b"state".to_vec(),
+            n,
+            n + Duration::minutes(5),
+        )
+        .is_err());
+        // An X-Wing key of the wrong length.
+        assert!(seal_local_rp_callback(
+            &signed_payload,
+            &AeadSuite::Aes256Gcm,
+            &KeyAlgorithm::XWing,
+            &[0u8; 32],
+            "rp-fp",
+            b"nonce".to_vec(),
+            b"state".to_vec(),
+            n,
+            n + Duration::minutes(5),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn callback_seal_with_fixed_randomness_is_deterministic() {
+        let (_domain_pk, domain_sk) =
+            crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &[1; 32]);
+        let (enc_pk, enc_sk) = crypto::kem_keypair_from_seed(&[2; 32]);
+        let n = crate::timestamp::parse_rfc3339("2026-01-01T00:00:00Z").unwrap();
+        let signed_payload = make_callback_signed_payload(&domain_sk, "key-1", n, "rp-fp");
+        let seal = || {
+            seal_local_rp_callback_with_randomness(
+                &signed_payload,
+                &AeadSuite::Aes256Gcm,
+                &KeyAlgorithm::XWing,
+                &enc_pk,
+                "rp-fp",
+                b"nonce".to_vec(),
+                b"state".to_vec(),
+                n,
+                n + Duration::minutes(5),
+                &[0x33; 64],
+                &[0x44; 12],
+            )
+            .unwrap()
+        };
+        let a = seal();
+        assert_eq!(a, seal());
+        let (header, _) = open_local_rp_callback(&a, &enc_sk, &[AeadSuite::Aes256Gcm]).unwrap();
+        assert_eq!(header.kem, KeyAlgorithm::XWing);
+        assert_eq!(header.kem_ciphertext.len(), crypto::X_WING_CIPHERTEXT_LEN);
+        assert_eq!(header.aead_nonce, vec![0x44; 12]);
     }
 
     #[test]
@@ -1805,7 +1817,8 @@ mod tests {
             nonce: b"n".to_vec(),
             state: b"s".to_vec(),
             suite: AeadSuite::Aes256Gcm,
-            ephemeral_public_key: vec![1u8; 32],
+            kem: KeyAlgorithm::XWing,
+            kem_ciphertext: vec![1u8; crypto::X_WING_CIPHERTEXT_LEN],
             aead_nonce: vec![2u8; 12],
             issued_at: crate::timestamp::parse_rfc3339("2020-01-01T00:00:00+00:00").unwrap(),
             expires_at: crate::timestamp::parse_rfc3339("2020-01-01T00:05:00+00:00").unwrap(),

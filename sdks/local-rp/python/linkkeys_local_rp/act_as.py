@@ -28,7 +28,13 @@ from . import crypto
 from . import dns as dns_mod
 from . import rpc
 from .begin import BeginLoginError, _parse_identity_input, _validate_callback_scheme
-from .browser import BROWSER_ROUTE_ACT_AS, resolve_browser_endpoint
+from .browser import (
+    BROWSER_ROUTE_ACT_AS,
+    BrowserFormPost,
+    resolve_browser_base_with_fallback,
+    build_browser_endpoint,
+    build_browser_form_post,
+)
 from .generated import codec as _codec  # noqa: F401  (side effect: attaches to_cbor/from_cbor)
 from .generated.types import (
     ActAsCredential,
@@ -47,7 +53,7 @@ from .generated.types import (
     SignedActAsScopeSet,
     SignedLocalRpDescriptor,
 )
-from .local_rp import DecodeFailed, NonceMismatch, envelope_signature_input
+from .local_rp import LOCAL_RP_SIGNING_ALGORITHM, DecodeFailed, NonceMismatch, envelope_signature_input
 from .timeutil import whole_seconds
 from .transport import StdTransport, Transport
 
@@ -93,7 +99,7 @@ def local_rp_grantee(key_material: ActAsSigningMaterial) -> GranteeRef:
 
 def _prove(key_material: ActAsSigningMaterial, tag: str, payload: bytes) -> GranteeProof:
     signature = crypto.sign_with_algorithm(
-        crypto.SigningAlgorithm.ED25519,
+        LOCAL_RP_SIGNING_ALGORITHM,
         envelope_signature_input(tag, payload),
         key_material.signing_private_key,
     )
@@ -167,7 +173,12 @@ class BeginActAsConfig:
 
 @dataclass
 class ActAsRedirect:
+    """Where the app sends the browser. Prefer `form` (a form POST to
+    `/auth/act-as`): a post-quantum signed request is several KB.
+    `redirect_url` carries the same value in a GET query."""
+
     redirect_url: str
+    form: BrowserFormPost
 
 
 @dataclass
@@ -223,11 +234,13 @@ def begin_act_as(config: BeginActAsConfig) -> Tuple[ActAsRedirect, PendingActAs]
     )
     signed = sign_act_as_grant_request(request, config.key_material)
     dns = config.dns if config.dns is not None else dns_mod.SystemDnsResolver()
-    redirect_url = resolve_browser_endpoint(
-        dns, domain, BROWSER_ROUTE_ACT_AS, signed_act_as_grant_request_to_url_param(signed)
-    )
+    encoded = signed_act_as_grant_request_to_url_param(signed)
+    base = resolve_browser_base_with_fallback(dns, domain)
     return (
-        ActAsRedirect(redirect_url=redirect_url),
+        ActAsRedirect(
+            redirect_url=build_browser_endpoint(base, BROWSER_ROUTE_ACT_AS, encoded),
+            form=build_browser_form_post(base, BROWSER_ROUTE_ACT_AS, encoded),
+        ),
         PendingActAs(nonce=nonce, user_domain=domain, callback_url=config.callback_url),
     )
 

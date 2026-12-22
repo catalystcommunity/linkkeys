@@ -92,7 +92,7 @@ public final class ActAs {
     }
 
     private static GranteeProof prove(String tag, byte[] payload, LocalRpKeyMaterial keyMaterial) {
-        byte[] signature = Crypto.signEd25519(
+        byte[] signature = Crypto.signMlDsa65(
                 LocalRp.envelopeSignatureInput(tag, payload), keyMaterial.signingPrivateKey());
         return new GranteeProof(
                 null, keyMaterial.descriptor(), new ApplicationKeySignature(keyMaterial.fingerprint(), signature));
@@ -212,7 +212,13 @@ public final class ActAs {
         }
     }
 
-    public record BeginActAsResult(String redirectUrl, PendingActAs pending) {}
+    /**
+     * {@code form} is the preferred way to start the grant request: a form
+     * POST to {@code /auth/act-as} with the field {@code signed_request}.
+     * {@code redirectUrl} is the same request as a GET URL, which can be too
+     * long for some browsers and proxies.
+     */
+    public record BeginActAsResult(String redirectUrl, Browser.FormPost form, PendingActAs pending) {}
 
     /**
      * Build and sign an {@code ActAsGrantRequest}, and return the browser
@@ -254,9 +260,14 @@ public final class ActAs {
         SignedActAsGrantRequest signed = signGrantRequest(request, config.keyMaterial);
 
         DnsResolver dns = config.dns != null ? config.dns : LinkKeysLocalRp.defaultDnsResolver();
-        String redirectUrl = Browser.resolveBrowserEndpoint(
-                dns, identity.domain(), Browser.BROWSER_ROUTE_ACT_AS, signedGrantRequestToUrlParam(signed));
-        return new BeginActAsResult(redirectUrl, new PendingActAs(nonce, identity.domain(), config.callbackUrl));
+        String encoded = signedGrantRequestToUrlParam(signed);
+        String browserBase = Browser.resolveBrowserBaseOrFallback(dns, identity.domain());
+        String redirectUrl = Browser.buildBrowserEndpoint(browserBase, Browser.BROWSER_ROUTE_ACT_AS, encoded);
+        Browser.FormPost form = new Browser.FormPost(
+                Browser.buildBrowserRoute(browserBase, Browser.BROWSER_ROUTE_ACT_AS),
+                List.of(new Browser.FormField("signed_request", encoded)));
+        return new BeginActAsResult(
+                redirectUrl, form, new PendingActAs(nonce, identity.domain(), config.callbackUrl));
     }
 
     // -----------------------------------------------------------------

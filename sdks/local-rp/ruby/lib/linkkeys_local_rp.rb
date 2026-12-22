@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'linkkeys_local_rp/openssl_gem'
 require_relative 'linkkeys_local_rp/version'
 require_relative 'linkkeys_local_rp/cbor'
 require_relative 'linkkeys_local_rp/types'
@@ -46,8 +47,21 @@ require_relative 'linkkeys_local_rp/act_as'
 # )
 # stored_bytes = LinkkeysLocalRp.local_rp_identity_to_bytes(identity)
 #
-# # Later, per login attempt:
-# identity = LinkkeysLocalRp.local_rp_identity_from_bytes(stored_bytes)
+# # At each start: load the bundle. A classical bundle from an older SDK
+# # gives a new post-quantum identity; save it before you delete the old one.
+# loaded = LinkkeysLocalRp.load_local_rp_identity(
+#   stored_bytes,
+#   LinkkeysLocalRp::Identity::GenerateLocalRpIdentityConfig.new(
+#     app_name: "My LAN Jukebox", now: Time.now.utc
+#   )
+# )
+# if loaded.rekeyed?
+#   new_bytes = LinkkeysLocalRp.local_rp_identity_to_bytes(loaded.identity)
+#   # App: save new_bytes, then delete the old bundle.
+# end
+# identity = loaded.identity
+#
+# # Per login attempt:
 # redirect, pending = LinkkeysLocalRp.begin_local_login(
 #   LinkkeysLocalRp::Begin::BeginLocalLoginConfig.new(
 #     key_material: identity,
@@ -56,16 +70,17 @@ require_relative 'linkkeys_local_rp/act_as'
 #     now: Time.now.utc
 #   )
 # )
-# # App: persist `pending` (e.g. pending.to_h into a session), then redirect
-# # the browser to redirect.redirect_url.
+# # App: persist `pending` (e.g. pending.to_h into a session), then serve
+# # redirect.form.auto_submit_html (a form POST to the IDP).
 # #
 # # begin_local_login reads the `_linkkeys_apis.<domain>` TXT record and
 # # sends the browser to its `https=` endpoint. Pass `dns:` to inject a
 # # resolver. If the lookup fails, or no record has a valid `https=` value,
 # # the redirect falls back to `https://<domain>`.
 #
-# # On callback (app's HTTP handler received `arrived_url` with an
-# # `encrypted_token=` query parameter):
+# # On callback: the IDP posts the form field `encrypted_token` to the
+# # callback URL. `body` is the request body, `arrived_url` the request URL.
+# encrypted_token = LinkkeysLocalRp.callback_encrypted_token(body, arrived_url)
 # verified = LinkkeysLocalRp.complete_local_login(
 #   identity, pending, encrypted_token, arrived_url, Time.now.utc
 # )
@@ -82,8 +97,10 @@ require_relative 'linkkeys_local_rp/act_as'
 #   API key) -- see `Identity` module docs.
 # - `PendingLogin`: persist it (e.g. via `.to_h`/`.from_h`) between
 #   `begin_local_login` and `complete_local_login`, and discard it after
-#   one completion attempt. This package owns no storage and cannot
-#   enforce single-use itself.
+#   one completion attempt. The callback is a cross-site POST, so the
+#   browser does not send `SameSite=Lax` or `Strict` cookies with it. A
+#   cookie that finds the pending login must be `SameSite=None; Secure`.
+#   This package owns no storage and cannot enforce single-use itself.
 # - Sessions, local user records, authorization: entirely the app's. This
 #   package returns verified protocol facts; it never creates a session or
 #   writes to an app database.
@@ -99,7 +116,11 @@ require_relative 'linkkeys_local_rp/act_as'
 #   domain.
 # - Domain keys fetched over the network are only ever trusted after DNS
 #   `fp=` pinning (`Rpc` module) -- an unpinned/unauthenticated key can
-#   never reach the verification chain.
+#   never reach the verification chain. Each TCP connection starts with
+#   channel binding: the server signs the TLS exporter with a key in the
+#   DNS `fp=` set, and this package sends no request before that proof
+#   verifies. The TLS certificate itself is throwaway and is not pinned.
+# - All keys are post-quantum: ML-DSA-65 signing and X-Wing encryption.
 # - The default DNS resolver is the OS-configured system resolver via
 #   `Resolv::DNS` (stdlib); LAN resolver spoofing is an accepted,
 #   documented tradeoff for this mode. Inject a hardened DNS resolver
@@ -110,6 +131,7 @@ module LinkkeysLocalRp
   def generate_local_rp_identity(config) = Identity.generate_local_rp_identity(config)
   def local_rp_identity_to_bytes(identity) = Identity.local_rp_identity_to_bytes(identity)
   def local_rp_identity_from_bytes(bytes) = Identity.local_rp_identity_from_bytes(bytes)
+  def load_local_rp_identity(bytes, config) = Identity.load_local_rp_identity(bytes, config)
   def signing_key_to_bytes(key) = Identity.signing_key_to_bytes(key)
   def signing_key_from_bytes(bytes) = Identity.signing_key_from_bytes(bytes)
   def encryption_key_to_bytes(key) = Identity.encryption_key_to_bytes(key)
@@ -127,6 +149,13 @@ module LinkkeysLocalRp
   def build_browser_endpoint(browser_base, route, signed_request)
     Browser.build_browser_endpoint(browser_base, route, signed_request)
   end
+
+  def build_browser_form(browser_base, route, signed_request, username = nil)
+    Browser.build_browser_form(browser_base, route, signed_request, username)
+  end
+
+  def form_field(body, field) = Browser.form_field(body, field)
+  def callback_encrypted_token(form_body, arrived_url) = Complete.callback_encrypted_token(form_body, arrived_url)
 
   def complete_local_login(key_material, pending, encrypted_token, arrived_url, now, **kwargs)
     Complete.complete_local_login(key_material, pending, encrypted_token, arrived_url, now, **kwargs)

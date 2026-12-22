@@ -6,11 +6,13 @@
  * DNS pin mismatch, wrong decryption key, nonce/state mismatch, and
  * non-http(s) callback scheme rejection.
  *
- * The server plays the IDP: one Ed25519 keypair is used both as its TLS
- * certificate identity and as its sole domain signing key (its fingerprint
- * is the `_linkkeys` `fp=` value) — the same "single active signing key"
- * shape a minimal real domain would have, and sufficient to exercise every
- * verification step in this SDK's complete_local_login chain.
+ * The server plays the IDP: one ML-DSA-65 keypair is its sole domain
+ * signing key (its fingerprint is the `_linkkeys` `fp=` value). Its TLS
+ * certificate is a throwaway ECDSA P-256 key, as on a real server. The
+ * server answers Handshake/bind (the first frame on every connection) with
+ * a channel-binding proof over its own TLS exporter, signed with the domain
+ * key; the binding_mode knob makes it lie (relayed exporter, wrong role,
+ * unpinned key) for the channel-binding tests.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -29,6 +31,7 @@
 #include <openssl/x509.h>
 
 #include "cbor.h"
+#include "channel_binding.h"
 #include "crypto.h"
 #include "encoding.h"
 #include "error.h"
@@ -59,7 +62,7 @@ typedef struct {
     int listen_fd;
     SSL_CTX *ssl_ctx;
     uint8_t domain_priv[32];
-    uint8_t domain_pub[32];
+    uint8_t domain_pub[LRP_ML_DSA_65_PUBLIC_KEY_LEN];
     char domain_fp[LRP_FINGERPRINT_HEX_LEN + 1];
     int max_connections;
 
@@ -81,7 +84,7 @@ typedef struct {
      * to make a revocation certificate verify. Their key ids are
      * "sibling-key-1"/"sibling-key-2". */
     uint8_t sibling_priv[2][32];
-    uint8_t sibling_pub[2][32];
+    uint8_t sibling_pub[2][LRP_ML_DSA_65_PUBLIC_KEY_LEN];
     int sibling_keys_count; /* 0 or 2 */
 
     /* ActAs/refresh-grant: the SignedActAsGrant CBOR to return (borrowed),
@@ -90,7 +93,21 @@ typedef struct {
     const lrp_bytes *act_as_grant;
     int act_as_server_error;
     lrp_bytes *act_as_captured_payload;
+
+    /* Channel binding (BIND_MODE_*), and the number of requests the server
+     * received AFTER Handshake/bind (written by the server thread, read
+     * after join). */
+    int binding_mode;
+    int requests_after_bind;
+    /* Connections whose TLS key exchange was X25519MLKEM768 / TLS 1.3. */
+    int pq_group_connections;
+    int tls13_connections;
 } flow_server;
+
+#define BIND_MODE_GOOD 0
+#define BIND_MODE_RELAYED_EXPORTER 1 /* proof over another session's exporter */
+#define BIND_MODE_WRONG_ROLE 2       /* proof says role client */
+#define BIND_MODE_UNPINNED_KEY 3     /* proof by a key not in the fp= set */
 
 static X509 *make_self_signed_cert(EVP_PKEY *pkey) {
     X509 *x = X509_new();
@@ -99,11 +116,13 @@ static X509 *make_self_signed_cert(EVP_PKEY *pkey) {
     X509_gmtime_adj(X509_getm_notBefore(x), -3600);
     X509_gmtime_adj(X509_getm_notAfter(x), 3600L * 24);
     X509_set_pubkey(x, pkey);
-    X509_NAME *name = X509_get_subject_name(x);
+    X509_NAME *name = X509_NAME_new();
     X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)"lrp-flow-test", -1,
                                 -1, 0);
+    X509_set_subject_name(x, name);
     X509_set_issuer_name(x, name);
-    X509_sign(x, pkey, NULL); /* Ed25519 is one-shot: NULL digest */
+    X509_NAME_free(name);
+    X509_sign(x, pkey, EVP_sha256());
     return x;
 }
 
@@ -167,19 +186,19 @@ static void encode_rpc_response_ok(const uint8_t *payload, size_t payload_len, l
     *out = cbor_buf_release(&b);
 }
 
-static void write_domain_signing_key(cbor_buf *out, const char *key_id, const uint8_t pub[32],
+static void write_domain_signing_key(cbor_buf *out, const char *key_id, const uint8_t *pub,
                                       const char *created_at, const char *expires_at) {
     cbor_write_map_header(out, 7);
     cbor_write_text_cstr(out, "key_id");
     cbor_write_text_cstr(out, key_id);
     cbor_write_text_cstr(out, "public_key");
-    cbor_write_bytes(out, pub, 32);
+    cbor_write_bytes(out, pub, LRP_ML_DSA_65_PUBLIC_KEY_LEN);
     cbor_write_text_cstr(out, "fingerprint");
     char fp[LRP_FINGERPRINT_HEX_LEN + 1];
-    lrp_fingerprint_hex(pub, 32, fp);
+    lrp_fingerprint_hex(pub, LRP_ML_DSA_65_PUBLIC_KEY_LEN, fp);
     cbor_write_text_cstr(out, fp);
     cbor_write_text_cstr(out, "algorithm");
-    cbor_write_uint(out, 1); /* KeyAlgorithm ed25519 */
+    cbor_write_uint(out, 3); /* KeyAlgorithm ml_dsa_65 */
     cbor_write_text_cstr(out, "key_usage");
     cbor_write_uint(out, 1); /* KeyUsage sign */
     cbor_write_text_cstr(out, "created_at");
@@ -275,9 +294,9 @@ static void build_get_revocations_response(const flow_server *srv, lrp_bytes *ou
         cbor_write_text_cstr(&cert, "signatures");
         cbor_write_array_header(&cert, (size_t)srv->sibling_keys_count);
         for (int i = 0; i < srv->sibling_keys_count; i++) {
-            uint8_t sig[64];
+            uint8_t sig[LRP_ML_DSA_65_SIGNATURE_LEN];
             lrp_error serr = {0};
-            lrp_ed25519_sign(srv->sibling_priv[i], rev_payload.data, rev_payload.len, sig, &serr);
+            lrp_ml_dsa_65_sign(srv->sibling_priv[i], rev_payload.data, rev_payload.len, sig, &serr);
             char kid[32];
             snprintf(kid, sizeof(kid), "sibling-key-%d", i + 1);
             cbor_buf s;
@@ -288,7 +307,7 @@ static void build_get_revocations_response(const flow_server *srv, lrp_bytes *ou
             cbor_write_text_cstr(&s, "signed_by_key_id");
             cbor_write_text_cstr(&s, kid);
             cbor_write_text_cstr(&s, "signature");
-            cbor_write_bytes(&s, sig, 64);
+            cbor_write_bytes(&s, sig, sizeof(sig));
             cbor_write_raw(&cert, s.data, s.len);
             cbor_buf_free(&s);
         }
@@ -362,9 +381,9 @@ static void build_redeem_response_ex(const flow_server *srv, const char *redempt
         lrp_bytes sign_payload = {0};
         claim_sign_payload("claim-handle-1", "handle", "flowtestuser", subject, FLOW_DOMAIN,
                             attested_at, &sign_payload);
-        uint8_t sig[64];
+        uint8_t sig[LRP_ML_DSA_65_SIGNATURE_LEN];
         lrp_error err = {0};
-        lrp_ed25519_sign(srv->domain_priv, sign_payload.data, sign_payload.len, sig, &err);
+        lrp_ml_dsa_65_sign(srv->domain_priv, sign_payload.data, sign_payload.len, sig, &err);
         lrp_bytes_free(&sign_payload);
 
         cbor_buf claim_sig;
@@ -375,7 +394,7 @@ static void build_redeem_response_ex(const flow_server *srv, const char *redempt
         cbor_write_text_cstr(&claim_sig, "signed_by_key_id");
         cbor_write_text_cstr(&claim_sig, FLOW_KEY_ID);
         cbor_write_text_cstr(&claim_sig, "signature");
-        cbor_write_bytes(&claim_sig, sig, 64);
+        cbor_write_bytes(&claim_sig, sig, sizeof(sig));
 
         cbor_buf claim;
         cbor_buf_init(&claim);
@@ -453,9 +472,78 @@ static void build_act_as_refresh_response(const flow_server *srv, const cbor_val
     cbor_buf_free(&b);
 }
 
-static void handle_one_request(const flow_server *srv, SSL *ssl) {
+/* Answer the first frame, Handshake/bind, with a ChannelBindResponse. The
+ * proof is over this connection's exporter unless binding_mode says to
+ * lie. Returns 0 when the bind was answered. */
+static int handle_bind(const flow_server *srv, SSL *ssl) {
+    lrp_bytes frame = {0};
+    if (srv_read_frame(ssl, &frame) != 0) return -1;
+    lrp_error err = {0};
+    cbor_value *root = NULL;
+    int ok = cbor_decode(frame.data, frame.len, &root, &err) == 0;
+    lrp_bytes_free(&frame);
+    lrp_str service = {0}, op = {0};
+    ok = ok && cbor_get_text(root, "service", &service, &err) == 0 &&
+         cbor_get_text(root, "op", &op, &err) == 0 && strcmp(service.data, "Handshake") == 0 &&
+         strcmp(op.data, "bind") == 0;
+    lrp_str_free(&service);
+    lrp_str_free(&op);
+    if (root != NULL) {
+        cbor_value_free(root);
+        free(root);
+    }
+    if (!ok) return -1;
+
+    uint8_t exporter[LRP_EXPORTER_LEN];
+    if (SSL_export_keying_material(ssl, exporter, sizeof(exporter), LRP_EXPORTER_LABEL,
+                                   strlen(LRP_EXPORTER_LABEL), NULL, 0, 0) != 1) {
+        return -1;
+    }
+    if (srv->binding_mode == BIND_MODE_RELAYED_EXPORTER) exporter[0] ^= 0xff;
+    uint64_t role = srv->binding_mode == BIND_MODE_WRONG_ROLE ? LRP_BINDING_ROLE_CLIENT
+                                                              : LRP_BINDING_ROLE_SERVER;
+    uint8_t seed[32];
+    uint8_t pub[LRP_ML_DSA_65_PUBLIC_KEY_LEN];
+    memcpy(seed, srv->domain_priv, 32);
+    memcpy(pub, srv->domain_pub, sizeof(pub));
+    if (srv->binding_mode == BIND_MODE_UNPINNED_KEY) {
+        memset(seed, 0x77, sizeof(seed));
+        lrp_ml_dsa_65_public_from_seed(seed, pub, &err);
+    }
+    lrp_bytes payload = {0};
+    lrp_binding_payload(FLOW_DOMAIN, role, exporter, &payload, &err);
+    uint8_t sig[LRP_ML_DSA_65_SIGNATURE_LEN];
+    lrp_ml_dsa_65_sign(seed, payload.data, payload.len, sig, &err);
+    lrp_bytes_free(&payload);
+
+    cbor_buf b;
+    cbor_buf_init(&b);
+    cbor_write_map_header(&b, 1);
+    cbor_write_text_cstr(&b, "server_proof");
+    cbor_write_map_header(&b, 5);
+    cbor_write_text_cstr(&b, "domain");
+    cbor_write_text_cstr(&b, FLOW_DOMAIN);
+    cbor_write_text_cstr(&b, "role");
+    cbor_write_uint(&b, role);
+    cbor_write_text_cstr(&b, "algorithm");
+    cbor_write_uint(&b, 3); /* ml_dsa_65 */
+    cbor_write_text_cstr(&b, "public_key");
+    cbor_write_bytes(&b, pub, sizeof(pub));
+    cbor_write_text_cstr(&b, "signature");
+    cbor_write_bytes(&b, sig, sizeof(sig));
+    lrp_bytes resp = {0};
+    encode_rpc_response_ok(b.data, b.len, &resp);
+    cbor_buf_free(&b);
+    int rc = srv_send_frame(ssl, resp.data, resp.len);
+    lrp_bytes_free(&resp);
+    return rc;
+}
+
+static void handle_one_request(flow_server *srv, SSL *ssl) {
+    if (handle_bind(srv, ssl) != 0) return;
     lrp_bytes frame = {0};
     if (srv_read_frame(ssl, &frame) != 0) return;
+    srv->requests_after_bind++;
     lrp_error err = {0};
     cbor_value *root = NULL;
     if (cbor_decode(frame.data, frame.len, &root, &err) != 0) {
@@ -521,9 +609,16 @@ static void *server_thread_main(void *arg) {
     for (int i = 0; i < srv->max_connections; i++) {
         int fd = accept(srv->listen_fd, NULL, NULL);
         if (fd < 0) break;
+        /* A client that refuses the bind closes without sending more; the
+         * server must not wait on it forever. */
+        struct timeval io_timeout = {.tv_sec = 3, .tv_usec = 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &io_timeout, sizeof(io_timeout));
         SSL *ssl = SSL_new(srv->ssl_ctx);
         SSL_set_fd(ssl, fd);
         if (SSL_accept(ssl) == 1) {
+            const char *group = SSL_group_to_name(ssl, SSL_get_negotiated_group(ssl));
+            if (group != NULL && strcmp(group, "X25519MLKEM768") == 0) srv->pq_group_connections++;
+            if (SSL_version(ssl) == TLS1_3_VERSION) srv->tls13_connections++;
             handle_one_request(srv, ssl);
         }
         SSL_shutdown(ssl);
@@ -538,7 +633,7 @@ static void *server_thread_main(void *arg) {
 /* --------------------------------------------------------------------- */
 
 typedef struct {
-    char domain_txt[256];   /* _linkkeys.<domain> answer */
+    char domain_txt[512];   /* _linkkeys.<domain> answer */
     char apis_txt[256];     /* _linkkeys_apis.<domain> answer */
 } fake_dns_ctx;
 
@@ -594,13 +689,15 @@ typedef struct {
 
 static int start_flow_fixture(flow_fixture *fx, int max_connections) {
     lrp_error err = {0};
-    if (lrp_ed25519_generate(fx->srv.domain_priv, fx->srv.domain_pub, &err) != 0) return -1;
-    lrp_fingerprint_hex(fx->srv.domain_pub, 32, fx->srv.domain_fp);
+    if (lrp_ml_dsa_65_generate(fx->srv.domain_priv, fx->srv.domain_pub, &err) != 0) return -1;
+    lrp_fingerprint_hex(fx->srv.domain_pub, sizeof(fx->srv.domain_pub), fx->srv.domain_fp);
     fx->srv.max_connections = max_connections;
 
-    EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, fx->srv.domain_priv, 32);
+    /* The throwaway TLS certificate: unrelated to the domain key. */
+    EVP_PKEY *pkey = EVP_EC_gen("P-256");
     X509 *cert = make_self_signed_cert(pkey);
     fx->srv.ssl_ctx = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_set_min_proto_version(fx->srv.ssl_ctx, TLS1_3_VERSION);
     SSL_CTX_use_certificate(fx->srv.ssl_ctx, cert);
     SSL_CTX_use_PrivateKey(fx->srv.ssl_ctx, pkey);
     X509_free(cert);
@@ -639,7 +736,7 @@ static int start_flow_fixture(flow_fixture *fx, int max_connections) {
                         (size_t)off < sizeof(fx->dns_ctx.domain_txt);
              i++) {
             char sib_fp[LRP_FINGERPRINT_HEX_LEN + 1];
-            lrp_fingerprint_hex(fx->srv.sibling_pub[i], 32, sib_fp);
+            lrp_fingerprint_hex(fx->srv.sibling_pub[i], LRP_ML_DSA_65_PUBLIC_KEY_LEN, sib_fp);
             off += snprintf(fx->dns_ctx.domain_txt + off, sizeof(fx->dns_ctx.domain_txt) - (size_t)off,
                              " fp=%s", sib_fp);
         }
@@ -658,7 +755,7 @@ static void stop_flow_fixture(flow_fixture *fx) {
     close(fx->srv.listen_fd);
 }
 
-/* Builds the encrypted_token= value and arrived_url the fake IDP would
+/* Builds the encrypted_token form value and arrived_url the fake IDP would
  * deliver for a successful login, per Wire Precision's callback
  * construction. `suite` selects the AEAD suite (both are exercised across
  * the test cases). Returns 0 on success. */
@@ -713,8 +810,10 @@ static int build_idp_callback(const lrp_identity *identity, const lrp_pending_lo
     lrp_bytes_free(&sig);
     lrp_bytes plaintext = cbor_buf_release(&spb);
 
-    uint8_t ephemeral_priv[32], ephemeral_pub[32];
-    lrp_x25519_generate(ephemeral_priv, ephemeral_pub, &err);
+    uint8_t eseed[64], kem_ct[LRP_X_WING_CIPHERTEXT_LEN], shared_secret[32];
+    lrp_rand_bytes(eseed, sizeof(eseed), &err);
+    lrp_x_wing_encapsulate(identity->encryption_public_key, LRP_X_WING_PUBLIC_KEY_LEN, eseed, kem_ct,
+                           shared_secret, &err);
     uint8_t aead_nonce[12];
     lrp_rand_bytes(aead_nonce, 12, &err);
 
@@ -728,7 +827,10 @@ static int build_idp_callback(const lrp_identity *identity, const lrp_pending_lo
     memcpy(header.state.data, pending->state.data, pending->state.len);
     header.state.len = pending->state.len;
     header.suite.data = strdup(lrp_aead_suite_str(suite));
-    memcpy(header.ephemeral_public_key, ephemeral_pub, 32);
+    header.kem.data = strdup("x_wing");
+    header.kem_ciphertext.data = (uint8_t *)malloc(sizeof(kem_ct));
+    memcpy(header.kem_ciphertext.data, kem_ct, sizeof(kem_ct));
+    header.kem_ciphertext.len = sizeof(kem_ct);
     memcpy(header.aead_nonce, aead_nonce, 12);
     header.issued_at.data = strdup(issued_at);
     header.expires_at.data = strdup(expires_at);
@@ -737,12 +839,10 @@ static int build_idp_callback(const lrp_identity *identity, const lrp_pending_lo
     lrp_encode_callback_header(&header, &header_bytes, &err);
     lrp_w_callback_header_free(&header);
 
-    uint8_t shared_secret[32];
-    lrp_x25519_ecdh(ephemeral_priv, identity->encryption_public_key, shared_secret, &err);
     uint8_t aead_key[32];
     lrp_bytes kdf_ctx = {0};
-    lrp_local_rp_callback_kdf(suite, ephemeral_pub, identity->encryption_public_key, shared_secret,
-                               32, aead_key, &kdf_ctx, &err);
+    lrp_local_rp_callback_kdf(suite, kem_ct, identity->encryption_public_key, shared_secret, 32,
+                              aead_key, &kdf_ctx, &err);
     uint8_t *aad = (uint8_t *)malloc(kdf_ctx.len + header_bytes.len);
     memcpy(aad, kdf_ctx.data, kdf_ctx.len);
     memcpy(aad + kdf_ctx.len, header_bytes.data, header_bytes.len);
@@ -774,10 +874,10 @@ static int build_idp_callback(const lrp_identity *identity, const lrp_pending_lo
     lrp_base64url_encode(encrypted.data, encrypted.len, &token, &err);
     lrp_bytes_free(&encrypted);
 
-    size_t url_len = strlen(pending->callback_url.data) + strlen("?encrypted_token=") +
-                      strlen(token.data) + 1;
-    char *arrived_url = (char *)malloc(url_len);
-    snprintf(arrived_url, url_len, "%s?encrypted_token=%s", pending->callback_url.data, token.data);
+    /* D8: the IDP POSTs the browser to callback_url exactly as signed; the
+     * token travels in the form body, so the callback arrives at the bare
+     * callback URL. */
+    char *arrived_url = strdup(pending->callback_url.data);
 
     *out_token = token.data;
     *out_arrived_url = arrived_url;
@@ -1027,7 +1127,7 @@ static void test_flow_revoked_signing_key_is_rejected(void) {
     fx.srv.sibling_keys_count = 2;
     lrp_error kerr = {0};
     for (int i = 0; i < 2; i++) {
-        T_CHECK(lrp_ed25519_generate(fx.srv.sibling_priv[i], fx.srv.sibling_pub[i], &kerr) == 0,
+        T_CHECK(lrp_ml_dsa_65_generate(fx.srv.sibling_priv[i], fx.srv.sibling_pub[i], &kerr) == 0,
                  "revocations: sibling signing key generates");
     }
     /* Exactly 2 connections: get-domain-keys + get-revocations. The
@@ -1065,7 +1165,8 @@ static void test_flow_happy_path(void) {
      * fails before any network call) = 5 real connections; one spare slot
      * (matching this test's original pre-FIX-B buffer convention) avoids
      * this being a tight bound on future sub-tests. */
-    if (start_flow_fixture(&fx, 6) != 0) {
+    /* +3 for the legacy GET callback sub-test. */
+    if (start_flow_fixture(&fx, 9) != 0) {
         T_CHECK(0, "flow: fixture starts");
         return;
     }
@@ -1093,6 +1194,24 @@ static void test_flow_happy_path(void) {
     T_CHECK(strstr(redirect.redirect_url.data, "https://" FLOW_DOMAIN "/auth/local-rp?signed_request=") ==
                  redirect.redirect_url.data,
              "flow: redirect URL has the expected shape");
+    T_CHECK(redirect.form.action.data != NULL &&
+                strcmp(redirect.form.action.data, "https://" FLOW_DOMAIN "/auth/local-rp") == 0 &&
+                redirect.form.username.data == NULL,
+            "flow: POST form targets the begin route with no query");
+    T_CHECK(redirect.form.signed_request.data != NULL &&
+                strcmp(redirect.redirect_url.data + strlen("https://" FLOW_DOMAIN
+                                                           "/auth/local-rp?signed_request="),
+                       redirect.form.signed_request.data) == 0,
+            "flow: POST form carries the same signed_request as the GET URL");
+    {
+        lrp_str page = {0};
+        T_CHECK(lrp_browser_form_html(&redirect.form, &page, &err) == 0 &&
+                    strstr(page.data, "method=\"post\"") != NULL &&
+                    strstr(page.data, "name=\"signed_request\"") != NULL &&
+                    strstr(page.data, "<noscript><button type=\"submit\">Continue</button>") != NULL,
+                "flow: auto-submit page has a POST form and a no-JS Continue button");
+        lrp_str_free(&page);
+    }
 
     char *token = NULL, *arrived_url = NULL;
     T_CHECK(build_idp_callback(&identity, &pending, FLOW_DOMAIN, identity.fingerprint,
@@ -1106,15 +1225,26 @@ static void test_flow_happy_path(void) {
     memset(&complete_cfg, 0, sizeof(complete_cfg));
     complete_cfg.identity = &identity;
     complete_cfg.pending = &pending;
-    complete_cfg.encrypted_token = token;
-    complete_cfg.arrived_url = arrived_url;
     complete_cfg.now_unix = lrp_wall_clock_now();
     complete_cfg.transport = &transport;
     complete_cfg.dns = &fx.dns;
 
+    /* D8: the browser POSTs the token in the form body to the bare
+     * callback URL. */
+    size_t body_len = strlen("state=x&encrypted_token=") + strlen(token) + 1;
+    char *form_body = (char *)malloc(body_len);
+    snprintf(form_body, body_len, "state=x&encrypted_token=%s", token);
+    lrp_str form_token = {0};
+    T_CHECK(lrp_callback_token_from_form(form_body, &form_token, &err) == 0 &&
+                strcmp(form_token.data, token) == 0,
+            "flow: callback token is read from the POST form body");
+    free(form_body);
+    complete_cfg.encrypted_token = form_token.data;
+    complete_cfg.arrived_url = arrived_url;
+
     lrp_error cerr = {0};
     int rc = lrp_complete_local_login(&complete_cfg, &verified, &cerr);
-    T_CHECK(rc == 0, "flow: complete_local_login succeeds end to end");
+    T_CHECK(rc == 0, "flow: complete_local_login succeeds end to end (POST callback)");
     if (rc == 0) {
         T_CHECK(strcmp(verified.user_id.data, FLOW_USER_ID) == 0, "flow: verified user_id matches");
         T_CHECK(strcmp(verified.user_domain.data, FLOW_DOMAIN) == 0,
@@ -1131,6 +1261,27 @@ static void test_flow_happy_path(void) {
         lrp_verified_login_free(&verified);
     } else {
         fprintf(stderr, "  (complete_local_login error: %s)\n", cerr.message);
+    }
+
+    /* -- Legacy GET callback (one release): ?encrypted_token= in the URL. -- */
+    {
+        char *token_get = NULL, *base_get = NULL;
+        build_idp_callback(&identity, &pending, FLOW_DOMAIN, identity.fingerprint, fx.srv.domain_priv,
+                           LRP_SUITE_CHACHA20_POLY1305, &token_get, &base_get);
+        size_t get_len = strlen(base_get) + strlen("?encrypted_token=") + strlen(token_get) + 1;
+        char *get_url = (char *)malloc(get_len);
+        snprintf(get_url, get_len, "%s?encrypted_token=%s", base_get, token_get);
+        lrp_complete_login_config cfg_get = complete_cfg;
+        cfg_get.encrypted_token = token_get;
+        cfg_get.arrived_url = get_url;
+        lrp_verified_login v_get = {0};
+        lrp_error err_get = {0};
+        int rc_get = lrp_complete_local_login(&cfg_get, &v_get, &err_get);
+        T_CHECK(rc_get == 0, "flow: legacy GET callback still completes");
+        if (rc_get == 0) lrp_verified_login_free(&v_get);
+        free(token_get);
+        free(base_get);
+        free(get_url);
     }
 
     /* -- Failure mode: nonce/state mismatch. -- */
@@ -1182,10 +1333,45 @@ static void test_flow_happy_path(void) {
 
     free(token);
     free(arrived_url);
+    lrp_str_free(&form_token);
     lrp_login_redirect_free(&redirect);
     lrp_pending_login_free(&pending);
     lrp_identity_free(&identity);
     stop_flow_fixture(&fx);
+    /* 3 (POST) + 3 (GET) + 2 (nonce mismatch) requests, each after a bind. */
+    T_CHECK(fx.srv.requests_after_bind == 8,
+            "flow: every request went on a channel-bound connection");
+    T_CHECK(fx.srv.tls13_connections == 8 && fx.srv.pq_group_connections == 8,
+            "flow: every connection is TLS 1.3 with X25519MLKEM768");
+}
+
+/* Channel binding: when the server proof is bad, the client closes the
+ * connection and sends no request at all. */
+static void run_binding_failure(int mode, const char *desc) {
+    flow_fixture fx;
+    memset(&fx, 0, sizeof(fx));
+    fx.srv.binding_mode = mode;
+    if (start_flow_fixture(&fx, 1) != 0) {
+        T_CHECK(0, "flow: binding fixture starts");
+        return;
+    }
+    lrp_error err = {0};
+    lrp_domain_public_key *keys = NULL;
+    size_t keys_count = 0;
+    lrp_transport transport = lrp_default_transport(LRP_ADDRESS_PERMISSIVE);
+    int rc = lrp_fetch_domain_keys(&transport, &fx.dns, FLOW_DOMAIN, &keys, &keys_count, &err);
+    lrp_domain_public_keys_array_free(keys, keys_count);
+    stop_flow_fixture(&fx);
+    T_CHECK(rc != 0 && err.code == LRP_ERR_TLS && fx.srv.requests_after_bind == 0, desc);
+}
+
+static void test_flow_channel_binding(void) {
+    run_binding_failure(BIND_MODE_RELAYED_EXPORTER,
+                        "binding: a proof over another exporter (relayed) is refused, no request sent");
+    run_binding_failure(BIND_MODE_WRONG_ROLE,
+                        "binding: a proof with the client role is refused, no request sent");
+    run_binding_failure(BIND_MODE_UNPINNED_KEY,
+                        "binding: a proof by a key not in the fp= set is refused, no request sent");
 }
 
 static void test_flow_dns_pin_mismatch(void) {
@@ -1196,7 +1382,7 @@ static void test_flow_dns_pin_mismatch(void) {
         return;
     }
     /* Corrupt the published fp= value so it no longer matches the server's
-     * real TLS certificate fingerprint. */
+     * binding key fingerprint. */
     snprintf(fx.dns_ctx.domain_txt, sizeof(fx.dns_ctx.domain_txt),
              "v=lk1 fp=%064d", 0);
 
@@ -1212,11 +1398,12 @@ static void test_flow_dns_pin_mismatch(void) {
     size_t keys_count = 0;
     lrp_transport transport = lrp_default_transport(LRP_ADDRESS_PERMISSIVE);
     int rc = lrp_fetch_domain_keys(&transport, &fx.dns, FLOW_DOMAIN, &keys, &keys_count, &err);
-    T_CHECK(rc != 0, "flow: DNS fp= pin mismatch causes fetch_domain_keys to fail closed");
     lrp_domain_public_keys_array_free(keys, keys_count);
 
     lrp_identity_free(&identity);
     stop_flow_fixture(&fx);
+    T_CHECK(rc != 0 && fx.srv.requests_after_bind == 0,
+            "flow: DNS fp= mismatch fails fetch_domain_keys closed, no request sent");
 }
 
 static void test_begin_rejects_non_http_scheme(void) {
@@ -1317,13 +1504,15 @@ static int captured_refresh_verifies(const lrp_bytes *payload, const lrp_identit
          bytes_equal(desc_bytes.data, desc_bytes.len, id->descriptor_cbor.data,
                      id->descriptor_cbor.len) &&
          cbor_decode(desc_bytes.data, desc_bytes.len, &desc, &err) == 0 &&
-         cbor_get_bytes(desc, "signing_public_key", &pub, &err) == 0 && pub.len == 32 &&
+         cbor_get_bytes(desc, "signing_public_key", &pub, &err) == 0 &&
+         pub.len == LRP_ML_DSA_65_PUBLIC_KEY_LEN &&
          cbor_get_text(cbor_map_get(proof, "signature"), "signed_by_key_id", &key_id, &err) == 0 &&
          strcmp(key_id.data, id->fingerprint) == 0 &&
          cbor_get_bytes(cbor_map_get(proof, "signature"), "signature", &sig, &err) == 0 &&
          lrp_envelope_signature_input("linkkeys-act-as-refresh-request-v1alpha", request.data,
                                       request.len, &input, &err) == 0 &&
-         lrp_ed25519_verify(pub.data, input.data, input.len, sig.data, sig.len, &err) == 0;
+         lrp_ml_dsa_65_verify(pub.data, pub.len, input.data, input.len, sig.data, sig.len, NULL, 0,
+                              &err) == 0;
     free_cbor(root);
     free_cbor(req);
     free_cbor(desc);
@@ -1431,6 +1620,7 @@ int run_flow_tests(void) {
     test_begin_parses_identity_input();
     test_flow_happy_path();
     test_flow_dns_pin_mismatch();
+    test_flow_channel_binding();
     test_flow_redemption_identity_mismatch_is_fatal();
     test_flow_claim_user_id_mismatch_is_fatal();
     test_flow_required_claims_not_satisfied_is_fatal();

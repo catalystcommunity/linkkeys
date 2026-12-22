@@ -598,6 +598,12 @@ public static class Codec
         EmptyRequest csilTyped => EmptyRequestToCborValue(csilTyped),
         DomainPublicKey csilTyped => DomainPublicKeyToCborValue(csilTyped),
         GetDomainKeysResponse csilTyped => GetDomainKeysResponseToCborValue(csilTyped),
+        KeySuccession csilTyped => KeySuccessionToCborValue(csilTyped),
+        KeySuccessionSignature csilTyped => KeySuccessionSignatureToCborValue(csilTyped),
+        ChannelBindingRole csilTyped => ChannelBindingRoleToCborValue(csilTyped),
+        ChannelBindingProof csilTyped => ChannelBindingProofToCborValue(csilTyped),
+        ChannelBindRequest csilTyped => ChannelBindRequestToCborValue(csilTyped),
+        ChannelBindResponse csilTyped => ChannelBindResponseToCborValue(csilTyped),
         GetRevocationsRequest csilTyped => GetRevocationsRequestToCborValue(csilTyped),
         GetRevocationsResponse csilTyped => GetRevocationsResponseToCborValue(csilTyped),
         RecheckPinsRequest csilTyped => RecheckPinsRequestToCborValue(csilTyped),
@@ -1031,6 +1037,12 @@ public static class Codec
         if (csilType == typeof(EmptyRequest)) return EmptyRequestFromCborValue(value);
         if (csilType == typeof(DomainPublicKey)) return DomainPublicKeyFromCborValue(value);
         if (csilType == typeof(GetDomainKeysResponse)) return GetDomainKeysResponseFromCborValue(value);
+        if (csilType == typeof(KeySuccession)) return KeySuccessionFromCborValue(value);
+        if (csilType == typeof(KeySuccessionSignature)) return KeySuccessionSignatureFromCborValue(value);
+        if (csilType == typeof(ChannelBindingRole)) return ChannelBindingRoleFromCborValue(value);
+        if (csilType == typeof(ChannelBindingProof)) return ChannelBindingProofFromCborValue(value);
+        if (csilType == typeof(ChannelBindRequest)) return ChannelBindRequestFromCborValue(value);
+        if (csilType == typeof(ChannelBindResponse)) return ChannelBindResponseFromCborValue(value);
         if (csilType == typeof(GetRevocationsRequest)) return GetRevocationsRequestFromCborValue(value);
         if (csilType == typeof(GetRevocationsResponse)) return GetRevocationsResponseFromCborValue(value);
         if (csilType == typeof(RecheckPinsRequest)) return RecheckPinsRequestFromCborValue(value);
@@ -2032,9 +2044,13 @@ public static class Codec
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("keys"), new CborValue.Array(value.Keys.Select(csilElem => (CborValue)DomainPublicKeyToCborValue(csilElem)).ToList())));
         csilEntries.Add((new CborValue.Text("domain"), new CborValue.Text(value.Domain)));
-        if (value.RecentRevocationsAvailable is { } csilV2)
+        if (value.Successions is { } csilV2)
         {
-            csilEntries.Add((new CborValue.Text("recent_revocations_available"), new CborValue.Bool(csilV2)));
+            csilEntries.Add((new CborValue.Text("successions"), new CborValue.Array(csilV2.Select(csilElem => (CborValue)KeySuccessionToCborValue(csilElem)).ToList())));
+        }
+        if (value.RecentRevocationsAvailable is { } csilV3)
+        {
+            csilEntries.Add((new CborValue.Text("recent_revocations_available"), new CborValue.Bool(csilV3)));
         }
         return new CborValue.Map(csilEntries);
     }
@@ -2045,11 +2061,149 @@ public static class Codec
         var csilField0 = Cbor.AsText(Cbor.Require(value, "domain"));
         var csilField1 = Cbor.AsArray(Cbor.Require(value, "keys")).Select(csilElem => DomainPublicKeyFromCborValue(csilElem)).ToList();
         bool? csilField2 = Cbor.MapGet(value, "recent_revocations_available") is { } csilRaw2 ? Cbor.AsBool(csilRaw2) : null;
+        System.Collections.Generic.List<KeySuccession>? csilField3 = Cbor.MapGet(value, "successions") is { } csilRaw3 ? Cbor.AsArray(csilRaw3).Select(csilElem => KeySuccessionFromCborValue(csilElem)).ToList() : null;
         return new GetDomainKeysResponse
         {
             Domain = csilField0,
             Keys = csilField1,
             RecentRevocationsAvailable = csilField2,
+            Successions = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a KeySuccession.</summary>
+    public static CborValue KeySuccessionToCborValue(KeySuccession value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("at"), Cbor.EncTimestamp(value.At)));
+        csilEntries.Add((new CborValue.Text("domain"), new CborValue.Text(value.Domain)));
+        csilEntries.Add((new CborValue.Text("signatures"), new CborValue.Array(value.Signatures.Select(csilElem => (CborValue)KeySuccessionSignatureToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("new_fingerprint"), new CborValue.Text(value.NewFingerprint)));
+        csilEntries.Add((new CborValue.Text("retired_fingerprint"), new CborValue.Text(value.RetiredFingerprint)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a KeySuccession from a decoded CBOR value tree.</summary>
+    public static KeySuccession KeySuccessionFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "domain"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "new_fingerprint"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "retired_fingerprint"));
+        var csilField3 = Cbor.AsTimestamp(Cbor.Require(value, "at"));
+        var csilField4 = Cbor.AsArray(Cbor.Require(value, "signatures")).Select(csilElem => KeySuccessionSignatureFromCborValue(csilElem)).ToList();
+        return new KeySuccession
+        {
+            Domain = csilField0,
+            NewFingerprint = csilField1,
+            RetiredFingerprint = csilField2,
+            At = csilField3,
+            Signatures = csilField4,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a KeySuccessionSignature.</summary>
+    public static CborValue KeySuccessionSignatureToCborValue(KeySuccessionSignature value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("signature"), new CborValue.Bytes(value.Signature)));
+        csilEntries.Add((new CborValue.Text("signed_by_fingerprint"), new CborValue.Text(value.SignedByFingerprint)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a KeySuccessionSignature from a decoded CBOR value tree.</summary>
+    public static KeySuccessionSignature KeySuccessionSignatureFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "signed_by_fingerprint"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "signature"));
+        return new KeySuccessionSignature
+        {
+            SignedByFingerprint = csilField0,
+            Signature = csilField1,
+        };
+    }
+
+    public static CborValue ChannelBindingRoleToCborValue(ChannelBindingRole value) => System.Enum.IsDefined(typeof(ChannelBindingRole), value)
+        ? new CborValue.Int(value.ToNumber())
+        : throw new CborException("invalid ChannelBindingRole");
+
+    public static ChannelBindingRole ChannelBindingRoleFromCborValue(CborValue value)
+    {
+        try { return ChannelBindingRoleNumbers.FromNumber(Cbor.AsI64(value)); }
+        catch (System.ArgumentOutOfRangeException) { throw new CborException("invalid ChannelBindingRole value"); }
+    }
+
+    /// <summary>The canonical CBOR value tree for a ChannelBindingProof.</summary>
+    public static CborValue ChannelBindingProofToCborValue(ChannelBindingProof value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("role"), ChannelBindingRoleToCborValue(value.Role)));
+        csilEntries.Add((new CborValue.Text("domain"), new CborValue.Text(value.Domain)));
+        csilEntries.Add((new CborValue.Text("algorithm"), KeyAlgorithmToCborValue(value.Algorithm)));
+        csilEntries.Add((new CborValue.Text("signature"), new CborValue.Bytes(value.Signature)));
+        csilEntries.Add((new CborValue.Text("public_key"), new CborValue.Bytes(value.PublicKey)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ChannelBindingProof from a decoded CBOR value tree.</summary>
+    public static ChannelBindingProof ChannelBindingProofFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "domain"));
+        var csilField1 = ChannelBindingRoleFromCborValue(Cbor.Require(value, "role"));
+        var csilField2 = KeyAlgorithmFromCborValue(Cbor.Require(value, "algorithm"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "public_key"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "signature"));
+        return new ChannelBindingProof
+        {
+            Domain = csilField0,
+            Role = csilField1,
+            Algorithm = csilField2,
+            PublicKey = csilField3,
+            Signature = csilField4,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ChannelBindRequest.</summary>
+    public static CborValue ChannelBindRequestToCborValue(ChannelBindRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.ClientProof is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("client_proof"), ChannelBindingProofToCborValue(csilV0)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ChannelBindRequest from a decoded CBOR value tree.</summary>
+    public static ChannelBindRequest ChannelBindRequestFromCborValue(CborValue value)
+    {
+        ChannelBindingProof? csilField0 = Cbor.MapGet(value, "client_proof") is { } csilRaw0 ? ChannelBindingProofFromCborValue(csilRaw0) : null;
+        return new ChannelBindRequest
+        {
+            ClientProof = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a ChannelBindResponse.</summary>
+    public static CborValue ChannelBindResponseToCborValue(ChannelBindResponse value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("server_proof"), ChannelBindingProofToCborValue(value.ServerProof)));
+        if (value.ClientDomain is { } csilV1)
+        {
+            csilEntries.Add((new CborValue.Text("client_domain"), new CborValue.Text(csilV1)));
+        }
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a ChannelBindResponse from a decoded CBOR value tree.</summary>
+    public static ChannelBindResponse ChannelBindResponseFromCborValue(CborValue value)
+    {
+        var csilField0 = ChannelBindingProofFromCborValue(Cbor.Require(value, "server_proof"));
+        string? csilField1 = Cbor.MapGet(value, "client_domain") is { } csilRaw1 ? Cbor.AsText(csilRaw1) : null;
+        return new ChannelBindResponse
+        {
+            ServerProof = csilField0,
+            ClientDomain = csilField1,
         };
     }
 
@@ -2991,29 +3145,32 @@ public static class Codec
     public static CborValue EncryptedTokenToCborValue(EncryptedToken value)
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("kem"), KeyAlgorithmToCborValue(value.Kem)));
         csilEntries.Add((new CborValue.Text("nonce"), new CborValue.Bytes(value.Nonce)));
-        if (value.Suite is { } csilV1)
+        if (value.Suite is { } csilV2)
         {
-            csilEntries.Add((new CborValue.Text("suite"), AeadSuiteToCborValue(csilV1)));
+            csilEntries.Add((new CborValue.Text("suite"), AeadSuiteToCborValue(csilV2)));
         }
         csilEntries.Add((new CborValue.Text("ciphertext"), new CborValue.Bytes(value.Ciphertext)));
-        csilEntries.Add((new CborValue.Text("ephemeral_public_key"), new CborValue.Bytes(value.EphemeralPublicKey)));
+        csilEntries.Add((new CborValue.Text("kem_ciphertext"), new CborValue.Bytes(value.KemCiphertext)));
         return new CborValue.Map(csilEntries);
     }
 
     /// <summary>Reconstruct a EncryptedToken from a decoded CBOR value tree.</summary>
     public static EncryptedToken EncryptedTokenFromCborValue(CborValue value)
     {
-        var csilField0 = Cbor.AsBytes(Cbor.Require(value, "ephemeral_public_key"));
-        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "ciphertext"));
-        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "nonce"));
-        AeadSuite? csilField3 = Cbor.MapGet(value, "suite") is { } csilRaw3 ? AeadSuiteFromCborValue(csilRaw3) : null;
+        var csilField0 = KeyAlgorithmFromCborValue(Cbor.Require(value, "kem"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "kem_ciphertext"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "ciphertext"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "nonce"));
+        AeadSuite? csilField4 = Cbor.MapGet(value, "suite") is { } csilRaw4 ? AeadSuiteFromCborValue(csilRaw4) : null;
         return new EncryptedToken
         {
-            EphemeralPublicKey = csilField0,
-            Ciphertext = csilField1,
-            Nonce = csilField2,
-            Suite = csilField3,
+            Kem = csilField0,
+            KemCiphertext = csilField1,
+            Ciphertext = csilField2,
+            Nonce = csilField3,
+            Suite = csilField4,
         };
     }
 
@@ -6408,17 +6565,20 @@ public static class Codec
     public static CborValue BrowserAuthorizationCompleteResponseToCborValue(BrowserAuthorizationCompleteResponse value)
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
-        csilEntries.Add((new CborValue.Text("redirect_url"), new CborValue.Text(value.RedirectUrl)));
+        csilEntries.Add((new CborValue.Text("callback_url"), new CborValue.Text(value.CallbackUrl)));
+        csilEntries.Add((new CborValue.Text("encrypted_token"), new CborValue.Text(value.EncryptedToken)));
         return new CborValue.Map(csilEntries);
     }
 
     /// <summary>Reconstruct a BrowserAuthorizationCompleteResponse from a decoded CBOR value tree.</summary>
     public static BrowserAuthorizationCompleteResponse BrowserAuthorizationCompleteResponseFromCborValue(CborValue value)
     {
-        var csilField0 = Cbor.AsText(Cbor.Require(value, "redirect_url"));
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "callback_url"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "encrypted_token"));
         return new BrowserAuthorizationCompleteResponse
         {
-            RedirectUrl = csilField0,
+            CallbackUrl = csilField0,
+            EncryptedToken = csilField1,
         };
     }
 
@@ -6537,17 +6697,20 @@ public static class Codec
     public static CborValue BrowserLocalRpCompleteResponseToCborValue(BrowserLocalRpCompleteResponse value)
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
-        csilEntries.Add((new CborValue.Text("redirect_url"), new CborValue.Text(value.RedirectUrl)));
+        csilEntries.Add((new CborValue.Text("callback_url"), new CborValue.Text(value.CallbackUrl)));
+        csilEntries.Add((new CborValue.Text("encrypted_token"), new CborValue.Text(value.EncryptedToken)));
         return new CborValue.Map(csilEntries);
     }
 
     /// <summary>Reconstruct a BrowserLocalRpCompleteResponse from a decoded CBOR value tree.</summary>
     public static BrowserLocalRpCompleteResponse BrowserLocalRpCompleteResponseFromCborValue(CborValue value)
     {
-        var csilField0 = Cbor.AsText(Cbor.Require(value, "redirect_url"));
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "callback_url"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "encrypted_token"));
         return new BrowserLocalRpCompleteResponse
         {
-            RedirectUrl = csilField0,
+            CallbackUrl = csilField0,
+            EncryptedToken = csilField1,
         };
     }
 
@@ -7120,17 +7283,20 @@ public static class Codec
     public static CborValue AuthorizeFinalizeResponseToCborValue(AuthorizeFinalizeResponse value)
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
-        csilEntries.Add((new CborValue.Text("redirect_url"), new CborValue.Text(value.RedirectUrl)));
+        csilEntries.Add((new CborValue.Text("callback_url"), new CborValue.Text(value.CallbackUrl)));
+        csilEntries.Add((new CborValue.Text("encrypted_token"), new CborValue.Text(value.EncryptedToken)));
         return new CborValue.Map(csilEntries);
     }
 
     /// <summary>Reconstruct a AuthorizeFinalizeResponse from a decoded CBOR value tree.</summary>
     public static AuthorizeFinalizeResponse AuthorizeFinalizeResponseFromCborValue(CborValue value)
     {
-        var csilField0 = Cbor.AsText(Cbor.Require(value, "redirect_url"));
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "callback_url"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "encrypted_token"));
         return new AuthorizeFinalizeResponse
         {
-            RedirectUrl = csilField0,
+            CallbackUrl = csilField0,
+            EncryptedToken = csilField1,
         };
     }
 
@@ -7178,7 +7344,9 @@ public static class Codec
         {
             csilEntries.Add((new CborValue.Text("local_domain_hint"), new CborValue.Text(csilV5)));
         }
+        csilEntries.Add((new CborValue.Text("signing_algorithm"), KeyAlgorithmToCborValue(value.SigningAlgorithm)));
         csilEntries.Add((new CborValue.Text("signing_public_key"), new CborValue.Bytes(value.SigningPublicKey)));
+        csilEntries.Add((new CborValue.Text("encryption_algorithm"), KeyAlgorithmToCborValue(value.EncryptionAlgorithm)));
         csilEntries.Add((new CborValue.Text("encryption_public_key"), new CborValue.Bytes(value.EncryptionPublicKey)));
         return new CborValue.Map(csilEntries);
     }
@@ -7188,22 +7356,26 @@ public static class Codec
     {
         var csilField0 = Cbor.AsText(Cbor.Require(value, "app_name"));
         string? csilField1 = Cbor.MapGet(value, "local_domain_hint") is { } csilRaw1 ? Cbor.AsText(csilRaw1) : null;
-        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "signing_public_key"));
-        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "encryption_public_key"));
-        var csilField4 = Cbor.AsText(Cbor.Require(value, "fingerprint"));
-        var csilField5 = Cbor.AsArray(Cbor.Require(value, "supported_suites")).Select(csilElem => AeadSuiteFromCborValue(csilElem)).ToList();
-        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "created_at"));
-        var csilField7 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        var csilField2 = KeyAlgorithmFromCborValue(Cbor.Require(value, "signing_algorithm"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "signing_public_key"));
+        var csilField4 = KeyAlgorithmFromCborValue(Cbor.Require(value, "encryption_algorithm"));
+        var csilField5 = Cbor.AsBytes(Cbor.Require(value, "encryption_public_key"));
+        var csilField6 = Cbor.AsText(Cbor.Require(value, "fingerprint"));
+        var csilField7 = Cbor.AsArray(Cbor.Require(value, "supported_suites")).Select(csilElem => AeadSuiteFromCborValue(csilElem)).ToList();
+        var csilField8 = Cbor.AsTimestamp(Cbor.Require(value, "created_at"));
+        var csilField9 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
         return new LocalRpDescriptor
         {
             AppName = csilField0,
             LocalDomainHint = csilField1,
-            SigningPublicKey = csilField2,
-            EncryptionPublicKey = csilField3,
-            Fingerprint = csilField4,
-            SupportedSuites = csilField5,
-            CreatedAt = csilField6,
-            ExpiresAt = csilField7,
+            SigningAlgorithm = csilField2,
+            SigningPublicKey = csilField3,
+            EncryptionAlgorithm = csilField4,
+            EncryptionPublicKey = csilField5,
+            Fingerprint = csilField6,
+            SupportedSuites = csilField7,
+            CreatedAt = csilField8,
+            ExpiresAt = csilField9,
         };
     }
 
@@ -7304,6 +7476,7 @@ public static class Codec
     public static CborValue LocalRpCallbackHeaderToCborValue(LocalRpCallbackHeader value)
     {
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("kem"), KeyAlgorithmToCborValue(value.Kem)));
         csilEntries.Add((new CborValue.Text("nonce"), new CborValue.Bytes(value.Nonce)));
         csilEntries.Add((new CborValue.Text("state"), new CborValue.Bytes(value.State)));
         csilEntries.Add((new CborValue.Text("suite"), AeadSuiteToCborValue(value.Suite)));
@@ -7311,7 +7484,7 @@ public static class Codec
         csilEntries.Add((new CborValue.Text("aead_nonce"), new CborValue.Bytes(value.AeadNonce)));
         csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
         csilEntries.Add((new CborValue.Text("fingerprint"), new CborValue.Text(value.Fingerprint)));
-        csilEntries.Add((new CborValue.Text("ephemeral_public_key"), new CborValue.Bytes(value.EphemeralPublicKey)));
+        csilEntries.Add((new CborValue.Text("kem_ciphertext"), new CborValue.Bytes(value.KemCiphertext)));
         return new CborValue.Map(csilEntries);
     }
 
@@ -7322,20 +7495,22 @@ public static class Codec
         var csilField1 = Cbor.AsBytes(Cbor.Require(value, "nonce"));
         var csilField2 = Cbor.AsBytes(Cbor.Require(value, "state"));
         var csilField3 = AeadSuiteFromCborValue(Cbor.Require(value, "suite"));
-        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "ephemeral_public_key"));
-        var csilField5 = Cbor.AsBytes(Cbor.Require(value, "aead_nonce"));
-        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "issued_at"));
-        var csilField7 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        var csilField4 = KeyAlgorithmFromCborValue(Cbor.Require(value, "kem"));
+        var csilField5 = Cbor.AsBytes(Cbor.Require(value, "kem_ciphertext"));
+        var csilField6 = Cbor.AsBytes(Cbor.Require(value, "aead_nonce"));
+        var csilField7 = Cbor.AsTimestamp(Cbor.Require(value, "issued_at"));
+        var csilField8 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
         return new LocalRpCallbackHeader
         {
             Fingerprint = csilField0,
             Nonce = csilField1,
             State = csilField2,
             Suite = csilField3,
-            EphemeralPublicKey = csilField4,
-            AeadNonce = csilField5,
-            IssuedAt = csilField6,
-            ExpiresAt = csilField7,
+            Kem = csilField4,
+            KemCiphertext = csilField5,
+            AeadNonce = csilField6,
+            IssuedAt = csilField7,
+            ExpiresAt = csilField8,
         };
     }
 
@@ -7523,7 +7698,9 @@ public static class Codec
         {
             csilEntries.Add((new CborValue.Text("local_domain_hint"), new CborValue.Text(csilV8)));
         }
+        csilEntries.Add((new CborValue.Text("signing_algorithm"), KeyAlgorithmToCborValue(value.SigningAlgorithm)));
         csilEntries.Add((new CborValue.Text("signing_public_key"), new CborValue.Bytes(value.SigningPublicKey)));
+        csilEntries.Add((new CborValue.Text("encryption_algorithm"), KeyAlgorithmToCborValue(value.EncryptionAlgorithm)));
         csilEntries.Add((new CborValue.Text("encryption_public_key"), new CborValue.Bytes(value.EncryptionPublicKey)));
         return new CborValue.Map(csilEntries);
     }
@@ -7532,29 +7709,33 @@ public static class Codec
     public static AdminLocalRp AdminLocalRpFromCborValue(CborValue value)
     {
         var csilField0 = Cbor.AsText(Cbor.Require(value, "fingerprint"));
-        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "signing_public_key"));
-        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "encryption_public_key"));
-        var csilField3 = Cbor.AsText(Cbor.Require(value, "app_name"));
-        string? csilField4 = Cbor.MapGet(value, "local_domain_hint") is { } csilRaw4 ? Cbor.AsText(csilRaw4) : null;
-        var csilField5 = LocalRpStatusFromCborValue(Cbor.Require(value, "status"));
-        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "created_at"));
-        var csilField7 = Cbor.AsTimestamp(Cbor.Require(value, "updated_at"));
-        System.DateTimeOffset? csilField8 = Cbor.MapGet(value, "expires_at") is { } csilRaw8 ? Cbor.AsTimestamp(csilRaw8) : null;
-        System.DateTimeOffset? csilField9 = Cbor.MapGet(value, "last_seen_at") is { } csilRaw9 ? Cbor.AsTimestamp(csilRaw9) : null;
-        string? csilField10 = Cbor.MapGet(value, "admin_notes") is { } csilRaw10 ? Cbor.AsText(csilRaw10) : null;
+        var csilField1 = KeyAlgorithmFromCborValue(Cbor.Require(value, "signing_algorithm"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "signing_public_key"));
+        var csilField3 = KeyAlgorithmFromCborValue(Cbor.Require(value, "encryption_algorithm"));
+        var csilField4 = Cbor.AsBytes(Cbor.Require(value, "encryption_public_key"));
+        var csilField5 = Cbor.AsText(Cbor.Require(value, "app_name"));
+        string? csilField6 = Cbor.MapGet(value, "local_domain_hint") is { } csilRaw6 ? Cbor.AsText(csilRaw6) : null;
+        var csilField7 = LocalRpStatusFromCborValue(Cbor.Require(value, "status"));
+        var csilField8 = Cbor.AsTimestamp(Cbor.Require(value, "created_at"));
+        var csilField9 = Cbor.AsTimestamp(Cbor.Require(value, "updated_at"));
+        System.DateTimeOffset? csilField10 = Cbor.MapGet(value, "expires_at") is { } csilRaw10 ? Cbor.AsTimestamp(csilRaw10) : null;
+        System.DateTimeOffset? csilField11 = Cbor.MapGet(value, "last_seen_at") is { } csilRaw11 ? Cbor.AsTimestamp(csilRaw11) : null;
+        string? csilField12 = Cbor.MapGet(value, "admin_notes") is { } csilRaw12 ? Cbor.AsText(csilRaw12) : null;
         return new AdminLocalRp
         {
             Fingerprint = csilField0,
-            SigningPublicKey = csilField1,
-            EncryptionPublicKey = csilField2,
-            AppName = csilField3,
-            LocalDomainHint = csilField4,
-            Status = csilField5,
-            CreatedAt = csilField6,
-            UpdatedAt = csilField7,
-            ExpiresAt = csilField8,
-            LastSeenAt = csilField9,
-            AdminNotes = csilField10,
+            SigningAlgorithm = csilField1,
+            SigningPublicKey = csilField2,
+            EncryptionAlgorithm = csilField3,
+            EncryptionPublicKey = csilField4,
+            AppName = csilField5,
+            LocalDomainHint = csilField6,
+            Status = csilField7,
+            CreatedAt = csilField8,
+            UpdatedAt = csilField9,
+            ExpiresAt = csilField10,
+            LastSeenAt = csilField11,
+            AdminNotes = csilField12,
         };
     }
 

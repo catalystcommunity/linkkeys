@@ -214,7 +214,7 @@ pub fn apply_revocation_certificates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{fingerprint, generate_ed25519_keypair, SigningAlgorithm};
+    use crate::crypto::{fingerprint, generate_signing_keypair, SigningAlgorithm};
 
     struct Sibling {
         key_id: String,
@@ -223,11 +223,11 @@ mod tests {
     }
 
     fn make_sibling(id: &str) -> Sibling {
-        let (vk, sk) = generate_ed25519_keypair();
+        let (vk, sk) = generate_signing_keypair();
         Sibling {
             key_id: id.to_string(),
-            public_key: vk.as_bytes().to_vec(),
-            private_key: sk.to_bytes().to_vec(),
+            public_key: vk.clone(),
+            private_key: sk.clone(),
         }
     }
 
@@ -236,7 +236,7 @@ mod tests {
             key_id: domain_active.key_id.clone(),
             public_key: domain_active.public_key.clone(),
             fingerprint: fingerprint(&domain_active.public_key),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             created_at: crate::timestamp::now_whole_milliseconds(),
             expires_at: crate::timestamp::now_whole_milliseconds() + time::Duration::days(365),
@@ -250,7 +250,7 @@ mod tests {
         ClaimSigner {
             domain,
             key_id: &s.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &s.private_key,
         }
     }

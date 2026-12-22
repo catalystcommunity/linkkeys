@@ -213,7 +213,7 @@ pub static RECOVERY_TOKEN_SOURCE: LazyLock<RateLimiter> =
 /// can reach the TCP port spam a victim RP's fingerprint and exhaust the
 /// legitimate app's bucket — a cheap remote DoS of a specific local RP.
 /// Post-proof, only the actual key holder can ever consume its own bucket;
-/// unverified garbage costs the server one indexed lookup plus one Ed25519
+/// unverified garbage costs the server one indexed lookup plus one signature
 /// verify and never touches the limiter.
 pub static TICKET_REDEMPTION: LazyLock<RateLimiter> =
     LazyLock::new(|| RateLimiter::new(20.0, 1.0 / 3.0, 4096, 200.0, 20.0));

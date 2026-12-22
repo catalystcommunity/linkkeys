@@ -1,49 +1,74 @@
 """Crypto primitives for the local-RP SDK.
 
 Mirrors `crates/liblinkkeys/src/crypto.rs` for exactly the pieces this SDK
-needs (design doc's Python language-matrix row: the `cryptography` package
-covers Ed25519, X25519, AEAD, HKDF, and raw byte key import/export; the
-Python standard library has none of these). Every function here is pure —
-no I/O, no network, no filesystem — matching liblinkkeys' own discipline so
-this module stays easy to reason about and test against the conformance
-vectors.
+needs. Every function here is pure: no I/O, no network, no filesystem. This
+matches the discipline of liblinkkeys and keeps this module easy to test
+against the conformance vectors.
+
+Algorithms (docs/post-quantum-migration.md §1):
+
+- Signatures: ML-DSA-65 (FIPS 204, pure mode, empty context). The private
+  key is the 32-byte seed xi. Signing is hedged (randomized). Ed25519
+  signatures verify only before `CLASSICAL_SUNSET_UNIX`, like liblinkkeys.
+- Encryption: the X-Wing hybrid KEM (draft-connolly-cfrg-xwing-kem-06),
+  built here from ML-KEM-768 + X25519 + SHA3-256. The private key is the
+  32-byte X-Wing seed.
+- AEAD: AES-256-GCM, ChaCha20-Poly1305. KDF: HKDF-SHA256.
 
 Dependency justification (AGENTS.md "every dependency is a liability"):
-`cryptography` is the de facto standard, actively maintained, audited Python
-crypto library (used by pip, requests, etc.) and is the *only* reasonable way
-to get Ed25519/X25519/AES-256-GCM/ChaCha20-Poly1305/HKDF in Python — the
-standard library has none of them. There is no lighter-weight alternative
-that covers this whole set.
+`cryptography` is the de facto standard, maintained, audited Python crypto
+library. Release 47 and later give ML-DSA-65 and ML-KEM-768 (on OpenSSL 3.5
+or later, which its wheels bundle). The standard library has none of these
+primitives. SHAKE256 and SHA3-256 come from `hashlib`.
 """
 
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
-from datetime import datetime
+import hmac
+import os
+from datetime import datetime, timezone
 from enum import Enum
 from typing import List, Optional, Tuple
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.hazmat.primitives.asymmetric.x25519 import (
-    X25519PrivateKey,
-    X25519PublicKey,
-)
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey, MLDSA65PublicKey
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from .generated.types import AeadSuite as _GeneratedAeadSuite
 from .generated.types import KeyAlgorithm, KeyUsage
 
 ALGORITHM_ED25519 = "ed25519"
+ALGORITHM_ML_DSA_65 = "ml_dsa_65"
+ALGORITHM_X_WING = "x_wing"
 
 AEAD_SUITE_AES_256_GCM = "aes-256-gcm"
 AEAD_SUITE_CHACHA20_POLY1305 = "chacha20-poly1305"
+
+# After this instant (2027-01-21T00:00:00Z) an Ed25519 signature does not
+# verify (`liblinkkeys::crypto::CLASSICAL_SUNSET_UNIX`).
+CLASSICAL_SUNSET_UNIX = 1_800_489_600
+
+PRIVATE_KEY_SEED_LEN = 32
+ML_DSA_65_PUBLIC_KEY_LEN = 1952
+ML_DSA_65_SIGNATURE_LEN = 3309
+ED25519_PUBLIC_KEY_LEN = 32
+
+_ML_KEM_768_PUBLIC_KEY_LEN = 1184
+_ML_KEM_768_CIPHERTEXT_LEN = 1088
+_X25519_LEN = 32
+X_WING_PUBLIC_KEY_LEN = _ML_KEM_768_PUBLIC_KEY_LEN + _X25519_LEN  # 1216
+X_WING_CIPHERTEXT_LEN = _ML_KEM_768_CIPHERTEXT_LEN + _X25519_LEN  # 1120
+X_WING_ENCAPSULATION_RANDOMNESS_LEN = 64
+
+# draft-connolly-cfrg-xwing-kem-06 §5.3: the 6 ASCII bytes `\.//^\`.
+_X_WING_LABEL = b"\\.//^\\"
 
 
 class CryptoError(Exception):
@@ -77,12 +102,12 @@ class InvalidKeyLength(CryptoError):
 
 
 class SigningAlgorithm(str, Enum):
-    """Supported signing algorithms — currently Ed25519 only, mirroring
-    `liblinkkeys::crypto::SigningAlgorithm`. New algorithms are added as new
-    enum members and a new dispatch arm below; per the design doc there is
-    no signature *versioning* story, only new algorithms / new modes.
-    """
+    """The signing algorithms, mirroring `liblinkkeys::crypto::SigningAlgorithm`.
+    `ML_DSA_65` is the current algorithm: every key this SDK makes uses it.
+    `ED25519` exists only to verify classical signatures before
+    `CLASSICAL_SUNSET_UNIX`."""
 
+    ML_DSA_65 = ALGORITHM_ML_DSA_65
     ED25519 = ALGORITHM_ED25519
 
     @staticmethod
@@ -95,9 +120,26 @@ class SigningAlgorithm(str, Enum):
     def as_str(self) -> str:
         return self.value
 
+    def key_algorithm(self) -> KeyAlgorithm:
+        return KeyAlgorithm(self.value)
+
+    def is_classical(self) -> bool:
+        return self == SigningAlgorithm.ED25519
+
     @staticmethod
     def all_supported() -> List[str]:
-        return [ALGORITHM_ED25519]
+        return [ALGORITHM_ML_DSA_65, ALGORITHM_ED25519]
+
+
+# The algorithm of every signing key this SDK makes.
+CURRENT_SIGNING_ALGORITHM = SigningAlgorithm.ML_DSA_65
+# The KEM of every encryption key this SDK makes.
+CURRENT_KEM_ALGORITHM = KeyAlgorithm.X_WING
+
+
+def classical_accepted_at(now: datetime) -> bool:
+    """True while an Ed25519 signature may still verify."""
+    return now.timestamp() < CLASSICAL_SUNSET_UNIX
 
 
 # The negotiated AEAD suite registry (design doc, "AEAD suite registry") is
@@ -142,70 +184,103 @@ def select_supported_aead_suite(advertised: List[AeadSuite]) -> Optional[AeadSui
     return None
 
 
-def generate_ed25519_keypair() -> Tuple[bytes, bytes]:
-    """Returns (public_key_bytes, private_key_bytes) — private is the raw
-    32-byte seed, matching `ed25519_dalek::SigningKey::to_bytes()`."""
-    sk = Ed25519PrivateKey.generate()
-    from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
-
-    private_bytes = sk.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    public_bytes = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return public_bytes, private_bytes
+# ---------------------------------------------------------------------
+# Signatures
+# ---------------------------------------------------------------------
 
 
-def generate_x25519_keypair() -> Tuple[bytes, bytes]:
-    """Returns (public_key_bytes, private_key_bytes), both 32 bytes. A
-    dedicated encryption keypair — NEVER derived from an Ed25519 signing key
-    (design doc: "Encryption Key Is Separate, Not Derived")."""
-    from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
+def _seed(private_key_bytes: bytes) -> bytes:
+    if len(private_key_bytes) != PRIVATE_KEY_SEED_LEN:
+        raise InvalidKeyLength("a private key is a 32-byte seed")
+    return bytes(private_key_bytes)
 
-    sk = X25519PrivateKey.generate()
-    private_bytes = sk.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    public_bytes = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return public_bytes, private_bytes
+
+def signing_keypair_from_seed(seed: bytes) -> Tuple[bytes, bytes]:
+    """The ML-DSA-65 key pair of a 32-byte seed: (public_key 1952 B, seed)."""
+    sk = MLDSA65PrivateKey.from_seed_bytes(_seed(seed))
+    return sk.public_key().public_bytes_raw(), bytes(seed)
+
+
+def generate_signing_keypair() -> Tuple[bytes, bytes]:
+    """A new ML-DSA-65 key pair: (public_key, 32-byte private seed)."""
+    return signing_keypair_from_seed(os.urandom(PRIVATE_KEY_SEED_LEN))
+
+
+def signing_public_key(algorithm: SigningAlgorithm, private_key_bytes: bytes) -> bytes:
+    """The public key of a private seed."""
+    if algorithm == SigningAlgorithm.ML_DSA_65:
+        return signing_keypair_from_seed(private_key_bytes)[0]
+    if algorithm == SigningAlgorithm.ED25519:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        sk = Ed25519PrivateKey.from_private_bytes(_seed(private_key_bytes))
+        return sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    raise UnsupportedAlgorithm(str(algorithm))
 
 
 def sign_with_algorithm(algorithm: SigningAlgorithm, message: bytes, private_key_bytes: bytes) -> bytes:
-    if algorithm != SigningAlgorithm.ED25519:
+    """Sign `message` with a private seed. ML-DSA-65 signs in hedged
+    (randomized) mode with an empty context. This SDK never makes Ed25519
+    signatures."""
+    if algorithm != SigningAlgorithm.ML_DSA_65:
         raise UnsupportedAlgorithm(str(algorithm))
-    if len(private_key_bytes) != 32:
-        raise InvalidKeyLength("Ed25519 private key must be 32 bytes")
-    sk = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
+    sk = MLDSA65PrivateKey.from_seed_bytes(_seed(private_key_bytes))
     return sk.sign(message)
 
 
 def verify_with_algorithm(
-    algorithm: SigningAlgorithm, message: bytes, signature: bytes, public_key_bytes: bytes
+    algorithm: SigningAlgorithm,
+    message: bytes,
+    signature: bytes,
+    public_key_bytes: bytes,
+    now: Optional[datetime] = None,
 ) -> None:
-    """Raises `VerificationFailed` (or `InvalidKeyLength`) on failure;
-    returns None on success."""
-    if algorithm != SigningAlgorithm.ED25519:
-        raise UnsupportedAlgorithm(str(algorithm))
-    if len(public_key_bytes) != 32:
-        raise InvalidKeyLength("Ed25519 public key must be 32 bytes")
-    try:
-        vk = Ed25519PublicKey.from_public_bytes(public_key_bytes)
-        vk.verify(signature, message)
-    except (InvalidSignature, ValueError) as e:
-        raise VerificationFailed("signature verification failed") from e
+    """Raises `VerificationFailed` (or `InvalidKeyLength`,
+    `UnsupportedAlgorithm`) on failure; returns None on success. An Ed25519
+    signature fails at or after `CLASSICAL_SUNSET_UNIX`; `now` defaults to
+    the current time, as in `liblinkkeys::crypto::verify_with_algorithm`."""
+    if algorithm == SigningAlgorithm.ML_DSA_65:
+        if len(public_key_bytes) != ML_DSA_65_PUBLIC_KEY_LEN:
+            raise InvalidKeyLength("ML-DSA-65 public key must be 1952 bytes")
+        if len(signature) != ML_DSA_65_SIGNATURE_LEN:
+            raise VerificationFailed("signature verification failed")
+        try:
+            MLDSA65PublicKey.from_public_bytes(public_key_bytes).verify(signature, message)
+        except (InvalidSignature, ValueError) as e:
+            raise VerificationFailed("signature verification failed") from e
+        return
+    if algorithm == SigningAlgorithm.ED25519:
+        if not classical_accepted_at(now if now is not None else datetime.now(timezone.utc)):
+            raise UnsupportedAlgorithm("ed25519 (classical sunset passed)")
+        if len(public_key_bytes) != ED25519_PUBLIC_KEY_LEN:
+            raise InvalidKeyLength("Ed25519 public key must be 32 bytes")
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(signature, message)
+        except (InvalidSignature, ValueError) as e:
+            raise VerificationFailed("signature verification failed") from e
+        return
+    raise UnsupportedAlgorithm(str(algorithm))
 
 
 def resolve_and_verify(
-    algorithm: KeyAlgorithm, message: bytes, signature: bytes, public_key_bytes: bytes
+    algorithm: KeyAlgorithm,
+    message: bytes,
+    signature: bytes,
+    public_key_bytes: bytes,
+    now: Optional[datetime] = None,
 ) -> None:
     """Map a wire `KeyAlgorithm` to a signing algorithm before verifying —
-    the entry point for assertion/claim verification paths. A key algorithm
-    that is not a signing algorithm (for example `x25519`) is rejected."""
+    the entry point for every signed-object verifier. A key algorithm that
+    is not a signing algorithm (`x25519`, `x_wing`) is rejected."""
     alg = SigningAlgorithm.parse_str(str(algorithm))
     if alg is None:
         raise UnsupportedAlgorithm(str(algorithm))
-    verify_with_algorithm(alg, message, signature, public_key_bytes)
+    verify_with_algorithm(alg, message, signature, public_key_bytes, now)
 
 
 def fingerprint(public_key_bytes: bytes) -> str:
     """`sha256(public_key_bytes)` lowercase hex — the canonical LinkKeys
-    fingerprint format used everywhere (DNS `fp=`, TLS SPKI pinning, local RP
-    identity)."""
+    fingerprint format used everywhere (DNS `fp=`, local RP identity)."""
     return hashlib.sha256(public_key_bytes).hexdigest()
 
 
@@ -237,12 +312,126 @@ def is_encryption_key(key_usage: KeyUsage) -> bool:
     return key_usage == KeyUsage.ENCRYPT
 
 
-def reject_low_order(shared_secret: bytes) -> None:
-    """Reject an all-zero ECDH output — the signal a low-order/non-
-    contributory X25519 public key forces regardless of the other party's
-    private key."""
-    if shared_secret == b"\x00" * 32:
-        raise EncryptionFailed("non-contributory (low-order) public key rejected")
+# ---------------------------------------------------------------------
+# X-Wing KEM (draft-connolly-cfrg-xwing-kem-06)
+# ---------------------------------------------------------------------
+
+
+def _x_wing_expand(seed: bytes) -> Tuple[MLKEM768PrivateKey, X25519PrivateKey, bytes]:
+    """`expandDecapsulationKey`: SHAKE256(seed, 96) gives the ML-KEM-768
+    seed (d || z, 64 bytes) and the X25519 private key (32 bytes)."""
+    expanded = hashlib.shake_256(_seed(seed)).digest(96)
+    sk_m = MLKEM768PrivateKey.from_seed_bytes(expanded[0:64])
+    sk_x = X25519PrivateKey.from_private_bytes(expanded[64:96])
+    pk = sk_m.public_key().public_bytes_raw() + sk_x.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return sk_m, sk_x, pk
+
+
+def _x_wing_combiner(ss_m: bytes, ss_x: bytes, ct_x: bytes, pk_x: bytes) -> bytes:
+    return hashlib.sha3_256(ss_m + ss_x + ct_x + pk_x + _X_WING_LABEL).digest()
+
+
+def _x25519(private: X25519PrivateKey, peer_public: bytes) -> bytes:
+    """X25519 that refuses an all-zero (non-contributory) shared secret."""
+    try:
+        shared = private.exchange(X25519PublicKey.from_public_bytes(peer_public))
+    except ValueError as e:
+        raise DecryptionFailed("non-contributory KEM ciphertext") from e
+    if hmac.compare_digest(shared, b"\x00" * _X25519_LEN):
+        raise DecryptionFailed("non-contributory KEM ciphertext")
+    return shared
+
+
+def kem_keypair_from_seed(seed: bytes) -> Tuple[bytes, bytes]:
+    """The X-Wing key pair of a 32-byte seed: (public_key 1216 B, seed)."""
+    return _x_wing_expand(seed)[2], bytes(seed)
+
+
+def generate_kem_keypair() -> Tuple[bytes, bytes]:
+    """A new X-Wing key pair: (public_key, 32-byte private seed). It is a
+    separate key, never derived from the signing key (design doc:
+    "Encryption Key Is Separate, Not Derived")."""
+    return kem_keypair_from_seed(os.urandom(PRIVATE_KEY_SEED_LEN))
+
+
+def kem_public_key(algorithm: KeyAlgorithm, private_key_bytes: bytes) -> bytes:
+    if algorithm != KeyAlgorithm.X_WING:
+        raise UnsupportedAlgorithm(str(algorithm))
+    return kem_keypair_from_seed(private_key_bytes)[0]
+
+
+def kem_encapsulate(algorithm: KeyAlgorithm, recipient_public: bytes) -> Tuple[bytes, bytes]:
+    """X-Wing encapsulation with OS randomness. Returns (kem_ciphertext,
+    shared_secret). The ML-KEM part comes from `cryptography`, which has no
+    derandomized encapsulation, so this SDK cannot reproduce a fixed
+    `kem_randomness_hex`; the vectors check the decapsulation side."""
+    if algorithm != KeyAlgorithm.X_WING:
+        raise UnsupportedAlgorithm(str(algorithm))
+    if len(recipient_public) != X_WING_PUBLIC_KEY_LEN:
+        raise InvalidKeyLength("X-Wing public key must be 1216 bytes")
+    pk_m = recipient_public[:_ML_KEM_768_PUBLIC_KEY_LEN]
+    pk_x = recipient_public[_ML_KEM_768_PUBLIC_KEY_LEN:]
+    try:
+        ss_m, ct_m = MLKEM768PublicKey.from_public_bytes(pk_m).encapsulate()
+    except ValueError as e:
+        raise EncryptionFailed("invalid X-Wing public key") from e
+    ek_x = X25519PrivateKey.generate()
+    ct_x = ek_x.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    try:
+        ss_x = _x25519(ek_x, pk_x)
+    except DecryptionFailed as e:
+        raise EncryptionFailed("non-contributory X-Wing public key") from e
+    return ct_m + ct_x, _x_wing_combiner(ss_m, ss_x, ct_x, pk_x)
+
+
+def kem_decapsulate(algorithm: KeyAlgorithm, kem_ciphertext: bytes, recipient_private: bytes) -> Tuple[bytes, bytes]:
+    """X-Wing decapsulation with a 32-byte seed. Returns (shared_secret,
+    recipient_public_key). Rejects a KEM other than `x_wing`, a ciphertext
+    that is not 1120 bytes, and a non-contributory X25519 part. A wrong key
+    gives a different shared secret (ML-KEM implicit rejection), so the AEAD
+    tag check after it fails."""
+    if algorithm != KeyAlgorithm.X_WING:
+        raise UnsupportedAlgorithm(str(algorithm))
+    if len(kem_ciphertext) != X_WING_CIPHERTEXT_LEN:
+        raise DecryptionFailed("invalid KEM ciphertext length")
+    sk_m, sk_x, pk = _x_wing_expand(recipient_private)
+    ct_m = kem_ciphertext[:_ML_KEM_768_CIPHERTEXT_LEN]
+    ct_x = kem_ciphertext[_ML_KEM_768_CIPHERTEXT_LEN:]
+    try:
+        ss_m = sk_m.decapsulate(ct_m)
+    except ValueError as e:
+        raise DecryptionFailed("invalid KEM ciphertext") from e
+    ss_x = _x25519(sk_x, ct_x)
+    pk_x = pk[_ML_KEM_768_PUBLIC_KEY_LEN:]
+    return _x_wing_combiner(ss_m, ss_x, ct_x, pk_x), pk
+
+
+def kem_box_kdf(
+    tag: bytes,
+    suite: AeadSuite,
+    kem: KeyAlgorithm,
+    kem_ciphertext: bytes,
+    recipient_public: bytes,
+    shared_secret: bytes,
+) -> Tuple[bytes, bytes]:
+    """`liblinkkeys::crypto::kem_box_kdf`. Context = `tag || suite_id_utf8 ||
+    kem_id_utf8 || kem_ciphertext || recipient_public` (raw concatenation;
+    `kem_id_utf8` is the text id, e.g. `x_wing`). AEAD key =
+    HKDF-SHA256(salt=none, ikm=shared_secret).expand(context, 32). Returns
+    `(aead_key, context)`; the context is also the AAD prefix."""
+    context = (
+        tag
+        + aead_suite_kdf_label(suite).encode("utf-8")
+        + str(kem).encode("utf-8")
+        + kem_ciphertext
+        + recipient_public
+    )
+    return hkdf_sha256_expand(shared_secret, context, 32), context
+
+
+# ---------------------------------------------------------------------
+# AEAD / HKDF
+# ---------------------------------------------------------------------
 
 
 def aead_encrypt(suite: AeadSuite, key: bytes, nonce: bytes, aad: bytes, plaintext: bytes) -> bytes:
@@ -270,27 +459,6 @@ def aead_decrypt(suite: AeadSuite, key: bytes, nonce: bytes, aad: bytes, ciphert
 def hkdf_sha256_expand(shared_secret: bytes, info: bytes, length: int = 32) -> bytes:
     """Full HKDF-SHA256 (extract-then-expand), salt=None. `cryptography`'s
     `HKDF` defaults an absent salt to a zero-filled block per RFC 5869,
-    exactly matching the Rust `hkdf` crate's `Hkdf::new(None, ikm)` — so this
-    reproduces `liblinkkeys::crypto::sealed_box_kdf` /
-    `local_rp::local_rp_callback_kdf` byte-for-byte."""
+    exactly matching the Rust `hkdf` crate's `Hkdf::new(None, ikm)`."""
     hkdf = HKDF(algorithm=hashes.SHA256(), length=length, salt=None, info=info)
     return hkdf.derive(shared_secret)
-
-
-@dataclass
-class X25519KeyPair:
-    public_key: bytes
-    private_key: bytes
-
-
-def x25519_diffie_hellman(private_key_bytes: bytes, peer_public_key_bytes: bytes) -> bytes:
-    sk = X25519PrivateKey.from_private_bytes(private_key_bytes)
-    pk = X25519PublicKey.from_public_bytes(peer_public_key_bytes)
-    return sk.exchange(pk)
-
-
-def x25519_public_from_private(private_key_bytes: bytes) -> bytes:
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    sk = X25519PrivateKey.from_private_bytes(private_key_bytes)
-    return sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)

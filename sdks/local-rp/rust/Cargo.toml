@@ -26,30 +26,17 @@ license = "Apache-2.0"
 # ergonomic layer over these — see the module docs in `src/`.
 liblinkkeys = { path = "../../../crates/liblinkkeys" }
 
-# Only for its `tls` module (`client_config`, `FingerprintVerifier`) and the
-# `extract_hostname` helper — building a DNS-fp-pinned rustls ClientConfig is
-# fiddly (custom ServerCertVerifier, SPKI fingerprint extraction) and this
-# crate already gets it right; reusing it avoids a second implementation of
-# the exact same trust anchor. We do NOT use its `send_request`/
-# `connect_guarded`: those bake in a non-public-address SSRF refusal that is
-# correct for the *server's* outbound S2S paths but wrong as this SDK's
-# *default* (dns-less-local-rp-design.md, Wire Precision: "SDKs must make
-# address policy configurable and default to permissive"). Instead this
-# crate owns its own `Transport` seam (`src/transport.rs`) with a
-# permissive-by-default dialer and reimplements the small (~30 line)
-# length-prefixed frame send/receive directly against `csilgen-transport`,
-# using linkkeys-rpc-client only for the TLS config.
+# The TLS handshake and the channel binding (`BoundConnection`) on a socket
+# that this crate dials itself, plus `extract_hostname`. Binding is
+# trust-critical; reusing it avoids a second implementation of the same
+# trust anchor. We do NOT use its `send_request`/`connect_guarded`: those
+# bake in a non-public-address SSRF refusal that is correct for the
+# *server's* outbound S2S paths but wrong as this SDK's *default*
+# (dns-less-local-rp-design.md, Wire Precision: "SDKs must make address
+# policy configurable and default to permissive"). Instead this crate owns
+# its own `Transport` seam (`src/transport.rs`) with a permissive-by-default
+# dialer.
 linkkeys-rpc-client = { path = "../../../crates/linkkeys-rpc-client" }
-
-# Canonical CSIL-RPC envelope codec (tag-24 payload framing, request/response
-# structs). Depended on directly (not only transitively via
-# linkkeys-rpc-client) because this crate builds its own request/response
-# framing over the injected `Transport` seam.
-csilgen-transport = { path = "../../../crates/csilgen-transport" }
-
-# TLS to the pinned TCP endpoint. Same version/feature set as
-# linkkeys-rpc-client so the two share one rustls build in the workspace.
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std"] }
 
 # DNS TXT lookups (`_linkkeys`/`_linkkeys_apis`) for the "configurable,
 # default system resolver" requirement (Wire Precision). The Rust standard
@@ -101,11 +88,11 @@ rand = "0.8"
 base64ct = { version = "1", features = ["alloc"] }
 
 [dev-dependencies]
+# The fake IDP servers of the tests speak TLS and CSIL-RPC frames directly.
+# Same provider and features as linkkeys-rpc-client.
+csilgen-transport = { path = "../../../crates/csilgen-transport" }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "logging", "std"] }
+zeroize = "1.8"
 # Conformance-vector tests parse the checked-in JSON fixtures under
 # ../conformance/ (same crate liblinkkeys's own consumer-zero test uses).
 serde_json = "1"
-# Only the conformance tests reach for these directly (to hand-verify a
-# vector's raw bytes independent of the SDK's own wrappers) — same versions
-# liblinkkeys itself already pins.
-ed25519-dalek = { version = "3", features = ["rand_core"] }
-x25519-dalek = { version = "3", features = ["static_secrets"] }

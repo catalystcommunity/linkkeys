@@ -25,6 +25,8 @@ type KeyAlgorithm int64
 const (
 	KeyAlgorithmEd25519 KeyAlgorithm = 1
 	KeyAlgorithmX25519  KeyAlgorithm = 2
+	KeyAlgorithmMlDsa65 KeyAlgorithm = 3
+	KeyAlgorithmXWing   KeyAlgorithm = 4
 )
 
 func (v KeyAlgorithm) ToNumber() int64 {
@@ -34,7 +36,7 @@ func (v KeyAlgorithm) ToNumber() int64 {
 func KeyAlgorithmFromNumber(number int64) (KeyAlgorithm, error) {
 	v := KeyAlgorithm(number)
 	switch v {
-	case KeyAlgorithmEd25519, KeyAlgorithmX25519:
+	case KeyAlgorithmEd25519, KeyAlgorithmX25519, KeyAlgorithmMlDsa65, KeyAlgorithmXWing:
 		return v, nil
 	}
 	return 0, fmt.Errorf("unknown KeyAlgorithm value %d", number)
@@ -46,6 +48,10 @@ func (v KeyAlgorithm) MarshalText() ([]byte, error) {
 		return []byte("ed25519"), nil
 	case KeyAlgorithmX25519:
 		return []byte("x25519"), nil
+	case KeyAlgorithmMlDsa65:
+		return []byte("ml_dsa_65"), nil
+	case KeyAlgorithmXWing:
+		return []byte("x_wing"), nil
 	}
 	return nil, fmt.Errorf("unknown KeyAlgorithm value %d", v)
 }
@@ -56,6 +62,10 @@ func (v *KeyAlgorithm) UnmarshalText(text []byte) error {
 		*v = KeyAlgorithmEd25519
 	case "x25519":
 		*v = KeyAlgorithmX25519
+	case "ml_dsa_65":
+		*v = KeyAlgorithmMlDsa65
+	case "x_wing":
+		*v = KeyAlgorithmXWing
 	default:
 		return fmt.Errorf("unknown KeyAlgorithm label %q", text)
 	}
@@ -1593,6 +1603,84 @@ type GetDomainKeysResponse struct {
 	Domain                     string            `json:"domain" yaml:"domain"`
 	Keys                       []DomainPublicKey `json:"keys" yaml:"keys"`
 	RecentRevocationsAvailable *bool             `json:"recent_revocations_available,omitempty" yaml:"recent_revocations_available,omitempty"`
+	Successions                []KeySuccession   `json:"successions,omitempty" yaml:"successions,omitempty"`
+}
+
+// KeySuccession represents a structured data type
+type KeySuccession struct {
+	Domain             string                   `json:"domain" yaml:"domain"`
+	NewFingerprint     string                   `json:"new_fingerprint" yaml:"new_fingerprint"`
+	RetiredFingerprint string                   `json:"retired_fingerprint" yaml:"retired_fingerprint"`
+	At                 time.Time                `json:"at" yaml:"at"`
+	Signatures         []KeySuccessionSignature `json:"signatures" yaml:"signatures"`
+}
+
+// KeySuccessionSignature represents a structured data type
+type KeySuccessionSignature struct {
+	SignedByFingerprint string `json:"signed_by_fingerprint" yaml:"signed_by_fingerprint"`
+	Signature           []byte `json:"signature" yaml:"signature"`
+}
+
+type ChannelBindingRole int64
+
+const (
+	ChannelBindingRoleServer ChannelBindingRole = 1
+	ChannelBindingRoleClient ChannelBindingRole = 2
+)
+
+func (v ChannelBindingRole) ToNumber() int64 {
+	return int64(v)
+}
+
+func ChannelBindingRoleFromNumber(number int64) (ChannelBindingRole, error) {
+	v := ChannelBindingRole(number)
+	switch v {
+	case ChannelBindingRoleServer, ChannelBindingRoleClient:
+		return v, nil
+	}
+	return 0, fmt.Errorf("unknown ChannelBindingRole value %d", number)
+}
+
+func (v ChannelBindingRole) MarshalText() ([]byte, error) {
+	switch v {
+	case ChannelBindingRoleServer:
+		return []byte("server"), nil
+	case ChannelBindingRoleClient:
+		return []byte("client"), nil
+	}
+	return nil, fmt.Errorf("unknown ChannelBindingRole value %d", v)
+}
+
+func (v *ChannelBindingRole) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "server":
+		*v = ChannelBindingRoleServer
+	case "client":
+		*v = ChannelBindingRoleClient
+	default:
+		return fmt.Errorf("unknown ChannelBindingRole label %q", text)
+	}
+	return nil
+}
+
+// ChannelBindingProof represents a structured data type
+type ChannelBindingProof struct {
+	Domain    string             `json:"domain" yaml:"domain"`
+	Role      ChannelBindingRole `json:"role" yaml:"role"`
+	Algorithm KeyAlgorithm       `json:"algorithm" yaml:"algorithm"`
+	PublicKey []byte             `json:"public_key" yaml:"public_key"`
+	Signature []byte             `json:"signature" yaml:"signature"`
+}
+
+// ChannelBindRequest represents a structured data type
+type ChannelBindRequest struct {
+	ClientProof *ChannelBindingProof `json:"client_proof,omitempty" yaml:"client_proof,omitempty"`
+}
+
+// ChannelBindResponse represents a structured data type
+type ChannelBindResponse struct {
+	ServerProof  ChannelBindingProof `json:"server_proof" yaml:"server_proof"`
+	ClientDomain *string             `json:"client_domain,omitempty" yaml:"client_domain,omitempty"`
 }
 
 // GetRevocationsRequest represents a structured data type
@@ -1888,10 +1976,11 @@ type SignedAuthRequest struct {
 
 // EncryptedToken represents a structured data type
 type EncryptedToken struct {
-	EphemeralPublicKey []byte     `json:"ephemeral_public_key" yaml:"ephemeral_public_key"`
-	Ciphertext         []byte     `json:"ciphertext" yaml:"ciphertext"`
-	Nonce              []byte     `json:"nonce" yaml:"nonce"`
-	Suite              *AeadSuite `json:"suite,omitempty" yaml:"suite,omitempty"`
+	Kem           KeyAlgorithm `json:"kem" yaml:"kem"`
+	KemCiphertext []byte       `json:"kem_ciphertext" yaml:"kem_ciphertext"`
+	Ciphertext    []byte       `json:"ciphertext" yaml:"ciphertext"`
+	Nonce         []byte       `json:"nonce" yaml:"nonce"`
+	Suite         *AeadSuite   `json:"suite,omitempty" yaml:"suite,omitempty"`
 }
 
 // AlgorithmSupport represents a structured data type
@@ -2828,7 +2917,8 @@ type BrowserAuthorizationCompleteRequest struct {
 
 // BrowserAuthorizationCompleteResponse represents a structured data type
 type BrowserAuthorizationCompleteResponse struct {
-	RedirectUrl string `json:"redirect_url" yaml:"redirect_url"`
+	CallbackUrl    string `json:"callback_url" yaml:"callback_url"`
+	EncryptedToken string `json:"encrypted_token" yaml:"encrypted_token"`
 }
 
 // BrowserLocalRpInspectRequest represents a structured data type
@@ -2861,7 +2951,8 @@ type BrowserLocalRpCompleteRequest struct {
 
 // BrowserLocalRpCompleteResponse represents a structured data type
 type BrowserLocalRpCompleteResponse struct {
-	RedirectUrl string `json:"redirect_url" yaml:"redirect_url"`
+	CallbackUrl    string `json:"callback_url" yaml:"callback_url"`
+	EncryptedToken string `json:"encrypted_token" yaml:"encrypted_token"`
 }
 
 // UiTheme represents a structured data type
@@ -3090,7 +3181,8 @@ type AuthorizeFinalizeRequest struct {
 
 // AuthorizeFinalizeResponse represents a structured data type
 type AuthorizeFinalizeResponse struct {
-	RedirectUrl string `json:"redirect_url" yaml:"redirect_url"`
+	CallbackUrl    string `json:"callback_url" yaml:"callback_url"`
+	EncryptedToken string `json:"encrypted_token" yaml:"encrypted_token"`
 }
 
 type ApiErrorCode int64
@@ -3183,14 +3275,16 @@ type ApiError struct {
 
 // LocalRpDescriptor represents a structured data type
 type LocalRpDescriptor struct {
-	AppName             string      `json:"app_name" yaml:"app_name"`
-	LocalDomainHint     *string     `json:"local_domain_hint,omitempty" yaml:"local_domain_hint,omitempty"`
-	SigningPublicKey    []byte      `json:"signing_public_key" yaml:"signing_public_key"`
-	EncryptionPublicKey []byte      `json:"encryption_public_key" yaml:"encryption_public_key"`
-	Fingerprint         string      `json:"fingerprint" yaml:"fingerprint"`
-	SupportedSuites     []AeadSuite `json:"supported_suites" yaml:"supported_suites"`
-	CreatedAt           time.Time   `json:"created_at" yaml:"created_at"`
-	ExpiresAt           time.Time   `json:"expires_at" yaml:"expires_at"`
+	AppName             string       `json:"app_name" yaml:"app_name"`
+	LocalDomainHint     *string      `json:"local_domain_hint,omitempty" yaml:"local_domain_hint,omitempty"`
+	SigningAlgorithm    KeyAlgorithm `json:"signing_algorithm" yaml:"signing_algorithm"`
+	SigningPublicKey    []byte       `json:"signing_public_key" yaml:"signing_public_key"`
+	EncryptionAlgorithm KeyAlgorithm `json:"encryption_algorithm" yaml:"encryption_algorithm"`
+	EncryptionPublicKey []byte       `json:"encryption_public_key" yaml:"encryption_public_key"`
+	Fingerprint         string       `json:"fingerprint" yaml:"fingerprint"`
+	SupportedSuites     []AeadSuite  `json:"supported_suites" yaml:"supported_suites"`
+	CreatedAt           time.Time    `json:"created_at" yaml:"created_at"`
+	ExpiresAt           time.Time    `json:"expires_at" yaml:"expires_at"`
 }
 
 // SignedLocalRpDescriptor represents a structured data type
@@ -3221,14 +3315,15 @@ type SignedLocalRpLoginRequest struct {
 
 // LocalRpCallbackHeader represents a structured data type
 type LocalRpCallbackHeader struct {
-	Fingerprint        string    `json:"fingerprint" yaml:"fingerprint"`
-	Nonce              []byte    `json:"nonce" yaml:"nonce"`
-	State              []byte    `json:"state" yaml:"state"`
-	Suite              AeadSuite `json:"suite" yaml:"suite"`
-	EphemeralPublicKey []byte    `json:"ephemeral_public_key" yaml:"ephemeral_public_key"`
-	AeadNonce          []byte    `json:"aead_nonce" yaml:"aead_nonce"`
-	IssuedAt           time.Time `json:"issued_at" yaml:"issued_at"`
-	ExpiresAt          time.Time `json:"expires_at" yaml:"expires_at"`
+	Fingerprint   string       `json:"fingerprint" yaml:"fingerprint"`
+	Nonce         []byte       `json:"nonce" yaml:"nonce"`
+	State         []byte       `json:"state" yaml:"state"`
+	Suite         AeadSuite    `json:"suite" yaml:"suite"`
+	Kem           KeyAlgorithm `json:"kem" yaml:"kem"`
+	KemCiphertext []byte       `json:"kem_ciphertext" yaml:"kem_ciphertext"`
+	AeadNonce     []byte       `json:"aead_nonce" yaml:"aead_nonce"`
+	IssuedAt      time.Time    `json:"issued_at" yaml:"issued_at"`
+	ExpiresAt     time.Time    `json:"expires_at" yaml:"expires_at"`
 }
 
 // LocalRpEncryptedCallback represents a structured data type
@@ -3281,7 +3376,9 @@ type LocalRpTicketRedemptionResponse struct {
 // AdminLocalRp represents a structured data type
 type AdminLocalRp struct {
 	Fingerprint         string        `json:"fingerprint" yaml:"fingerprint"`
+	SigningAlgorithm    KeyAlgorithm  `json:"signing_algorithm" yaml:"signing_algorithm"`
 	SigningPublicKey    []byte        `json:"signing_public_key" yaml:"signing_public_key"`
+	EncryptionAlgorithm KeyAlgorithm  `json:"encryption_algorithm" yaml:"encryption_algorithm"`
 	EncryptionPublicKey []byte        `json:"encryption_public_key" yaml:"encryption_public_key"`
 	AppName             string        `json:"app_name" yaml:"app_name"`
 	LocalDomainHint     *string       `json:"local_domain_hint,omitempty" yaml:"local_domain_hint,omitempty"`

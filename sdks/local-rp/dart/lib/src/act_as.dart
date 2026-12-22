@@ -8,8 +8,9 @@
 // The flow:
 //
 //   1. [beginActAs] signs an `ActAsGrantRequest` around the audience's
-//      signed scope set and returns the browser redirect to the user's home
-//      domain (`GET /auth/act-as?signed_request=...`) plus a [PendingActAs].
+//      signed scope set and returns the browser form POST to the user's home
+//      domain (`POST /auth/act-as`, field `signed_request`; GET still works
+//      for a short request) plus a [PendingActAs].
 //   2. The home domain shows the consent page, then sends the browser to the
 //      callback URL with `act_as_grant_id` and `nonce`.
 //      [completeActAsCallback] checks the nonce and returns the grant id.
@@ -66,31 +67,43 @@ class ActAs {
   /// Sign `CBOR([tag, payload])` with the descriptor signing key and wrap
   /// the signature in a local-RP [GranteeProof].
   static Future<GranteeProof> prove(
-      String tag, Uint8List payload, LocalRpKeyMaterial keyMaterial) async {
-    final signature = await Crypto.signEd25519(
-        LocalRp.envelopeSignatureInput(tag, payload),
-        keyMaterial.signingPrivateKey);
+    String tag,
+    Uint8List payload,
+    LocalRpKeyMaterial keyMaterial,
+  ) async {
+    final signature = await Crypto.signMlDsa65(
+      LocalRp.envelopeSignatureInput(tag, payload),
+      keyMaterial.signingPrivateKey,
+    );
     return GranteeProof(
       localRpDescriptor: keyMaterial.descriptor,
       signature: ApplicationKeySignature(
-          signedByKeyId: keyMaterial.fingerprint, signature: signature),
+        signedByKeyId: keyMaterial.fingerprint,
+        signature: signature,
+      ),
     );
   }
 
   static Future<SignedActAsGrantRequest> signGrantRequest(
-      ActAsGrantRequest request, LocalRpKeyMaterial keyMaterial) async {
+    ActAsGrantRequest request,
+    LocalRpKeyMaterial keyMaterial,
+  ) async {
     final bytes = ActAsCodec.encodeActAsGrantRequest(request);
     return SignedActAsGrantRequest(
-        request: bytes,
-        proof: await prove(tagGrantRequest, bytes, keyMaterial));
+      request: bytes,
+      proof: await prove(tagGrantRequest, bytes, keyMaterial),
+    );
   }
 
   static Future<SignedActAsRefreshRequest> signRefreshRequest(
-      ActAsRefreshRequest request, LocalRpKeyMaterial keyMaterial) async {
+    ActAsRefreshRequest request,
+    LocalRpKeyMaterial keyMaterial,
+  ) async {
     final bytes = ActAsCodec.encodeActAsRefreshRequest(request);
     return SignedActAsRefreshRequest(
-        request: bytes,
-        proof: await prove(tagRefreshRequest, bytes, keyMaterial));
+      request: bytes,
+      proof: await prove(tagRefreshRequest, bytes, keyMaterial),
+    );
   }
 
   /// SHA-256 of a grant's signed bytes (`SignedActAsGrant.grant`).
@@ -160,42 +173,55 @@ class PendingActAs {
 }
 
 class BeginActAsResult {
-  /// The URL to send the user's browser to.
+  /// The GET URL of the request. It is long (ML-DSA-65 signatures); prefer
+  /// [form].
   final String redirectUrl;
   final PendingActAs pending;
-  const BeginActAsResult(this.redirectUrl, this.pending);
+
+  /// The form POST to `/auth/act-as` (field `signed_request`). Serve
+  /// [renderAutoSubmitPage] of it.
+  final BrowserForm form;
+  const BeginActAsResult(this.redirectUrl, this.pending, this.form);
 }
 
-/// Build and sign an act-as grant request, and return the browser redirect
-/// to the user's home domain plus the pending state.
+/// Build and sign an act-as grant request, and return the form POST to the
+/// user's home domain (`/auth/act-as`) plus the pending state.
 ///
-/// The redirect host comes from `_linkkeys_apis.<domain>` discovery, with
+/// The host comes from `_linkkeys_apis.<domain>` discovery, with
 /// the same fallback to `https://<domain>` that [beginLocalLogin] uses.
 Future<BeginActAsResult> beginActAs(BeginActAsConfig config) async {
   validateCallbackScheme(config.callbackUrl);
   final identity = parseIdentityInput(config.userIdentity);
   final window = config.requestWindow ?? defaultActAsRequestWindow;
   if (window <= Duration.zero || window > maxActAsRequestWindow) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'request window must be 1 to ${maxActAsRequestWindow.inSeconds} seconds');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'request window must be 1 to ${maxActAsRequestWindow.inSeconds} seconds',
+    );
   }
   final lifetime = config.requestedLifetimeSeconds;
   if (lifetime != null && lifetime <= 0) {
     throw SdkException(
-        SdkExceptionKind.invalidInput, 'requested lifetime must be positive');
+      SdkExceptionKind.invalidInput,
+      'requested lifetime must be positive',
+    );
   }
   final renewal = config.requestedRenewalWindowSeconds;
   if (renewal != null && renewal < 0) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'requested renewal window must not be negative');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'requested renewal window must not be negative',
+    );
   }
   final SignedActAsScopeSet scopeSet;
   try {
     scopeSet = ActAsCodec.decodeSignedActAsScopeSet(config.signedScopeSet);
   } catch (e) {
     throw SdkException(
-        SdkExceptionKind.invalidInput, 'signed scope set does not decode',
-        cause: e);
+      SdkExceptionKind.invalidInput,
+      'signed scope set does not decode',
+      cause: e,
+    );
   }
 
   final nonce = _freshNonce();
@@ -210,20 +236,26 @@ Future<BeginActAsResult> beginActAs(BeginActAsConfig config) async {
     expiresAt: Rfc3339.wholeSeconds(config.now.add(window)),
   );
   final signed = await ActAs.signGrantRequest(request, config.keyMaterial);
-  final encoded =
-      encodeUrlParam(ActAsCodec.encodeSignedActAsGrantRequest(signed));
+  final encoded = encodeUrlParam(
+    ActAsCodec.encodeSignedActAsGrantRequest(signed),
+  );
 
   final dns = config.dns ?? defaultDnsResolver();
-  final redirectUrl = await resolveBrowserEndpoint(
-      dns, identity.domain, browserRouteActAs, encoded);
+  final form = await resolveBrowserForm(
+    dns,
+    identity.domain,
+    browserRouteActAs,
+    encoded,
+  );
 
   return BeginActAsResult(
-    redirectUrl,
+    form.getUrl,
     PendingActAs(
       nonce: nonce,
       userDomain: identity.domain,
       callbackUrl: config.callbackUrl,
     ),
+    form,
   );
 }
 
@@ -241,18 +273,24 @@ Future<BeginActAsResult> beginActAs(BeginActAsConfig config) async {
 String completeActAsCallback(PendingActAs pending, String callback) {
   final Map<String, List<String>> params;
   try {
-    params = callback.contains('?')
-        ? Uri.parse(callback).queryParametersAll
-        : Uri.parse('?$callback').queryParametersAll;
+    params =
+        callback.contains('?')
+            ? Uri.parse(callback).queryParametersAll
+            : Uri.parse('?$callback').queryParametersAll;
   } on FormatException catch (e) {
-    throw LocalRpError(LocalRpErrorKind.decode, 'callback URL does not parse',
-        cause: e);
+    throw LocalRpError(
+      LocalRpErrorKind.decode,
+      'callback URL does not parse',
+      cause: e,
+    );
   }
   String single(String name) {
     final values = params[name];
     if (values == null || values.length != 1 || values.single.isEmpty) {
       throw LocalRpError(
-          LocalRpErrorKind.decode, 'callback must carry exactly one $name');
+        LocalRpErrorKind.decode,
+        'callback must carry exactly one $name',
+      );
     }
     return values.single;
   }
@@ -260,9 +298,13 @@ String completeActAsCallback(PendingActAs pending, String callback) {
   final grantId = single('act_as_grant_id');
   final nonce = single('nonce');
   if (!Crypto.constantTimeEquals(
-      utf8.encode(nonce), utf8.encode(pending.nonce))) {
-    throw LocalRpError(LocalRpErrorKind.nonceMismatch,
-        'callback nonce does not match the pending act-as request');
+    utf8.encode(nonce),
+    utf8.encode(pending.nonce),
+  )) {
+    throw LocalRpError(
+      LocalRpErrorKind.nonceMismatch,
+      'callback nonce does not match the pending act-as request',
+    );
   }
   return grantId;
 }
@@ -302,18 +344,8 @@ class RefreshActAsGrantConfig {
 /// [RefreshActAsGrantResponse.signed] is true when the home domain signed
 /// a new grant for this call.
 Future<RefreshActAsGrantResponse> refreshActAsGrant(
-        RefreshActAsGrantConfig config) =>
-    _refreshActAsGrantImpl(config, rpc.call);
-
-/// Test seam: [refreshActAsGrant] with an [rpc.RpcCaller] override. Not
-/// exported from the package (see `rpc_client.dart`'s `call` docs).
-Future<RefreshActAsGrantResponse> refreshActAsGrantForTesting(
-        RefreshActAsGrantConfig config,
-        {required rpc.RpcCaller caller}) =>
-    _refreshActAsGrantImpl(config, caller);
-
-Future<RefreshActAsGrantResponse> _refreshActAsGrantImpl(
-    RefreshActAsGrantConfig config, rpc.RpcCaller caller) async {
+  RefreshActAsGrantConfig config,
+) async {
   if (config.grantId.isEmpty) {
     throw SdkException(SdkExceptionKind.invalidInput, 'grant id is empty');
   }
@@ -327,39 +359,53 @@ Future<RefreshActAsGrantResponse> _refreshActAsGrantImpl(
   );
   final signed = await ActAs.signRefreshRequest(request, config.keyMaterial);
   final payload = ActAsCodec.encodeRefreshActAsGrantRequest(
-      RefreshActAsGrantRequest(signed));
+    RefreshActAsGrantRequest(signed),
+  );
 
   final transport = config.transport ?? defaultTransport();
   final dns = config.dns ?? defaultDnsResolver();
   final endpoint = await rpc.discoverDomainEndpoint(dns, domain);
-  final respBytes =
-      await caller(transport, endpoint, 'ActAs', 'refresh-grant', payload);
+  final respBytes = await rpc.call(
+    transport,
+    endpoint,
+    'ActAs',
+    'refresh-grant',
+    payload,
+  );
   final RefreshActAsGrantResponse response;
   final ({String grantId, GranteeRef grantee, String subjectDomain}) grant;
   try {
     response = ActAsCodec.decodeRefreshActAsGrantResponse(respBytes);
     grant = ActAsCodec.decodeGrantIdentity(response.grant.grant);
   } catch (e) {
-    throw SdkException(SdkExceptionKind.protocol,
-        'ActAs/refresh-grant response does not decode',
-        cause: e);
+    throw SdkException(
+      SdkExceptionKind.protocol,
+      'ActAs/refresh-grant response does not decode',
+      cause: e,
+    );
   }
   // The audience checks the grant signature. This only checks that the home
   // domain returned the grant this call asked for, so a confused or hostile
   // server cannot hand this grantee another grant.
   if (grant.grantId != config.grantId) {
-    throw LocalRpError(LocalRpErrorKind.grantMismatch,
-        'refresh-grant returned another grant id');
+    throw LocalRpError(
+      LocalRpErrorKind.grantMismatch,
+      'refresh-grant returned another grant id',
+    );
   }
   if (grant.grantee.application != null ||
       grant.grantee.localRpDescriptorFingerprint !=
           config.keyMaterial.fingerprint) {
-    throw LocalRpError(LocalRpErrorKind.grantMismatch,
-        'refresh-grant returned a grant for another grantee');
+    throw LocalRpError(
+      LocalRpErrorKind.grantMismatch,
+      'refresh-grant returned a grant for another grantee',
+    );
   }
   if (_asciiLower(grant.subjectDomain) != _asciiLower(domain)) {
-    throw LocalRpError(LocalRpErrorKind.grantMismatch,
-        'refresh-grant returned a grant from another subject domain');
+    throw LocalRpError(
+      LocalRpErrorKind.grantMismatch,
+      'refresh-grant returned a grant from another subject domain',
+    );
   }
   return response;
 }
@@ -409,5 +455,7 @@ Future<PresentedActAsCredential> presentActAsGrant({
     ),
   );
   return PresentedActAsCredential(
-      credential, ActAsCodec.encodeActAsCredential(credential));
+    credential,
+    ActAsCodec.encodeActAsCredential(credential),
+  );
 }

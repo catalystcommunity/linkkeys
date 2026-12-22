@@ -13,9 +13,10 @@ declare(strict_types=1);
  * ({@see LinkKeys\LocalRp\OpaqueTransport}), spinning a real concurrent TLS
  * server inside a single-threaded PHP CLI process (no pcntl available) is
  * impractical, and the design doc's conformance section sanctions a
- * Transport-seam fake for flow tests as long as the pin-check logic itself
- * is separately unit-tested against a real certificate fixture (see
- * `tests/TlsPinningTest.php`).
+ * Transport-seam fake for flow tests. The channel binding still runs on the
+ * fake: {@see FakeTransport} answers `Handshake/bind` with a real ML-DSA
+ * proof over its stand-in exporter. TLS and the binding against a real TLS
+ * server are tested in `tests/ChannelBindingTest.php`.
  */
 
 use LinkKeys\LocalRp\Cbor;
@@ -26,6 +27,9 @@ final class FakeRpcStreamWrapper
 {
     /** @var array<string,callable> */
     public static array $responders = [];
+
+    /** @var array<string, array{0: string, 1: string, 2: string}> [domain, publicKey, seed] per fake. */
+    public static array $binders = [];
 
     /** @var resource */
     public $context;
@@ -68,6 +72,14 @@ final class FakeRpcStreamWrapper
         $op = $req['op'];
         $payloadTag = $req['payload'];
         $payload = $payloadTag->value instanceof CborBytes ? $payloadTag->value->data : (string) $payloadTag->value;
+
+        $binder = self::$binders[$id] ?? null;
+        if ($binder !== null && $service === 'Handshake' && $op === 'bind') {
+            [$domain, $publicKey, $seed] = $binder;
+            $proof = \LinkKeys\LocalRp\ChannelBinding::makeProof($domain, 'server', FakeTransport::EXPORTER, $publicKey, $seed);
+            $resp = new \Csilgen\Generated\ChannelBindResponse(['server_proof' => $proof, 'client_domain' => null]);
+            return Cbor::encode(['v' => 1, 'status' => 0, 'payload' => Cbor::tag(24, Cbor::bytes(\LinkKeys\LocalRp\ChannelBinding::encodeBindResponse($resp)))]);
+        }
 
         $responder = self::$responders[$id] ?? null;
         if ($responder === null) {
@@ -127,23 +139,38 @@ final class FakeRpcStreamWrapper
 /**
  * A {@see OpaqueTransport} backed entirely by {@see FakeRpcStreamWrapper} —
  * no real socket is ever opened, and the fake stream is not real TLS, so
- * this implements the marker interface that tells {@see LinkKeys\LocalRp\Rpc}
- * to skip its TLS-pinning wrap step for this transport specifically (never
- * process-globally — see {@see OpaqueTransport}'s docblock). `$responder` is
+ * {@see LinkKeys\LocalRp\Rpc} skips the TLS handshake for this transport
+ * (never process-globally — see {@see OpaqueTransport}'s docblock). The
+ * channel binding is NOT skipped: with `$binding` = `[domain, publicKey,
+ * seed]` the fake answers `Handshake/bind` with a proof by that key over
+ * {@see self::EXPORTER}; without it, `$responder` sees the bind frame too.
+ * `$responder` is
  * `(string $service, string $op, string $payload): array{0:int,1:?string,2:string,3:?string}`
  * (status, variant, response payload bytes, error message).
  */
 final class FakeTransport implements OpaqueTransport
 {
+    /** The stand-in exporter value of every fake connection. */
+    public const EXPORTER = 'fake-transport-exporter-32-bytes';
+
     private string $id;
 
-    public function __construct(callable $responder)
+    /** @param array{0: string, 1: string, 2: string}|null $binding */
+    public function __construct(callable $responder, ?array $binding = null)
     {
         if (!in_array('fakerpc', stream_get_wrappers(), true)) {
             stream_wrapper_register('fakerpc', FakeRpcStreamWrapper::class);
         }
         $this->id = uniqid('fakerpc-', true);
         FakeRpcStreamWrapper::$responders[$this->id] = $responder;
+        if ($binding !== null) {
+            FakeRpcStreamWrapper::$binders[$this->id] = $binding;
+        }
+    }
+
+    public function exporter(): string
+    {
+        return self::EXPORTER;
     }
 
     /** @return resource */

@@ -10,8 +10,8 @@ namespace LinkKeys.LocalRp.Tests;
 /// <summary>
 /// Flow tests: <see cref="Complete.CompleteLocalLogin"/>'s full verification chain, end
 /// to end, against a real (but locally spun up, fake-identity) LinkKeys IDP — real
-/// DNS-pinned TLS (via <c>openssl s_server</c>; see <see cref="FakeIdp"/>'s docs for
-/// why), real CSIL-RPC framing, and all. Only two things are faked: the DNS TXT answers
+/// TLS 1.3 with the channel binding to the DNS <c>fp=</c> set (see <see cref="FakeIdp"/>),
+/// real CSIL-RPC framing, and all. Only two things are faked: the DNS TXT answers
 /// (<see cref="RotatingDnsResolver"/>, so no real network/DNS is touched) and the IDP's
 /// identity itself (a throwaway domain signing key generated per test, not a real
 /// LinkKeys deployment).
@@ -24,8 +24,6 @@ namespace LinkKeys.LocalRp.Tests;
 /// <c>RecentRevocationsAvailable</c> (always <c>null</c> here) to skip it, and every
 /// <see cref="Scenario.ExpectedRequests"/> count in this file would go stale.</para>
 ///
-/// <para>Requires the system <c>openssl</c> CLI on <c>PATH</c> — test-scope only, never
-/// a runtime dependency of the SDK itself.</para>
 /// </summary>
 public class FlowTests
 {
@@ -63,7 +61,7 @@ public class FlowTests
         keyId,
         publicKey,
         Crypto.Crypto.Fingerprint(publicKey),
-        "ed25519",
+        "ml_dsa_65",
         "sign",
         now - TimeSpan.FromDays(30),
         now + TimeSpan.FromDays(365),
@@ -103,6 +101,9 @@ public class FlowTests
 
         public string? DnsFingerprintOverride { get; init; }
 
+        /// <summary>When true, the callback arrives as the legacy GET <c>?encrypted_token=</c> instead of a form POST.</summary>
+        public bool GetCallback { get; init; }
+
         /// <summary>
         /// Number of fake-IDP processes/responses to serve, in call order:
         /// get-domain-keys, get-revocations, redeem-claim-ticket. Defaults to all 3 (the
@@ -126,7 +127,7 @@ public class FlowTests
             keyMaterial, CallbackUrl, UserDomain, now, Dns: new NoRecordsDnsResolver()));
         var pending = begun.Pending;
 
-        var domainSigning = Crypto.Crypto.GenerateEd25519KeyPair();
+        var domainSigning = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var domainKey = KeyedDomainPublicKey(now, domainSigning.PublicKey, DomainKeyId);
         domainKey = scenario.MutateDomainKey(domainKey);
         var allDomainKeys = new List<DomainPublicKey> { domainKey };
@@ -157,8 +158,15 @@ public class FlowTests
             payload.State,
             payload.IssuedAt,
             payload.ExpiresAt);
-        var encryptedToken = UrlEncoding.LocalRpEncryptedCallbackToUrlParam(encrypted);
-        var arrivedUrl = $"{CallbackUrl}?encrypted_token={encryptedToken}";
+        var token = UrlEncoding.LocalRpEncryptedCallbackToUrlParam(encrypted);
+
+        // The IDP posts the browser to callback_url exactly as signed, with the form
+        // field encrypted_token (D8). The GET form stays accepted for one release.
+        var callback = scenario.GetCallback
+            ? Complete.ReadCallback("GET", $"{CallbackUrl}?encrypted_token={token}", null, null)
+            : Complete.ReadCallback("POST", CallbackUrl, "application/x-www-form-urlencoded", $"encrypted_token={Uri.EscapeDataString(token)}");
+        var encryptedToken = callback.EncryptedToken;
+        var arrivedUrl = callback.ArrivedUrl;
 
         var claimSpec = new Claims.ClaimSpec(
             "claim-1", "handle", Encoding.UTF8.GetBytes("flowtestuser"), "user-1", UserDomain, null, now);
@@ -215,6 +223,13 @@ public class FlowTests
         Assert.Equal("handle", result.Claims[0].ClaimType);
         Assert.Equal(64, result.LocalRpFingerprint.Length);
         Assert.Single(result.DomainPublicKeys);
+    }
+
+    [Fact]
+    public void LegacyGetCallbackStillCompletes()
+    {
+        var result = RunScenario(new Scenario { GetCallback = true });
+        Assert.Equal("user-1", result.UserId);
     }
 
     [Fact]
@@ -275,10 +290,10 @@ public class FlowTests
     public void DnsFingerprintPinMismatchIsRejected()
     {
         var s = new Scenario { DnsFingerprintOverride = new string('c', 64), ExpectedRequests = 1 };
-        // Fails during the TLS handshake's mandatory post-handshake pin check (the fake
-        // IDP's real cert fingerprint no longer matches the pinned set) -- either way it
-        // must never reach a verified result.
-        Assert.ThrowsAny<Exception>(() => RunScenario(s));
+        // The channel binding proof of the fake IDP is signed by a key that is not in
+        // the DNS fp= set, so the client refuses the connection before any request.
+        var e = Assert.Throws<SdkException>(() => RunScenario(s));
+        Assert.Equal(SdkException.ErrorKind.Tls, e.Kind);
     }
 
     [Fact]
@@ -426,8 +441,8 @@ public class FlowTests
         // Whole seconds: claim and revocation signatures sign Unix seconds, and a
         // fraction of a second cannot be signed.
         var now = ActAs.WholeSeconds(DateTimeOffset.UtcNow);
-        var siblingA = Crypto.Crypto.GenerateEd25519KeyPair();
-        var siblingB = Crypto.Crypto.GenerateEd25519KeyPair();
+        var siblingA = Crypto.Crypto.GenerateMlDsa65KeyPair();
+        var siblingB = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var siblingAKey = KeyedDomainPublicKey(now, siblingA.PublicKey, SiblingAKeyId);
         var siblingBKey = KeyedDomainPublicKey(now, siblingB.PublicKey, SiblingBKeyId);
 
@@ -443,8 +458,8 @@ public class FlowTests
                 var revokedAt = ActAs.WholeSeconds(now);
                 var payload = Revocation.RevocationPayload(
                     DomainKeyId, domainKey.Fingerprint, revokedAt.ToUnixTimeSeconds(), UserDomain);
-                var sigA = Crypto.Crypto.SignEd25519(payload, siblingA.PrivateKeySeed);
-                var sigB = Crypto.Crypto.SignEd25519(payload, siblingB.PrivateKeySeed);
+                var sigA = Crypto.Crypto.SignMlDsa65(payload, siblingA.PrivateKeySeed);
+                var sigB = Crypto.Crypto.SignMlDsa65(payload, siblingB.PrivateKeySeed);
                 return
                 [
                     new RevocationCertificate(

@@ -27,8 +27,8 @@ use crate::application_keys::{ApplicationKeyError, ApplicationSigner, VerifiedAp
 use crate::crypto::{self, CryptoError, SigningAlgorithm};
 use crate::generated::types::{
     ApplicationCall, ApplicationClaim, ApplicationKeySignature, ApplicationRef,
-    ApplicationSessionAccepted, ApplicationSessionOpen, KeyAlgorithm, KeyUsage,
-    SignedApplicationCall, SignedApplicationSessionOpen,
+    ApplicationSessionAccepted, ApplicationSessionOpen, KeyAlgorithm, SignedApplicationCall,
+    SignedApplicationSessionOpen,
 };
 use crate::local_rp::envelope_signature_input;
 use crate::timestamp::whole_seconds;
@@ -59,7 +59,6 @@ pub const REPLAY_WINDOW_SIZE: u64 = 64;
 /// The tag of the stored form of a verified session. Bytes with another tag
 /// do not restore.
 const STORED_SESSION_TAG: &str = "linkkeys-application-session-stored-v1alpha";
-const ED25519_PUBLIC_KEY_BYTES: usize = 32;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -284,6 +283,7 @@ pub struct VerifiedApplicationSession {
     caller: ApplicationRef,
     instance_id: String,
     key_id: String,
+    algorithm: KeyAlgorithm,
     public_key: Vec<u8>,
     session_id: Vec<u8>,
     expires_at: OffsetDateTime,
@@ -302,7 +302,12 @@ impl VerifiedApplicationSession {
     pub fn key_id(&self) -> &str {
         &self.key_id
     }
-    /// The Ed25519 public key of [`Self::key_id`].
+    /// The algorithm of [`Self::key_id`] (ML-DSA-65, or Ed25519 for a key from
+    /// before the post-quantum migration).
+    pub fn algorithm(&self) -> &KeyAlgorithm {
+        &self.algorithm
+    }
+    /// The public key of [`Self::key_id`].
     pub fn public_key(&self) -> &[u8] {
         &self.public_key
     }
@@ -338,6 +343,7 @@ impl VerifiedApplicationSession {
             self.caller.application_id.clone(),
             self.instance_id.clone(),
             self.key_id.clone(),
+            self.algorithm.to_number(),
             self.public_key.clone(),
             self.session_id.clone(),
             self.expires_at.unix_timestamp(),
@@ -371,6 +377,7 @@ impl VerifiedApplicationSession {
             application_id,
             instance_id,
             key_id,
+            algorithm,
             public_key,
             session_id,
             expires_at,
@@ -380,7 +387,12 @@ impl VerifiedApplicationSession {
                 "not a stored application session".into(),
             ));
         }
-        if public_key.len() != ED25519_PUBLIC_KEY_BYTES {
+        let algorithm = KeyAlgorithm::from_number(algorithm)
+            .filter(|a| SigningAlgorithm::from_key_algorithm(a).is_some())
+            .ok_or_else(|| {
+                ApplicationSessionError::Decode("stored key algorithm cannot sign".into())
+            })?;
+        if public_key.len() != crate::crypto::public_key_len(&algorithm) {
             return Err(ApplicationSessionError::Decode(
                 "stored public key has the wrong length".into(),
             ));
@@ -398,6 +410,7 @@ impl VerifiedApplicationSession {
             },
             instance_id,
             key_id,
+            algorithm,
             public_key,
             session_id,
             expires_at,
@@ -414,6 +427,7 @@ struct StoredSession(
     String,
     String,
     String,
+    i64,
     #[serde(with = "serde_bytes")] Vec<u8>,
     #[serde(with = "serde_bytes")] Vec<u8>,
     i64,
@@ -428,7 +442,7 @@ fn caller_signing_key<'a>(
     now: OffsetDateTime,
 ) -> Result<&'a crate::generated::types::ApplicationKeyAttestation, ApplicationSessionError> {
     let attestation = keys
-        .key_for_use(key_id, &KeyUsage::Sign, &KeyAlgorithm::Ed25519)
+        .signing_key_for_use(key_id)
         .map_err(ApplicationSessionError::UntrustedKey)?;
     // The key set must be the set of the instance that the open names. A key
     // of another application or instance never signs for this caller.
@@ -467,7 +481,7 @@ fn caller_signing_key<'a>(
 /// 4. `expires_at` is after `opened_at`. The session expiry is the earlier of
 ///    `expires_at` and `opened_at + max_lifetime_seconds`, and is after `now`.
 /// 5. `session_id` is 16 to 32 bytes.
-/// 6. The signing key is a usable Ed25519 signing key of the caller instance
+/// 6. The signing key is a usable signing key of the caller instance
 ///    in `caller_keys`: attested for that application and instance, not
 ///    revoked, and neither the key nor its attestation expired at `now`.
 /// 7. The signature verifies under [`SESSION_OPEN_TAG`].
@@ -519,8 +533,8 @@ pub fn verify_session_open(
         ctx.now,
     )?;
     // 7
-    crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+    crypto::resolve_and_verify(
+        &key.algorithm,
         &session_open_signature_input(&signed.open),
         &signed.signature.signature,
         &key.public_key,
@@ -528,6 +542,7 @@ pub fn verify_session_open(
     .map_err(|_| ApplicationSessionError::BadSignature)?;
     Ok(VerifiedApplicationSession {
         key_id: key.key_id.clone(),
+        algorithm: key.algorithm,
         public_key: key.public_key.clone(),
         caller: open.caller,
         instance_id: open.instance_id,
@@ -588,8 +603,8 @@ pub fn verify_call(
     if signed.signature.signed_by_key_id != session.key_id {
         return Err(ApplicationSessionError::Mismatch("signed_by_key_id"));
     }
-    crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+    crypto::resolve_and_verify(
+        &session.algorithm,
         &call_signature_input(&signed.call),
         &signed.signature.signature,
         &session.public_key,
@@ -744,7 +759,7 @@ pub fn decode_call_auth(text: &str) -> Result<SignedApplicationCall, Application
 mod tests {
     use super::*;
     use crate::application_keys::{KeyStatus, VerifiedApplicationKey};
-    use crate::generated::types::ApplicationKeyAttestation;
+    use crate::generated::types::{ApplicationKeyAttestation, KeyAlgorithm, KeyUsage};
 
     const SKEW: i64 = 60;
     const MAX_LIFETIME: i64 = 3_600;
@@ -758,12 +773,9 @@ mod tests {
         at("2026-10-06T12:00:00Z")
     }
 
+    /// A fixed ML-DSA-65 key pair: (public, private seed).
     fn keypair(seed: u8) -> (Vec<u8>, Vec<u8>) {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
-        (
-            sk.verifying_key().as_bytes().to_vec(),
-            sk.to_bytes().to_vec(),
-        )
+        crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &[seed; 32])
     }
 
     fn caller() -> ApplicationRef {
@@ -796,7 +808,7 @@ mod tests {
             instance_id: INSTANCE.into(),
             key_id: key_id.into(),
             key_usage: KeyUsage::Sign,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: pk.to_vec(),
             fingerprint: crypto::fingerprint(pk),
             key_created_at: at("2026-01-01T00:00:00Z"),
@@ -849,7 +861,7 @@ mod tests {
             open,
             &ApplicationSigner {
                 key_id: KEY_ID,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &sk,
             },
             vec![],
@@ -869,7 +881,7 @@ mod tests {
             signature: ApplicationKeySignature {
                 signed_by_key_id: key_id.into(),
                 signature: crypto::sign_with_algorithm(
-                    SigningAlgorithm::Ed25519,
+                    SigningAlgorithm::MlDsa65,
                     &envelope_signature_input(tag, &bytes),
                     sk,
                 )
@@ -1019,7 +1031,7 @@ mod tests {
                 &o,
                 &ApplicationSigner {
                     key_id: KEY_ID,
-                    algorithm: SigningAlgorithm::Ed25519,
+                    algorithm: SigningAlgorithm::MlDsa65,
                     private_key_bytes: &sk
                 },
                 vec![],
@@ -1050,7 +1062,7 @@ mod tests {
             o.session_id = vec![1; len];
             let signer = ApplicationSigner {
                 key_id: KEY_ID,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &sk,
             };
             assert_eq!(
@@ -1085,7 +1097,7 @@ mod tests {
         let (pk, sk) = keypair(1);
         let mut a = attestation(KEY_ID, &pk);
         a.key_usage = KeyUsage::Agree;
-        a.algorithm = KeyAlgorithm::X25519;
+        a.algorithm = KeyAlgorithm::XWing;
         let mut ctx = Ctx::new();
         ctx.keys = key_set(vec![(a, KeyStatus::Usable)]);
         let signed = sign_open_raw(&open(), SESSION_OPEN_TAG, KEY_ID, &sk);
@@ -1260,6 +1272,7 @@ mod tests {
             s.caller.application_id.clone(),
             s.instance_id.clone(),
             s.key_id.clone(),
+            s.algorithm.to_number(),
             s.public_key.clone(),
             s.session_id.clone(),
             s.expires_at.unix_timestamp(),
@@ -1275,6 +1288,7 @@ mod tests {
             s.caller.application_id.clone(),
             s.instance_id.clone(),
             s.key_id.clone(),
+            s.algorithm.to_number(),
             vec![1; 31],
             s.session_id.clone(),
             s.expires_at.unix_timestamp(),
@@ -1299,7 +1313,7 @@ mod tests {
             called_at,
             &ApplicationSigner {
                 key_id: KEY_ID,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &sk,
             },
         )
@@ -1312,7 +1326,7 @@ mod tests {
             signature: ApplicationKeySignature {
                 signed_by_key_id: key_id.into(),
                 signature: crypto::sign_with_algorithm(
-                    SigningAlgorithm::Ed25519,
+                    SigningAlgorithm::MlDsa65,
                     &envelope_signature_input(tag, &bytes),
                     sk,
                 )
@@ -1441,7 +1455,7 @@ mod tests {
         let sk = private_key();
         let signer = ApplicationSigner {
             key_id: KEY_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &sk,
         };
         assert_eq!(

@@ -764,7 +764,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk.to_vec(),
             fingerprint: fingerprint(pk),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -778,7 +778,7 @@ mod tests {
         ClaimSigner {
             domain: DOMAIN,
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
@@ -787,7 +787,7 @@ mod tests {
         ClaimSignature {
             domain: DOMAIN.to_string(),
             signed_by_key_id: key_id.to_string(),
-            signature: crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, payload, sk).unwrap(),
+            signature: crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, payload, sk).unwrap(),
         }
     }
 
@@ -816,7 +816,7 @@ mod tests {
 
     #[test]
     fn each_legacy_claim_format_is_recognized_and_not_accepted_by_the_verifier() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("k1", &pk)];
         let keysets = [DomainKeySet {
             domain: DOMAIN.to_string(),
@@ -878,8 +878,8 @@ mod tests {
 
     #[test]
     fn tampered_or_mixed_claims_have_no_provenance() {
-        let (pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("k1", &pk1), public_key("k2", &pk2)];
 
         let mut tampered = base_claim();
@@ -895,7 +895,7 @@ mod tests {
         assert_eq!(claim_provenance(&mixed, DOMAIN, &keys), None);
 
         // A key that is not this domain's.
-        let (_, stranger_sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_, stranger_sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut stranger = base_claim();
         sign_legacy(&mut stranger, LegacyClaimFormat::V2, "k9", &stranger_sk);
         assert_eq!(claim_provenance(&stranger, DOMAIN, &keys), None);
@@ -906,7 +906,7 @@ mod tests {
 
     #[test]
     fn a_key_revoked_before_the_attestation_does_not_count() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = public_key("k1", &pk);
         let mut claim = base_claim();
         sign_legacy(&mut claim, LegacyClaimFormat::V1AlphaText, "k1", &sk);
@@ -954,7 +954,7 @@ mod tests {
 
     #[test]
     fn legacy_consent_grants_are_recognized_and_decoded() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("k1", &pk)];
         let app = crate::generated::types::ApplicationRef {
             subject_user_id: "owner".to_string(),
@@ -988,7 +988,7 @@ mod tests {
 
     #[test]
     fn a_current_consent_grant_is_current() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("k1", &pk)];
         let g = grant(None);
         let signed = sign_consent(
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn legacy_revocations_are_recognized_and_self_signature_is_refused() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("sibling", &pk)];
         for (tag, name) in [
             (REVOCATION_TAG, V1ALPHA_TEXT),
@@ -1075,9 +1075,9 @@ mod tests {
 
     #[test]
     fn legacy_vouches_are_recognized() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signer_key = public_key("signer", &pk);
-        let (enc_pub, _) = crypto::generate_x25519_keypair();
+        let (enc_pub, _) = crypto::generate_kem_keypair();
         let expires_at = at("2027-01-01T00:00:00+00:00");
         for (tag, name) in [
             (KEY_VOUCH_V1ALPHA_TAG, V1ALPHA_TEXT),
@@ -1089,11 +1089,11 @@ mod tests {
                 key_id: "enc".to_string(),
                 public_key: enc_pub.to_vec(),
                 fingerprint: fingerprint(&enc_pub),
-                algorithm: KeyAlgorithm::X25519,
+                algorithm: KeyAlgorithm::XWing,
                 key_usage: KeyUsage::Encrypt,
                 signed_by_key_id: Some("signer".to_string()),
                 key_signature: Some(
-                    crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, &payload, &sk).unwrap(),
+                    crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &payload, &sk).unwrap(),
                 ),
                 created_at: at("2026-06-02T00:00:00+00:00"),
                 expires_at,
@@ -1106,14 +1106,14 @@ mod tests {
             );
 
             // A swapped public key no longer matches the vouched fingerprint.
-            let (other_pub, _) = crypto::generate_x25519_keypair();
+            let (other_pub, _) = crypto::generate_kem_keypair();
             enc.public_key = other_pub.to_vec();
             assert_eq!(vouch_provenance(&enc, &signer_key), None);
         }
     }
 
     fn attestation() -> ApplicationKeyAttestation {
-        let (pk, _) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, _) = generate_keypair(SigningAlgorithm::MlDsa65);
         ApplicationKeyAttestation {
             subject_user_id: "owner".to_string(),
             subject_domain: DOMAIN.to_string(),
@@ -1121,7 +1121,7 @@ mod tests {
             instance_id: "i1".to_string(),
             key_id: "ak1".to_string(),
             key_usage: KeyUsage::Sign,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             fingerprint: fingerprint(&pk),
             public_key: pk,
             key_created_at: at("2026-06-01T00:00:00.123+00:00"),
@@ -1133,7 +1133,7 @@ mod tests {
 
     #[test]
     fn a_legacy_attestation_verifies_as_stored_and_decodes_after_the_upgrade() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = vec![public_key("k1", &pk)];
         let a = attestation();
         let old_bytes =

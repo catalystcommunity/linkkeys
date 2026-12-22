@@ -42,12 +42,15 @@ fn secret(key: &DomainKey) -> Vec<u8> {
         .to_vec()
 }
 
+fn algorithm_of(key: &DomainKey) -> SigningAlgorithm {
+    linkkeys::conversions::stored_signing_algorithm(&key.algorithm).unwrap()
+}
+
 fn sign(key: &DomainKey, payload: &[u8]) -> ClaimSignature {
     ClaimSignature {
         domain: domain(),
         signed_by_key_id: key.id.clone(),
-        signature: crypto::sign_with_algorithm(SigningAlgorithm::Ed25519, payload, &secret(key))
-            .unwrap(),
+        signature: crypto::sign_with_algorithm(algorithm_of(key), payload, &secret(key)).unwrap(),
     }
 }
 
@@ -558,7 +561,7 @@ fn legacy_attestation(
         instance_id: instance.instance_id.clone(),
         key_id: app_key.key_id.clone(),
         key_usage: KeyUsage::Sign,
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         public_key: app_key.public_key.clone(),
         fingerprint: app_key.fingerprint.clone(),
         key_created_at: app_key.created_at,

@@ -10,7 +10,13 @@
 // key belongs to one canonical account, application, and application
 // instance — never seeing or signing with an application private key.
 //
-// For application keys, this package covers three things:
+// Every new key is post-quantum: ML-DSA-65 (FIPS 204) signs, and X-Wing
+// (ML-KEM-768 + X25519) is the KEM of the agree keys. An existing Ed25519 or
+// X25519 key is accepted only until [ClassicalSunsetUnix]
+// (2027-01-21T00:00:00Z). [MigrateToPostQuantum] moves an instance to
+// post-quantum keys with its current quorum before that time.
+//
+// For application keys, this package covers these things:
 //
 //   - Verification (applicationkeys.go, domainkeys.go): the five
 //     domain-separation tags and canonical signature inputs,
@@ -19,15 +25,19 @@
 //     those attested siblings, then classification), and
 //     [VerifiedApplicationKeySet.KeyForUse], which fails closed on an
 //     unknown, expired, unattested, mismatched, or revoked key.
-//   - A local signing keyring (keyring.go): generate signing
-//     ([NewSigningKeyPair]) and key-agreement ([NewAgreementKeyPair]) key
+//   - A local signing keyring (keyring.go): generate ML-DSA-65 signing
+//     ([NewSigningKeyPair]) and X-Wing KEM ([NewAgreementKeyPair]) key
 //     pairs, build and sign an addition ([SignAddition]), a renewal
 //     ([SignRenewal]), a revocation ([SignRevocation]), and open a sealed
-//     X25519 proof-of-possession challenge ([OpenChallenge]). Private keys
+//     X-Wing proof-of-possession challenge ([OpenChallenge]). Private keys
 //     never leave the calling process.
+//   - The post-quantum re-key (pqmigration.go): [MigrateToPostQuantum]
+//     makes new keys, adds them with the current quorum, and then revokes
+//     the classical keys.
 //   - A cached resolver (resolver.go): [CachedResolver] asks the
 //     application's own RP (`Rp/resolve-application-keys`, API-key
-//     authenticated via [PinnedRpcTransport]), verifies the signed records
+//     authenticated via [PinnedRpcTransport], which authenticates the server
+//     with the TCP channel binding), verifies the signed records
 //     itself, and caches the result — bounded, keyed on the canonical
 //     [InstanceRef] tuple (never a bare handle), with concurrent refreshes
 //     for one instance coalesced and freshness ([Freshness]) always carried
@@ -37,7 +47,7 @@
 //
 //	transport, err := regularrp.NewPinnedRpcTransport(regularrp.PinnedRpcTransportOptions{
 //		TCPAddress:   "rp.example.internal:8443",
-//		Fingerprints: []string{"…sha256 hex of the RP's pinned TLS key…"},
+//		Fingerprints: []string{"…the fp= fingerprints of the RP domain's DNS record…"},
 //		APIKey:       os.Getenv("LINKKEYS_RP_API_KEY"),
 //	})
 //	resolver := regularrp.NewCachedResolver(transport, regularrp.CachedResolverOptions{})
@@ -49,8 +59,19 @@
 //		InstanceID:    peerInstanceID,
 //	}, nil)
 //	// result.Freshness is fresh / refreshed / stale — never discard it.
-//	key, err := result.Keys.KeyForUse(signedByKeyID, regularrp.KeyUsageSign, regularrp.AlgorithmEd25519)
-//	// verify the peer's message signature against key.PublicKey.
+//	key, err := result.Keys.SigningKeyForUse(signedByKeyID)
+//	err = regularrp.VerifySignature(key.Algorithm, key.PublicKey, message, signature)
+//
+// # Browser login steps
+//
+// Post-quantum signed requests and sealed tokens are several kilobytes, so
+// they travel in form POST bodies. [AuthorizeForm] builds the
+// `POST <idp>/auth/authorize` form for the value of Rp/sign-request, and
+// [BrowserForm.HTML] renders an auto-submit page with a Continue button. The
+// IDP sends the browser back with a POST to the callback URL;
+// [CallbackEncryptedToken] reads its encrypted_token form field for
+// Rp/decrypt-token. That POST is cross-site, so keep pending login state in
+// a [PendingLoginCookie] (SameSite=None; Secure).
 //
 // # Act-as grants
 //
@@ -66,7 +87,8 @@
 //  2. Make a signer with [NewApplicationGranteeSigner] or
 //     [NewLocalRpGranteeSigner].
 //  3. Sign the request with [SignGrantRequest]. Send the user's browser to
-//     the URL from [GrantRequestURL]. You supply the home domain's browser
+//     the form from [GrantRequestForm] (a POST; [GrantRequestURL] is the
+//     GET form, which can be too long for post-quantum signatures). You supply the home domain's browser
 //     base URL. This package has no discovery for it.
 //  4. On the callback, make sure the nonce is yours. Fetch the grant with
 //     [SignRefreshRequest] and [RefreshGrant].

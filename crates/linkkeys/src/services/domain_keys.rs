@@ -1,6 +1,6 @@
 // LINKKEYS-TRUST-CRITICAL: a change to this file needs a trust approval. See docs/trust-change-control.md.
-//! Domain-key maintenance: re-vouching encryption keys after a vouch-tag
-//! epoch change.
+//! Domain-key maintenance: creating the domain's keys, and re-vouching
+//! encryption keys after a vouch-tag epoch change or a signing-key change.
 //!
 //! A signing key vouches for an encryption key exactly once, at creation, under
 //! the then-current domain-separation tag (`KEY_VOUCH_TAG`). When the tag's
@@ -15,6 +15,120 @@
 use crate::db::models::DomainKey;
 use crate::db::DbPool;
 use liblinkkeys::generated::types::DomainPublicKey;
+
+/// Lifetimes, in years, of the three signing keys a domain gets. Staggered so
+/// that the keys do not expire together.
+pub const SIGNING_KEY_YEARS: [i64; 3] = [2, 3, 4];
+
+/// Lifetime of an encryption key, in years.
+const ENCRYPTION_KEY_YEARS: i64 = 2;
+
+/// A new signing key of the current algorithm (ML-DSA-65), not yet stored:
+/// the public key, the private key encrypted under `passphrase`, the
+/// fingerprint, and the expiry.
+pub struct NewSigningKey {
+    pub public_key: Vec<u8>,
+    pub private_key_encrypted: Vec<u8>,
+    pub fingerprint: String,
+    pub expires_at: time::OffsetDateTime,
+}
+
+/// Make one new signing key that expires after `years`.
+pub fn new_signing_key(passphrase: &str, years: i64) -> Result<NewSigningKey, String> {
+    let (public_key, private_key) = liblinkkeys::crypto::generate_signing_keypair();
+    let private_key = zeroize::Zeroizing::new(private_key);
+    let private_key_encrypted =
+        liblinkkeys::crypto::encrypt_private_key(&private_key, passphrase.as_bytes())
+            .map_err(|e| format!("could not encrypt a new signing key: {e}"))?;
+    Ok(NewSigningKey {
+        fingerprint: liblinkkeys::crypto::fingerprint(&public_key),
+        public_key,
+        private_key_encrypted,
+        expires_at: liblinkkeys::timestamp::now_whole_milliseconds()
+            + time::Duration::days(365 * years),
+    })
+}
+
+/// Make and store the domain's three signing keys (ML-DSA-65).
+pub fn create_signing_keys(pool: &DbPool, passphrase: &str) -> Result<Vec<DomainKey>, String> {
+    let algorithm = liblinkkeys::crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm();
+    let mut out = Vec::new();
+    for years in SIGNING_KEY_YEARS {
+        let key = new_signing_key(passphrase, years)?;
+        let stored = pool
+            .create_domain_key(
+                &key.public_key,
+                &key.private_key_encrypted,
+                &key.fingerprint,
+                algorithm.as_str(),
+                key.expires_at,
+            )
+            .map_err(|e| format!("could not store a signing key: {e}"))?;
+        out.push(stored);
+    }
+    Ok(out)
+}
+
+/// Make and store a new encryption key (X-Wing), vouched for by `signer`, a
+/// signing key of this domain that peers can verify (it is in the domain's
+/// DNS record).
+pub fn create_encryption_key(
+    pool: &DbPool,
+    passphrase: &str,
+    signer: &DomainKey,
+) -> Result<DomainKey, String> {
+    let signer_sk = liblinkkeys::crypto::decrypt_private_key(
+        &signer.private_key_encrypted,
+        passphrase.as_bytes(),
+    )
+    .map_err(|e| format!("could not decrypt signing key {}: {e}", signer.id))?;
+    let signer_alg =
+        crate::conversions::stored_signing_algorithm(&signer.algorithm).ok_or_else(|| {
+            format!(
+                "signing key {} cannot sign ({})",
+                signer.id, signer.algorithm
+            )
+        })?;
+    let (enc_pub, enc_priv) = liblinkkeys::crypto::generate_kem_keypair();
+    let enc_priv = zeroize::Zeroizing::new(enc_priv);
+    let enc_fp = liblinkkeys::crypto::fingerprint(&enc_pub);
+    let enc_priv_encrypted =
+        liblinkkeys::crypto::encrypt_private_key(&enc_priv, passphrase.as_bytes())
+            .map_err(|e| format!("could not encrypt the new encryption key: {e}"))?;
+    // Whole seconds: the vouch signs the expiry.
+    let expires = liblinkkeys::timestamp::now_whole_seconds()
+        + time::Duration::days(365 * ENCRYPTION_KEY_YEARS);
+    let vouch = liblinkkeys::dns::sign_key_vouch(&enc_fp, &expires, signer_alg, &signer_sk)
+        .map_err(|e| format!("could not sign the encryption-key vouch: {e}"))?;
+    pool.create_domain_encryption_key(
+        &enc_pub,
+        &enc_priv_encrypted,
+        &enc_fp,
+        &signer.id,
+        &vouch,
+        expires,
+    )
+    .map_err(|e| format!("could not store the encryption key: {e}"))
+}
+
+/// Make and store a user's three signing keys in the domain's signing
+/// algorithm (ML-DSA-65), with staggered expiry.
+pub fn create_user_keys(pool: &DbPool, passphrase: &str, user_id: &str) -> Result<(), String> {
+    let algorithm = liblinkkeys::crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm();
+    for years in SIGNING_KEY_YEARS {
+        let key = new_signing_key(passphrase, years)?;
+        pool.create_user_key(
+            user_id,
+            &key.public_key,
+            &key.private_key_encrypted,
+            &key.fingerprint,
+            algorithm.as_str(),
+            key.expires_at,
+        )
+        .map_err(|e| format!("could not store a user key: {e}"))?;
+    }
+    Ok(())
+}
 
 /// What happened to one encryption key during a re-vouch pass.
 #[derive(Debug, PartialEq, Eq)]

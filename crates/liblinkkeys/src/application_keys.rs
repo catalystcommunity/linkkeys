@@ -31,7 +31,7 @@
 //! - Initial enrollment is the one bootstrap exception: the account owner
 //!   authenticates, at least two signing keys enroll together, and each proves
 //!   its own possession.
-//! - Ed25519 keys sign. X25519 keys do key agreement, cannot sign, and never
+//! - ML-DSA-65 keys sign. X-Wing keys are KEM keys: they cannot sign, and never
 //!   count toward a quorum.
 //! - All valid keys of the same use are equal. There is no preferred key, and
 //!   array order carries no meaning anywhere in this module.
@@ -50,7 +50,6 @@ use crate::timestamp::SignedTime;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use time::{Duration, OffsetDateTime};
-use x25519_dalek::StaticSecret as X25519StaticSecret;
 
 // ---------------------------------------------------------------------------
 // Domain-separation tags
@@ -129,9 +128,9 @@ pub const DEFAULT_ATTESTATION_LIFETIME_SECONDS: i64 = 86_400;
 /// Default look-back for the application-key revocation read.
 pub const DEFAULT_REVOCATION_WINDOW_SECONDS: i64 = 3 * 365 * 86_400;
 
-/// Key use: an Ed25519 signing key.
+/// Key use: a signing key (ML-DSA-65).
 pub const KEY_USAGE_SIGN: KeyUsage = KeyUsage::Sign;
-/// Key use: an X25519 key-agreement key.
+/// Key use: a KEM key (X-Wing) that proves possession by opening a sealed challenge.
 pub const KEY_USAGE_AGREE: KeyUsage = KeyUsage::Agree;
 
 /// Challenge purpose: enrolling or adding a key.
@@ -139,8 +138,10 @@ pub const PURPOSE_ADD: ApplicationKeyChallengePurpose = ApplicationKeyChallengeP
 /// Challenge purpose: renewing an existing key's attestation.
 pub const PURPOSE_RENEW: ApplicationKeyChallengePurpose = ApplicationKeyChallengePurpose::Renew;
 
-const ALG_ED25519: KeyAlgorithm = KeyAlgorithm::Ed25519;
-const ALG_X25519: KeyAlgorithm = KeyAlgorithm::X25519;
+#[cfg(test)]
+const ALG_SIGN: KeyAlgorithm = KeyAlgorithm::MlDsa65;
+#[cfg(test)]
+const ALG_AGREE: KeyAlgorithm = KeyAlgorithm::XWing;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -394,12 +395,23 @@ fn parse_time(s: &str) -> Result<OffsetDateTime, ApplicationKeyError> {
     crate::timestamp::parse_rfc3339(s).map_err(|e| ApplicationKeyError::BadTimestamp(e.to_string()))
 }
 
-/// The algorithm a key use requires. Ed25519 keys sign; X25519 keys do key
-/// agreement and can do nothing else.
-fn expected_algorithm(key_usage: &KeyUsage) -> Option<KeyAlgorithm> {
+/// The algorithm a NEW key of a use must have: ML-DSA-65 keys sign; X-Wing
+/// keys are KEM keys and can do nothing else.
+pub fn expected_algorithm(key_usage: &KeyUsage) -> Option<KeyAlgorithm> {
     match key_usage {
-        KeyUsage::Sign => Some(ALG_ED25519),
-        KeyUsage::Agree => Some(ALG_X25519),
+        KeyUsage::Sign => Some(crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm()),
+        KeyUsage::Agree => Some(crypto::CURRENT_KEM_ALGORITHM),
+        KeyUsage::Encrypt => None,
+    }
+}
+
+/// The classical algorithm of a use, accepted for an EXISTING key until the
+/// classical sunset so that an application can add its PQ keys with its
+/// current quorum (docs/post-quantum-migration.md §2.4).
+fn classical_algorithm(key_usage: &KeyUsage) -> Option<KeyAlgorithm> {
+    match key_usage {
+        KeyUsage::Sign => Some(KeyAlgorithm::Ed25519),
+        KeyUsage::Agree => Some(KeyAlgorithm::X25519),
         KeyUsage::Encrypt => None,
     }
 }
@@ -427,16 +439,20 @@ pub fn check_key_shape(
     let Some(expected) = expected_algorithm(key_usage) else {
         return Err(usage_mismatch(key_usage));
     };
-    if *algorithm != expected {
+    let classical_ok = classical_algorithm(key_usage).as_ref() == Some(algorithm)
+        && crypto::classical_accepted_at(&crate::timestamp::now_whole_milliseconds());
+    if *algorithm != expected && !classical_ok {
         return Err(ApplicationKeyError::UsageMismatch {
             expected: expected.as_str().to_string(),
             got: algorithm.as_str().to_string(),
         });
     }
-    if public_key.len() != 32 {
+    let expected_len = crypto::public_key_len(algorithm);
+    if public_key.len() != expected_len {
         return Err(ApplicationKeyError::Crypto(format!(
-            "{} public key must be 32 bytes, got {}",
+            "{} public key must be {} bytes, got {}",
             algorithm.as_str(),
+            expected_len,
             public_key.len()
         )));
     }
@@ -698,6 +714,22 @@ impl VerifiedApplicationKeySet {
     /// operation. This is the call a peer makes before it verifies a message:
     /// it fails closed on an unknown, expired, unattested, mismatched, or
     /// revoked key.
+    /// The usable signing key `key_id`, whatever its signing algorithm
+    /// (ML-DSA-65, or Ed25519 until the classical sunset).
+    pub fn signing_key_for_use(
+        &self,
+        key_id: &str,
+    ) -> Result<&ApplicationKeyAttestation, ApplicationKeyError> {
+        let algorithm = self
+            .keys
+            .iter()
+            .find(|k| k.attestation.key_id == key_id)
+            .map(|k| k.attestation.algorithm)
+            .filter(|a| crypto::SigningAlgorithm::from_key_algorithm(a).is_some())
+            .unwrap_or_else(|| crypto::CURRENT_SIGNING_ALGORITHM.key_algorithm());
+        self.key_for_use(key_id, &KEY_USAGE_SIGN, &algorithm)
+    }
+
     pub fn key_for_use(
         &self,
         key_id: &str,
@@ -1020,6 +1052,16 @@ fn decode_addition(
         &addition.public_key,
         &addition.fingerprint,
     )?;
+    // A new key is always post-quantum. Only existing keys keep a classical
+    // algorithm, and only until the sunset.
+    if expected_algorithm(&addition.key_usage).as_ref() != Some(&addition.algorithm) {
+        return Err(ApplicationKeyError::UsageMismatch {
+            expected: expected_algorithm(&addition.key_usage)
+                .map(|a| a.as_str().to_string())
+                .unwrap_or_default(),
+            got: addition.algorithm.as_str().to_string(),
+        });
+    }
     check_window(
         &addition.requested_at,
         &addition.expires_at,
@@ -1064,9 +1106,9 @@ fn check_addition_possession(
 // Renewal
 // ---------------------------------------------------------------------------
 
-/// Sign a renewal request. For an Ed25519 target the key signs for itself in
-/// `possession_proof`, which is both the proof and the authentication. For an
-/// X25519 target, pass sibling `signers` — it cannot sign for itself.
+/// Sign a renewal request. For a signing-key target the key signs for itself
+/// in `possession_proof`, which is both the proof and the authentication. For
+/// a KEM (X-Wing) target, pass sibling `signers` — it cannot sign for itself.
 pub fn sign_renewal(
     renewal: &ApplicationKeyRenewal,
     signers: &[ApplicationSigner<'_>],
@@ -1321,7 +1363,7 @@ pub fn check_revocation_effective_time(
 }
 
 // ---------------------------------------------------------------------------
-// The sealed challenge (X25519 proof of possession)
+// The sealed challenge (KEM proof of possession)
 // ---------------------------------------------------------------------------
 
 /// The AEAD suite the sealed challenge uses. Fixed rather than negotiated:
@@ -1331,64 +1373,69 @@ pub fn check_revocation_effective_time(
 pub const CHALLENGE_SEAL_SUITE: crate::crypto::AeadSuite =
     crate::crypto::AeadSuite::Chacha20Poly1305;
 
-/// Seal a challenge nonce to a claimed X25519 public key.
+/// Seal a challenge nonce to a claimed KEM (X-Wing) public key.
 ///
-/// This is the other half of proof of possession. An Ed25519 key proves it
-/// holds its private key by signing; an X25519 key cannot sign, and a
-/// signature by some OTHER key in the same request proves nothing about it —
-/// the signing keys and the key-agreement keys are independent. Without this
-/// exchange an instance could enrol a public key that a different party holds.
+/// This is the other half of proof of possession. A signing key proves it
+/// holds its private key by signing; a KEM key cannot sign, and a signature by
+/// some OTHER key in the same request proves nothing about it — the signing
+/// keys and the KEM keys are independent. Without this exchange an instance
+/// could enrol a public key that a different party holds.
 ///
-/// The application decrypts and returns the plaintext inside the
-/// quorum-signed addition request, which binds control of the X25519 private
-/// key to the signing quorum in one structure.
+/// The application decapsulates, decrypts and returns the plaintext inside the
+/// quorum-signed addition request, which binds control of the KEM private key
+/// to the signing quorum in one structure.
 ///
 /// This proof is defence in depth. The primary control against a misattributed
-/// key-agreement key is the handshake itself: bind the attested canonical
-/// identity into the transcript, through the Noise prologue or the HPKE `info`
-/// string, so a peer detects a key that does not belong to the identity it
-/// expects. Do not rely on enrolment proof alone.
+/// KEM key is the handshake itself: bind the attested canonical identity into
+/// the transcript, through the Noise prologue or the HPKE `info` string, so a
+/// peer detects a key that does not belong to the identity it expects. Do not
+/// rely on enrolment proof alone.
 pub fn seal_challenge(
     nonce: &[u8],
-    recipient_x25519_public: &[u8; 32],
+    recipient_kem: &KeyAlgorithm,
+    recipient_public: &[u8],
 ) -> Result<Vec<u8>, ApplicationKeyError> {
-    let sealed = crypto::sealed_box_encrypt(nonce, recipient_x25519_public, &CHALLENGE_SEAL_SUITE)?;
+    let sealed = crypto::sealed_box_encrypt(
+        nonce,
+        recipient_kem,
+        recipient_public,
+        &CHALLENGE_SEAL_SUITE,
+    )?;
     encode_sealed_challenge(&sealed)
 }
 
 /// [`seal_challenge`]'s seam for deterministic conformance-vector generation
-/// and tests: the ephemeral X25519 secret and the AEAD nonce are supplied
-/// explicitly instead of drawn from the OS RNG. Mirrors
-/// [`crate::local_rp::seal_local_rp_callback_with_randomness`], which solves
-/// the identical problem for the local-RP callback box. Production code MUST
-/// use [`seal_challenge`]; this function exists for reproducible test/vector
-/// output only.
+/// and tests: the KEM randomness and the AEAD nonce are supplied explicitly
+/// instead of drawn from the OS RNG. Production code MUST use
+/// [`seal_challenge`].
 pub fn seal_challenge_with_randomness(
     nonce: &[u8],
-    recipient_x25519_public: &[u8; 32],
-    ephemeral_private_key: &[u8; 32],
+    recipient_kem: &KeyAlgorithm,
+    recipient_public: &[u8],
+    kem_randomness: &[u8; 64],
     aead_nonce: &[u8; 12],
 ) -> Result<Vec<u8>, ApplicationKeyError> {
-    let ephemeral_secret = X25519StaticSecret::from(*ephemeral_private_key);
     let sealed = crypto::sealed_box_encrypt_with_randomness(
         nonce,
-        recipient_x25519_public,
+        recipient_kem,
+        recipient_public,
         &CHALLENGE_SEAL_SUITE,
-        ephemeral_secret,
+        kem_randomness,
         *aead_nonce,
     )?;
     encode_sealed_challenge(&sealed)
 }
 
-/// A four-element CBOR array, not a bare concatenation: CBOR framing removes
+/// A five-element CBOR array, not a bare concatenation: CBOR framing removes
 /// any question about where each field ends, and needs no canonical
-/// re-serialization in any target language. Shared by [`seal_challenge`] and
-/// [`seal_challenge_with_randomness`]. The first element is the `AeadSuite`
-/// number (1 = aes-256-gcm).
+/// re-serialization in any target language. Elements: the `AeadSuite`
+/// number, the `KeyAlgorithm` number of the KEM, the KEM ciphertext, the AEAD
+/// nonce, and the AEAD ciphertext.
 fn encode_sealed_challenge(sealed: &crypto::SealedBox) -> Result<Vec<u8>, ApplicationKeyError> {
     let tuple = (
         CHALLENGE_SEAL_SUITE.to_number(),
-        serde_bytes::Bytes::new(&sealed.ephemeral_public_key),
+        sealed.kem.to_number(),
+        serde_bytes::Bytes::new(&sealed.kem_ciphertext),
         serde_bytes::Bytes::new(&sealed.nonce),
         serde_bytes::Bytes::new(&sealed.ciphertext),
     );
@@ -1398,16 +1445,17 @@ fn encode_sealed_challenge(sealed: &crypto::SealedBox) -> Result<Vec<u8>, Applic
     Ok(out)
 }
 
-/// Open a sealed challenge with the X25519 private key the application holds.
-/// The SDK side of [`seal_challenge`].
+/// Open a sealed challenge with the KEM private key (seed) the application
+/// holds. The SDK side of [`seal_challenge`].
 ///
-/// The recovered nonce IS the proof-of-possession secret for a key-agreement
-/// key, so it comes back in a `Zeroizing` guard rather than a bare `Vec`.
+/// The recovered nonce IS the proof-of-possession secret for a KEM key, so it
+/// comes back in a `Zeroizing` guard rather than a bare `Vec`.
 pub fn open_challenge(
     sealed: &[u8],
-    recipient_x25519_private: &[u8; 32],
+    recipient_private: &[u8],
 ) -> Result<zeroize::Zeroizing<Vec<u8>>, ApplicationKeyError> {
-    let (suite_id, ephemeral, nonce, ciphertext): (
+    let (suite_id, kem_id, kem_ciphertext, nonce, ciphertext): (
+        i64,
         i64,
         serde_bytes::ByteBuf,
         serde_bytes::ByteBuf,
@@ -1417,11 +1465,15 @@ pub fn open_challenge(
     let suite = crypto::AeadSuite::from_number(suite_id).ok_or_else(|| {
         ApplicationKeyError::Crypto(format!("unknown sealed challenge suite {suite_id}"))
     })?;
+    let kem = KeyAlgorithm::from_number(kem_id).ok_or_else(|| {
+        ApplicationKeyError::Crypto(format!("unknown sealed challenge KEM {kem_id}"))
+    })?;
     Ok(crypto::sealed_box_decrypt(
-        &ephemeral,
+        &kem,
+        &kem_ciphertext,
         &nonce,
         &ciphertext,
-        recipient_x25519_private,
+        recipient_private,
         &suite,
     )?)
 }
@@ -1463,7 +1515,7 @@ pub fn validate_revocation_window(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{fingerprint, generate_ed25519_keypair, generate_x25519_keypair};
+    use crate::crypto::{fingerprint, generate_kem_keypair, generate_signing_keypair};
 
     const SUBJECT: &str = "018f0000-0000-7000-8000-000000000001";
     const DOMAIN: &str = "home.test";
@@ -1488,24 +1540,24 @@ mod tests {
     }
 
     fn make_signing_key(id: &str) -> AppKey {
-        let (vk, sk) = generate_ed25519_keypair();
+        let (public_key, private_key) = generate_signing_keypair();
         AppKey {
             key_id: id.to_string(),
-            public_key: vk.as_bytes().to_vec(),
-            private_key: sk.to_bytes().to_vec(),
+            public_key,
+            private_key,
             usage: KEY_USAGE_SIGN,
-            algorithm: ALG_ED25519,
+            algorithm: ALG_SIGN,
         }
     }
 
     fn make_agree_key(id: &str) -> AppKey {
-        let (public_key, private_key) = generate_x25519_keypair();
+        let (public_key, private_key) = generate_kem_keypair();
         AppKey {
             key_id: id.to_string(),
             public_key,
             private_key,
             usage: KEY_USAGE_AGREE,
-            algorithm: ALG_X25519,
+            algorithm: ALG_AGREE,
         }
     }
 
@@ -1525,7 +1577,7 @@ mod tests {
     fn signer(k: &AppKey) -> ApplicationSigner<'_> {
         ApplicationSigner {
             key_id: &k.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &k.private_key,
         }
     }
@@ -1560,22 +1612,22 @@ mod tests {
     // --- key shape -------------------------------------------------------
 
     #[test]
-    fn sign_use_requires_ed25519_and_agree_use_requires_x25519() {
+    fn sign_use_requires_ml_dsa_and_agree_use_requires_x_wing() {
         let sign = make_signing_key("k1");
         let agree = make_agree_key("k2");
         assert!(check_key_shape(
             &KEY_USAGE_SIGN,
-            &ALG_ED25519,
+            &ALG_SIGN,
             &sign.public_key,
             &fingerprint(&sign.public_key)
         )
         .is_ok());
-        // An X25519 key presented as a signing key is refused: it cannot sign,
+        // An X-Wing key presented as a signing key is refused: it cannot sign,
         // so accepting it would create a key that can never make a quorum.
         assert!(matches!(
             check_key_shape(
                 &KEY_USAGE_SIGN,
-                &ALG_X25519,
+                &ALG_AGREE,
                 &agree.public_key,
                 &fingerprint(&agree.public_key)
             ),
@@ -1587,7 +1639,7 @@ mod tests {
     fn a_lying_fingerprint_is_refused() {
         let k = make_signing_key("k1");
         assert_eq!(
-            check_key_shape(&KEY_USAGE_SIGN, &ALG_ED25519, &k.public_key, "00"),
+            check_key_shape(&KEY_USAGE_SIGN, &ALG_SIGN, &k.public_key, "00"),
             Err(ApplicationKeyError::FingerprintMismatch)
         );
     }
@@ -1610,6 +1662,76 @@ mod tests {
         .unwrap();
         let out = verify_addition(&signed, &existing, &instance(), now(), 300).unwrap();
         assert_eq!(out.key_id, "c");
+    }
+
+    fn make_classical_signing_key(id: &str, seed: u8) -> AppKey {
+        let (public_key, private_key) =
+            crypto::keypair_from_seed(SigningAlgorithm::Ed25519, &[seed; 32]);
+        AppKey {
+            key_id: id.to_string(),
+            public_key,
+            private_key,
+            usage: KEY_USAGE_SIGN,
+            algorithm: KeyAlgorithm::Ed25519,
+        }
+    }
+
+    fn classical_signer(k: &AppKey) -> ApplicationSigner<'_> {
+        ApplicationSigner {
+            key_id: &k.key_id,
+            algorithm: SigningAlgorithm::Ed25519,
+            private_key_bytes: &k.private_key,
+        }
+    }
+
+    /// A new key is always the current algorithm: an Ed25519 addition is
+    /// refused before and after the classical sunset.
+    #[test]
+    fn a_classical_new_key_is_never_added() {
+        let (a, b) = (make_signing_key("a"), make_signing_key("b"));
+        let new = make_classical_signing_key("c", 3);
+        let existing = vec![key_ref(&a), key_ref(&b)];
+        let signed = sign_addition(
+            &addition_for(&new),
+            &[signer(&a), signer(&b)],
+            Some(&classical_signer(&new)),
+        )
+        .unwrap();
+        assert!(matches!(
+            verify_addition(&signed, &existing, &instance(), now(), 300),
+            Err(ApplicationKeyError::UsageMismatch { .. })
+        ));
+    }
+
+    /// The migration path: an application whose sibling keys are Ed25519
+    /// adds an ML-DSA key with its current quorum. Ed25519 verification uses
+    /// the wall clock, so after the classical sunset the same addition is
+    /// refused.
+    #[test]
+    fn classical_siblings_authorize_a_post_quantum_addition_until_the_sunset() {
+        let (a, b) = (
+            make_classical_signing_key("a", 1),
+            make_classical_signing_key("b", 2),
+        );
+        let new = make_signing_key("c");
+        let existing = vec![key_ref(&a), key_ref(&b)];
+        let signed = sign_addition(
+            &addition_for(&new),
+            &[classical_signer(&a), classical_signer(&b)],
+            Some(&signer(&new)),
+        )
+        .unwrap();
+        let result = verify_addition(&signed, &existing, &instance(), now(), 300);
+        if crypto::classical_accepted_at(&crate::timestamp::now_whole_milliseconds()) {
+            let out = result.unwrap();
+            assert_eq!(out.key_id, "c");
+            assert_eq!(out.algorithm, KeyAlgorithm::MlDsa65);
+        } else {
+            assert!(matches!(
+                result,
+                Err(ApplicationKeyError::InsufficientSignatures { got: 0, .. })
+            ));
+        }
     }
 
     #[test]
@@ -1665,7 +1787,7 @@ mod tests {
             make_agree_key("x"),
             make_signing_key("c"),
         );
-        // The X25519 key is a real, valid key of the instance -- but it is not
+        // The X-Wing key is a real, valid key of the instance -- but it is not
         // a signing key, so it contributes nothing. (It cannot even produce a
         // signature; we assert on the key set, which is the rule that matters.)
         let existing = vec![key_ref(&a), key_ref(&agree)];
@@ -1789,7 +1911,7 @@ mod tests {
         // Take the new key's own quorum-tagged signature and offer it as the
         // possession proof.
         let quorum_style = crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &addition_signature_input(&signed.addition),
             &new.private_key,
         )
@@ -1803,7 +1925,7 @@ mod tests {
 
     #[test]
     fn a_key_agreement_key_may_not_carry_a_possession_signature() {
-        // An X25519 key cannot sign, so any signature offered here proves
+        // An X-Wing key cannot sign, so any signature offered here proves
         // nothing about it. Accepting one would let a party enrol a public key
         // it does not hold -- the exact misattribution this rule prevents.
         let (a, b) = (make_signing_key("a"), make_signing_key("b"));
@@ -2235,11 +2357,11 @@ mod tests {
     }
 
     fn make_domain_key(id: &str) -> DomainKey {
-        let (vk, sk) = generate_ed25519_keypair();
+        let (vk, sk) = generate_signing_keypair();
         DomainKey {
             key_id: id.to_string(),
-            public_key: vk.as_bytes().to_vec(),
-            private_key: sk.to_bytes().to_vec(),
+            public_key: vk.clone(),
+            private_key: sk.clone(),
         }
     }
 
@@ -2248,7 +2370,7 @@ mod tests {
             key_id: d.key_id.clone(),
             public_key: d.public_key.clone(),
             fingerprint: fingerprint(&d.public_key),
-            algorithm: ALG_ED25519,
+            algorithm: ALG_SIGN,
             key_usage: crate::generated::types::KeyUsage::Sign,
             created_at: at("2026-01-01T00:00:00Z"),
             expires_at: at("2030-01-01T00:00:00Z"),
@@ -2262,7 +2384,7 @@ mod tests {
         ClaimSigner {
             domain: DOMAIN,
             key_id: &d.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &d.private_key,
         }
     }
@@ -2310,7 +2432,7 @@ mod tests {
         // Re-sign the SAME attestation bytes under a different tag. Nothing
         // else changes; only the domain separator does.
         signed.signatures[0].signature = crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &envelope_signature_input("linkkeys-claim-v1alpha", &signed.attestation),
             &d.private_key,
         )
@@ -2369,7 +2491,7 @@ mod tests {
         assert_eq!(set.keys[0].status, KeyStatus::AttestationExpired);
         assert!(set.revoked_key_ids.is_empty());
         assert_eq!(
-            set.key_for_use("a", &KEY_USAGE_SIGN, &ALG_ED25519),
+            set.key_for_use("a", &KEY_USAGE_SIGN, &ALG_SIGN),
             Err(ApplicationKeyError::AttestationExpired)
         );
 
@@ -2414,9 +2536,7 @@ mod tests {
             300,
         );
         assert!(before.rejected.is_empty(), "{:?}", before.rejected);
-        assert!(before
-            .key_for_use("t", &KEY_USAGE_SIGN, &ALG_ED25519)
-            .is_ok());
+        assert!(before.key_for_use("t", &KEY_USAGE_SIGN, &ALG_SIGN).is_ok());
 
         // After it, the key is refused and stays refused.
         let after = verify_application_key_set(
@@ -2429,13 +2549,11 @@ mod tests {
         );
         assert!(after.revoked_key_ids.contains("t"));
         assert_eq!(
-            after.key_for_use("t", &KEY_USAGE_SIGN, &ALG_ED25519),
+            after.key_for_use("t", &KEY_USAGE_SIGN, &ALG_SIGN),
             Err(ApplicationKeyError::KeyRevoked("t".to_string()))
         );
         // The siblings are unaffected.
-        assert!(after
-            .key_for_use("a", &KEY_USAGE_SIGN, &ALG_ED25519)
-            .is_ok());
+        assert!(after.key_for_use("a", &KEY_USAGE_SIGN, &ALG_SIGN).is_ok());
     }
 
     #[test]
@@ -2457,7 +2575,7 @@ mod tests {
         );
         assert!(set.revoked_key_ids.is_empty());
         assert_eq!(set.rejected.len(), 1);
-        assert!(set.key_for_use("t", &KEY_USAGE_SIGN, &ALG_ED25519).is_ok());
+        assert!(set.key_for_use("t", &KEY_USAGE_SIGN, &ALG_SIGN).is_ok());
     }
 
     #[test]
@@ -2473,15 +2591,15 @@ mod tests {
             300,
         );
         assert!(matches!(
-            set.key_for_use("a", &KEY_USAGE_AGREE, &ALG_X25519),
+            set.key_for_use("a", &KEY_USAGE_AGREE, &ALG_AGREE),
             Err(ApplicationKeyError::UsageMismatch { .. })
         ));
         assert!(matches!(
-            set.key_for_use("a", &KEY_USAGE_SIGN, &ALG_X25519),
+            set.key_for_use("a", &KEY_USAGE_SIGN, &ALG_AGREE),
             Err(ApplicationKeyError::UsageMismatch { .. })
         ));
         assert_eq!(
-            set.key_for_use("nope", &KEY_USAGE_SIGN, &ALG_ED25519),
+            set.key_for_use("nope", &KEY_USAGE_SIGN, &ALG_SIGN),
             Err(ApplicationKeyError::UnknownKey("nope".to_string()))
         );
     }
@@ -2532,12 +2650,8 @@ mod tests {
         // Both are equal and both are usable. There is no preferred key.
         let usable = set.usable_keys(&KEY_USAGE_SIGN);
         assert_eq!(usable.len(), 2);
-        assert!(set
-            .key_for_use("old", &KEY_USAGE_SIGN, &ALG_ED25519)
-            .is_ok());
-        assert!(set
-            .key_for_use("new", &KEY_USAGE_SIGN, &ALG_ED25519)
-            .is_ok());
+        assert!(set.key_for_use("old", &KEY_USAGE_SIGN, &ALG_SIGN).is_ok());
+        assert!(set.key_for_use("new", &KEY_USAGE_SIGN, &ALG_SIGN).is_ok());
     }
 
     #[test]
@@ -2606,32 +2720,113 @@ mod tests {
         let holder = make_agree_key("x");
         let other = make_agree_key("y");
         let nonce = vec![42u8; 32];
-        let pubkey: [u8; 32] = holder.public_key.clone().try_into().unwrap();
-        let sealed = seal_challenge(&nonce, &pubkey).unwrap();
+        let sealed = seal_challenge(&nonce, &ALG_AGREE, &holder.public_key).unwrap();
 
-        let holder_secret: [u8; 32] = holder.private_key.clone().try_into().unwrap();
         assert_eq!(
-            open_challenge(&sealed, &holder_secret).unwrap().as_slice(),
+            open_challenge(&sealed, &holder.private_key)
+                .unwrap()
+                .as_slice(),
             &nonce[..]
         );
 
         // The exact attack this closes: enrolling a public key someone else
         // holds. Without the private key the challenge cannot be recovered, so
         // the addition request cannot carry the plaintext the server expects.
-        let other_secret: [u8; 32] = other.private_key.clone().try_into().unwrap();
-        assert!(open_challenge(&sealed, &other_secret).is_err());
+        assert!(open_challenge(&sealed, &other.private_key).is_err());
+    }
+
+    #[test]
+    fn a_sealed_challenge_is_a_five_element_array_naming_suite_and_kem() {
+        let holder = make_agree_key("x");
+        let sealed = seal_challenge_with_randomness(
+            &[9u8; 32],
+            &ALG_AGREE,
+            &holder.public_key,
+            &[0x11; 64],
+            &[0x22; 12],
+        )
+        .unwrap();
+        let (suite, kem, kem_ct, nonce, ct): (
+            i64,
+            i64,
+            serde_bytes::ByteBuf,
+            serde_bytes::ByteBuf,
+            serde_bytes::ByteBuf,
+        ) = ciborium::de::from_reader(sealed.as_slice()).unwrap();
+        assert_eq!(suite, CHALLENGE_SEAL_SUITE.to_number());
+        assert_eq!(kem, KeyAlgorithm::XWing.to_number());
+        assert_eq!(kem_ct.len(), crypto::X_WING_CIPHERTEXT_LEN);
+        assert_eq!(nonce.as_slice(), &[0x22; 12]);
+        assert!(!ct.is_empty());
+        // Fixed randomness gives fixed bytes.
+        let again = seal_challenge_with_randomness(
+            &[9u8; 32],
+            &ALG_AGREE,
+            &holder.public_key,
+            &[0x11; 64],
+            &[0x22; 12],
+        )
+        .unwrap();
+        assert_eq!(sealed, again);
+    }
+
+    #[test]
+    fn a_sealed_challenge_to_a_signing_key_is_refused() {
+        let signing = make_signing_key("s");
+        assert!(seal_challenge(&[1u8; 32], &ALG_SIGN, &signing.public_key).is_err());
+        // A wrong-length X-Wing public key is refused too.
+        assert!(seal_challenge(&[1u8; 32], &ALG_AGREE, &[0u8; 32]).is_err());
     }
 
     #[test]
     fn a_corrupted_sealed_challenge_is_refused() {
         let holder = make_agree_key("x");
-        let pubkey: [u8; 32] = holder.public_key.clone().try_into().unwrap();
-        let secret: [u8; 32] = holder.private_key.clone().try_into().unwrap();
-        let mut sealed = seal_challenge(&[1u8; 32], &pubkey).unwrap();
+        let mut sealed = seal_challenge(&[1u8; 32], &ALG_AGREE, &holder.public_key).unwrap();
         let last = sealed.len() - 1;
         sealed[last] ^= 0xff;
-        assert!(open_challenge(&sealed, &secret).is_err());
-        assert!(open_challenge(b"not cbor at all", &secret).is_err());
+        assert!(open_challenge(&sealed, &holder.private_key).is_err());
+        assert!(open_challenge(b"not cbor at all", &holder.private_key).is_err());
+    }
+
+    #[test]
+    fn a_sealed_challenge_with_a_tampered_kem_ciphertext_is_refused() {
+        let holder = make_agree_key("x");
+        let sealed = seal_challenge(&[1u8; 32], &ALG_AGREE, &holder.public_key).unwrap();
+        let (suite, kem, kem_ct, nonce, ct): (
+            i64,
+            i64,
+            serde_bytes::ByteBuf,
+            serde_bytes::ByteBuf,
+            serde_bytes::ByteBuf,
+        ) = ciborium::de::from_reader(sealed.as_slice()).unwrap();
+        let reencode = |kem: i64, kem_ct: &[u8]| {
+            let mut out = Vec::new();
+            ciborium::ser::into_writer(
+                &(
+                    suite,
+                    kem,
+                    serde_bytes::Bytes::new(kem_ct),
+                    serde_bytes::Bytes::new(&nonce),
+                    serde_bytes::Bytes::new(&ct),
+                ),
+                &mut out,
+            )
+            .unwrap();
+            out
+        };
+        let mut flipped = kem_ct.to_vec();
+        flipped[0] ^= 0x01;
+        assert!(open_challenge(&reencode(kem, &flipped), &holder.private_key).is_err());
+        // A short KEM ciphertext.
+        assert!(open_challenge(&reencode(kem, &kem_ct[1..]), &holder.private_key).is_err());
+        // A KEM number that is not a KEM.
+        assert!(open_challenge(
+            &reencode(KeyAlgorithm::MlDsa65.to_number(), &kem_ct),
+            &holder.private_key
+        )
+        .is_err());
+        // Unmodified, it opens.
+        assert!(open_challenge(&reencode(kem, &kem_ct), &holder.private_key).is_ok());
     }
 
     #[test]

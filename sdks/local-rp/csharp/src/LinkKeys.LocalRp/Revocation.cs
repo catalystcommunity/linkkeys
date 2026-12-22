@@ -96,9 +96,16 @@ public static class Revocation
             }
 
             var payload = RevocationPayload(cert.TargetKeyId, cert.TargetFingerprint, revokedAt, sig.Domain);
-            if (key.Algorithm == "ed25519" && key.PublicKey.Length == 32 && Crypto.Crypto.VerifyEd25519(payload, sig.Signature, key.PublicKey))
+            try
             {
-                validSigners.Add(sig.SignedByKeyId);
+                if (Crypto.Crypto.VerifyWithAlgorithm(key.Algorithm, payload, sig.Signature, key.PublicKey))
+                {
+                    validSigners.Add(sig.SignedByKeyId);
+                }
+            }
+            catch (Crypto.Crypto.UnsupportedAlgorithmException)
+            {
+                // A key of an algorithm this SDK cannot verify does not count.
             }
         }
 

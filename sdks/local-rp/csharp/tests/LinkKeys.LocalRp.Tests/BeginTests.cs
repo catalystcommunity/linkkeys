@@ -37,6 +37,44 @@ public class BeginTests
         Assert.Equal(Begin.DefaultRequiredClaims, result.Pending.RequiredClaims);
     }
 
+    [Fact]
+    public void BeginReturnsAFormPostWithTheSignedRequest()
+    {
+        var m = Material();
+        var now = DateTimeOffset.UtcNow;
+        var result = Begin.BeginLocalLogin(
+            new Begin.BeginLocalLoginConfig(m, "http://localhost:8080/callback", "alice@example.com", now, Dns: NoDns));
+
+        var form = result.Redirect.Form;
+        Assert.Equal("https://example.com/auth/local-rp", form.Action);
+        Assert.Equal(["signed_request", "username"], form.Fields.Select(f => f.Key));
+        Assert.Equal("alice", form.Fields[1].Value);
+
+        // The form carries the same signed request as the GET URL, and it verifies.
+        Assert.Contains("signed_request=" + form.Fields[0].Value + "&", result.Redirect.RedirectUrl);
+        var signed = UrlEncoding.SignedLocalRpLoginRequestFromUrlParam(form.Fields[0].Value);
+        var request = LocalRp.VerifyLocalRpLoginRequest(signed, now, LocalRp.DefaultClockSkewSeconds);
+        Assert.Equal("http://localhost:8080/callback", request.CallbackUrl);
+        Assert.Equal(m.Fingerprint, Wire.Codec.DecodeLocalRpDescriptor(request.Descriptor.Descriptor).Fingerprint);
+
+        var html = form.AutoSubmitHtml();
+        Assert.Contains("<form method=\"post\" action=\"https://example.com/auth/local-rp\"", html);
+        Assert.Contains($"name=\"signed_request\" value=\"{form.Fields[0].Value}\"", html);
+        Assert.Contains("<button type=\"submit\">Continue</button>", html);
+        Assert.Contains("document.forms[0].submit()", html);
+        Assert.Equal($"signed_request={form.Fields[0].Value}&username=alice", form.EncodedBody());
+    }
+
+    [Fact]
+    public void AutoSubmitHtmlEscapesValues()
+    {
+        var form = new Browser.BrowserForm("https://example.com/a?x=\"1\"&y=<2>", [new("signed_request", "\"><script>x</script>")]);
+        var html = form.AutoSubmitHtml();
+        Assert.DoesNotContain("<script>x</script>", html);
+        Assert.Contains("&quot;&gt;&lt;script&gt;", html);
+        Assert.Contains("action=\"https://example.com/a?x=&quot;1&quot;&amp;y=&lt;2&gt;\"", html);
+    }
+
     /// <summary>
     /// SEC fix: <see cref="Begin.PendingLogin.RequiredClaims"/> must retain whatever the
     /// caller supplied (not silently fall back to the default set) -- it is what

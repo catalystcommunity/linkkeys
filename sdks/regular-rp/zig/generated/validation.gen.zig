@@ -3,23 +3,8 @@
 
 const types = @import("types.gen.zig");
 
-/// validate_local_rp_descriptor returns false on the first failed constraint.
-pub fn validate_local_rp_descriptor(v: *const types.LocalRpDescriptor) bool {
-    if (v.signing_public_key.len != 32) return false;
-    if (v.encryption_public_key.len != 32) return false;
-    return true;
-}
-
 /// validate_local_rp_callback_header returns false on the first failed constraint.
 pub fn validate_local_rp_callback_header(v: *const types.LocalRpCallbackHeader) bool {
-    if (v.ephemeral_public_key.len != 32) return false;
     if (v.aead_nonce.len != 12) return false;
-    return true;
-}
-
-/// validate_admin_local_rp returns false on the first failed constraint.
-pub fn validate_admin_local_rp(v: *const types.AdminLocalRp) bool {
-    if (v.signing_public_key.len != 32) return false;
-    if (v.encryption_public_key.len != 32) return false;
     return true;
 }

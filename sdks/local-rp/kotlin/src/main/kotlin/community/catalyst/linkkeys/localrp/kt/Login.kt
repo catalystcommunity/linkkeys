@@ -5,8 +5,37 @@ import java.time.Instant
 import community.catalyst.linkkeys.localrp.Begin as JBegin
 import community.catalyst.linkkeys.localrp.Browser as JBrowser
 
-/** The redirect URL the app should send the user's browser to. This SDK never performs the redirect itself. */
+/**
+ * The old GET redirect URL, with `signed_request` in the query. A
+ * post-quantum signed request is too large for many proxies in a URL. Use
+ * [BeginLoginResult.form] with an IDP that accepts the form POST.
+ */
 data class LocalLoginRedirect(val redirectUrl: String)
+
+/** One field of a [FormPost]. */
+data class FormField(val name: String, val value: String)
+
+/**
+ * A browser form POST (docs/post-quantum-migration.md, D8): send the browser
+ * to [action] with an auto-submitted `application/x-www-form-urlencoded`
+ * form. This SDK never sends the page itself.
+ */
+data class FormPost(val action: String, val fields: List<FormField>) {
+    internal fun toJava(): JBrowser.FormPost = JBrowser.FormPost(action, fields.map { JBrowser.FormField(it.name, it.value) })
+
+    /** The `application/x-www-form-urlencoded` body of the form. */
+    fun formBody(): String = toJava().formBody()
+
+    /**
+     * A complete HTML page that posts the form at once. A browser with no
+     * JavaScript shows a Continue button. Every value is HTML-escaped. Serve
+     * it with `Content-Type: text/html; charset=utf-8` and
+     * `Cache-Control: no-store`.
+     */
+    fun autoSubmitHtml(): String = toJava().autoSubmitHtml()
+}
+
+internal fun JBrowser.FormPost.toKotlin(): FormPost = FormPost(action(), fields().map { FormField(it.name(), it.value()) })
 
 /**
  * The state [beginLocalLogin] returns for the app to persist (e.g. in a
@@ -42,8 +71,11 @@ data class PendingLogin internal constructor(
 private fun wrap(pending: JBegin.PendingLogin): PendingLogin =
     PendingLogin(pending.nonce(), pending.state(), pending.userDomain(), pending.callbackUrl(), pending.requiredClaims(), pending)
 
-/** What [beginLocalLogin] returns: the redirect URL plus the pending-login state the app must persist. */
-data class BeginLoginResult(val redirect: LocalLoginRedirect, val pending: PendingLogin)
+/**
+ * What [beginLocalLogin] returns: the form POST to send the browser, the old
+ * GET redirect URL, and the pending-login state the app must persist.
+ */
+data class BeginLoginResult(val redirect: LocalLoginRedirect, val form: FormPost, val pending: PendingLogin)
 
 /** Default claim sets when the caller doesn't specify any (design doc, "Default Claim Set"). */
 object DefaultClaims {
@@ -60,7 +92,9 @@ val DEFAULT_LOGIN_REQUEST_LIFETIME: Duration = JBegin.DEFAULT_LOGIN_REQUEST_LIFE
  * `begin_local_login(config) -> (LocalLoginRedirect, PendingLogin)` (design
  * doc, "SDK API Shape", "Flow" steps 4-6). Generates a fresh nonce/state,
  * builds and signs a login request around [identity]'s already-signed
- * descriptor, and returns the full redirect URL plus the pending-login state.
+ * descriptor, and returns the form POST (fields `signed_request` and, when
+ * the user gave one, `username`), the old redirect URL, and the
+ * pending-login state.
  *
  * The signing work is pure/offline. The one network touch is a DNS TXT
  * lookup of `_linkkeys_apis.<userDomain>` to discover the browser-facing
@@ -96,6 +130,7 @@ fun beginLocalLogin(
     val result = runCatchingSdk { JBegin.beginLocalLogin(config) }
     return BeginLoginResult(
         LocalLoginRedirect(result.redirect().redirectUrl()),
+        result.form().toKotlin(),
         wrap(result.pending()),
     )
 }

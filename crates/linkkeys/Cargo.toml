@@ -45,19 +45,22 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "0.8"
 
-# TLS
-rcgen = "0.13"
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std"] }
+# TLS. aws-lc-rs is the rustls provider of everything this crate configures
+# (the only one with the hybrid X25519MLKEM768 key exchange of the TCP
+# protocol port), and the installed process default; reqwest and lettre below
+# use their no-provider / aws-lc-rs features. Rocket's `tls` feature still
+# compiles `ring` into rustls and uses it explicitly for the browser HTTPS
+# listener (behind the ingress); nothing here relies on rustls choosing a
+# provider from its crate features.
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "logging", "std"] }
 rustls-pki-types = "1"
-x509-parser = "0.16"
 # Async rustls I/O for the event-driven TCP server (signing-things-request.md,
 # "Connection scalability"): wraps our own `rustls::ServerConfig` in a
 # `TlsAcceptor` that drives the handshake and ongoing read/write on a Tokio
-# task instead of a blocking OS thread. `default-features = false` to match
-# how `rustls` itself is pinned above (ring provider, no TLS 1.2) — we only
-# use `TlsAcceptor`/`TlsStream` over our own already-built `ServerConfig`, not
-# tokio-rustls's own convenience config builders, so no extra feature is
-# needed beyond that.
+# task instead of a blocking OS thread. `default-features = false` so it adds
+# no provider of its own: we only use `TlsAcceptor`/`TlsStream` over our own
+# already-built `ServerConfig` (provider set explicitly, TLS 1.3 only).
 tokio-rustls = { version = "0.26", default-features = false }
 
 # Threading
@@ -86,7 +89,9 @@ libc = "0.2"
 bcrypt = "0.17"
 
 # HTTP client (fetch RP public keys for auth flow)
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# `-no-provider`: reqwest takes the process default provider, which
+# `net::ReqwestFetcher` installs (`linkkeys_rpc_client::tls::install_default_provider`).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots-no-provider", "json"] }
 
 # DNS resolution
 hickory-resolver = "0.26"
@@ -102,7 +107,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"
 # Outbound email. Rustls is in the normal build. Native TLS is opt-in through
 # the `smtp-native-tls` LinkKeys feature because it can add an OpenSSL system
 # dependency on Linux.
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "tokio1-rustls", "ring", "rustls-platform-verifier"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 # Encoding
 base64ct = { version = "1", features = ["alloc"] }

@@ -1,8 +1,9 @@
 //! `linkkeys device ...`: sign in without a browser.
 //!
 //! The device talks to the home domain of the account over TCP CSIL-RPC. TLS
-//! is pinned to the key fingerprints that the domain publishes in its
-//! `_linkkeys` DNS record (or to `LINKKEYS_FINGERPRINTS`). The server address
+//! is bound to the key fingerprints that the domain publishes in its
+//! `_linkkeys` DNS record (or to `LINKKEYS_FINGERPRINTS`): the server must
+//! prove one of those keys in the channel bind before any request is sent. The server address
 //! is `--server`, else the `tcp=` endpoint of the `_linkkeys_apis` DNS record,
 //! else `<domain>:<default port>`. The keys of the domain come from
 //! `DomainKeys/get-domain-keys` on the same connection and are pinned to the
@@ -17,7 +18,6 @@ use linkkeys_device::{
     Transport, TransportError,
 };
 use std::io::{IsTerminal, Read};
-use std::sync::Arc;
 use zeroize::Zeroizing;
 
 const TOKEN_ENV: &str = "LINKKEYS_DEVICE_TOKEN";
@@ -27,16 +27,16 @@ const PASSPHRASE_ENV: &str = "LINKKEYS_DEVICE_PASSPHRASE";
 struct PinnedTcp {
     addr: String,
     hostname: String,
-    tls: Arc<rustls::ClientConfig>,
     fingerprints: Vec<String>,
 }
 
 impl Transport for PinnedTcp {
     fn call(&self, service: &str, op: &str, payload: Vec<u8>) -> Result<Reply, TransportError> {
-        linkkeys_rpc_client::send_reply_with_config(
+        linkkeys_rpc_client::call(
             &self.addr,
-            self.tls.clone(),
             &self.hostname,
+            &self.fingerprints,
+            None,
             service,
             op,
             payload,
@@ -95,12 +95,9 @@ async fn connect(domain: &str, server: Option<&str>) -> PinnedTcp {
         },
     };
     let hostname = linkkeys_rpc_client::extract_hostname(&addr).to_string();
-    let tls = linkkeys_rpc_client::tls::client_config(fingerprints.clone(), None)
-        .unwrap_or_else(|e| fail(format!("TLS config: {e}")));
     PinnedTcp {
         addr,
         hostname,
-        tls,
         fingerprints,
     }
 }
@@ -311,6 +308,40 @@ fn unlock(e: &Enrollment) -> linkkeys_device::UnlockedDevice {
         .unwrap_or_else(|err| fail(err))
 }
 
+/// Unlock `e`, and when its key is classical (Ed25519, enrolled before the
+/// post-quantum migration) replace it with an ML-DSA-65 key first. The new key
+/// file gets the same passphrase.
+fn unlock_current(
+    store: &DeviceStore,
+    e: &Enrollment,
+    transport: &PinnedTcp,
+) -> linkkeys_device::UnlockedDevice {
+    let passphrase = e.key_encrypted().then(|| read_passphrase(false));
+    let device = e
+        .unlock(passphrase.as_ref().map(|p| p.as_bytes()))
+        .unwrap_or_else(|err| fail(err));
+    if !device.needs_rekey() {
+        return device;
+    }
+    eprintln!(
+        "This device key is classical ({}). Replacing it with a post-quantum key.",
+        e.algorithm().as_str()
+    );
+    let keys = home_domain_keys(transport, e.domain());
+    let protection = match &passphrase {
+        Some(p) => KeyProtection::Passphrase(p.as_bytes()),
+        None => KeyProtection::Unencrypted,
+    };
+    let device = device
+        .rekey(transport, store, protection, Some(&keys))
+        .unwrap_or_else(|err| fail(format!("could not replace the device key: {err}")));
+    eprintln!(
+        "New device key: device_key_id={}",
+        device.enrollment().device_key_id()
+    );
+    device
+}
+
 fn read_signed_request(file: Option<&str>) -> String {
     let text = match file {
         Some(path) => std::fs::read_to_string(path)
@@ -492,8 +523,8 @@ pub async fn handle(cmd: DeviceCommands) {
         } => {
             let store = open_store();
             let e = select(&store, &domain, account.as_deref());
-            let device = unlock(&e);
             let transport = connect(e.domain(), server.as_deref()).await;
+            let device = unlock_current(&store, &e, &transport);
             let response = device
                 .create_enrollment_token(&transport, label.as_deref())
                 .unwrap_or_else(|err| fail(err));
@@ -515,8 +546,8 @@ pub async fn handle(cmd: DeviceCommands) {
             let e = select(&store, &domain, account.as_deref());
             let signed_request = read_signed_request(signed_request_file.as_deref());
             confirm_sign_in(&signed_request, yes);
-            let device = unlock(&e);
             let transport = connect(e.domain(), server.as_deref()).await;
+            let device = unlock_current(&store, &e, &transport);
             match device.authorize(&transport, &signed_request) {
                 Ok(url) => println!("{url}"),
                 Err(Error::BrowserSignInRequired { code, message }) => {

@@ -32,11 +32,11 @@ CSIL-RPC and asks it to do the crypto.
 │                                                            │
 │   ┌──────────────┐  TCP CSIL-RPC   ┌────────────────────┐ │
 │   │   Go Web App │  (API-key auth, │  LinkKeys RP Server │ │
-│   │              │  TLS pinned to  │  (same linkkeys     │ │
+│   │              │  TLS, bound to  │  (same linkkeys     │ │
 │   │  This doc's  │──DNS `fp=`────►│   image, RP config)  │ │
 │   │  glue code   │                 │  Holds domain keys  │ │
 │   └──────┬───────┘                 └──────────┬──────────┘ │
-│          │ HTTP redirect                       │ TCP CSIL-RPC
+│          │ form POST                           │ TCP CSIL-RPC
 └──────────┼──────────────────────────────────────┼──────────┘
            ▼                                       ▼
      user's browser                    the *user's* LinkKeys domain
@@ -100,11 +100,13 @@ CSIL-RPC and asks it to do the crypto.
    `api_access` — least privilege for a pure RP delegate.
 
 3. **Know your RP server's TCP address and pinned fingerprints.** Your app
-   pins its TLS connection to the RP server the same way any LinkKeys peer
-   pins a domain: to the SHA-256 fingerprints in that domain's `_linkkeys`
-   DNS TXT record (`linkkeys domain dns-check` on the RP prints the exact
-   value to publish, and you can read it back the same way). Configure your
-   app with:
+   trusts the RP server the same way any LinkKeys peer trusts a domain: by
+   the signing-key fingerprints in that domain's `_linkkeys` DNS TXT record
+   (`linkkeys domain dns-check` on the RP prints the exact value to publish,
+   and you can read it back the same way). The RP server's TLS certificate
+   is a throwaway certificate. After the TLS 1.3 handshake, the RP server
+   signs the TLS exporter with one of these keys (channel binding). The app
+   sends no request until that proof verifies. Configure your app with:
    - `RP_TCP_ADDR` — `host:port` for the RP server's CSIL-RPC listener
      (default TCP port is `4987`, `liblinkkeys::dns::DEFAULT_TCP_PORT`).
    - `RP_FINGERPRINTS` — comma-separated fingerprint set, pinned to the RP's
@@ -117,7 +119,7 @@ CSIL-RPC and asks it to do the crypto.
 
 ## The login flow
 
-Six steps, all but the browser redirect happening over TCP CSIL-RPC to your
+Six steps, all but the browser hand-off happening over TCP CSIL-RPC to your
 own RP server (**not** the user's IDP — your RP server makes any onward
 server-to-server calls to the IDP on your behalf):
 
@@ -126,16 +128,21 @@ server-to-server calls to the IDP on your behalf):
    callback URL; the RP server signs an auth request with your domain key.
    Omit `requested_claims` to fall back to the RP server's own
    `RP_CLAIMS_CONFIG`-configured defaults.
-2. **Redirect the browser** to
-   `https://<user_domain>/auth/authorize?signed_request=<signed_request>`
-   (optionally `&username=<hint>`). `user_domain` is whatever LinkKeys
-   domain the *user* chose to log in with (e.g. from an
-   `alice@example.com`-shaped identity string) — this is **not** your RP's
-   own domain. The IDP's `GET /auth/authorize` route uses `signed_request`
-   and the optional `username`. It also accepts `user_hint` from old
-   integrations. No other query parameters have an effect.
-3. The user authenticates and consents at their IDP, which redirects back to
-   your `callback_url` with `?encrypted_token=<...>`.
+2. **Send the browser to the IDP with a form POST**:
+   `POST https://<browser host>/auth/authorize` with the form fields
+   `signed_request` and the optional `username`. A post-quantum signed
+   request is about 13 KB, which is too long for a URL on many proxies.
+   `user_domain` is whatever LinkKeys domain the *user* chose to log in with
+   (e.g. from an `alice@example.com`-shaped identity string) — this is
+   **not** your RP's own domain. The browser host is the `https=` endpoint
+   of `_linkkeys_apis.<user_domain>`, or `https://<user_domain>`. The IDP
+   also accepts `user_hint` from old integrations, and still accepts the GET
+   form for small requests. No other fields have an effect.
+3. The user authenticates and consents at their IDP. The IDP posts the form
+   field `encrypted_token` to your `callback_url` (for one release, an IDP
+   can still send `GET <callback_url>?encrypted_token=<...>`). This POST is
+   a cross-site navigation: a cookie that finds the pending login must be
+   `SameSite=None; Secure`.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`. Only
    your RP server (holder of your domain's private key) can decrypt this.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
@@ -201,18 +208,17 @@ exported** and safe for an external app to depend on:
 It also reuses a few small **exported** helpers from the top-level `localrp`
 package where doing so avoided reimplementing something this SDK already
 gets right: `localrp.NewStdTransport()` (dial + timeouts),
-`localrp.Fingerprint()` (the SPKI SHA-256 pin, `crypto.go:40`), and the DNS
-TXT parsing helpers (`LinkKeysApisDNSName`, `ParseLinkKeysApisTXT`,
-`DefaultDNSResolver`, `DnsResolver`) from `dns.go`.
+`localrp.DialBound()` (TLS 1.3 + the channel binding, `rpc.go`), the browser
+form helpers (`ResolveBrowserBase`, `BuildBrowserForm`,
+`BrowserForm.AutoSubmitHTML`, `EncryptedTokenFromRequest`, `browser.go`),
+and the DNS TXT parsing helpers (`LinkKeysApisDNSName`,
+`ParseLinkKeysApisTXT`, `DefaultDNSResolver`, `DnsResolver`) from `dns.go`.
 
-**What it does *not* reuse, and why:** the actual TLS-pin-and-call routine
-(`dialTLS` + `call` in `sdks/local-rp/go/rpc.go`) is unexported — it's
-package-private plumbing for `DomainKeys`/`LocalRp` calls this SDK makes for
-its own purposes, not a general-purpose client. Rather than changing the SDK
-to export it, this example **inlines** an equivalent ~50-line routine
-(`dialPinnedTLS` + `rpCall` below), built from the same exported primitives
-(`Transport`, `Fingerprint`) `rpc.go` itself is built from. If a future
-regular-RP Go SDK gets packaged, this is the piece it would centralize.
+**What it does *not* reuse, and why:** the SDK's own call routine (`call`
+in `sdks/local-rp/go/rpc.go`) is unexported. It sends no API key, and it
+does not read the `Rp` reply variants. Thus `rpCall` below sends its own
+request on the `DialBound` connection. If a future regular-RP Go SDK gets
+packaged, this is the piece it would centralize.
 
 ## The code
 
@@ -236,6 +242,7 @@ require (
 )
 
 require (
+	github.com/cloudflare/circl v1.6.5 // indirect
 	golang.org/x/crypto v0.54.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 )
@@ -250,34 +257,23 @@ replace github.com/catalystcommunity/linkkeys/sdks/local-rp/go => /path/to/local
 package main
 
 import (
-	"context"
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	rpctransport "github.com/catalystcommunity/csilgen/transports/go"
 	localrp "github.com/catalystcommunity/linkkeys/sdks/local-rp/go"
 	api "github.com/catalystcommunity/linkkeys/sdks/local-rp/go/generated"
 )
 
-// maxFrameSize bounds a single CSIL-RPC frame, matching the local-RP SDK's
-// own cap (sdks/local-rp/go/rpc.go's maxFrameSize) so a malicious/compromised
-// RP server can't drive this client to an unbounded allocation via a forged
-// length prefix.
-const maxFrameSize = 1024 * 1024
-
 // rpConfig is this app's connection to its own co-located RP server: a TCP
-// CSIL-RPC address, the RP server's DNS-pinned TLS fingerprints (printed by
-// `linkkeys domain dns-check` on the RP, or fetched live from its `_linkkeys`
-// TXT record), and the API key minted for this app (see "Prerequisites").
+// CSIL-RPC address, the RP domain's signing-key fingerprints (the `fp=`
+// values of its `_linkkeys` TXT record, printed by `linkkeys domain
+// dns-check` on the RP), and the API key minted for this app (see
+// "Prerequisites"). The RP server proves its domain with one of these keys in
+// the channel binding before this app sends anything.
 type rpConfig struct {
 	tcpAddr      string
 	fingerprints []string
@@ -306,66 +302,6 @@ func splitNonEmpty(s, sep string) []string {
 	return out
 }
 
-// dialPinnedTLS opens a TLS connection to the RP server, pinned to its
-// DNS-published fingerprints. There is no CA chain here — DNS `fp=` pinning
-// is the entire trust anchor, exactly as sdks/local-rp/go/rpc.go's dialTLS
-// (unexported) does for the local-RP SDK's own DomainKeys/LocalRp calls, and
-// crates/linkkeys/src/tcp/tls.rs does server-side. dialTLS isn't exported
-// from the SDK package, so this app inlines the same short pinning routine
-// rather than reaching into SDK internals — reusing what IS exported
-// (localrp.NewStdTransport for the dial+timeouts, localrp.Fingerprint for the
-// SPKI hash) instead of duplicating those pieces too.
-func dialPinnedTLS(cfg rpConfig) (*tls.Conn, error) {
-	transport := localrp.NewStdTransport()
-	raw, err := transport.Dial(cfg.tcpAddr)
-	if err != nil {
-		return nil, err
-	}
-
-	hostname := cfg.tcpAddr
-	if h, _, err := net.SplitHostPort(cfg.tcpAddr); err == nil {
-		hostname = h
-	}
-
-	tlsCfg := &tls.Config{
-		ServerName:         hostname,
-		InsecureSkipVerify: true, // pinned verification below replaces WebPKI chain validation
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return fmt.Errorf("no peer certificate presented")
-			}
-			cert, err := x509.ParseCertificate(rawCerts[0])
-			if err != nil {
-				return fmt.Errorf("bad certificate encoding: %w", err)
-			}
-			now := time.Now()
-			if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-				return fmt.Errorf("certificate is not within its validity period")
-			}
-			pub, ok := cert.PublicKey.(ed25519.PublicKey)
-			if !ok {
-				return fmt.Errorf("peer certificate is not an Ed25519 key")
-			}
-			fp := localrp.Fingerprint([]byte(pub))
-			for _, want := range cfg.fingerprints {
-				if fp == want {
-					return nil
-				}
-			}
-			return fmt.Errorf("certificate fingerprint %s does not match any pinned RP fingerprint", fp)
-		},
-	}
-
-	conn := tls.Client(raw, tlsCfg)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := conn.HandshakeContext(ctx); err != nil {
-		_ = raw.Close()
-		return nil, fmt.Errorf("TLS handshake with RP server: %w", err)
-	}
-	return conn, nil
-}
-
 // rpCall makes one API-key-authenticated CSIL-RPC call to the `Rp` service on
 // this app's own RP server. The API key rides the envelope's `auth` field
 // (RpcRequest.WithAuth) — see crates/linkkeys/src/tcp/mod.rs's
@@ -378,17 +314,21 @@ func dialPinnedTLS(cfg rpConfig) (*tls.Conn, error) {
 // status 0 and a `variant` that names the arm: wantVariant (for example
 // "RpSignResponse") or "RpError". rpCall decodes an "RpError" arm into an
 // *rpError and returns it as the error. It rejects any other variant.
+//
+// localrp.DialBound opens the connection: TLS 1.3, then the channel binding
+// (the RP server signs the TLS exporter with a key in cfg.fingerprints). It
+// sends no request when the proof fails. The TLS certificate is a throwaway
+// certificate; nothing pins it.
 func rpCall(cfg rpConfig, op string, payload []byte, wantVariant string) ([]byte, error) {
-	conn, err := dialPinnedTLS(cfg)
+	conn, err := localrp.DialBound(localrp.NewStdTransport(), &localrp.DomainEndpoint{
+		Fingerprints: cfg.fingerprints,
+		TCPAddr:      cfg.tcpAddr,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("dial RP: %w", err)
 	}
 	defer conn.Close()
-
-	carrier, err := rpctransport.NewStreamCarrierWithMaxFrame(conn, maxFrameSize)
-	if err != nil {
-		return nil, fmt.Errorf("max frame: %w", err)
-	}
+	carrier := conn.Carrier()
 
 	req := rpctransport.NewRpcRequest("Rp", op, payload).WithAuth(cfg.apiKey)
 	frame, err := req.Encode()
@@ -584,25 +524,27 @@ type pendingLogin struct {
 }
 
 // beginLogin is steps 1-2: sign an auth request via the RP server and build
-// the browser-redirect URL to the user's chosen LinkKeys domain.
-// GET /auth/authorize uses signed_request and optional username. See
-// AuthorizeQuery in crates/linkkeys/src/web/mod.rs.
-func beginLogin(cfg rpConfig, userDomain, userHint, callbackURL string) (redirectURL string, pending pendingLogin, err error) {
+// the browser form POST to the user's chosen LinkKeys domain. The form posts
+// signed_request and the optional username to /auth/authorize on the
+// domain's browser host (its `_linkkeys_apis` `https=` endpoint, or
+// `https://<domain>`). A post-quantum signed request is too long for a URL on
+// many proxies, so the form sends it in the body.
+func beginLogin(cfg rpConfig, dns localrp.DnsResolver, userDomain, userHint, callbackURL string) (*localrp.BrowserForm, pendingLogin, error) {
 	nonce := newNonce()
 	signedRequest, err := signRequest(cfg, callbackURL, nonce)
 	if err != nil {
-		return "", pendingLogin{}, fmt.Errorf("sign-request: %w", err)
+		return nil, pendingLogin{}, fmt.Errorf("sign-request: %w", err)
 	}
 
-	u := url.URL{Scheme: "https", Host: userDomain, Path: "/auth/authorize"}
-	q := u.Query()
-	q.Set("signed_request", signedRequest)
-	if userHint != "" {
-		q.Set("username", userHint)
+	base, err := localrp.ResolveBrowserBase(dns, userDomain)
+	if err != nil {
+		base = "https://" + userDomain
 	}
-	u.RawQuery = q.Encode()
-
-	return u.String(), pendingLogin{nonce: nonce, userDomain: userDomain}, nil
+	form, err := localrp.BuildBrowserForm(base, localrp.BrowserRouteAuthorize, signedRequest, userHint)
+	if err != nil {
+		return nil, pendingLogin{}, fmt.Errorf("browser form: %w", err)
+	}
+	return form, pendingLogin{nonce: nonce, userDomain: userDomain}, nil
 }
 
 // usedNonces is a placeholder single-use-nonce store. A real app persists
@@ -714,7 +656,8 @@ type app struct {
 
 // handleLogin starts a login for a user-supplied LinkKeys domain (e.g. typed
 // into a "Sign in with LinkKeys" form as "alice@example.com" or
-// "example.com") and redirects the browser to that domain's authorize page.
+// "example.com") and sends the browser to that domain's authorize page with
+// a form POST.
 func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	userDomain := r.URL.Query().Get("domain")
 	userHint := r.URL.Query().Get("username")
@@ -724,7 +667,7 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	callbackURL := a.baseURL + "/auth/callback"
-	redirectURL, pending, err := beginLogin(a.rpCfg, userDomain, userHint, callbackURL)
+	form, pending, err := beginLogin(a.rpCfg, a.dns, userDomain, userHint, callbackURL)
 	if err != nil {
 		log.Printf("begin login failed: %v", err)
 		http.Error(w, "could not start login", http.StatusBadGateway)
@@ -742,18 +685,26 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		// The IDP's callback is a cross-site POST. The browser sends a
+		// cookie with it only when the cookie is SameSite=None; Secure.
+		SameSite: http.SameSiteNoneMode,
 		MaxAge:   600, // the login round trip should complete within 10 minutes
 	})
-	http.Redirect(w, r, redirectURL, http.StatusFound)
+	// The page posts the form on load; without JavaScript, the user selects
+	// "Continue". It holds a signed request, so it must not be cached.
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprint(w, form.AutoSubmitHTML())
 }
 
 // handleAuthCallback is the app's own callback route (the callbackURL passed
-// to beginLogin). The IDP redirects the browser here with
-// `?encrypted_token=...` after the user authenticates and consents.
+// to beginLogin). After the user authenticates and consents, the IDP posts
+// the form field `encrypted_token` here. For one release, an IDP can also
+// send `GET ?encrypted_token=...`; localrp.EncryptedTokenFromRequest reads
+// both.
 func (a *app) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
-	encryptedToken := r.URL.Query().Get("encrypted_token")
-	if encryptedToken == "" {
+	encryptedToken, err := localrp.EncryptedTokenFromRequest(r)
+	if err != nil {
 		http.Error(w, "missing encrypted_token", http.StatusBadRequest)
 		return
 	}
@@ -884,10 +835,10 @@ here) or eventually use a packaged regular-RP SDK:
 
 | | Local RP (`localrp` package, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint (SSH-host-key style) | A DNS domain your app owns |
+| App identity | A locally-generated ML-DSA-65 key fingerprint (SSH-host-key style) | A DNS domain your app owns |
 | DNS required | No | Yes — `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself (`LocalRpIdentityToBytes`) | In a separate RP server process your app talks to over TCP |
-| Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |
+| Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS `fp=` trust with channel binding, same as any LinkKeys peer |
 | Go SDK | This package (`localrp.BeginLocalLogin`/`CompleteLocalLogin`) | None packaged — hand-write the glue this document shows, reusing `generated` + `csilgen/transports/go` |
 | Best for | LAN tools, self-hosted apps with no public DNS, desktop apps | Any app that already has (or can get) a domain |
 
@@ -912,9 +863,11 @@ friends, it predates the TCP migration.
 ## What was compiled
 
 `rpclient.go` and `main.go` above are copied verbatim from a real module
-built and checked in a scratch directory outside this repo; `go.mod` is the
-same except its `replace` path was genericized (the compiled one pointed at
-this checkout's `sdks/local-rp/go`):
+built and checked in a scratch directory outside this repo, last after the
+post-quantum change (channel binding and form POST); `go.mod` is the same
+except its `replace` path was genericized (the compiled one pointed at this
+checkout's `sdks/local-rp/go`). It was compiled, not run against a live RP
+server:
 
 ```sh
 source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"   # go 1.26.4

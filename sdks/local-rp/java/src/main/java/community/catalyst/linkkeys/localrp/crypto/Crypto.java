@@ -18,10 +18,10 @@ import java.security.interfaces.XECPublicKey;
 import java.security.spec.EdECPoint;
 import java.security.spec.EdECPrivateKeySpec;
 import java.security.spec.EdECPublicKeySpec;
-import java.security.spec.InvalidKeySpecException;
 import java.security.spec.NamedParameterSpec;
 import java.security.spec.XECPrivateKeySpec;
 import java.security.spec.XECPublicKeySpec;
+import java.time.Instant;
 import java.util.Optional;
 
 import javax.crypto.Cipher;
@@ -31,57 +31,47 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.bouncycastle.crypto.SecretWithEncapsulation;
+import org.bouncycastle.crypto.digests.SHAKEDigest;
+import org.bouncycastle.crypto.kems.MLKEMExtractor;
+import org.bouncycastle.crypto.kems.MLKEMGenerator;
+import org.bouncycastle.crypto.params.MLDSAParameters;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters;
+import org.bouncycastle.crypto.params.MLKEMParameters;
+import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
+import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters;
+import org.bouncycastle.crypto.params.ParametersWithRandom;
+import org.bouncycastle.crypto.signers.MLDSASigner;
+
 /**
- * JCA/JCE-only crypto primitives this SDK needs (design doc, Language Crypto
- * Matrix, "Java" row): Ed25519 sign/verify, XDH/X25519 key agreement,
- * AES-256-GCM and ChaCha20-Poly1305 AEAD, SHA-256 fingerprinting, CSPRNG
- * bytes, and a hand-rolled HKDF-SHA256 (the one gap in JCA on JDK 17 &mdash;
- * the standard {@code javax.crypto.KDF} API only lands in JDK 24). Zero
- * external dependencies.
- *
- * <h2>The raw-key-import/export footgun (EdEC/XDH raw bytes)</h2>
- *
- * JCA's {@code KeyFactory} for Ed25519/XDH does not take raw 32-byte keys
- * directly as a constructor argument the way, say, {@code ed25519-dalek}'s
- * {@code SigningKey::from_bytes} does. The two raw-bytes shapes this
- * protocol uses (RFC 8032 for Ed25519, RFC 7748 for X25519) are each a
- * little-endian encoding with one special bit:
+ * The crypto primitives of this SDK.
  *
  * <ul>
- *   <li><b>Ed25519 public key</b> (32 bytes): the little-endian encoding of
- *       the curve point's {@code y}-coordinate, with the point's
- *       {@code x}-coordinate parity bit stashed in the <em>top bit of the
- *       last byte</em> (byte index 31). JCA's {@link EdECPoint} models this
- *       natively as {@code (boolean xOdd, BigInteger y)} &mdash; so the
- *       conversion is: reverse the 32 bytes to big-endian, read off (and
- *       clear) the top bit of the now-first byte as {@code xOdd}, and the
- *       rest as {@code y}. {@link #importEd25519PublicKey} /
- *       {@link #exportEd25519PublicKey} do exactly this, verified
- *       byte-for-byte against every {@code verify_key_hex} in
- *       {@code envelopes.json}.</li>
- *   <li><b>Ed25519 private key</b> (32-byte seed): {@link EdECPrivateKeySpec}
- *       takes the raw seed directly (no point decoding needed), and a
- *       generated {@link EdECPrivateKey}'s {@code getBytes()} returns the
- *       raw seed back out &mdash; no PKCS8/DER wrapping required on JDK 17's
- *       SunEC provider.</li>
- *   <li><b>X25519 public key</b> (32 bytes): the little-endian encoding of
- *       the {@code u}-coordinate (RFC 7748), with the caveat that the
- *       decoder MUST mask the top bit of the last byte before interpreting
- *       the rest as the coordinate's magnitude (RFC 7748 &sect;5: "When
- *       receiving such an array, implementations of X25519 MUST mask the
- *       most significant bit in the final byte"). {@link XECPublicKeySpec}
- *       takes the {@code u}-coordinate as a plain {@link BigInteger}, so
- *       {@link #importX25519PublicKey} does the same reverse-and-mask dance
- *       as the Ed25519 case, without the parity bit.</li>
- *   <li><b>X25519 private key</b> (32-byte scalar): {@link XECPrivateKeySpec}
- *       takes the raw scalar directly; SunEC clamps it internally at
- *       agreement time per RFC 7748, so this SDK never has to implement
- *       clamping itself. A generated {@link XECPrivateKey}'s
- *       {@code getScalar()} returns the raw scalar back out.</li>
+ *   <li><b>ML-DSA-65</b> (FIPS 204, pure, empty context): every signature
+ *       this SDK makes, and the signatures it verifies. The private key is
+ *       the 32-byte seed {@code xi}. BouncyCastle low-level API.
+ *   <li><b>X-Wing</b> (draft-connolly-cfrg-xwing-kem-06): the KEM of the
+ *       callback sealed box. Built here from ML-KEM-768 (BouncyCastle),
+ *       X25519 (JCA) and SHA3-256 (JCA), exactly as the draft says, and
+ *       checked against the draft's test vectors. The private key is the
+ *       32-byte seed. Decapsulation refuses a non-contributory X25519 part.
+ *   <li><b>Ed25519</b> (JCA): verification of classical domain keys only,
+ *       and only before {@link #CLASSICAL_SUNSET} (see
+ *       {@link #verifySignature}). This SDK never makes a new Ed25519 key.
+ *   <li>AES-256-GCM and ChaCha20-Poly1305 (JCA), SHA-256, CSPRNG bytes, and a
+ *       hand-rolled HKDF-SHA256 (JDK 17 has no {@code javax.crypto.KDF}).
  * </ul>
  *
- * All four directions are exercised by this SDK's conformance tests against
- * {@code keys.json}, {@code envelopes.json}, and {@code callback_box.json}.
+ * <h2>Raw Ed25519 and X25519 keys in JCA</h2>
+ *
+ * JCA's {@code KeyFactory} for Ed25519/XDH does not take raw 32-byte keys
+ * directly. An Ed25519 public key (RFC 8032) is the little-endian {@code y}
+ * coordinate with the {@code x} parity bit in the top bit of byte 31;
+ * {@link EdECPoint} models it as {@code (xOdd, y)}. An X25519 public key
+ * (RFC 7748) is the little-endian {@code u} coordinate; the decoder masks
+ * the top bit of the last byte. {@link XECPrivateKeySpec} takes the raw
+ * scalar, and SunEC clamps it at agreement time.
  */
 public final class Crypto {
     private Crypto() {}
@@ -151,12 +141,258 @@ public final class Crypto {
     }
 
     // -----------------------------------------------------------------
+    // Algorithm labels, lengths, classical sunset
+    // -----------------------------------------------------------------
+
+    /** {@code KeyAlgorithm} text id of ML-DSA-65. These labels are bound into KDF contexts: exact strings. */
+    public static final String ML_DSA_65 = "ml_dsa_65";
+    /** {@code KeyAlgorithm} text id of the X-Wing KEM. */
+    public static final String X_WING = "x_wing";
+    /** {@code KeyAlgorithm} text id of classical Ed25519 (verification before the sunset only). */
+    public static final String ED25519 = "ed25519";
+    /** {@code KeyAlgorithm} text id of classical X25519 (decoded, never used). */
+    public static final String X25519 = "x25519";
+
+    public static final int ML_DSA_65_PUBLIC_KEY_LEN = 1952;
+    public static final int ML_DSA_65_SIGNATURE_LEN = 3309;
+    public static final int X_WING_PUBLIC_KEY_LEN = 1216;
+    public static final int X_WING_CIPHERTEXT_LEN = 1120;
+    /** Every private key of this SDK is a 32-byte seed. */
+    public static final int SEED_LEN = 32;
+
+    /**
+     * End of the classical migration window: 2027-01-21T00:00:00Z
+     * ({@code liblinkkeys::crypto::CLASSICAL_SUNSET_UNIX}). From this instant
+     * no Ed25519 signature verifies.
+     */
+    public static final Instant CLASSICAL_SUNSET = Instant.ofEpochSecond(1_800_489_600L);
+
+    /** True while classical (Ed25519) signatures are still accepted at {@code now}. */
+    public static boolean classicalAcceptedAt(Instant now) {
+        return now.isBefore(CLASSICAL_SUNSET);
+    }
+
+    /** True for a {@code KeyAlgorithm} label that can sign (ML-DSA-65, or classical Ed25519). */
+    public static boolean isSigningAlgorithm(String algorithm) {
+        return ML_DSA_65.equals(algorithm) || ED25519.equals(algorithm);
+    }
+
+    /**
+     * Verify a signature by a key of {@code algorithm} at the current wall
+     * clock. Mirrors {@code liblinkkeys::crypto::resolve_and_verify}:
+     * {@code ml_dsa_65} always; {@code ed25519} only before
+     * {@link #CLASSICAL_SUNSET}; any other algorithm (a KEM key) never.
+     * Returns {@code false} for every failure, never throws.
+     */
+    public static boolean verifySignature(String algorithm, byte[] message, byte[] signature, byte[] publicKey) {
+        return verifySignatureAt(algorithm, message, signature, publicKey, Instant.now());
+    }
+
+    /** {@link #verifySignature} at an explicit instant {@code now}. */
+    public static boolean verifySignatureAt(
+            String algorithm, byte[] message, byte[] signature, byte[] publicKey, Instant now) {
+        if (ML_DSA_65.equals(algorithm)) {
+            return verifyMlDsa65(message, signature, publicKey);
+        }
+        if (ED25519.equals(algorithm) && classicalAcceptedAt(now)) {
+            return verifyEd25519(message, signature, publicKey);
+        }
+        return false;
+    }
+
+    // -----------------------------------------------------------------
+    // ML-DSA-65 (FIPS 204, pure, empty context)
+    // -----------------------------------------------------------------
+
+    public record MlDsa65KeyPair(byte[] publicKey, byte[] privateKeySeed) {}
+
+    /** A new ML-DSA-65 key pair from a fresh 32-byte seed. */
+    public static MlDsa65KeyPair generateMlDsa65KeyPair() {
+        byte[] seed = randomBytes(SEED_LEN);
+        return new MlDsa65KeyPair(mlDsa65PublicKey(seed), seed);
+    }
+
+    /** The 1952-byte ML-DSA-65 public key of a 32-byte seed (FIPS 204 ML-DSA.KeyGen_internal). */
+    public static byte[] mlDsa65PublicKey(byte[] seed) {
+        return mlDsa65PrivateKey(seed).getPublicKey();
+    }
+
+    private static MLDSAPrivateKeyParameters mlDsa65PrivateKey(byte[] seed) {
+        requireLen(seed, SEED_LEN, "ML-DSA-65 seed");
+        return new MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_65, seed.clone());
+    }
+
+    /** Sign {@code message} in hedged mode (fresh randomness). The production signer. */
+    public static byte[] signMlDsa65(byte[] message, byte[] seed) {
+        return mlDsa65Sign(message, seed, true);
+    }
+
+    /**
+     * Sign {@code message} with the FIPS 204 deterministic variant
+     * ({@code rnd} = 32 zero bytes). Only tests use it, to reproduce the
+     * conformance vectors byte for byte. Production code uses
+     * {@link #signMlDsa65}.
+     */
+    public static byte[] signMlDsa65Deterministic(byte[] message, byte[] seed) {
+        return mlDsa65Sign(message, seed, false);
+    }
+
+    private static byte[] mlDsa65Sign(byte[] message, byte[] seed, boolean hedged) {
+        MLDSASigner signer = new MLDSASigner();
+        MLDSAPrivateKeyParameters key = mlDsa65PrivateKey(seed);
+        signer.init(true, hedged ? new ParametersWithRandom(key, RANDOM) : key);
+        signer.update(message, 0, message.length);
+        try {
+            return signer.generateSignature();
+        } catch (org.bouncycastle.crypto.CryptoException e) {
+            throw new CryptoException("ML-DSA-65 signing failed", e);
+        }
+    }
+
+    /** Verify an ML-DSA-65 signature (hedged or deterministic). Returns {@code false} for every failure. */
+    public static boolean verifyMlDsa65(byte[] message, byte[] signature, byte[] publicKey) {
+        if (publicKey.length != ML_DSA_65_PUBLIC_KEY_LEN || signature.length != ML_DSA_65_SIGNATURE_LEN) {
+            return false;
+        }
+        try {
+            MLDSASigner verifier = new MLDSASigner();
+            verifier.init(false, new MLDSAPublicKeyParameters(MLDSAParameters.ml_dsa_65, publicKey));
+            verifier.update(message, 0, message.length);
+            return verifier.verifySignature(signature);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // X-Wing KEM (draft-connolly-cfrg-xwing-kem-06)
+    // -----------------------------------------------------------------
+
+    /** The X-Wing combiner label: the 6 ASCII bytes {@code \./^\} (hex {@code 5c2e2f2f5e5c}). */
+    private static final byte[] X_WING_LABEL = {0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c};
+    private static final int ML_KEM_768_PUBLIC_KEY_LEN = 1184;
+    private static final int ML_KEM_768_CIPHERTEXT_LEN = 1088;
+
+    public record XWingKeyPair(byte[] publicKey, byte[] privateKeySeed) {}
+
+    /** An encapsulation: the 1120-byte ciphertext and the 32-byte shared secret. */
+    public record KemEncapsulation(byte[] ciphertext, byte[] sharedSecret) {}
+
+    private record XWingExpanded(MLKEMPrivateKeyParameters mlKem, byte[] x25519Private, byte[] x25519Public) {}
+
+    /** {@code expandDecapsulationKey(sk)}: SHAKE256(sk, 96) gives the ML-KEM-768 seed (d || z) and the X25519 key. */
+    private static XWingExpanded xWingExpand(byte[] seed) {
+        requireLen(seed, SEED_LEN, "X-Wing seed");
+        SHAKEDigest shake = new SHAKEDigest(256);
+        shake.update(seed, 0, seed.length);
+        byte[] expanded = new byte[96];
+        shake.doFinal(expanded, 0, expanded.length);
+        MLKEMPrivateKeyParameters mlKem =
+                new MLKEMPrivateKeyParameters(MLKEMParameters.ml_kem_768, java.util.Arrays.copyOfRange(expanded, 0, 64));
+        byte[] skX = java.util.Arrays.copyOfRange(expanded, 64, 96);
+        return new XWingExpanded(mlKem, skX, derivePublicFromX25519Private(skX));
+    }
+
+    /** A new X-Wing key pair from a fresh 32-byte seed. */
+    public static XWingKeyPair generateXWingKeyPair() {
+        byte[] seed = randomBytes(SEED_LEN);
+        return new XWingKeyPair(xWingPublicKey(seed), seed);
+    }
+
+    /** The 1216-byte X-Wing public key ({@code pk_M || pk_X}) of a 32-byte seed. */
+    public static byte[] xWingPublicKey(byte[] seed) {
+        XWingExpanded e = xWingExpand(seed);
+        return concat(e.mlKem().getPublicKey(), e.x25519Public());
+    }
+
+    private static byte[] xWingCombiner(byte[] ssM, byte[] ssX, byte[] ctX, byte[] pkX) {
+        try {
+            MessageDigest sha3 = MessageDigest.getInstance("SHA3-256");
+            sha3.update(ssM);
+            sha3.update(ssX);
+            sha3.update(ctX);
+            sha3.update(pkX);
+            sha3.update(X_WING_LABEL);
+            return sha3.digest();
+        } catch (GeneralSecurityException e) {
+            throw new CryptoException("SHA3-256 unavailable", e);
+        }
+    }
+
+    /** X-Wing encapsulation to {@code publicKey} with fresh randomness. */
+    public static KemEncapsulation xWingEncapsulate(byte[] publicKey) {
+        return xWingEncapsulateWithRandomness(publicKey, randomBytes(64));
+    }
+
+    /**
+     * X-Wing encapsulation with caller-supplied 64-byte {@code eseed}
+     * (the ML-KEM message {@code m} = eseed[0:32], the ephemeral X25519
+     * key = eseed[32:64]). Only tests and vector checks pass fixed bytes;
+     * production uses {@link #xWingEncapsulate}.
+     */
+    public static KemEncapsulation xWingEncapsulateWithRandomness(byte[] publicKey, byte[] eseed) {
+        requireLen(publicKey, X_WING_PUBLIC_KEY_LEN, "X-Wing public key");
+        requireLen(eseed, 64, "X-Wing encapsulation randomness");
+        byte[] pkM = java.util.Arrays.copyOfRange(publicKey, 0, ML_KEM_768_PUBLIC_KEY_LEN);
+        byte[] pkX = java.util.Arrays.copyOfRange(publicKey, ML_KEM_768_PUBLIC_KEY_LEN, X_WING_PUBLIC_KEY_LEN);
+        byte[] ekX = java.util.Arrays.copyOfRange(eseed, 32, 64);
+        byte[] ctX = derivePublicFromX25519Private(ekX);
+        byte[] ssX = x25519DiffieHellman(ekX, pkX);
+        SecretWithEncapsulation mlKem;
+        try {
+            mlKem = MLKEMGenerator.internalGenerateEncapsulated(
+                    new MLKEMPublicKeyParameters(MLKEMParameters.ml_kem_768, pkM),
+                    java.util.Arrays.copyOfRange(eseed, 0, 32));
+        } catch (RuntimeException e) {
+            throw new CryptoException("invalid X-Wing public key", e);
+        }
+        byte[] ss = xWingCombiner(mlKem.getSecret(), ssX, ctX, pkX);
+        return new KemEncapsulation(concat(mlKem.getEncapsulation(), ctX), ss);
+    }
+
+    /**
+     * X-Wing decapsulation with the 32-byte seed. Throws
+     * {@link CryptoException} for a ciphertext that is not 1120 bytes and
+     * for a non-contributory X25519 part (an all-zero X25519 shared
+     * secret). A ciphertext for another key gives a different secret
+     * (ML-KEM implicit rejection), so the AEAD tag check fails after it.
+     */
+    public static byte[] xWingDecapsulate(byte[] ciphertext, byte[] seed) {
+        requireLen(ciphertext, X_WING_CIPHERTEXT_LEN, "X-Wing ciphertext");
+        XWingExpanded e = xWingExpand(seed);
+        byte[] ctM = java.util.Arrays.copyOfRange(ciphertext, 0, ML_KEM_768_CIPHERTEXT_LEN);
+        byte[] ctX = java.util.Arrays.copyOfRange(ciphertext, ML_KEM_768_CIPHERTEXT_LEN, X_WING_CIPHERTEXT_LEN);
+        byte[] ssM = new MLKEMExtractor(e.mlKem()).extractSecret(ctM);
+        byte[] ssX = x25519DiffieHellman(e.x25519Private(), ctX);
+        return xWingCombiner(ssM, ssX, ctX, e.x25519Public());
+    }
+
+    /** {@code a || b}. */
+    public static byte[] concat(byte[]... parts) {
+        int len = 0;
+        for (byte[] p : parts) {
+            len += p.length;
+        }
+        byte[] out = new byte[len];
+        int pos = 0;
+        for (byte[] p : parts) {
+            System.arraycopy(p, 0, out, pos, p.length);
+            pos += p.length;
+        }
+        return out;
+    }
+
+    // -----------------------------------------------------------------
     // Ed25519
     // -----------------------------------------------------------------
 
     public record Ed25519KeyPair(byte[] publicKey, byte[] privateKeySeed) {}
 
-    /** Generate a fresh Ed25519 keypair, returning raw 32-byte public key and 32-byte private seed. */
+    /**
+     * Generate a fresh Ed25519 keypair, returning raw 32-byte public key and
+     * 32-byte private seed. Only tests use it (classical fixtures before the
+     * sunset); this SDK makes no Ed25519 identity key.
+     */
     public static Ed25519KeyPair generateEd25519KeyPair() {
         try {
             KeyPairGenerator kpg = KeyPairGenerator.getInstance("Ed25519");
@@ -255,7 +491,7 @@ public final class Crypto {
 
     public record X25519KeyPair(byte[] publicKey, byte[] privateKey) {}
 
-    /** Generate a fresh X25519 encryption keypair &mdash; a *separate* key from any signing key. */
+    /** Generate a fresh X25519 key pair. Only the X-Wing tests use it; this SDK has no X25519 encryption key. */
     public static X25519KeyPair generateX25519KeyPair() {
         try {
             KeyPairGenerator kpg = KeyPairGenerator.getInstance("X25519");
@@ -324,18 +560,12 @@ public final class Crypto {
 
     /**
      * Derive the raw 32-byte X25519 public key for a raw 32-byte private
-     * scalar &mdash; needed on the decrypting side of the callback sealed
-     * box, which must feed its OWN public key (not the ephemeral sender's)
-     * into the KDF/AAD construction from only its private key (mirrors
-     * {@code local_rp.rs::open_local_rp_callback}'s
-     * {@code X25519PublicKey::from(&recipient_secret)}).
+     * scalar. X-Wing needs it for {@code pk_X}, {@code ct_X} and the
+     * recipient's own {@code pk_X} in the combiner.
      *
-     * <p>JCA has no direct "scalar -&gt; point" primitive independent of a
-     * {@link KeyAgreement}, but scalar multiplication by the RFC 7748 base
-     * point <em>is</em> exactly what a key agreement against the base point
-     * "public key" computes &mdash; a standard, well-known trick that needs
-     * no hand-rolled elliptic-curve arithmetic and stays entirely within
-     * JCA/JCE.
+     * <p>JCA has no direct "scalar -&gt; point" primitive, but a key
+     * agreement against the RFC 7748 base point ({@code u = 9}) computes
+     * exactly that scalar multiplication.
      */
     public static byte[] derivePublicFromX25519Private(byte[] privateKey) {
         return x25519DiffieHellman(privateKey, X25519_BASE_POINT_RAW);

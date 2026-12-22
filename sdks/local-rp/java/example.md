@@ -9,8 +9,8 @@ own DNS-published keys.
 
 **There is no packaged regular-RP client for Java.** This walkthrough shows
 you how to build one directly, reusing the public pieces of this SDK that
-apply to any CSIL-RPC/TCP integration (`rpc.RpcEnvelope`, `rpc.TlsPinning`,
-`rpc.Transport`/`rpc.StdTransport`, `wire.Cbor`, `dns.Dns`) and hand-writing
+apply to any CSIL-RPC/TCP integration (`rpc.RpcEnvelope`, `rpc.ChannelBinding`,
+`rpc.Transport`/`rpc.StdTransport`, `wire.Cbor`, `dns.Dns`, `Browser.FormPost`) and hand-writing
 the small, `Rp`-service-specific slice this SDK doesn't cover. Every claim
 below was checked against this repository's source and the code samples were
 compiled against this SDK's built jar — see "How this was verified" at the
@@ -119,10 +119,15 @@ only way to complete this flow today:
    finds the application from your API key. Envelope auth carries your API key (the same `auth`
    field this SDK's own `RpcEnvelope.Request` already has —
    `crates/linkkeys/src/tcp/mod.rs`'s `authenticate_tcp_request` reads it).
-2. Redirect the browser to
-   `https://<user's home domain>/auth/authorize?signed_request=<...>`
-   (optionally `&username=`).
-3. The browser comes back to your callback URL with `?encrypted_token=<...>`.
+2. Send the browser a page that posts a form to
+   `https://<user's home domain>/auth/authorize` with the field
+   `signed_request` (and, as an option, `username`). A post-quantum signed
+   request is too large for a URL query. `Browser.FormPost.autoSubmitHtml()`
+   makes this page.
+3. The browser comes back to your callback URL with a form POST. The body
+   has the field `encrypted_token`. The query of your callback URL (here,
+   `nonce`) does not change. For one release, the IDP can also use the old
+   GET with `?encrypted_token=<...>`. The handler below accepts both.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
    `{assertion, verified}`. The assertion always has an `application`
@@ -168,7 +173,8 @@ dependencies {
 | Need | Source |
 |---|---|
 | CSIL-RPC request/response envelope, `auth` field | `rpc.RpcEnvelope.Request`/`.Response` — public, reused directly |
-| TLS connect + DNS-pinned fingerprint check | `rpc.TlsPinning.connectPinned` — public, reused directly |
+| TLS 1.3 connect + channel binding to a DNS-pinned key | `rpc.ChannelBinding.openBound` — public, reused directly |
+| Auto-submit form page, callback form body | `Browser.FormPost`, `Complete.encryptedTokenFromFormBody` — public, reused directly |
 | TCP dial seam | `rpc.Transport`, `rpc.StdTransport` — public, reused directly |
 | Canonical CBOR encode/decode | `wire.Cbor` — public, reused directly |
 | `_linkkeys_apis` TXT parsing (`https=`) | `dns.Dns.linkkeysApisDnsName`/`.parseLinkKeysApisTxt`, `dns.SystemDnsResolver` — public, reused directly |
@@ -499,12 +505,10 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.util.List;
 
-import javax.net.ssl.SSLSocket;
-
 import community.catalyst.linkkeys.localrp.SdkException;
+import community.catalyst.linkkeys.localrp.rpc.ChannelBinding;
 import community.catalyst.linkkeys.localrp.rpc.RpcEnvelope;
 import community.catalyst.linkkeys.localrp.rpc.StdTransport;
-import community.catalyst.linkkeys.localrp.rpc.TlsPinning;
 import community.catalyst.linkkeys.localrp.rpc.Transport;
 
 import example.rp.wire.RpCodec;
@@ -512,18 +516,19 @@ import example.rp.wire.RpWire.RpError;
 
 /**
  * CSIL-RPC to OUR OWN co-located "Rp" server (see {@code
- * docs/DEPLOYING-RP.md}) — API-key authenticated, TLS-pinned to the RP
- * server's DNS-published fingerprints. This is the regular-RP analogue of
+ * docs/DEPLOYING-RP.md}) — API-key authenticated, over TLS 1.3 with a
+ * channel binding: the RP server proves its domain with a key in its
+ * DNS-published fingerprint set, over this TLS session, before any request. This is the regular-RP analogue of
  * what {@code community.catalyst.linkkeys.localrp.rpc.RpcClient} does
  * internally for the DNS-less local-RP protocol.
  *
  * <p>{@code RpcClient.call} and {@code rpc.StreamFraming} do exactly this
- * (TLS-pin, send a length-prefixed CBOR envelope, read one back) but both are
+ * (bind, send a length-prefixed CBOR envelope, read one back) but both are
  * package-private, so this class reproduces the same two public pieces of
  * the wire contract by hand rather than modifying the SDK:
  * {@link RpcEnvelope.Request}/{@link RpcEnvelope.Response} (public, carry the
  * {@code auth} field this class populates with the API key) and {@link
- * TlsPinning#connectPinned} (public). The 4-byte big-endian length-prefix
+ * ChannelBinding#openBound} (public). The 4-byte big-endian length-prefix
  * framing itself is trivial and specified by {@code
  * csil-rpc-transport.md &sect;2.3} — reproduced in {@link #sendFrame}/{@link
  * #readFrame} below, byte-for-byte what {@code rpc.StreamFraming} does.
@@ -533,11 +538,14 @@ public final class RpRpc {
 
     private final Transport transport = new StdTransport();
     private final String tcpAddr;
+    private final String domain;
     private final List<String> fingerprints;
     private final String apiKey;
 
-    public RpRpc(String tcpAddr, List<String> fingerprints, String apiKey) {
+    /** {@code domain} is the domain of the RP server; {@code fingerprints} is its DNS {@code fp=} set. */
+    public RpRpc(String tcpAddr, String domain, List<String> fingerprints, String apiKey) {
         this.tcpAddr = tcpAddr;
+        this.domain = domain;
         this.fingerprints = fingerprints;
         this.apiKey = apiKey;
     }
@@ -559,15 +567,15 @@ public final class RpRpc {
 
     /**
      * One request/response round trip to the {@code Rp} service, over a fresh
-     * TLS connection. {@code expectedVariant} is the op's result type name,
+     * channel-bound TLS connection. {@code expectedVariant} is the op's result type name,
      * for example {@code "RpSignResponse"}.
      */
     public byte[] call(String op, String expectedVariant, byte[] payload) {
         Socket raw = transport.dial(tcpAddr);
         String hostname = extractHostname(tcpAddr);
-        try (SSLSocket tls = TlsPinning.connectPinned(raw, hostname, fingerprints)) {
-            OutputStream out = tls.getOutputStream();
-            InputStream in = tls.getInputStream();
+        try (ChannelBinding.BoundChannel channel = ChannelBinding.openBound(raw, hostname, domain, fingerprints)) {
+            OutputStream out = channel.output();
+            InputStream in = channel.input();
 
             RpcEnvelope.Request request = new RpcEnvelope.Request("Rp", op, null, payload, apiKey);
             sendFrame(out, request.encode());
@@ -641,6 +649,7 @@ servlet/controller equivalent; the RP calls and their ordering don't change.
 package example.rp;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -656,6 +665,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import community.catalyst.linkkeys.localrp.Browser;
+import community.catalyst.linkkeys.localrp.Complete;
+import community.catalyst.linkkeys.localrp.SdkException;
 import community.catalyst.linkkeys.localrp.dns.Dns;
 import community.catalyst.linkkeys.localrp.dns.SystemDnsResolver;
 import community.catalyst.linkkeys.localrp.wire.Types.Claim;
@@ -732,25 +744,50 @@ public final class RpServer {
 
         pending.put(nonce, new PendingLogin(domain, apiBase));
 
-        StringBuilder redirect = new StringBuilder(apiBase)
-                .append("/auth/authorize?signed_request=")
-                .append(urlEncode(signResponse.signedRequest()));
+        // The signed request is too large for a URL: post it in a form.
+        List<Browser.FormField> fields = new ArrayList<>();
+        fields.add(new Browser.FormField("signed_request", signResponse.signedRequest()));
         if (userHint != null && !userHint.isBlank()) {
-            redirect.append("&username=").append(urlEncode(userHint));
+            fields.add(new Browser.FormField("username", userHint));
         }
-
-        exchange.getResponseHeaders().add("Location", redirect.toString());
-        exchange.sendResponseHeaders(302, -1);
-        exchange.close();
+        Browser.FormPost form = new Browser.FormPost(apiBase + "/auth/authorize", fields);
+        byte[] page = form.autoSubmitHtml().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.getResponseHeaders().add("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(200, page.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(page);
+        }
     }
 
     // -----------------------------------------------------------------
-    // GET /callback?encrypted_token=...&nonce=...
+    // POST /callback?nonce=...   (body: encrypted_token=...)
+    // GET  /callback?nonce=...&encrypted_token=...   (old IDPs, one release)
     // -----------------------------------------------------------------
     private void handleCallback(HttpExchange exchange) throws IOException {
         Map<String, String> query = parseQuery(exchange.getRequestURI());
-        String encryptedToken = query.get("encrypted_token");
         String nonce = query.get("nonce");
+        String encryptedToken;
+        if ("POST".equals(exchange.getRequestMethod())) {
+            String body;
+            try (InputStream in = exchange.getRequestBody()) {
+                // A sealed token is about 15 KB of base64 at most; refuse much more.
+                byte[] raw = in.readNBytes(64 * 1024 + 1);
+                if (raw.length > 64 * 1024) {
+                    sendText(exchange, 413, "callback body too large");
+                    return;
+                }
+                body = new String(raw, StandardCharsets.UTF_8);
+            }
+            try {
+                encryptedToken = Complete.encryptedTokenFromFormBody(body);
+            } catch (SdkException e) {
+                sendText(exchange, 400, "missing encrypted_token");
+                return;
+            }
+        } else {
+            encryptedToken = query.get("encrypted_token");
+        }
         if (encryptedToken == null || nonce == null) {
             sendText(exchange, 400, "missing encrypted_token or nonce");
             return;
@@ -799,13 +836,18 @@ public final class RpServer {
                 sessionId,
                 new Session(userInfo.userId(), userInfo.domain(), userInfo.displayName(), userInfo.claims()));
 
+        // Send the browser on with a 303, so that a reload does not post again.
         exchange.getResponseHeaders().add("Location", "/");
         // Demo-only cookie: no Secure attribute because this walkthrough runs
         // plain HTTP for brevity. A production deployment must run behind TLS
-        // and add Secure here (see the module docs' TLS note).
+        // and add Secure here (see the module docs' TLS note). This example
+        // keeps the pending login on the server by nonce, so the cross-site
+        // callback POST needs no cookie. If you keep the pending login in a
+        // cookie, that cookie must be SameSite=None; Secure: a browser does
+        // not send a Lax or Strict cookie with a cross-site POST.
         exchange.getResponseHeaders().add(
                 "Set-Cookie", "session=" + sessionId + "; HttpOnly; Path=/; SameSite=Lax");
-        exchange.sendResponseHeaders(302, -1);
+        exchange.sendResponseHeaders(303, -1);
         exchange.close();
     }
 
@@ -869,6 +911,7 @@ public final class RpServer {
 
     public static void main(String[] args) throws IOException {
         String tcpAddr = System.getenv().getOrDefault("RP_TCP_ADDR", "127.0.0.1:4987");
+        String rpDomain = System.getenv().getOrDefault("RP_DOMAIN", "");
         List<String> fingerprints = new ArrayList<>();
         String fpEnv = System.getenv("RP_FINGERPRINTS");
         if (fpEnv != null) {
@@ -883,13 +926,13 @@ public final class RpServer {
         int port = Integer.parseInt(System.getenv().getOrDefault("APP_PORT", "8080"));
 
         if (fingerprints.isEmpty()) {
-            System.err.println("warning: RP_FINGERPRINTS not set -- TCP calls to the RP server will fail to pin its cert");
+            System.err.println("warning: RP_FINGERPRINTS not set -- the RP server cannot prove its domain");
         }
         if (apiKey.isEmpty()) {
             System.err.println("warning: RP_API_KEY not set -- RP service calls will fail");
         }
 
-        RpRpc rp = new RpRpc(tcpAddr, fingerprints, apiKey);
+        RpRpc rp = new RpRpc(tcpAddr, rpDomain, fingerprints, apiKey);
         RpServer app = new RpServer(rp, ownOrigin);
 
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
@@ -905,6 +948,7 @@ public final class RpServer {
 
 ```bash
 export RP_TCP_ADDR=127.0.0.1:4987        # your RP server's host:port
+export RP_DOMAIN=rp.your-domain.example  # the domain your RP server proves
 export RP_FINGERPRINTS=<fp1>,<fp2>,<fp3> # from `linkkeys domain dns-check`
 export RP_API_KEY=<the key from step 2>
 export APP_ORIGIN=https://your-app-domain.example
@@ -922,11 +966,12 @@ to start a login.
 1. Look up (and immediately remove) the pending login by `nonce` — this
    **is** the single-use enforcement; a replayed or unknown `nonce` finds
    nothing and is rejected before any RP call is made.
-2. `Rp/decrypt-token` the `encrypted_token` query parameter.
+2. `Rp/decrypt-token` the `encrypted_token` form field (or, from an old
+   IDP, query parameter).
 3. `Rp/verify-assertion` the resulting `signed_assertion`, with
    `expected_domain` set to the domain you started the login for (from the
    pending-login record, not from anything the browser sent — the callback
-   URL only carries `nonce` and `encrypted_token`).
+   callback only carries `nonce` and `encrypted_token`).
 4. Re-check `assertion.nonce`/`assertion.domain` against what you recorded,
    as defense in depth on top of the pending-map's single-use removal.
 5. Optionally, `Rp/userinfo-fetch` for the user's claims, then build your
@@ -948,7 +993,7 @@ to start a login.
   `Secure` once served over TLS.
 - **TLS in front of your app.** The example above runs plain HTTP for
   brevity. The RP server's own TCP CSIL-RPC channel is separately
-  TLS-pinned regardless (that's what `TlsPinning.connectPinned` enforces),
+  channel-bound regardless (that's what `ChannelBinding.openBound` enforces),
   but your app's own browser-facing HTTP endpoints need real TLS in
   production — `HttpServer` → `HttpsServer` with a real certificate, or a
   TLS-terminating reverse proxy in front.
@@ -958,7 +1003,7 @@ to start a login.
 | | This directory's SDK (local-RP) | This document (regular-RP) |
 |---|---|---|
 | Your app has a public domain | No | Yes (or runs alongside one) |
-| Trust anchor | A locally-generated Ed25519 key fingerprint (SSH-host-key style), admin-approved per IDP | DNS `_linkkeys` TXT `fp=` records |
+| Trust anchor | A locally-generated ML-DSA-65 key fingerprint (SSH-host-key style), admin-approved per IDP | DNS `_linkkeys` TXT `fp=` records |
 | Runs its own RP server | No — the SDK *is* the whole client | Yes — a co-located `linkkeys` server in RP mode |
 | CSIL service | `LocalRp` (`redeem-claim-ticket`) | `Rp` (`sign-request`/`decrypt-token`/`verify-assertion`/`userinfo-fetch`) |
 | Where the private key lives | Your app process (via `Identity`/`Begin`/`Complete`) | The RP server, never your app |
@@ -1016,7 +1061,8 @@ Your application code does not call it.
   `source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh" && cd
   sdks/local-rp/java && gradle jar`) in a scratch Gradle project, with
   `-Xlint:all` and no warnings. The class/method references shown
-  (`RpcEnvelope.Request`/`.Response`, `TlsPinning.connectPinned`,
+  (`RpcEnvelope.Request`/`.Response`, `ChannelBinding.openBound`,
+  `Browser.FormPost`, `Complete.encryptedTokenFromFormBody`,
   `StdTransport`, `Cbor.*`, `Dns.*`, `SystemDnsResolver`, `Types.Claim`,
   `Codec.encodeClaim`/`.decodeClaim`) are exactly what's public in this
   SDK today — nothing here required changing this directory's code.

@@ -24,6 +24,23 @@ defmodule LinkkeysLocalRp.ActAsTest do
 
   @vectors Vectors.load_regular_rp("act_as_grantee_signing.json")
 
+  # ML-DSA-65 signing in this SDK is hedged (randomized), so a fresh
+  # signature never equals the deterministic vector signature. These tests
+  # check that the fresh signature verifies over the vector's signature
+  # input, then put the vector's signature in its place and require the
+  # whole envelope to be byte-exact.
+  defp vector_signature(signed_cbor_hex, path) do
+    hex(signed_cbor_hex) |> LinkkeysLocalRp.Cbor.decode() |> get_in(path) |> LinkkeysLocalRp.Cbor.bytes!()
+  end
+
+  defp assert_fresh_signature_verifies(signature, signature_input_hex, km) do
+    public = Types.local_rp_descriptor_from_cbor(km.descriptor.descriptor).signing_public_key
+    assert Crypto.verify(Crypto.algorithm_ml_dsa_65(), hex(signature_input_hex), signature, public)
+  end
+
+  defp with_vector_signature(signed, vector_sig),
+    do: put_in(signed.proof.signature.signature, vector_sig)
+
   defp local_case, do: Enum.find(@vectors["cases"], &(&1["name"] == "local_rp_grantee"))
 
   defp vector_key_material do
@@ -76,6 +93,9 @@ defmodule LinkkeysLocalRp.ActAsTest do
       assert unhex(LocalRp.envelope_signature_input(ActAs.grant_request_tag(), signed.request)) ==
                v["signature_input_cbor_hex"]
 
+      assert_fresh_signature_verifies(signed.proof.signature.signature, v["signature_input_cbor_hex"], km)
+      vector_sig = vector_signature(v["signed_cbor_hex"], ["proof", "signature", "signature"])
+      signed = with_vector_signature(signed, vector_sig)
       assert unhex(Types.signed_act_as_grant_request_to_cbor(signed)) == v["signed_cbor_hex"]
       assert ActAs.signed_grant_request_to_url_param(signed) == v["url_param"]
     end
@@ -98,6 +118,11 @@ defmodule LinkkeysLocalRp.ActAsTest do
         )
 
       assert unhex(signed.request) == v["request_cbor_hex"]
+
+      sig_input = unhex(LocalRp.envelope_signature_input(ActAs.refresh_request_tag(), signed.request))
+      assert_fresh_signature_verifies(signed.proof.signature.signature, sig_input, km)
+      vector_sig = vector_signature(v["signed_cbor_hex"], ["proof", "signature", "signature"])
+      signed = with_vector_signature(signed, vector_sig)
       assert unhex(Types.signed_act_as_refresh_request_to_cbor(signed)) == v["signed_cbor_hex"]
     end
 
@@ -125,7 +150,16 @@ defmodule LinkkeysLocalRp.ActAsTest do
         )
 
       assert unhex(credential.presentation.presentation) == v["presentation_cbor_hex"]
-      assert unhex(bytes) == v["credential_cbor_hex"]
+      assert byte_size(bytes) == byte_size(hex(v["credential_cbor_hex"]))
+
+      sig_input =
+        unhex(LocalRp.envelope_signature_input(ActAs.presentation_tag(), credential.presentation.presentation))
+
+      assert_fresh_signature_verifies(credential.presentation.proof.signature.signature, sig_input, km)
+
+      vector_sig = vector_signature(v["credential_cbor_hex"], ["presentation", "proof", "signature", "signature"])
+      credential = put_in(credential.presentation.proof.signature.signature, vector_sig)
+      assert unhex(Types.act_as_credential_to_cbor(credential)) == v["credential_cbor_hex"]
     end
   end
 
@@ -165,6 +199,10 @@ defmodule LinkkeysLocalRp.ActAsTest do
 
       assert String.starts_with?(redirect.redirect_url, "https://login.example.test/lk/auth/act-as?signed_request=")
       refute String.contains?(redirect.redirect_url, "username=")
+      assert redirect.form_action == "https://login.example.test/lk/auth/act-as"
+      assert [{"signed_request", form_value}] = redirect.form_fields
+      assert URI.decode_query(URI.parse(redirect.redirect_url).query)["signed_request"] == form_value
+      assert ActAs.ActAsRedirect.auto_submit_page(redirect) =~ ~s(action="https://login.example.test/lk/auth/act-as")
 
       assert %PendingActAs{user_domain: "id.example.test", callback_url: "http://app.lan:8080/act-as/callback"} =
                pending
@@ -189,7 +227,8 @@ defmodule LinkkeysLocalRp.ActAsTest do
       assert signed.proof.local_rp_descriptor == ctx.material.descriptor
       assert signed.proof.signature.signed_by_key_id == ctx.material.fingerprint
 
-      assert Crypto.ed25519_verify(
+      assert Crypto.verify(
+               Crypto.algorithm_ml_dsa_65(),
                LocalRp.envelope_signature_input(ActAs.grant_request_tag(), signed.request),
                signed.proof.signature.signature,
                ctx.material.signing_public_key

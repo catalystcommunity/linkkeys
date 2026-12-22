@@ -8,19 +8,24 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/hex"
 	"fmt"
+	"time"
 
+	"github.com/cloudflare/circl/kem/xwing"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	api "github.com/catalystcommunity/linkkeys/sdks/local-rp/go/generated"
 )
 
-// Crypto primitives this SDK needs, per the design doc's Language Crypto
-// Matrix Go row: stdlib-only for the mandatory baseline
-// (crypto/ed25519, crypto/ecdh X25519, AES-256-GCM via crypto/aes+cipher,
-// crypto/hkdf), plus golang.org/x/crypto/chacha20poly1305 for the optional
-// second AEAD suite (see go.mod for the dependency justification).
+// Crypto primitives this SDK needs: ML-DSA-65 signatures and the X-Wing KEM
+// from github.com/cloudflare/circl (Go 1.26 has no ML-DSA and no X-Wing
+// primitive), AES-256-GCM via crypto/aes+cipher, crypto/hkdf, crypto/sha3,
+// crypto/ed25519 for classical verification before the sunset, and
+// golang.org/x/crypto/chacha20poly1305 for the optional second AEAD suite
+// (see go.mod for the dependency justification).
 //
 // This mirrors crates/liblinkkeys/src/crypto.rs's fingerprint/keypair/AEAD
 // helpers and crates/liblinkkeys/src/local_rp.rs's callback-box KDF —
@@ -36,35 +41,78 @@ func randomBytes(b []byte) error {
 }
 
 // Fingerprint is `sha256(public_key_bytes)`, lowercase hex — the canonical
-// LinkKeys fingerprint format used everywhere (DNS `fp=` records, TLS SPKI
-// pinning, local RP identity). Matches `liblinkkeys::crypto::fingerprint`
+// LinkKeys fingerprint format used everywhere (DNS `fp=` records, channel
+// binding keys, local RP identity). Matches `liblinkkeys::crypto::fingerprint`
 // exactly.
 func Fingerprint(publicKeyBytes []byte) string {
 	sum := sha256.Sum256(publicKeyBytes)
 	return hex.EncodeToString(sum[:])
 }
 
-// generateEd25519Keypair generates a fresh Ed25519 keypair, returning the
-// 32-byte public key and 32-byte seed (Ed25519's "private key" IS its
-// 32-byte seed — see keys.json's convention note).
-func generateEd25519Keypair() (pub [32]byte, seed [32]byte, err error) {
-	p, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return pub, seed, err
+// Key and signature sizes of the post-quantum suite
+// (docs/post-quantum-migration.md §1). Every private key is its 32-byte seed.
+const (
+	MLDSA65PublicKeySize = mldsa65.PublicKeySize // 1952
+	MLDSA65SignatureSize = mldsa65.SignatureSize // 3309
+	XWingPublicKeySize   = xwing.PublicKeySize   // 1216
+	XWingCiphertextSize  = xwing.CiphertextSize  // 1120
+	PrivateKeySeedSize   = 32
+)
+
+// ClassicalSunset is the end of the classical migration window,
+// 2027-01-21T00:00:00Z (liblinkkeys::crypto::CLASSICAL_SUNSET_UNIX). From this
+// instant no verifier accepts an Ed25519 signature.
+var ClassicalSunset = time.Unix(1_800_489_600, 0).UTC()
+
+// ClassicalAcceptedAt reports whether Ed25519 signatures are still accepted
+// at now.
+func ClassicalAcceptedAt(now time.Time) bool {
+	return now.Before(ClassicalSunset)
+}
+
+// mldsa65PublicKey derives the ML-DSA-65 public key of a 32-byte seed
+// (FIPS 204 ML-DSA.KeyGen_internal with xi = seed).
+func mldsa65PublicKey(seed [32]byte) []byte {
+	pk, _ := mldsa65.NewKeyFromSeed(&seed)
+	return pk.Bytes()
+}
+
+// generateMLDSA65Keypair makes a new ML-DSA-65 key pair. Returns the public
+// key (1952 bytes) and the 32-byte seed, which is the private key.
+func generateMLDSA65Keypair() (pub []byte, seed [32]byte, err error) {
+	if err := randomBytes(seed[:]); err != nil {
+		return nil, seed, err
 	}
-	copy(pub[:], p)
-	copy(seed[:], priv.Seed())
-	return pub, seed, nil
+	return mldsa65PublicKey(seed), seed, nil
 }
 
-// signEd25519 signs message with the Ed25519 key derived from seed.
-func signEd25519(seed [32]byte, message []byte) []byte {
-	priv := ed25519.NewKeyFromSeed(seed[:])
-	return ed25519.Sign(priv, message)
+// signMLDSA65 signs message with the ML-DSA-65 key of seed: FIPS 204 pure
+// ML-DSA.Sign, empty context, hedged (fresh randomness for each signature).
+func signMLDSA65(seed [32]byte, message []byte) ([]byte, error) {
+	_, sk := mldsa65.NewKeyFromSeed(&seed)
+	sig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(sk, message, nil, true, sig); err != nil {
+		return nil, err
+	}
+	return sig, nil
 }
 
-// verifyEd25519 verifies an Ed25519 signature. Returns false (never panics)
-// for a malformed public key.
+// verifyMLDSA65 verifies a pure ML-DSA-65 signature with an empty context.
+// Returns false (never panics) for a malformed key or signature.
+func verifyMLDSA65(pub, message, sig []byte) bool {
+	if len(pub) != mldsa65.PublicKeySize || len(sig) != mldsa65.SignatureSize {
+		return false
+	}
+	var pk mldsa65.PublicKey
+	if err := pk.UnmarshalBinary(pub); err != nil {
+		return false
+	}
+	return mldsa65.Verify(&pk, message, nil, sig)
+}
+
+// verifyEd25519 verifies a classical Ed25519 signature. Returns false (never
+// panics) for a malformed public key. Callers go through resolveAndVerifyAt,
+// which applies the classical sunset.
 func verifyEd25519(pub []byte, message, sig []byte) bool {
 	if len(pub) != ed25519.PublicKeySize {
 		return false
@@ -81,63 +129,92 @@ func keyAlgorithmLabel(algorithm api.KeyAlgorithm) string {
 	return fmt.Sprintf("%d", int64(algorithm))
 }
 
-// resolveAndVerify resolves a wire algorithm and verifies a signature,
-// returning a *LocalRpError classifying the failure. Only "ed25519" is
-// supported today (liblinkkeys::crypto::SigningAlgorithm has exactly one
-// variant); a new signing algorithm would be a new protocol mode with new
-// context strings per the design doc, never a version bump of this one.
+// resolveAndVerify is resolveAndVerifyAt at the current time.
 func resolveAndVerify(algorithm api.KeyAlgorithm, message, sig, pubKey []byte) error {
-	if algorithm != api.KeyAlgorithmEd25519 {
+	return resolveAndVerifyAt(algorithm, message, sig, pubKey, time.Now())
+}
+
+// resolveAndVerifyAt resolves a wire algorithm and verifies a signature,
+// returning a *LocalRpError classifying the failure. Mirrors
+// liblinkkeys::crypto::verify_with_algorithm_at: ML-DSA-65 always; Ed25519
+// only before ClassicalSunset (a domain that has not finished its migration
+// still signs with Ed25519); a KEM key algorithm never signs.
+func resolveAndVerifyAt(algorithm api.KeyAlgorithm, message, sig, pubKey []byte, now time.Time) error {
+	var ok bool
+	switch algorithm {
+	case api.KeyAlgorithmMlDsa65:
+		ok = verifyMLDSA65(pubKey, message, sig)
+	case api.KeyAlgorithmEd25519:
+		if !ClassicalAcceptedAt(now) {
+			return &LocalRpError{Kind: ErrKindUnsupportedAlgorithm, Detail: "ed25519 (classical sunset passed)"}
+		}
+		ok = verifyEd25519(pubKey, message, sig)
+	default:
 		return &LocalRpError{Kind: ErrKindUnsupportedAlgorithm, Detail: keyAlgorithmLabel(algorithm)}
 	}
-	if !verifyEd25519(pubKey, message, sig) {
+	if !ok {
 		return &LocalRpError{Kind: ErrKindSignatureInvalid}
 	}
 	return nil
 }
 
-// generateX25519Keypair generates a fresh X25519 encryption keypair — a
-// *separate* key from any signing key, never algebraically derived (design
-// doc: "Encryption Key Is Separate, Not Derived").
-func generateX25519Keypair() (priv [32]byte, pub [32]byte, err error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return priv, pub, err
-	}
-	copy(priv[:], key.Bytes())
-	copy(pub[:], key.PublicKey().Bytes())
-	return priv, pub, nil
+// xwingPublicKey derives the X-Wing public key of a 32-byte seed
+// (draft-connolly-cfrg-xwing-kem: the seed is the private key).
+func xwingPublicKey(seed [32]byte) []byte {
+	_, pk := xwing.DeriveKeyPairPacked(seed[:])
+	return pk
 }
 
-// x25519ECDH performs the X25519 Diffie-Hellman exchange. Go's crypto/ecdh
-// already rejects an all-zero (low-order/non-contributory) result with an
-// error (see crypto/ecdh.PrivateKey.ECDH docs: "If the result is the
-// all-zero value, ECDH returns an error"), matching Wire Precision's
-// requirement to reject a non-contributory ephemeral/recipient key.
-func x25519ECDH(privBytes, pubBytes [32]byte) ([]byte, error) {
-	curve := ecdh.X25519()
-	priv, err := curve.NewPrivateKey(privBytes[:])
-	if err != nil {
-		return nil, err
+// generateXWingKeypair makes a new X-Wing encryption key pair — a *separate*
+// key from any signing key, never derived from it (design doc: "Encryption
+// Key Is Separate, Not Derived"). Returns the 32-byte seed (the private key)
+// and the public key (1216 bytes).
+func generateXWingKeypair() (seed [32]byte, pub []byte, err error) {
+	if err := randomBytes(seed[:]); err != nil {
+		return seed, nil, err
 	}
-	pub, err := curve.NewPublicKey(pubBytes[:])
-	if err != nil {
-		return nil, err
-	}
-	return priv.ECDH(pub)
+	return seed, xwingPublicKey(seed), nil
 }
 
-// x25519PublicFromPrivate derives the X25519 public key for a private scalar
-// — needed on the decrypting side to reconstruct the recipient's own public
-// key for the KDF context (Wire Precision's `recipient_public(32)`).
-func x25519PublicFromPrivate(privBytes [32]byte) ([32]byte, error) {
-	var out [32]byte
-	priv, err := ecdh.X25519().NewPrivateKey(privBytes[:])
-	if err != nil {
-		return out, err
+// xwingEncapsulate encapsulates to an X-Wing public key with the 64 bytes of
+// randomness eseed. Returns the ciphertext (1120 bytes) and the 32-byte shared
+// secret.
+func xwingEncapsulate(recipientPublic []byte, eseed [64]byte) (ct, ss []byte, err error) {
+	if len(recipientPublic) != xwing.PublicKeySize {
+		return nil, nil, fmt.Errorf("x_wing public key must be %d bytes, got %d", xwing.PublicKeySize, len(recipientPublic))
 	}
-	copy(out[:], priv.PublicKey().Bytes())
-	return out, nil
+	ss, ct, err = xwing.Encapsulate(recipientPublic, eseed[:])
+	if err != nil {
+		return nil, nil, err
+	}
+	return ct, ss, nil
+}
+
+// xwingDecapsulate decapsulates ct with the X-Wing key of seed. Returns the
+// shared secret and the recipient public key (for the KDF context).
+//
+// It refuses a non-contributory ciphertext: one whose X25519 part gives an
+// all-zero X25519 shared secret (liblinkkeys uses
+// x_wing::DecapsulationKeyRejectNonContrib). The X25519 private key is
+// SHAKE256(seed, 96)[64:96], as in the draft's key derivation; Go's
+// crypto/ecdh returns an error for an all-zero X25519 result.
+func xwingDecapsulate(ct []byte, seed [32]byte) (ss, recipientPublic []byte, err error) {
+	if len(ct) != xwing.CiphertextSize {
+		return nil, nil, fmt.Errorf("x_wing ciphertext must be %d bytes, got %d", xwing.CiphertextSize, len(ct))
+	}
+	expanded := sha3.SumSHAKE256(seed[:], 96)
+	xPriv, err := ecdh.X25519().NewPrivateKey(expanded[64:96])
+	if err != nil {
+		return nil, nil, err
+	}
+	xPeer, err := ecdh.X25519().NewPublicKey(ct[xwing.CiphertextSize-32:])
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := xPriv.ECDH(xPeer); err != nil {
+		return nil, nil, fmt.Errorf("non-contributory KEM ciphertext")
+	}
+	return xwing.Decapsulate(ct, seed[:]), xwingPublicKey(seed), nil
 }
 
 // AeadSuite is the negotiated AEAD suite registry (design doc, Wire
@@ -247,25 +324,29 @@ func aeadDecrypt(suite AeadSuite, key [32]byte, nonce [12]byte, aad, ciphertext 
 
 // localRpCallbackBoxTag is the domain-separation tag for the local-RP
 // callback sealed box (Wire Precision), distinct from liblinkkeys' generic
-// sealed-box tag: this construction additionally binds the negotiated suite
-// id into the KDF context, and binds the cleartext header into the AEAD
-// associated data.
+// sealed-box tag. The construction also binds the cleartext header into the
+// AEAD associated data.
 const localRpCallbackBoxTag = "linkkeys-local-rp-callback-box-v1alpha"
 
-// localRpCallbackKDF derives the AEAD key for the local-RP callback sealed
-// box via HKDF-SHA256, and returns the context bytes that double as the AEAD
-// associated-data prefix. Layout (Wire Precision, "Callback sealed box"):
-// `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`.
-func localRpCallbackKDF(suite AeadSuite, ephemeralPublic, recipientPublic [32]byte, sharedSecret []byte) (key [32]byte, context []byte, err error) {
+// kemBoxKDF derives the AEAD key of a KEM-based box via HKDF-SHA256, and
+// returns the context bytes that double as the AEAD associated-data prefix.
+// Mirrors liblinkkeys::crypto::kem_box_kdf. Layout:
+// `tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext || recipient_public`.
+func kemBoxKDF(tag string, suite AeadSuite, kem api.KeyAlgorithm, kemCiphertext, recipientPublic, sharedSecret []byte) (key [32]byte, context []byte, err error) {
 	suiteID, ok := AeadSuiteKDFLabel(suite)
 	if !ok {
 		return key, nil, fmt.Errorf("unsupported AEAD suite: %d", suite)
 	}
-	context = make([]byte, 0, len(localRpCallbackBoxTag)+len(suiteID)+64)
-	context = append(context, []byte(localRpCallbackBoxTag)...)
-	context = append(context, []byte(suiteID)...)
-	context = append(context, ephemeralPublic[:]...)
-	context = append(context, recipientPublic[:]...)
+	kemID, err := kem.MarshalText()
+	if err != nil {
+		return key, nil, err
+	}
+	context = make([]byte, 0, len(tag)+len(suiteID)+len(kemID)+len(kemCiphertext)+len(recipientPublic))
+	context = append(context, tag...)
+	context = append(context, suiteID...)
+	context = append(context, kemID...)
+	context = append(context, kemCiphertext...)
+	context = append(context, recipientPublic...)
 
 	// HKDF-SHA256(salt=none, ikm=shared_secret).expand(info=context, 32
 	// bytes) — crypto/hkdf.Key with a nil salt performs Extract with the
@@ -278,3 +359,11 @@ func localRpCallbackKDF(suite AeadSuite, ephemeralPublic, recipientPublic [32]by
 	copy(key[:], derived)
 	return key, context, nil
 }
+
+// MLDSA65PublicKeyFromSeed returns the ML-DSA-65 public key (1952 bytes) of
+// a 32-byte signing seed.
+func MLDSA65PublicKeyFromSeed(seed [32]byte) []byte { return mldsa65PublicKey(seed) }
+
+// XWingPublicKeyFromSeed returns the X-Wing public key (1216 bytes) of a
+// 32-byte encryption seed.
+func XWingPublicKeyFromSeed(seed [32]byte) []byte { return xwingPublicKey(seed) }

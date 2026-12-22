@@ -120,6 +120,11 @@ module Handshake = struct
     match c.call ~service:"Handshake" ~op:"handshake" ~payload:(Codec.encode_handshake_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_handshake_response_bytes payload)
     | Error _ as e -> e
+
+  let bind (c : client) (req : channel_bind_request) : (channel_bind_response, string) result =
+    match c.call ~service:"Handshake" ~op:"bind" ~payload:(Codec.encode_channel_bind_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_channel_bind_response_bytes payload)
+    | Error _ as e -> e
 end
 
 module I_18_n = struct

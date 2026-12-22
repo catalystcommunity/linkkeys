@@ -25,7 +25,10 @@
 //! `liblinkkeys::act_as` (`GranteeSigner::LocalRp`), so this module only
 //! assembles inputs and moves bytes.
 
-use crate::browser::{resolve_browser_endpoint, BROWSER_ROUTE_ACT_AS};
+use crate::browser::{
+    browser_base_or_apex, build_browser_endpoint, build_browser_form, BrowserForm,
+    BROWSER_ROUTE_ACT_AS,
+};
 use crate::dns::DnsResolver;
 use crate::identity::LocalRpKeyMaterial;
 use crate::transport::Transport;
@@ -171,10 +174,13 @@ impl<'a> BeginActAsConfig<'a> {
     }
 }
 
-/// The browser redirect to the home domain's act-as consent route.
+/// The browser hand-off to the home domain's act-as consent route. Use
+/// `form` (a POST with `signed_request`, docs/post-quantum-migration.md D8);
+/// `redirect_url` is the same request as a GET URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActAsRedirect {
     pub redirect_url: String,
+    pub form: BrowserForm,
 }
 
 /// What [`begin_act_as`] returns for the app to persist until the callback.
@@ -246,11 +252,12 @@ pub fn begin_act_as(config: BeginActAsConfig<'_>) -> Result<(ActAsRedirect, Pend
         Some(dns) => dns,
         None => crate::default_dns_resolver(),
     };
-    let redirect_url =
-        resolve_browser_endpoint(dns, &identity.domain, BROWSER_ROUTE_ACT_AS, &param)?;
+    let base = browser_base_or_apex(dns, &identity.domain);
+    let redirect_url = build_browser_endpoint(&base, BROWSER_ROUTE_ACT_AS, &param)?;
+    let form = build_browser_form(&base, BROWSER_ROUTE_ACT_AS, &param, None)?;
 
     Ok((
-        ActAsRedirect { redirect_url },
+        ActAsRedirect { redirect_url, form },
         PendingActAs {
             nonce,
             user_domain: identity.domain,

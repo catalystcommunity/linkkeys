@@ -18,7 +18,7 @@ defmodule LinkkeysLocalRp.ConformanceEnvelopesTest do
     computed_sig_input = LocalRp.envelope_signature_input(context, payload)
     assert computed_sig_input == expected_sig_input, case_["structure"]
 
-    valid = Crypto.ed25519_verify(computed_sig_input, signature, verify_key)
+    valid = Crypto.verify(Crypto.algorithm_ml_dsa_65(), computed_sig_input, signature, verify_key)
     assert valid == expected_valid, case_["structure"]
   end
 

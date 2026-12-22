@@ -3,6 +3,7 @@
 package csilgen.generated;
 
 public record AuthorizeFinalizeResponse(
-    String redirectUrl /* wire: "redirect_url" */
+    String callbackUrl /* wire: "callback_url" */,
+    String encryptedToken /* wire: "encrypted_token" */
 ) {
 }

@@ -6,11 +6,11 @@ license = "Apache-2.0"
 
 # Pure CSIL-RPC client transport over TLS, shared by the server's outbound
 # server-to-server paths, the CLI, and the demo site. It depends only on
-# liblinkkeys (for fingerprinting) — never on the server crate, diesel, or the
-# network seam — so it stays a thin, reusable client. DNS resolution and domain
-# key loading are the caller's responsibility: callers build the TLS config (or
-# hand in fingerprints + an optional client cert) and this crate does framing,
-# the CBOR envelope, and the blocking TLS round-trip.
+# liblinkkeys (channel binding proofs, fingerprints), never on the server
+# crate, diesel, or the network seam. DNS resolution and domain key loading are
+# the caller's responsibility: callers hand in the peer's pinned fingerprints
+# and an optional domain identity, and this crate does the TLS handshake, the
+# channel binding, the framing, and the CBOR envelope.
 
 [dependencies]
 liblinkkeys = { path = "../liblinkkeys" }
@@ -22,11 +22,19 @@ csilgen-transport = { path = "../csilgen-transport" }
 ciborium = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 
-# TLS
-rcgen = "0.13"
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std"] }
+# TLS 1.3 only, aws-lc-rs provider (the only rustls 0.23 provider with the
+# hybrid X25519MLKEM768 key exchange). Every config is built with this
+# provider explicitly (`tls::crypto_provider`), so another provider that a
+# dependent crate compiles in is never picked by accident.
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "logging", "std"] }
 rustls-pki-types = "1"
-x509-parser = "0.16"
+# Direct only to set the version floor: aws-lc-rs 1.20 (aws-lc-sys 0.39+)
+# carries the ML-KEM and X25519MLKEM768 fixes that the TLS key exchange needs.
+aws-lc-rs = { version = "1.20", default-features = false }
+
+# The client identity's private seed is wiped on drop.
+zeroize = "1.8"
 
 # Logging
 log = "0.4"

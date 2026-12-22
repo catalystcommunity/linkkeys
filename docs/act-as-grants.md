@@ -28,8 +28,10 @@ It keeps no list of which applications can act at which other applications.
 1. C asks D for a signed scope set. C can send the user's preferred languages.
    D signs the list of scopes it offers C, with optional descriptions in one
    language, and an expiry. The format of this call is between C and D.
-2. C signs an `ActAsGrantRequest` and sends the browser to
-   `https://<home domain>/auth/act-as?signed_request=<value>`.
+2. C signs an `ActAsGrantRequest`. C sends the browser to
+   `https://<home domain>/auth/act-as` with a form `POST`. The form field is
+   `signed_request`. The home domain also accepts
+   `GET /auth/act-as?signed_request=<value>` for a small request.
 3. The home domain checks C's signature, D's signature, and the scope set's
    expiry. It then shows the consent page.
 4. Alice sees who asks, at which application, and D's list. She can remove
@@ -127,7 +129,7 @@ accounts cannot make act-as grants.
 
 | Operation | Carrier | Authentication |
 | --- | --- | --- |
-| `GET /auth/act-as` | Browser | None. The consent page needs a browser session. |
+| `POST /auth/act-as` (or `GET`) | Browser | None. The consent page needs a browser session. |
 | `BrowserAuthorization/inspect-act-as` | Browser | Browser session |
 | `BrowserAuthorization/complete-act-as` | Browser | Browser session |
 | `Account/list-act-as-grants` | Browser or TCP | User session or API key |

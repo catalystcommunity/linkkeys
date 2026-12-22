@@ -35,7 +35,7 @@ sealed class LocalRpException(message: String, cause: Throwable? = null) : Runti
     /** A `_linkkeys`/`_linkkeys_apis` TXT record failed to parse. */
     class Dns(val kind: DnsErrorKind, message: String, cause: Throwable? = null) : LocalRpException(message, cause)
 
-    /** A network/IO-layer failure: DNS lookup, TCP transport, TLS pinning, or RPC envelope framing. */
+    /** A network/IO-layer failure: DNS lookup, TCP transport, TLS handshake, channel binding, or RPC envelope framing. */
     class Network(val kind: NetworkErrorKind, message: String, cause: Throwable? = null) : LocalRpException(message, cause)
 
     /** The peer (the user's LinkKeys domain) returned a non-Ok RPC transport status. */
@@ -121,6 +121,12 @@ enum class NetworkErrorKind {
     DNS,
     TRANSPORT,
     TLS,
+    /**
+     * The server did not prove its domain over this TLS session: a bad or
+     * relayed proof, the wrong role or domain, or a key that is not in the
+     * DNS `fp=` set. The SDK closed the connection and sent no request.
+     */
+    CHANNEL_BINDING,
     PROTOCOL,
     NO_TRUSTED_DOMAIN_KEYS,
     /**

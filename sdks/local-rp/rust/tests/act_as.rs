@@ -1,7 +1,8 @@
 //! Act-as grantee tests: the `local_rp_grantee` case of
 //! `sdks/regular-rp/conformance/act_as_grantee_signing.json` (exact bytes),
 //! begin with a fake DNS resolver, and refresh against a loopback fake home
-//! domain (real TLS pin and CSIL-RPC framing; only DNS is faked). No test
+//! domain (real TLS, channel binding, and CSIL-RPC framing; only DNS is
+//! faked). No test
 //! touches the live network.
 
 use base64ct::{Base64UrlUnpadded, Encoding};
@@ -69,9 +70,10 @@ fn vector_key_material(v: &Value) -> LocalRpKeyMaterial {
     let seed: [u8; 32] = unhex(local["signing_private_key_hex"].as_str().unwrap())
         .try_into()
         .unwrap();
-    let signing_public_key = *ed25519_dalek::SigningKey::from_bytes(&seed)
-        .verifying_key()
-        .as_bytes();
+    let (signing_public_key, _) = liblinkkeys::crypto::keypair_from_seed(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &seed,
+    );
     let descriptor = generated::decode_signed_local_rp_descriptor(&unhex(
         local["signed_descriptor_cbor_hex"].as_str().unwrap(),
     ))
@@ -80,7 +82,7 @@ fn vector_key_material(v: &Value) -> LocalRpKeyMaterial {
         signing_private_key: seed,
         signing_public_key,
         encryption_private_key: [0u8; 32],
-        encryption_public_key: [0u8; 32],
+        encryption_public_key: Vec::new(),
         descriptor,
         fingerprint: s(&local["fingerprint"]),
     }
@@ -126,17 +128,29 @@ fn local_rp_grantee_vector_bytes_match() {
         requested_at: time(&i["requested_at"]),
         expires_at: time(&i["expires_at"]),
     };
+    // ML-DSA signing is hedged (randomized), so the signature differs from
+    // the vector's deterministic one. The request bytes match exactly; the
+    // signature verifies; with the vector's signature put in, the envelope
+    // bytes match too.
     let signed = sign_act_as_grant_request(&m, &request).unwrap();
+    let vector_signed = generated::decode_signed_act_as_grant_request(&unhex(
+        g["signed_cbor_hex"].as_str().unwrap(),
+    ))
+    .unwrap();
     assert_eq!(
         signed.request,
         unhex(g["request_cbor_hex"].as_str().unwrap())
     );
+    act_as::verify_grant_request(&signed, &[], request.requested_at, 0).unwrap();
+    let mut with_vector_sig = signed.clone();
+    with_vector_sig.proof.signature.signature = vector_signed.proof.signature.signature.clone();
+    assert_eq!(with_vector_sig, vector_signed);
     assert_eq!(
-        generated::encode_signed_act_as_grant_request(&signed).unwrap(),
+        generated::encode_signed_act_as_grant_request(&with_vector_sig).unwrap(),
         unhex(g["signed_cbor_hex"].as_str().unwrap())
     );
     assert_eq!(
-        act_as_grant_request_url_param(&signed).unwrap(),
+        act_as_grant_request_url_param(&with_vector_sig).unwrap(),
         s(&g["url_param"])
     );
 
@@ -150,12 +164,20 @@ fn local_rp_grantee_vector_bytes_match() {
         nonce: s(&i["nonce"]),
     };
     let signed = sign_act_as_refresh_request(&m, &refresh).unwrap();
+    let vector_signed = generated::decode_signed_act_as_refresh_request(&unhex(
+        r["signed_cbor_hex"].as_str().unwrap(),
+    ))
+    .unwrap();
     assert_eq!(
         signed.request,
         unhex(r["request_cbor_hex"].as_str().unwrap())
     );
+    act_as::verify_refresh_request(&signed, &local_rp_grantee(&m), &[], refresh.requested_at, 0)
+        .unwrap();
+    let mut with_vector_sig = signed.clone();
+    with_vector_sig.proof.signature.signature = vector_signed.proof.signature.signature.clone();
     assert_eq!(
-        generated::encode_signed_act_as_refresh_request(&signed).unwrap(),
+        generated::encode_signed_act_as_refresh_request(&with_vector_sig).unwrap(),
         unhex(r["signed_cbor_hex"].as_str().unwrap())
     );
 
@@ -181,9 +203,33 @@ fn local_rp_grantee_vector_bytes_match() {
         act_as::grant_hash(&grant.grant),
         unhex(p["grant_hash_hex"].as_str().unwrap())
     );
+    let vector_credential =
+        generated::decode_act_as_credential(&unhex(p["credential_cbor_hex"].as_str().unwrap()))
+            .unwrap();
+    liblinkkeys::crypto::verify_with_algorithm(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &envelope_signature_input(
+            act_as::PRESENTATION_TAG,
+            &presented.credential.presentation.presentation,
+        ),
+        &presented.credential.presentation.proof.signature.signature,
+        &m.signing_public_key,
+    )
+    .unwrap();
+    let mut with_vector_sig = presented.credential.clone();
+    with_vector_sig.presentation.proof.signature.signature = vector_credential
+        .presentation
+        .proof
+        .signature
+        .signature
+        .clone();
+    assert_eq!(
+        generated::encode_act_as_credential(&with_vector_sig).unwrap(),
+        unhex(p["credential_cbor_hex"].as_str().unwrap())
+    );
     assert_eq!(
         presented.credential_cbor,
-        unhex(p["credential_cbor_hex"].as_str().unwrap())
+        generated::encode_act_as_credential(&presented.credential).unwrap()
     );
 }
 
@@ -260,6 +306,18 @@ fn begin_act_as_uses_discovered_host_and_signs_a_verifiable_request() {
             .starts_with("https://login.home.example/linkkeys/auth/act-as?signed_request="),
         "{}",
         redirect.redirect_url
+    );
+    // The form POST carries the same signed request, with no query (D8).
+    assert_eq!(
+        redirect.form.action,
+        "https://login.home.example/linkkeys/auth/act-as"
+    );
+    assert_eq!(
+        redirect.form.fields,
+        vec![(
+            "signed_request".to_string(),
+            signed_request_param(&redirect.redirect_url)
+        )]
     );
     assert_eq!(pending.user_domain, HOME_DOMAIN);
     assert_eq!(pending.callback_url, "http://app.lan:8080/act-as/callback");
@@ -400,28 +458,22 @@ impl Transport for LoopbackTransport {
 
 type Seen = Arc<Mutex<Vec<(String, String, Vec<u8>)>>>;
 
-/// Serves one TLS CSIL-RPC call on loopback with a certificate from
-/// `TLS_SEED`, records it, and answers with `reply`. Returns the address,
+/// Serves one TLS CSIL-RPC call on loopback, binding the session with the
+/// ML-DSA-65 key of `TLS_SEED`, records it, and answers with `reply`. Returns the address,
 /// the pinned fingerprint, and the record.
 fn spawn_home(reply: RpcResponse) -> (std::net::SocketAddr, String, Seen) {
-    let (cert_der, key_der) =
-        linkkeys_rpc_client::tls::generate_domain_tls_cert(HOME_DOMAIN, &TLS_SEED).unwrap();
-    let fingerprint = liblinkkeys::crypto::fingerprint(
-        ed25519_dalek::SigningKey::from_bytes(&TLS_SEED)
-            .verifying_key()
-            .as_bytes(),
+    let (public_key, private_key) = liblinkkeys::crypto::keypair_from_seed(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &TLS_SEED,
     );
-    let config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![rustls::pki_types::CertificateDer::from(cert_der)],
-                rustls::pki_types::PrivateKeyDer::Pkcs8(
-                    rustls::pki_types::PrivatePkcs8KeyDer::from(key_der),
-                ),
-            )
-            .unwrap(),
-    );
+    let fingerprint = liblinkkeys::crypto::fingerprint(&public_key);
+    let bind_identity = linkkeys_rpc_client::DomainIdentity {
+        domain: HOME_DOMAIN.to_string(),
+        algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        public_key,
+        private_key: zeroize::Zeroizing::new(private_key),
+    };
+    let config = linkkeys_rpc_client::tls::throwaway_server_config(HOME_DOMAIN).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let seen: Seen = Arc::default();
@@ -432,6 +484,9 @@ fn spawn_home(reply: RpcResponse) -> (std::net::SocketAddr, String, Seen) {
         };
         let conn = rustls::ServerConnection::new(config).unwrap();
         let mut tls = rustls::StreamOwned::new(conn, stream);
+        if linkkeys_rpc_client::answer_bind(&mut tls, &bind_identity).is_err() {
+            return;
+        }
         let mut len = [0u8; 4];
         if tls.read_exact(&mut len).is_err() {
             return;
@@ -514,14 +569,13 @@ fn refresh_calls_act_as_refresh_grant_with_a_verifiable_request() {
     assert_eq!(request.grantee, local_rp_grantee(&m));
     assert_eq!(request.requested_at, ts("2026-10-06T12:40:00Z"));
     assert_eq!(request.expires_at, ts("2026-10-06T12:45:00Z"));
-    // Independent of liblinkkeys' verifier: the descriptor key signed
-    // CBOR([refresh tag, request bytes]).
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&m.signing_public_key).unwrap();
-    let sig =
-        ed25519_dalek::Signature::from_slice(&wire.request.proof.signature.signature).unwrap();
-    key.verify_strict(
+    // The raw framing: the descriptor key signed
+    // CBOR([refresh tag, request bytes]) with ML-DSA-65.
+    liblinkkeys::crypto::verify_with_algorithm(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
         &envelope_signature_input(REFRESH_REQUEST_TAG, &wire.request.request),
-        &sig,
+        &wire.request.proof.signature.signature,
+        &m.signing_public_key,
     )
     .unwrap();
 }

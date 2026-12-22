@@ -1,6 +1,6 @@
 //! Device enrollment, client side: sign in to LinkKeys without a browser.
 //!
-//! A device makes a new Ed25519 key pair for each enrollment and enrolls the
+//! A device makes a new ML-DSA-65 key pair for each enrollment and enrolls the
 //! public key for one account at the home domain of the account. The home
 //! domain returns a signed enrollment record. After enrollment the device
 //! signs short device proofs, and the home domain accepts a proof as a

@@ -64,7 +64,8 @@ This prints the exact records to publish. At your DNS provider, add:
 
 If your DNS provider has a proxy toggle (e.g. Cloudflare's orange cloud), keep the
 `linkkeys.<domain>` record **DNS-only / unproxied** — the LinkKeys TCP protocol
-does its own mutual TLS and must not be passed through an HTTP proxy.
+does its own TLS with a channel binding to the domain keys, and must not be
+passed through an HTTP proxy.
 
 Re-run `./deploy/live.sh dns` any time to re-print the expected records, and use
 it to verify what's actually resolving (it does a live lookup and flags

@@ -1,6 +1,5 @@
 package community.catalyst.linkkeys.localrp.kt
 
-import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
@@ -13,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import community.catalyst.linkkeys.localrp.kt.testutil.Fixtures
 import community.catalyst.linkkeys.localrp.kt.testutil.MiniJson
+import community.catalyst.linkkeys.localrp.Identity as JIdentity
 import community.catalyst.linkkeys.localrp.LocalRp as JLocalRp
 import community.catalyst.linkkeys.localrp.crypto.Crypto as JCrypto
 import community.catalyst.linkkeys.localrp.crypto.Hex as JHex
@@ -42,18 +42,19 @@ class ActAsTest {
     private fun scopeSetCbor(): ByteArray =
         JHex.decode(localRpCase().get("grant_request").get("inputs").get("scope_set_signed_cbor_hex").asString())
 
-    /** The vector's identity, loaded through the public storage format (signing seed + signed descriptor). */
+    /**
+     * The vector's identity: its signing seed and signed descriptor. The
+     * vector has no encryption seed (act-as signing does not use it), so the
+     * storage format cannot load it: build it in this module directly.
+     */
     private fun vectorIdentity(): LocalRpIdentity {
         val local = VECTORS.get("local_rp_grantee")
         val seed = JHex.decode(local.get("signing_private_key_hex").asString())
-        val descriptor = JHex.decode(local.get("signed_descriptor_cbor_hex").asString())
-        val buf = ByteBuffer.allocate(4 + 32 + 32 + 4 + descriptor.size)
-        buf.put(byteArrayOf('L'.code.toByte(), 'K'.code.toByte(), 'I'.code.toByte(), '1'.code.toByte()))
-        buf.put(seed)
-        buf.put(ByteArray(32))
-        buf.putInt(descriptor.size)
-        buf.put(descriptor)
-        return localRpIdentityFromBytes(buf.array())
+        val descriptor = JCodec.decodeSignedLocalRpDescriptor(JHex.decode(local.get("signed_descriptor_cbor_hex").asString()))
+        val inner = JCodec.decodeLocalRpDescriptor(descriptor.descriptor())
+        val fingerprint = local.get("fingerprint").asString()
+        val material = JIdentity.LocalRpKeyMaterial(seed, inner.signingPublicKey(), ByteArray(32), inner.encryptionPublicKey(), descriptor, fingerprint)
+        return LocalRpIdentity(seed, inner.signingPublicKey(), ByteArray(32), inner.encryptionPublicKey(), fingerprint, material)
     }
 
     private fun optLong(obj: MiniJson.JsonValue, key: String): Long? = obj.getOrNull(key)?.takeUnless { it.isNull() }?.asLong()
@@ -79,8 +80,16 @@ class ActAsTest {
             requestedLifetimeSeconds = optLong(gi, "requested_lifetime_seconds"),
             requestedRenewalWindowSeconds = optLong(gi, "requested_renewal_window_seconds"),
         )
-        assertEquals(g.get("signed_cbor_hex").asString(), JHex.encode(signedRequest))
-        assertEquals(g.get("url_param").asString(), Base64.getUrlEncoder().withoutPadding().encodeToString(signedRequest))
+        // The SDK signs in hedged mode: check its own signature, then put the
+        // vector's (deterministic) signature in its place for the byte check.
+        val ours = JCodec.decodeSignedActAsGrantRequest(signedRequest)
+        val vector = JCodec.decodeSignedActAsGrantRequest(JHex.decode(g.get("signed_cbor_hex").asString()))
+        assertProofSignature(ActAsDefaults.GRANT_REQUEST_TAG, ours.request(), ours.proof(), vector.proof(), identity)
+        val swapped = JCodec.encodeSignedActAsGrantRequest(
+            JTypes.SignedActAsGrantRequest(ours.request(), withSignatureOf(ours.proof(), vector.proof())),
+        )
+        assertEquals(g.get("signed_cbor_hex").asString(), JHex.encode(swapped))
+        assertEquals(g.get("url_param").asString(), Base64.getUrlEncoder().withoutPadding().encodeToString(swapped))
 
         val r = case.get("refresh_request")
         val ri = r.get("inputs")
@@ -91,7 +100,17 @@ class ActAsTest {
             expiresAt = Fixtures.time(ri.get("expires_at").asString()),
             nonce = ri.get("nonce").asString(),
         )
-        assertEquals(r.get("signed_cbor_hex").asString(), JHex.encode(signedRefresh))
+        val oursRefresh = JCodec.decodeSignedActAsRefreshRequest(signedRefresh)
+        val vectorRefresh = JCodec.decodeSignedActAsRefreshRequest(JHex.decode(r.get("signed_cbor_hex").asString()))
+        assertProofSignature(ActAsDefaults.REFRESH_REQUEST_TAG, oursRefresh.request(), oursRefresh.proof(), vectorRefresh.proof(), identity)
+        assertEquals(
+            r.get("signed_cbor_hex").asString(),
+            JHex.encode(
+                JCodec.encodeSignedActAsRefreshRequest(
+                    JTypes.SignedActAsRefreshRequest(oursRefresh.request(), withSignatureOf(oursRefresh.proof(), vectorRefresh.proof())),
+                ),
+            ),
+        )
 
         val p = case.get("presentation")
         val pi = p.get("inputs")
@@ -107,8 +126,36 @@ class ActAsTest {
         )
         assertEquals(p.get("grant_hash_hex").asString(), JHex.encode(actAsGrantHash(grant.grant)))
         assertEquals(p.get("presentation_cbor_hex").asString(), JHex.encode(credential.presentation))
-        assertEquals(p.get("credential_cbor_hex").asString(), JHex.encode(credential.bytes))
+        val oursCredential = JCodec.decodeActAsCredential(credential.bytes)
+        val vectorCredential = JCodec.decodeActAsCredential(JHex.decode(p.get("credential_cbor_hex").asString()))
+        val pres = oursCredential.presentation()
+        assertProofSignature(ActAsDefaults.PRESENTATION_TAG, pres.presentation(), pres.proof(), vectorCredential.presentation().proof(), identity)
+        val swappedCredential = JTypes.ActAsCredential(
+            oursCredential.grant(),
+            JTypes.SignedActAsPresentation(pres.presentation(), withSignatureOf(pres.proof(), vectorCredential.presentation().proof())),
+        )
+        assertEquals(p.get("credential_cbor_hex").asString(), JHex.encode(JCodec.encodeActAsCredential(swappedCredential)))
     }
+
+    /** Our hedged signature verifies; the vector's is the FIPS 204 deterministic signature of the same input by the same seed. */
+    private fun assertProofSignature(
+        tag: String,
+        signedBytes: ByteArray,
+        ours: JTypes.GranteeProof,
+        vector: JTypes.GranteeProof,
+        identity: LocalRpIdentity,
+    ) {
+        val input = JLocalRp.envelopeSignatureInput(tag, signedBytes)
+        assertTrue(JCrypto.verifyMlDsa65(input, ours.signature().signature(), identity.signingPublicKey))
+        assertArrayEquals(vector.signature().signature(), JCrypto.signMlDsa65Deterministic(input, identity.signingPrivateKey))
+    }
+
+    private fun withSignatureOf(ours: JTypes.GranteeProof, vector: JTypes.GranteeProof): JTypes.GranteeProof =
+        JTypes.GranteeProof(
+            ours.applicationInstanceId(),
+            ours.localRpDescriptor(),
+            JTypes.ApplicationKeySignature(ours.signature().signedByKeyId(), vector.signature().signature()),
+        )
 
     private fun freshIdentity(now: Instant): LocalRpIdentity = generateLocalRpIdentity("act-as-kt-test", now)
 
@@ -129,12 +176,15 @@ class ActAsTest {
         )
         val prefix = "https://login.example.test/auth/act-as?signed_request="
         assertTrue(result.redirectUrl.startsWith(prefix), result.redirectUrl)
+        // The form POST carries the same signed request to the same route.
+        assertEquals("https://login.example.test/auth/act-as", result.form.action)
+        assertEquals(listOf(FormField("signed_request", result.redirectUrl.substring(prefix.length))), result.form.fields)
         assertEquals(PendingActAs(result.pending.nonce, IDENTITY_DOMAIN, CALLBACK_URL), result.pending)
         assertEquals(result.pending, PendingActAs.fromBytes(result.pending.toBytes()))
 
         val signed = JCodec.decodeSignedActAsGrantRequest(Base64.getUrlDecoder().decode(result.redirectUrl.substring(prefix.length)))
         assertTrue(
-            JCrypto.verifyEd25519(
+            JCrypto.verifyMlDsa65(
                 JLocalRp.envelopeSignatureInput(ActAsDefaults.GRANT_REQUEST_TAG, signed.request()),
                 signed.proof().signature().signature(),
                 identity.signingPublicKey,
@@ -227,7 +277,7 @@ class ActAsTest {
             servedGrant("grant-1", "another-local-rp", FlowTest.USER_DOMAIN),
             servedGrant("grant-1", identity.fingerprint, "other.test"),
         )) {
-            val domain = JCrypto.generateEd25519KeyPair()
+            val domain = JCrypto.generateMlDsa65KeyPair()
             val addr = FlowTest().spawnFakeIdp(domain.privateKeySeed(), 1) { _, _, _ ->
                 JRpcEnvelope.Response.ok(
                     "RefreshActAsGrantResponse",
@@ -252,7 +302,7 @@ class ActAsTest {
         val now = Instant.parse("2026-10-06T12:40:00Z")
         val identity = freshIdentity(now)
         val grantBytes = servedGrant("grant-1", identity.fingerprint, FlowTest.USER_DOMAIN)
-        val domain = JCrypto.generateEd25519KeyPair()
+        val domain = JCrypto.generateMlDsa65KeyPair()
         val routes = mutableListOf<String>()
         val payloads = mutableListOf<ByteArray>()
         val addr = FlowTest().spawnFakeIdp(domain.privateKeySeed(), 1) { service, op, payload ->
@@ -277,7 +327,7 @@ class ActAsTest {
 
         val signed = JCodec.decodeRefreshActAsGrantRequest(payloads[0]).request()
         assertTrue(
-            JCrypto.verifyEd25519(
+            JCrypto.verifyMlDsa65(
                 JLocalRp.envelopeSignatureInput(ActAsDefaults.REFRESH_REQUEST_TAG, signed.request()),
                 signed.proof().signature().signature(),
                 identity.signingPublicKey,
@@ -294,7 +344,7 @@ class ActAsTest {
     fun refreshSurfacesTransportErrors() {
         val now = Instant.parse("2026-10-06T12:40:00Z")
         val identity = freshIdentity(now)
-        val domain = JCrypto.generateEd25519KeyPair()
+        val domain = JCrypto.generateMlDsa65KeyPair()
         val addr = FlowTest().spawnFakeIdp(domain.privateKeySeed(), 1) { _, _, _ ->
             JRpcEnvelope.Response.transportError(JRpcEnvelope.Status.FORBIDDEN, "not yours")
         }

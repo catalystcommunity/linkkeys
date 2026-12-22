@@ -22,7 +22,7 @@ function checkEnvelopeCase(array $case): void
     $sigInput = LocalRp::envelopeSignatureInput($context, $payload);
     TestKit::assertEquals($expectedSignatureInput, $sigInput, 'signature_input_cbor_hex mismatch for ' . ($case['name'] ?? $case['structure']));
 
-    $valid = Crypto::verifyEd25519($sigInput, $signature, $verifyKey);
+    $valid = \LinkKeys\LocalRp\Pq::mlDsa65Verify($sigInput, $signature, $verifyKey);
     TestKit::assertEquals($expectedValid, $valid, 'expected_valid mismatch for ' . ($case['name'] ?? $case['structure']));
 }
 
@@ -32,6 +32,20 @@ foreach ($vectors['cases'] as $case) {
 
 foreach ($vectors['negative_cases'] as $case) {
     TestKit::test('envelopes.negative_cases.' . $case['name'], fn () => checkEnvelopeCase($case));
+}
+
+// The signatures in the vectors use the FIPS 204 deterministic variant. The
+// SDK's own signer, in that variant, gives the same bytes: the signer (not
+// only the verifier) is conformant.
+$keys = loadJson(__DIR__ . '/../../../conformance/keys.json');
+foreach ($vectors['cases'] as $case) {
+    TestKit::test('envelopes.deterministic_signature_matches.' . $case['structure'], function () use ($case, $keys) {
+        $seed = $case['structure'] === 'callback_payload'
+            ? hexToBytes($keys['domain_signing_key']['seed_hex'])
+            : hexToBytes($keys['local_rp']['signing']['seed_hex']);
+        $sig = \LinkKeys\LocalRp\Pq::mlDsa65SignDeterministic(hexToBytes($case['signature_input_cbor_hex']), $seed);
+        TestKit::assertEquals(hexToBytes($case['signature_hex']), $sig);
+    });
 }
 
 // The two-element CBOR array framing itself: context is a CBOR text string,

@@ -721,6 +721,7 @@ class GetDomainKeysResponse
     csil_map = {}
     csil_map["keys"] = (keys).map { |csil_e| (csil_e).csil_to_tree }
     csil_map["domain"] = domain
+    csil_map["successions"] = (successions).map { |csil_e| (csil_e).csil_to_tree } unless successions.nil?
     csil_map["recent_revocations_available"] = recent_revocations_available unless recent_revocations_available.nil?
     csil_map
   end
@@ -734,7 +735,153 @@ class GetDomainKeysResponse
     new(
       domain: CsilCbor.dec_text(CsilCbor.required(node, "domain")),
       keys: (CsilCbor.required(node, "keys")).map { |csil_e| DomainPublicKey.csil_from_tree(csil_e) },
-      recent_revocations_available: (node.key?("recent_revocations_available") ? CsilCbor.dec_bool(node["recent_revocations_available"]) : nil)
+      recent_revocations_available: (node.key?("recent_revocations_available") ? CsilCbor.dec_bool(node["recent_revocations_available"]) : nil),
+      successions: (node.key?("successions") ? (node["successions"]).map { |csil_e| KeySuccession.csil_from_tree(csil_e) } : nil)
+    )
+  end
+end
+
+# CBOR codec for KeySuccession: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class KeySuccession
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["at"] = CsilCbor.enc_timestamp(at)
+    csil_map["domain"] = domain
+    csil_map["signatures"] = (signatures).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["new_fingerprint"] = new_fingerprint
+    csil_map["retired_fingerprint"] = retired_fingerprint
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "KeySuccession")
+    new(
+      domain: CsilCbor.dec_text(CsilCbor.required(node, "domain")),
+      new_fingerprint: CsilCbor.dec_text(CsilCbor.required(node, "new_fingerprint")),
+      retired_fingerprint: CsilCbor.dec_text(CsilCbor.required(node, "retired_fingerprint")),
+      at: CsilCbor.as_timestamp(CsilCbor.required(node, "at")),
+      signatures: (CsilCbor.required(node, "signatures")).map { |csil_e| KeySuccessionSignature.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for KeySuccessionSignature: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class KeySuccessionSignature
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["signature"] = (signature).b
+    csil_map["signed_by_fingerprint"] = signed_by_fingerprint
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "KeySuccessionSignature")
+    new(
+      signed_by_fingerprint: CsilCbor.dec_text(CsilCbor.required(node, "signed_by_fingerprint")),
+      signature: CsilCbor.dec_bytes(CsilCbor.required(node, "signature"))
+    )
+  end
+end
+
+# CBOR codec for ChannelBindingProof: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ChannelBindingProof
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["role"] = ChannelBindingRole.to_number(role)
+    csil_map["domain"] = domain
+    csil_map["algorithm"] = KeyAlgorithm.to_number(algorithm)
+    csil_map["signature"] = (signature).b
+    csil_map["public_key"] = (public_key).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ChannelBindingProof")
+    new(
+      domain: CsilCbor.dec_text(CsilCbor.required(node, "domain")),
+      role: ChannelBindingRole.from_number(CsilCbor.required(node, "role")),
+      algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "algorithm")),
+      public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "public_key")),
+      signature: CsilCbor.dec_bytes(CsilCbor.required(node, "signature"))
+    )
+  end
+end
+
+# CBOR codec for ChannelBindRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ChannelBindRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["client_proof"] = (client_proof).csil_to_tree unless client_proof.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ChannelBindRequest")
+    new(
+      client_proof: (node.key?("client_proof") ? ChannelBindingProof.csil_from_tree(node["client_proof"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for ChannelBindResponse: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class ChannelBindResponse
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["server_proof"] = (server_proof).csil_to_tree
+    csil_map["client_domain"] = client_domain unless client_domain.nil?
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "ChannelBindResponse")
+    new(
+      server_proof: ChannelBindingProof.csil_from_tree(CsilCbor.required(node, "server_proof")),
+      client_domain: (node.key?("client_domain") ? CsilCbor.dec_text(node["client_domain"]) : nil)
     )
   end
 end
@@ -1751,10 +1898,11 @@ class EncryptedToken
 
   def csil_to_tree
     csil_map = {}
+    csil_map["kem"] = KeyAlgorithm.to_number(kem)
     csil_map["nonce"] = (nonce).b
     csil_map["suite"] = AeadSuite.to_number(suite) unless suite.nil?
     csil_map["ciphertext"] = (ciphertext).b
-    csil_map["ephemeral_public_key"] = (ephemeral_public_key).b
+    csil_map["kem_ciphertext"] = (kem_ciphertext).b
     csil_map
   end
 
@@ -1765,7 +1913,8 @@ class EncryptedToken
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "EncryptedToken")
     new(
-      ephemeral_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "ephemeral_public_key")),
+      kem: KeyAlgorithm.from_number(CsilCbor.required(node, "kem")),
+      kem_ciphertext: CsilCbor.dec_bytes(CsilCbor.required(node, "kem_ciphertext")),
       ciphertext: CsilCbor.dec_bytes(CsilCbor.required(node, "ciphertext")),
       nonce: CsilCbor.dec_bytes(CsilCbor.required(node, "nonce")),
       suite: (node.key?("suite") ? AeadSuite.from_number(node["suite"]) : nil)
@@ -5848,7 +5997,8 @@ class BrowserAuthorizationCompleteResponse
 
   def csil_to_tree
     csil_map = {}
-    csil_map["redirect_url"] = redirect_url
+    csil_map["callback_url"] = callback_url
+    csil_map["encrypted_token"] = encrypted_token
     csil_map
   end
 
@@ -5859,7 +6009,8 @@ class BrowserAuthorizationCompleteResponse
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "BrowserAuthorizationCompleteResponse")
     new(
-      redirect_url: CsilCbor.dec_text(CsilCbor.required(node, "redirect_url"))
+      callback_url: CsilCbor.dec_text(CsilCbor.required(node, "callback_url")),
+      encrypted_token: CsilCbor.dec_text(CsilCbor.required(node, "encrypted_token"))
     )
   end
 end
@@ -5974,7 +6125,8 @@ class BrowserLocalRpCompleteResponse
 
   def csil_to_tree
     csil_map = {}
-    csil_map["redirect_url"] = redirect_url
+    csil_map["callback_url"] = callback_url
+    csil_map["encrypted_token"] = encrypted_token
     csil_map
   end
 
@@ -5985,7 +6137,8 @@ class BrowserLocalRpCompleteResponse
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "BrowserLocalRpCompleteResponse")
     new(
-      redirect_url: CsilCbor.dec_text(CsilCbor.required(node, "redirect_url"))
+      callback_url: CsilCbor.dec_text(CsilCbor.required(node, "callback_url")),
+      encrypted_token: CsilCbor.dec_text(CsilCbor.required(node, "encrypted_token"))
     )
   end
 end
@@ -6608,7 +6761,8 @@ class AuthorizeFinalizeResponse
 
   def csil_to_tree
     csil_map = {}
-    csil_map["redirect_url"] = redirect_url
+    csil_map["callback_url"] = callback_url
+    csil_map["encrypted_token"] = encrypted_token
     csil_map
   end
 
@@ -6619,7 +6773,8 @@ class AuthorizeFinalizeResponse
   def self.csil_from_tree(node)
     CsilCbor.record_map(node, "AuthorizeFinalizeResponse")
     new(
-      redirect_url: CsilCbor.dec_text(CsilCbor.required(node, "redirect_url"))
+      callback_url: CsilCbor.dec_text(CsilCbor.required(node, "callback_url")),
+      encrypted_token: CsilCbor.dec_text(CsilCbor.required(node, "encrypted_token"))
     )
   end
 end
@@ -6666,7 +6821,9 @@ class LocalRpDescriptor
     csil_map["fingerprint"] = fingerprint
     csil_map["supported_suites"] = (supported_suites).map { |csil_e| AeadSuite.to_number(csil_e) }
     csil_map["local_domain_hint"] = local_domain_hint unless local_domain_hint.nil?
+    csil_map["signing_algorithm"] = KeyAlgorithm.to_number(signing_algorithm)
     csil_map["signing_public_key"] = (signing_public_key).b
+    csil_map["encryption_algorithm"] = KeyAlgorithm.to_number(encryption_algorithm)
     csil_map["encryption_public_key"] = (encryption_public_key).b
     csil_map
   end
@@ -6680,7 +6837,9 @@ class LocalRpDescriptor
     new(
       app_name: CsilCbor.dec_text(CsilCbor.required(node, "app_name")),
       local_domain_hint: (node.key?("local_domain_hint") ? CsilCbor.dec_text(node["local_domain_hint"]) : nil),
+      signing_algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "signing_algorithm")),
       signing_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "signing_public_key")),
+      encryption_algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "encryption_algorithm")),
       encryption_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "encryption_public_key")),
       fingerprint: CsilCbor.dec_text(CsilCbor.required(node, "fingerprint")),
       supported_suites: (CsilCbor.required(node, "supported_suites")).map { |csil_e| AeadSuite.from_number(csil_e) },
@@ -6796,6 +6955,7 @@ class LocalRpCallbackHeader
 
   def csil_to_tree
     csil_map = {}
+    csil_map["kem"] = KeyAlgorithm.to_number(kem)
     csil_map["nonce"] = (nonce).b
     csil_map["state"] = (state).b
     csil_map["suite"] = AeadSuite.to_number(suite)
@@ -6803,7 +6963,7 @@ class LocalRpCallbackHeader
     csil_map["aead_nonce"] = (aead_nonce).b
     csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
     csil_map["fingerprint"] = fingerprint
-    csil_map["ephemeral_public_key"] = (ephemeral_public_key).b
+    csil_map["kem_ciphertext"] = (kem_ciphertext).b
     csil_map
   end
 
@@ -6818,7 +6978,8 @@ class LocalRpCallbackHeader
       nonce: CsilCbor.dec_bytes(CsilCbor.required(node, "nonce")),
       state: CsilCbor.dec_bytes(CsilCbor.required(node, "state")),
       suite: AeadSuite.from_number(CsilCbor.required(node, "suite")),
-      ephemeral_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "ephemeral_public_key")),
+      kem: KeyAlgorithm.from_number(CsilCbor.required(node, "kem")),
+      kem_ciphertext: CsilCbor.dec_bytes(CsilCbor.required(node, "kem_ciphertext")),
       aead_nonce: CsilCbor.dec_bytes(CsilCbor.required(node, "aead_nonce")),
       issued_at: CsilCbor.as_timestamp(CsilCbor.required(node, "issued_at")),
       expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
@@ -7028,7 +7189,9 @@ class AdminLocalRp
     csil_map["fingerprint"] = fingerprint
     csil_map["last_seen_at"] = CsilCbor.enc_timestamp(last_seen_at) unless last_seen_at.nil?
     csil_map["local_domain_hint"] = local_domain_hint unless local_domain_hint.nil?
+    csil_map["signing_algorithm"] = KeyAlgorithm.to_number(signing_algorithm)
     csil_map["signing_public_key"] = (signing_public_key).b
+    csil_map["encryption_algorithm"] = KeyAlgorithm.to_number(encryption_algorithm)
     csil_map["encryption_public_key"] = (encryption_public_key).b
     csil_map
   end
@@ -7041,7 +7204,9 @@ class AdminLocalRp
     CsilCbor.record_map(node, "AdminLocalRp")
     new(
       fingerprint: CsilCbor.dec_text(CsilCbor.required(node, "fingerprint")),
+      signing_algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "signing_algorithm")),
       signing_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "signing_public_key")),
+      encryption_algorithm: KeyAlgorithm.from_number(CsilCbor.required(node, "encryption_algorithm")),
       encryption_public_key: CsilCbor.dec_bytes(CsilCbor.required(node, "encryption_public_key")),
       app_name: CsilCbor.dec_text(CsilCbor.required(node, "app_name")),
       local_domain_hint: (node.key?("local_domain_hint") ? CsilCbor.dec_text(node["local_domain_hint"]) : nil),

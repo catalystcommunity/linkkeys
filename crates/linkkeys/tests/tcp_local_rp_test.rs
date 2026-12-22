@@ -8,7 +8,7 @@
 //! `redeem-claim-ticket` is unauthenticated at the transport layer (no API
 //! key, `client_domain: None` throughout) — authentication is the
 //! application-layer possession proof: the request is signed with the local
-//! RP's own Ed25519 signing key and verified against the STORED signing key
+//! RP's own ML-DSA-65 signing key and verified against the STORED signing key
 //! for the claimed fingerprint.
 
 mod common;
@@ -243,11 +243,12 @@ fn redeem_claim_ticket_wrong_rp_with_valid_own_key_rejected() {
 fn redeem_claim_ticket_unknown_fingerprint_rejected() {
     let pool = setup();
     // Generate a signing key that was never registered as a local RP at all.
-    let (pk, sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let fingerprint = liblinkkeys::crypto::fingerprint(pk.as_bytes());
+    let (pk, sk) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
+    let fingerprint = liblinkkeys::crypto::fingerprint(&pk);
 
     let raw_ticket = vec![2u8; 32];
-    let payload = build_signed_redemption(&raw_ticket, &fingerprint, now_ts(), &sk.to_bytes());
+    let payload = build_signed_redemption(&raw_ticket, &fingerprint, now_ts(), &sk);
     let (status, _) = dispatch_redeem(&pool, payload);
     assert_ne!(status, 0, "an unregistered fingerprint must be rejected");
 }
@@ -454,7 +455,8 @@ fn redeem_claim_ticket_rate_limit_not_consumed_by_invalid_signatures() {
     let pool = setup();
     let (victim, victim_sk) = create_local_rp_with_signing_key(&pool, &status_map("approved"));
     // Attacker key: never registered anywhere, definitely not the victim's.
-    let (_attacker_pk, attacker_sk) = liblinkkeys::crypto::generate_ed25519_keypair();
+    let (_attacker_pk, attacker_sk) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
 
     let raw_ticket = vec![13u8; 32];
     let ticket_hash = liblinkkeys::crypto::fingerprint(&raw_ticket);
@@ -470,12 +472,8 @@ fn redeem_claim_ticket_rate_limit_not_consumed_by_invalid_signatures() {
     // signed with the attacker's key. Every one must fail the possession
     // proof — and none may debit the victim's bucket.
     for _ in 0..30 {
-        let payload = build_signed_redemption(
-            &raw_ticket,
-            &victim.fingerprint,
-            now_ts(),
-            &attacker_sk.to_bytes(),
-        );
+        let payload =
+            build_signed_redemption(&raw_ticket, &victim.fingerprint, now_ts(), &attacker_sk);
         let (status, _) = dispatch_redeem(&pool, payload);
         assert_ne!(status, 0, "wrong-key requests must always be rejected");
     }

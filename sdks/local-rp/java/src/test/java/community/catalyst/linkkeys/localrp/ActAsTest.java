@@ -26,13 +26,16 @@ import community.catalyst.linkkeys.localrp.wire.Types.ClaimSignature;
 import community.catalyst.linkkeys.localrp.wire.Types.ActAsCredential;
 import community.catalyst.linkkeys.localrp.wire.Types.ActAsGrantRequest;
 import community.catalyst.linkkeys.localrp.wire.Types.ActAsRefreshRequest;
+import community.catalyst.linkkeys.localrp.wire.Types.ApplicationKeySignature;
 import community.catalyst.linkkeys.localrp.wire.Types.ApplicationRef;
+import community.catalyst.linkkeys.localrp.wire.Types.GranteeProof;
 import community.catalyst.linkkeys.localrp.wire.Types.GranteeRef;
 import community.catalyst.linkkeys.localrp.wire.Types.LocalRpDescriptor;
 import community.catalyst.linkkeys.localrp.wire.Types.RefreshActAsGrantRequest;
 import community.catalyst.linkkeys.localrp.wire.Types.RefreshActAsGrantResponse;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsGrant;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsGrantRequest;
+import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsPresentation;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsRefreshRequest;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsScopeSet;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedLocalRpDescriptor;
@@ -133,8 +136,14 @@ class ActAsTest {
         assertEquals(
                 g.get("signature_input_cbor_hex").asString(),
                 Hex.encode(LocalRp.envelopeSignatureInput(ActAs.GRANT_REQUEST_TAG, signed.request())));
-        assertEquals(g.get("signed_cbor_hex").asString(), Hex.encode(Codec.encodeSignedActAsGrantRequest(signed)));
-        assertEquals(g.get("url_param").asString(), ActAs.signedGrantRequestToUrlParam(signed));
+        // The SDK signs in hedged mode: check its own signature, then put the
+        // vector's (deterministic) signature in its place for the byte check.
+        SignedActAsGrantRequest vectorSigned = Codec.decodeSignedActAsGrantRequest(Hex.decode(g.get("signed_cbor_hex").asString()));
+        assertProofSignature(ActAs.GRANT_REQUEST_TAG, signed.request(), signed.proof(), vectorSigned.proof(), km);
+        SignedActAsGrantRequest swapped =
+                new SignedActAsGrantRequest(signed.request(), withSignatureOf(signed.proof(), vectorSigned.proof()));
+        assertEquals(g.get("signed_cbor_hex").asString(), Hex.encode(Codec.encodeSignedActAsGrantRequest(swapped)));
+        assertEquals(g.get("url_param").asString(), ActAs.signedGrantRequestToUrlParam(swapped));
 
         JsonValue r = c.get("refresh_request");
         JsonValue ri = r.get("inputs");
@@ -146,7 +155,13 @@ class ActAsTest {
                 ri.get("nonce").asString());
         SignedActAsRefreshRequest signedRefresh = ActAs.signRefreshRequest(refresh, km);
         assertEquals(r.get("request_cbor_hex").asString(), Hex.encode(signedRefresh.request()));
-        assertEquals(r.get("signed_cbor_hex").asString(), Hex.encode(Codec.encodeSignedActAsRefreshRequest(signedRefresh)));
+        SignedActAsRefreshRequest vectorRefresh =
+                Codec.decodeSignedActAsRefreshRequest(Hex.decode(r.get("signed_cbor_hex").asString()));
+        assertProofSignature(ActAs.REFRESH_REQUEST_TAG, signedRefresh.request(), signedRefresh.proof(), vectorRefresh.proof(), km);
+        assertEquals(
+                r.get("signed_cbor_hex").asString(),
+                Hex.encode(Codec.encodeSignedActAsRefreshRequest(new SignedActAsRefreshRequest(
+                        signedRefresh.request(), withSignatureOf(signedRefresh.proof(), vectorRefresh.proof())))));
 
         JsonValue p = c.get("presentation");
         JsonValue pi = p.get("inputs");
@@ -165,7 +180,34 @@ class ActAsTest {
                 km);
         assertEquals(p.get("grant_hash_hex").asString(), Hex.encode(ActAs.grantHash(grant.grant())));
         assertEquals(p.get("presentation_cbor_hex").asString(), Hex.encode(credential.presentation().presentation()));
-        assertEquals(p.get("credential_cbor_hex").asString(), Hex.encode(ActAs.encodeCredential(credential)));
+        ActAsCredential vectorCredential = Codec.decodeActAsCredential(Hex.decode(p.get("credential_cbor_hex").asString()));
+        SignedActAsPresentation ours = credential.presentation();
+        assertProofSignature(
+                ActAs.PRESENTATION_TAG, ours.presentation(), ours.proof(), vectorCredential.presentation().proof(), km);
+        ActAsCredential swapped2 = new ActAsCredential(
+                credential.grant(),
+                new SignedActAsPresentation(
+                        ours.presentation(), withSignatureOf(ours.proof(), vectorCredential.presentation().proof())));
+        assertEquals(p.get("credential_cbor_hex").asString(), Hex.encode(ActAs.encodeCredential(swapped2)));
+    }
+
+    /**
+     * Our hedged signature verifies; the vector's signature is the FIPS 204
+     * deterministic signature of the same input by the same seed.
+     */
+    private static void assertProofSignature(
+            String tag, byte[] signedBytes, GranteeProof ours, GranteeProof vector, Identity.LocalRpKeyMaterial km) {
+        byte[] input = LocalRp.envelopeSignatureInput(tag, signedBytes);
+        assertTrue(Crypto.verifyMlDsa65(input, ours.signature().signature(), km.signingPublicKey()));
+        assertArrayEquals(
+                vector.signature().signature(), Crypto.signMlDsa65Deterministic(input, km.signingPrivateKey()));
+    }
+
+    private static GranteeProof withSignatureOf(GranteeProof ours, GranteeProof vector) {
+        return new GranteeProof(
+                ours.applicationInstanceId(),
+                ours.localRpDescriptor(),
+                new ApplicationKeySignature(ours.signature().signedByKeyId(), vector.signature().signature()));
     }
 
     @Test
@@ -217,7 +259,7 @@ class ActAsTest {
 
         String param = result.redirectUrl().substring(prefix.length());
         SignedActAsGrantRequest signed = Codec.decodeSignedActAsGrantRequest(Encoding.decodeUrlParam(param));
-        assertTrue(Crypto.verifyEd25519(
+        assertTrue(Crypto.verifyMlDsa65(
                 LocalRp.envelopeSignatureInput(ActAs.GRANT_REQUEST_TAG, signed.request()),
                 signed.proof().signature().signature(),
                 km.signingPublicKey()));
@@ -357,7 +399,7 @@ class ActAsTest {
                 servedGrant("grant-2", km.fingerprint(), FlowTest.USER_DOMAIN),
                 servedGrant("grant-1", "another-local-rp", FlowTest.USER_DOMAIN),
                 servedGrant("grant-1", km.fingerprint(), "other.test"))) {
-            Crypto.Ed25519KeyPair domain = Crypto.generateEd25519KeyPair();
+            Crypto.MlDsa65KeyPair domain = Crypto.generateMlDsa65KeyPair();
             String addr = FlowTest.spawnFakeIdp(domain.privateKeySeed(), 1, (service, op, payload) ->
                     RpcEnvelope.Response.ok(
                             "RefreshActAsGrantResponse",
@@ -378,7 +420,7 @@ class ActAsTest {
         Identity.LocalRpKeyMaterial km = freshIdentity(now);
         SignedActAsGrant grant = servedGrant("grant-1", km.fingerprint(), FlowTest.USER_DOMAIN);
 
-        Crypto.Ed25519KeyPair domain = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair domain = Crypto.generateMlDsa65KeyPair();
         List<String> routes = new ArrayList<>();
         List<byte[]> payloads = new ArrayList<>();
         String addr = FlowTest.spawnFakeIdp(domain.privateKeySeed(), 1, (service, op, payload) -> {
@@ -401,7 +443,7 @@ class ActAsTest {
 
         RefreshActAsGrantRequest sent = Codec.decodeRefreshActAsGrantRequest(payloads.get(0));
         SignedActAsRefreshRequest signed = sent.request();
-        assertTrue(Crypto.verifyEd25519(
+        assertTrue(Crypto.verifyMlDsa65(
                 LocalRp.envelopeSignatureInput(ActAs.REFRESH_REQUEST_TAG, signed.request()),
                 signed.proof().signature().signature(),
                 km.signingPublicKey()));
@@ -418,7 +460,7 @@ class ActAsTest {
     void refreshSurfacesTransportErrors() throws Exception {
         Instant now = Instant.parse("2026-10-06T12:40:00Z");
         Identity.LocalRpKeyMaterial km = freshIdentity(now);
-        Crypto.Ed25519KeyPair domain = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair domain = Crypto.generateMlDsa65KeyPair();
         String addr = FlowTest.spawnFakeIdp(
                 domain.privateKeySeed(),
                 1,

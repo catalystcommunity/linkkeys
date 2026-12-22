@@ -13,7 +13,7 @@
 // again before it uses an application key.").
 //
 // Deliberately NOT ported here: key addition, attestation renewal, and the
-// X25519 sealed-challenge proof of possession. Those are ENROLLMENT
+// X-Wing sealed-challenge proof of possession. Those are ENROLLMENT
 // operations — an application instance adding/renewing/proving its OWN
 // keys with its OWN home domain — which is a different concern from this
 // SDK's job of resolving and trusting a PEER's already-attested keys. See
@@ -22,7 +22,15 @@
 import { decode } from "../generated/codec.gen.ts";
 import { fromApplicationKeyAttestationCborValue } from "../generated/codec.gen.ts";
 import { encodeCborTuple, int, text, bytes as bytesElem } from "./cborTuple.ts";
-import { fingerprint, verifyEd25519 } from "./crypto.ts";
+import {
+  ALG_ED25519,
+  ALG_ML_DSA_65,
+  ALG_X_WING,
+  classicalAcceptedAt,
+  fingerprint,
+  publicKeyLength,
+  verifySignature,
+} from "./crypto.ts";
 import { signedSeconds, SignedTimeError } from "./signedTime.ts";
 import type {
   ApplicationKeyAttestation,
@@ -44,13 +52,10 @@ export const REVOCATION_TAG = "linkkeys-application-key-revocation-v1alpha";
 /** Distinct valid sibling signing keys required to revoke a key. */
 export const REVOCATION_QUORUM = 2;
 
-/** Key use: an Ed25519 signing key. */
+/** Key use: a signing key (ML-DSA-65). */
 export const KEY_USAGE_SIGN: KeyUsage = "sign";
-/** Key use: an X25519 key-agreement key. */
+/** Key use: a key-agreement (KEM) key (X-Wing). */
 export const KEY_USAGE_AGREE: KeyUsage = "agree";
-
-const ALG_ED25519: KeyAlgorithm = "ed25519";
-const ALG_X25519: KeyAlgorithm = "x25519";
 
 /**
  * Bytes a home-domain signature over an attestation covers:
@@ -114,10 +119,22 @@ function revocationPayloadOf(rev: ApplicationKeyRevocation): Uint8Array | undefi
   );
 }
 
-/** The algorithm a key use requires. Ed25519 keys sign; X25519 keys agree. */
+/** The algorithm a key use requires (`application_keys::expected_algorithm`). ML-DSA-65 keys sign; X-Wing keys agree. */
 function expectedAlgorithm(keyUsage: KeyUsage): KeyAlgorithm | undefined {
+  if (keyUsage === KEY_USAGE_SIGN) return ALG_ML_DSA_65;
+  if (keyUsage === KEY_USAGE_AGREE) return ALG_X_WING;
+  return undefined;
+}
+
+/**
+ * The classical algorithm of a use. An EXISTING classical key stays valid
+ * until the classical sunset, so that an application can add its
+ * post-quantum keys with its current quorum and then revoke the old keys
+ * (docs/post-quantum-migration.md §2.4).
+ */
+function classicalAlgorithm(keyUsage: KeyUsage): KeyAlgorithm | undefined {
   if (keyUsage === KEY_USAGE_SIGN) return ALG_ED25519;
-  if (keyUsage === KEY_USAGE_AGREE) return ALG_X25519;
+  if (keyUsage === KEY_USAGE_AGREE) return "x25519";
   return undefined;
 }
 
@@ -131,10 +148,13 @@ export function checkKeyShape(
   algorithm: KeyAlgorithm,
   publicKey: Uint8Array,
   fingerprintHex: string,
+  now: Date = new Date(),
 ): boolean {
   const expected = expectedAlgorithm(keyUsage);
-  if (expected === undefined || algorithm !== expected) return false;
-  if (publicKey.length !== 32) return false;
+  if (expected === undefined) return false;
+  const classicalOk = classicalAlgorithm(keyUsage) === algorithm && classicalAcceptedAt(now);
+  if (algorithm !== expected && !classicalOk) return false;
+  if (publicKey.length !== publicKeyLength(algorithm)) return false;
   return fingerprint(publicKey) === fingerprintHex;
 }
 
@@ -180,7 +200,7 @@ export function verifyAttestationSignature(
     if (!key) continue;
     if (key.keyUsage !== KEY_USAGE_SIGN) continue;
     if (signingKeyValidity(key, now) !== "valid") continue;
-    if (verifyEd25519(message, sig.signature, key.publicKey)) {
+    if (verifySignature(key.algorithm, message, sig.signature, key.publicKey)) {
       return attestation;
     }
   }
@@ -252,7 +272,7 @@ export function countApplicationKeyRevocationSigners(
     if (!key) continue;
     if (key.keyUsage !== KEY_USAGE_SIGN) continue;
     if (!wasValidAt(key, effective)) continue;
-    if (verifyEd25519(message, sig.signature, key.publicKey)) {
+    if (verifySignature(key.algorithm, message, sig.signature, key.publicKey)) {
       accepted.add(sig.signedByKeyId);
     }
   }

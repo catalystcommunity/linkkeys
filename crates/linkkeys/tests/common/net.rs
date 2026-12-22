@@ -110,7 +110,7 @@ impl DomainRpc for CannedRpc {
         _addr: &str,
         hostname: &str,
         _fingerprints: Vec<String>,
-        _client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        _client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         _payload: Vec<u8>,

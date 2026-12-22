@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'digest'
-require 'openssl'
+require_relative 'openssl_gem'
 require 'securerandom'
 require 'uri'
 require_relative 'begin'
@@ -52,7 +52,7 @@ module LinkkeysLocalRp
       keyword_init: true
     )
 
-    ActAsRedirect = Struct.new(:redirect_url, keyword_init: true)
+    ActAsRedirect = Struct.new(:redirect_url, :form, keyword_init: true)
 
     # State to keep between `begin_act_as` and `complete_act_as_callback`.
     # Single-use.
@@ -84,7 +84,7 @@ module LinkkeysLocalRp
 
     def prove(key_material, tag, payload)
       signature = Crypto.sign_with_algorithm(
-        Crypto::SigningAlgorithm::ED25519,
+        LocalRp::LOCAL_RP_SIGNING_ALGORITHM,
         LocalRp.envelope_signature_input(tag, payload),
         key_material.signing_private_key
       )
@@ -171,11 +171,12 @@ module LinkkeysLocalRp
       )
       signed = sign_grant_request(request, config.key_material)
       dns = config.dns || Dns::SystemDnsResolver.new
-      redirect_url = Browser.resolve_browser_endpoint(
-        dns, domain, Browser::BROWSER_ROUTE_ACT_AS, signed_grant_request_to_url_param(signed)
-      )
+      param = signed_grant_request_to_url_param(signed)
+      base = Browser.browser_base_or_apex(dns, domain)
+      redirect_url = Browser.build_browser_endpoint(base, Browser::BROWSER_ROUTE_ACT_AS, param)
+      form = Browser.build_browser_form(base, Browser::BROWSER_ROUTE_ACT_AS, param)
       [
-        ActAsRedirect.new(redirect_url: redirect_url),
+        ActAsRedirect.new(redirect_url: redirect_url, form: form),
         PendingActAs.new(nonce: nonce, user_domain: domain, callback_url: config.callback_url)
       ]
     end

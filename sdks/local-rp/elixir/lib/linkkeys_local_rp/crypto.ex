@@ -1,30 +1,41 @@
 defmodule LinkkeysLocalRp.Crypto do
   @moduledoc """
-  Ed25519 / X25519 / AEAD / HKDF / fingerprint primitives over Erlang/OTP's
-  stdlib `:crypto` — no hex dependency (design doc's Elixir language-matrix
-  row: `:eddsa` for Ed25519, `:ecdh` with `:x25519` for X25519,
-  `:crypto_one_time_aead` for `aes_256_gcm`/`chacha20_poly1305`, HKDF
-  hand-rolled over `:crypto.mac(:hmac, :sha256, ...)`).
+  Signature, KEM, AEAD, HKDF and fingerprint primitives over Erlang/OTP's
+  stdlib `:crypto` (OTP 28.1+ linked to OpenSSL 3.5+), with no hex
+  dependency.
 
-  Every call signature here was probed against OTP 29 and cross-checked
-  against `sdks/local-rp/conformance/keys.json` / `envelopes.json` /
-  `callback_box.json` before being relied on (see the SDK README's "Crypto
-  probe results" section). Notably: `:crypto.compute_key(:ecdh, <<0::256>>,
-  priv, :x25519)` (the all-zero / low-order public key case) does not
-  return an all-zero shared secret on this OTP — it *raises* an
-  `ErlangError` from the underlying `EVP_PKEY_derive` call. `x25519_dh/2`
-  below normalizes both possible outcomes (a raised error, or — for other
-  low-order points OpenSSL might not reject at the EVP layer — an
-  all-zero result) into the same `{:error, :low_order_key}` return.
+  - Signatures: ML-DSA-65 (FIPS 204, pure, empty context). Every key this
+    SDK makes is ML-DSA-65. `verify/5` also accepts a domain's classical
+    Ed25519 key, but only before `classical_sunset_unix/0`
+    (2027-01-21T00:00:00Z), the same rule as liblinkkeys
+    `crypto::resolve_and_verify`.
+  - Encryption: the X-Wing KEM (`LinkkeysLocalRp.Pq`) plus HKDF-SHA256 and
+    `aes-256-gcm` or `chacha20-poly1305` (`:crypto_one_time_aead`).
+  - HKDF is hand-rolled over `:crypto.mac(:hmac, :sha256, ...)`.
   """
+
+  alias LinkkeysLocalRp.Pq
 
   @aead_suite_aes_256_gcm "aes-256-gcm"
   @aead_suite_chacha20_poly1305 "chacha20-poly1305"
   @algorithm_ed25519 "ed25519"
+  @algorithm_ml_dsa_65 "ml_dsa_65"
+  @algorithm_x_wing "x_wing"
+
+  # End of the classical migration window (liblinkkeys
+  # crypto::CLASSICAL_SUNSET_UNIX): no Ed25519 signature verifies at or
+  # after this instant.
+  @classical_sunset_unix 1_800_489_600
 
   def aead_suite_aes_256_gcm, do: @aead_suite_aes_256_gcm
   def aead_suite_chacha20_poly1305, do: @aead_suite_chacha20_poly1305
   def algorithm_ed25519, do: @algorithm_ed25519
+  def algorithm_ml_dsa_65, do: @algorithm_ml_dsa_65
+  def algorithm_x_wing, do: @algorithm_x_wing
+  def classical_sunset_unix, do: @classical_sunset_unix
+
+  @doc "True while a classical (Ed25519) signature is still accepted at `now`."
+  def classical_accepted_at?(%DateTime{} = now), do: DateTime.to_unix(now) < @classical_sunset_unix
 
   @doc "All AEAD suite ids this SDK supports, in preference order."
   def all_supported_suites, do: [@aead_suite_aes_256_gcm, @aead_suite_chacha20_poly1305]
@@ -44,67 +55,48 @@ defmodule LinkkeysLocalRp.Crypto do
     :crypto.hash(:sha256, public_key_bytes) |> Base.encode16(case: :lower)
   end
 
-  @doc "Generate a fresh Ed25519 keypair. Returns {public_key_32, private_seed_32}."
-  def generate_ed25519_keypair do
-    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519)
-    {pub, priv}
-  end
+  @doc "A new ML-DSA-65 signing key pair. Returns `{public_key(1952), private_seed(32)}`."
+  def generate_signing_keypair, do: Pq.ml_dsa_65_generate()
 
-  @doc "Generate a fresh X25519 keypair. Returns {public_key_32, private_key_32}."
-  def generate_x25519_keypair do
-    {pub, priv} = :crypto.generate_key(:ecdh, :x25519)
-    {pub, priv}
-  end
+  @doc "The ML-DSA-65 public key of a 32-byte private seed."
+  def signing_public_key(seed), do: Pq.ml_dsa_65_public_key(seed)
 
-  @doc "Sign `message` with an Ed25519 private key (32-byte seed)."
-  def ed25519_sign(message, private_key) when byte_size(private_key) == 32 do
-    :crypto.sign(:eddsa, :none, message, [private_key, :ed25519])
-  end
+  @doc "A new X-Wing encryption key pair. Returns `{public_key(1216), private_seed(32)}`."
+  def generate_kem_keypair, do: Pq.x_wing_generate()
 
-  @doc "Verify an Ed25519 signature. Returns boolean, never raises."
-  def ed25519_verify(message, signature, public_key) when byte_size(public_key) == 32 do
-    try do
-      :crypto.verify(:eddsa, :none, message, signature, [public_key, :ed25519])
-    rescue
-      _ -> false
-    catch
-      _, _ -> false
-    end
-  end
+  @doc "The X-Wing public key of a 32-byte private seed."
+  def kem_public_key(seed), do: Pq.x_wing_public_key(seed)
 
-  def ed25519_verify(_message, _signature, _public_key), do: false
-
-  @doc "Derive an Ed25519 public key from a private key (32-byte seed). Used to reconstruct a keypair from a stored/fixed seed without generating a fresh random one."
-  def ed25519_public_from_private(seed) when byte_size(seed) == 32 do
-    {pub, _priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
-    pub
-  end
-
-  @doc "Derive an X25519 public key from a private key."
-  def x25519_public_from_private(private_key) when byte_size(private_key) == 32 do
-    {pub, _priv} = :crypto.generate_key(:ecdh, :x25519, private_key)
-    pub
-  end
+  @doc "Sign `message` with ML-DSA-65 (hedged) and a 32-byte private seed."
+  def sign(message, private_seed), do: Pq.ml_dsa_65_sign(message, private_seed)
 
   @doc """
-  X25519 Diffie-Hellman. Returns `{:ok, shared_secret_32}` or
-  `{:error, :low_order_key}` for an all-zero / non-contributory peer public
-  key — this rejection happens BEFORE any AEAD key derivation, per the
-  design doc's Wire Precision ("reject an all-zero shared secret").
+  Verify a signature by a key of `algorithm` (a `KeyAlgorithm` text id) at
+  `now`. Returns a boolean and never raises. `ml_dsa_65` always verifies;
+  `ed25519` verifies only before the classical sunset; every other
+  algorithm (a KEM key, an unknown id) is refused.
   """
-  def x25519_dh(private_key, peer_public_key)
-      when byte_size(private_key) == 32 and byte_size(peer_public_key) == 32 do
-    try do
-      case :crypto.compute_key(:ecdh, peer_public_key, private_key, :x25519) do
-        <<0::256>> -> {:error, :low_order_key}
-        shared -> {:ok, shared}
-      end
-    rescue
-      _ -> {:error, :low_order_key}
-    catch
-      _, _ -> {:error, :low_order_key}
-    end
+  def verify(algorithm, message, signature, public_key, now \\ DateTime.utc_now())
+
+  def verify(@algorithm_ml_dsa_65, message, signature, public_key, _now),
+    do: Pq.ml_dsa_65_verify(message, signature, public_key)
+
+  def verify(@algorithm_ed25519, message, signature, public_key, %DateTime{} = now) do
+    classical_accepted_at?(now) and ed25519_verify(message, signature, public_key)
   end
+
+  def verify(_algorithm, _message, _signature, _public_key, _now), do: false
+
+  defp ed25519_verify(message, signature, public_key)
+       when byte_size(public_key) == 32 and byte_size(signature) == 64 do
+    :crypto.verify(:eddsa, :none, message, signature, [public_key, :ed25519])
+  rescue
+    _ -> false
+  catch
+    _, _ -> false
+  end
+
+  defp ed25519_verify(_message, _signature, _public_key), do: false
 
   @doc "HKDF-SHA256 extract-then-expand, salt = none (RFC 5869 defaults an absent salt to a zero-filled block)."
   def hkdf_sha256_expand(shared_secret, info, length \\ 32) do

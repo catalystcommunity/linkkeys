@@ -21,7 +21,8 @@ non-Rust transport library. There is no separate "liblinkkeys-go": this
 package *is* the local-RP protocol implementation for Go, reimplementing the
 pure envelope/sealed-box/claims/revocation/DNS logic from
 `crates/liblinkkeys/src/{local_rp,crypto,claims,revocation,dns,encoding}.rs`
-directly in Go (stdlib crypto + `golang.org/x/crypto/chacha20poly1305`), and
+directly in Go (stdlib crypto, `golang.org/x/crypto/chacha20poly1305`, and
+`github.com/cloudflare/circl` for ML-DSA-65 and X-Wing), and
 verified byte-for-byte against the shared conformance vectors in
 `sdks/local-rp/conformance/`.
 
@@ -68,10 +69,24 @@ generated/` after regenerating (a separate, still-open csilgen defect —
 output isn't gofmt-clean on its own, the same situation the Rust generator
 has for `rustfmt`).
 
+## Keys and algorithms
+
+- The signing key is ML-DSA-65 (FIPS 204, pure mode, empty context, hedged
+  signing). The public key is 1952 bytes. The signature is 3309 bytes.
+- The encryption key is X-Wing (ML-KEM-768 + X25519). The public key is
+  1216 bytes. The KEM ciphertext is 1120 bytes.
+- Each private key is a 32-byte seed. The SDK derives the public key from
+  the seed.
+- The identity fingerprint is the SHA-256 hex of the signing public key.
+- The SDK verifies Ed25519 signatures from a domain only before
+  `ClassicalSunset` (2027-01-21 00:00 UTC). After that time, an Ed25519
+  signature is an unsupported algorithm.
+
 ## Quickstart
 
 ```go
 import (
+	"net/http"
 	"time"
 
 	localrp "github.com/catalystcommunity/linkkeys/sdks/local-rp/go"
@@ -79,15 +94,20 @@ import (
 
 // Once, at install/setup time — persist the returned bytes with ordinary
 // application-secret care (see "Security notes" below).
-identity, err := localrp.GenerateLocalRpIdentity(localrp.GenerateLocalRpIdentityConfig{
-	AppName: "My LAN Jukebox",
-	Now:     time.Now(),
-})
+config := localrp.GenerateLocalRpIdentityConfig{AppName: "My LAN Jukebox", Now: time.Now()}
+identity, err := localrp.GenerateLocalRpIdentity(config)
 storedBytes, err := localrp.LocalRpIdentityToBytes(identity)
 // ... write storedBytes to your app's secret/config store ...
 
-// Later, per login attempt:
-identity, err = localrp.LocalRpIdentityFromBytes(storedBytes)
+// At each start: load the stored bytes. See "Upgrade from classical keys".
+loaded, err := localrp.LoadLocalRpIdentity(storedBytes, config)
+if loaded.ReplacedFingerprint != nil {
+	newBytes, err := localrp.LocalRpIdentityToBytes(loaded.Identity)
+	// Save newBytes first. Then delete the old bundle.
+}
+identity = loaded.Identity
+
+// Per login attempt:
 redirect, pending, err := localrp.BeginLocalLogin(localrp.BeginLocalLoginConfig{
 	KeyMaterial: identity,
 	CallbackURL: "http://jukebox.lan:8080/auth/callback",
@@ -95,35 +115,102 @@ redirect, pending, err := localrp.BeginLocalLogin(localrp.BeginLocalLoginConfig{
 	Now:         time.Now(),
 })
 // Persist `pending` (a plain, JSON-taggable struct — put it in a
-// server-side session tied to the browser), then redirect the user's
-// browser to redirect.RedirectURL — as returned, no rewriting.
-//
-// BeginLocalLogin discovers the browser endpoint itself: it reads the
-// `_linkkeys_apis.<UserDomain>` TXT record and uses its `https=` endpoint
-// (the identity domain is a trust domain, not necessarily the login host).
-// If discovery fails, it falls back to `https://<UserDomain>`. Set the DNS
-// field to inject a resolver (tests, hardened resolvers such as DoH):
-//
-//	redirect, pending, err := localrp.BeginLocalLogin(localrp.BeginLocalLoginConfig{
-//		// ... as above ...
-//		DNS: myResolver, // nil = system resolver
-//	})
-//
-// Regular-RP glue can reuse the same discovery for /auth/authorize via
-// ResolveBrowserBase + BuildBrowserEndpoint(base, BrowserRouteAuthorize, sr).
+// server-side session tied to the browser). Then send the browser to the
+// IDP with a form POST: serve redirect.Form.AutoSubmitHTML() with
+// `Cache-Control: no-store`, or post redirect.Form.Fields to
+// redirect.Form.Action from your own page.
 
-// On callback, your app's HTTP handler receives a request whose query
-// string carries `encrypted_token=<...>`. Pass the request's full URL and
-// that parameter's raw value to CompleteLocalLogin:
-verified, err := localrp.CompleteLocalLogin(localrp.CompleteLocalLoginConfig{
-	KeyMaterial:    identity,
-	Pending:        pending,
-	EncryptedToken: encryptedToken, // the encrypted_token query-parameter's value
-	ArrivedURL:     arrivedURL,     // the full URL the request actually arrived at
-	Now:            time.Now(),
-})
-// verified.UserID, verified.UserDomain, verified.Claims, ... — session
-// creation, local user records, and authorization are all your app's job.
+// On callback, the IDP posts the form field `encrypted_token` to your
+// callback URL. EncryptedTokenFromRequest reads it (and, for one release,
+// the GET query form):
+func callback(w http.ResponseWriter, r *http.Request) {
+	encryptedToken, err := localrp.EncryptedTokenFromRequest(r)
+	verified, err := localrp.CompleteLocalLogin(localrp.CompleteLocalLoginConfig{
+		KeyMaterial:    identity,
+		Pending:        pending,
+		EncryptedToken: encryptedToken,
+		ArrivedURL:     arrivedURL, // the full URL the request actually arrived at
+		Now:            time.Now(),
+	})
+	// verified.UserID, verified.UserDomain, verified.Claims, ... — session
+	// creation, local user records, and authorization are all your app's job.
+}
+```
+
+`ArrivedURL` is the absolute URL of the request (scheme, host, path, and
+query), as the browser sent it. Build it from your server's own public base
+URL and `r.URL.RequestURI()`. For a POST callback it has no token.
+
+## Upgrade from classical keys (re-key)
+
+An SDK before the post-quantum release made Ed25519 and X25519 keys. The
+IDP refuses these keys. This SDK makes new keys automatically:
+
+1. At each start, call `LoadLocalRpIdentity` with the stored bytes and your
+   normal `GenerateLocalRpIdentityConfig`.
+2. If the stored identity is post-quantum, the function returns it, and
+   `ReplacedFingerprint` is nil.
+3. If the stored identity is classical, the function makes a new ML-DSA-65
+   and X-Wing identity. `ReplacedFingerprint` contains the old
+   fingerprint. The function does not change or delete the old bytes.
+4. Save the new bytes (`LocalRpIdentityToBytes`). Only after the save
+   succeeds, delete the old identity.
+5. The new identity has a new fingerprint. On the next login, the IDP shows
+   the new descriptor. The operator must approve it again. Tell the operator
+   to revoke the old fingerprint.
+
+`LocalRpIdentityFromBytes` returns `ErrClassicalIdentity` for a classical
+bundle (use `errors.Is`). It returns an `*InvalidInputError` or a
+`*DecodeError` for a damaged bundle. `LoadLocalRpIdentity` never replaces a
+damaged bundle.
+
+## Browser hand-off: form POST
+
+A post-quantum signed request is about 13 KB. That is too long for a URL on
+many proxies. Thus the browser sends it in a form body
+(`application/x-www-form-urlencoded`):
+
+- **To the IDP.** `BeginLocalLogin` and `BeginActAs` return `Form`: the
+  `Action` URL (`POST /auth/local-rp` or `POST /auth/act-as`, no query) and
+  the `Fields` (`signed_request`, and `username` for a full login).
+  `BrowserForm.AutoSubmitHTML` gives a page that posts the form on load.
+  Without JavaScript, the person selects "Continue". `RedirectURL` is the
+  same request as a GET URL. The IDP still accepts GET for small requests.
+- **From the IDP.** The IDP posts `encrypted_token` to your callback URL.
+  `EncryptedTokenFromRequest(r)` reads it. Pass the request URL as
+  `ArrivedURL`; it has no token. For one release, an IDP can still send
+  `GET <callback_url>?encrypted_token=...`. The SDK accepts that form too:
+  pass the full URL, and the SDK removes the token before it compares the
+  URL.
+- **Cookies.** The callback POST is a cross-site navigation. The browser
+  does not send `SameSite=Lax` or `SameSite=Strict` cookies with it. If a
+  cookie finds the pending login, set it `SameSite=None; Secure`
+  (`http.SameSiteNoneMode`, `Secure: true`). Or keep the state on the server
+  and find it by a value in the callback URL.
+- The act-as callback does not change. It is a GET with `act_as_grant_id`
+  and `nonce`.
+
+## Browser endpoint discovery
+
+`BeginLocalLogin` does one DNS TXT lookup. It reads
+`_linkkeys_apis.<identity-domain>` and selects the first valid LinkKeys v1
+record with an `https=` endpoint. That endpoint is the browser-facing host
+(see `docs/spec/trust-and-anchors.md`). The identity domain is a trust and
+discovery domain. It is not always the host that serves the login routes.
+When discovery fails, the SDK uses `https://<identity-domain>`. Set the
+`DNS` field to inject a resolver (tests, hardened resolvers such as DoH);
+nil selects the system resolver.
+
+`PendingLogin.UserDomain` always stays the identity domain.
+`CompleteLocalLogin` binds verification to that domain, never to the
+discovered host.
+
+Regular-RP glue can use the same discovery for `/auth/authorize`:
+
+```go
+base, err := localrp.ResolveBrowserBase(localrp.DefaultDNSResolver(), "example.com")
+form, err := localrp.BuildBrowserForm(base, localrp.BrowserRouteAuthorize, signedRequestParam, "")
+page := form.AutoSubmitHTML()
 ```
 
 ## Storage and single-use responsibilities this SDK assigns to the app
@@ -170,7 +257,8 @@ Steps:
    the scope set bytes, the callback URL, and `Now`. You can also give a
    requested lifetime, a requested renewal window, a request window
    (default 300 s, maximum 900 s), and a DNS resolver. Persist the returned
-   `PendingActAs`. Send the browser to `RedirectURL`. The SDK finds the
+   `PendingActAs`. Send the browser to the IDP with `Form` (a form POST,
+   see "Browser hand-off: form POST"). The SDK finds the
    browser host with the same discovery and fallback as `BeginLocalLogin`.
 3. When the browser comes back, call `CompleteActAsCallback` with the
    pending state and the callback URL or query. It compares the nonce in
@@ -178,7 +266,7 @@ Steps:
    one attempt.
 4. Call `RefreshActAsGrant` with the key material, `PendingActAs.UserDomain`,
    and the grant id. It calls `ActAs/refresh-grant` on the home domain over
-   the same DNS-pinned TCP connection as claim-ticket redemption. It
+   the same channel-bound TCP connection as claim-ticket redemption. It
    returns the `SignedActAsGrant` and `signed` (true when the home domain
    signed a new grant during this call). Call it again when less than one
    half of the grant life remains. An expired grant cannot be renewed: ask
@@ -210,7 +298,8 @@ grant. The audience verifies it.
 - **No key continuity / rotation**: generating a new identity means a new
   fingerprint and re-approval at every LinkKeys domain that should allow
   the app. There is no "same app, new key" continuity story in this
-  protocol version.
+  protocol version. The re-key of a classical identity (see "Upgrade from
+  classical keys") follows the same rule.
 - **Network trust anchor**: domain public keys and revocation certificates
   fetched over the network (`FetchDomainKeys`) are only ever trusted after
   DNS `fp=` pinning — an unpinned/unauthenticated key can never reach the
@@ -228,13 +317,22 @@ grant. The audience verifies it.
   days remaining), `warning` (90 days), `critical` (30 days), and `expired`
   thresholds as facts — this package never blocks a login or forces
   rotation on its own; that decision is the app's.
-- **TLS pinning**: outbound TCP CSIL-RPC connections use `crypto/tls` with
-  `InsecureSkipVerify` + a custom `VerifyPeerCertificate` callback that
-  checks the peer certificate's validity window and its SubjectPublicKeyInfo
-  SHA-256 fingerprint against the DNS `fp=` pinned set — there is no CA
-  chain in this protocol; the pin is the entire trust anchor, exactly as
-  `crates/linkkeys/src/tcp/tls.rs` / `linkkeys-rpc-client`'s
-  `FingerprintVerifier` do on the Rust side.
+- **Channel binding**: the TLS certificate of a LinkKeys server is a
+  throwaway certificate. The SDK does not check it, and there is no CA
+  chain. The TLS stack still verifies the handshake signature. Trust comes
+  from the channel binding (`docs/post-quantum-migration.md` §2.1):
+  1. The SDK uses TLS 1.3 only and offers `X25519MLKEM768` first.
+  2. After the handshake, it exports 32 bytes of keying material (label
+     `EXPORTER-linkkeys-binding`, no context).
+  3. Its first frame is `Handshake/bind` with no client proof.
+  4. It verifies the server proof: the role is `server`, the fingerprint
+     of the proof key is in the DNS `fp=` set, and the key signed
+     `["linkkeys-tls-binding-v1alpha", domain, 1, exporter]`. The server
+     must not confirm a client domain.
+  5. Only then does the SDK send a request on the same connection. On any
+     failure, it closes the connection, sends nothing, and returns a
+     `*TLSError`.
+  A relayed session has a different exporter, so its proof fails.
 
 ## Testing
 
@@ -242,6 +340,19 @@ grant. The audience verifies it.
   `envelopes.json`, `callback_box.json`, `url_params.json`, `dns.json`,
   `tickets.json`, and `expirations.json`, positive and negative cases,
   exercising this package's public API.
+- `pq_internal_test.go` checks ML-DSA-65 and X-Wing against the known
+  answers in `crates/liblinkkeys/tests/data/pq_known_answers.json` (NIST
+  ACVP and the X-Wing draft). It reseals the `callback_box.json` positive
+  cases with the vector randomness and compares the bytes. It checks
+  `channel_binding.json` and the Ed25519 sunset on both sides of
+  `ClassicalSunset`.
+- `channel_binding_test.go` runs a loopback server: a good proof lets
+  requests through. A relayed exporter, a client-role proof, a key that is
+  not in DNS, or a confirmed client domain gives a `*TLSError`, and the
+  server sees no request. A TLS 1.2 server is refused.
+- `identity_test.go` tests the bundle round trip and the re-key of a
+  classical bundle. `browser_form_test.go` tests the form POST,
+  `AutoSubmitHTML` escaping, and `EncryptedTokenFromRequest`.
 - `revocations_conformance_test.go` consumes `revocations.json`: all nine
   sibling-signed revocation-certificate cases with exact counted-signer
   assertions (`CountRevocationSigners`), plus the application case proving
@@ -250,14 +361,18 @@ grant. The audience verifies it.
   marking the key revoked, per the vector's semantics, and by removing it
   from the trusted set, this SDK's actual `FetchDomainKeys` apply behavior).
 - `flow_test.go` runs `CompleteLocalLogin`'s full verification chain
-  end-to-end against a real (but locally spun up) TLS+TCP+CSIL-RPC fake
-  IDP, with fake `Transport`/`DnsResolver` implementations injected — a
-  happy path plus one test per verification-chain failure (wrong audience,
-  wrong issuer, nonce mismatch, expired callback, DNS pin mismatch, revoked
-  signing key, tampered claim signature).
+  end-to-end against a real (but locally spun up) TLS+channel-binding+
+  CSIL-RPC fake IDP, with fake `Transport`/`DnsResolver` implementations
+  injected — a happy path (POST callback), a GET callback, plus one test
+  per verification-chain failure (wrong audience, wrong issuer, nonce
+  mismatch, expired callback, DNS pin mismatch, revoked signing key,
+  tampered claim signature). Every fake server key is ML-DSA-65.
 - `actas_test.go` reproduces the `local_rp_grantee` bytes of
   `sdks/regular-rp/conformance/act_as_grantee_signing.json` (grant request,
-  `url_param`, refresh request, credential). It also tests `BeginActAs`
+  `url_param`, refresh request, credential). ML-DSA-65 signing is hedged,
+  so each run gives a different signature. The test verifies the SDK
+  signature, puts the vector signature in its place, and then compares the
+  bytes. It also tests `BeginActAs`
   discovery and fallback with a fake resolver, the callback nonce check,
   and `RefreshActAsGrant` against the fake IDP (including a grant for
   another grant id, grantee, or subject domain).
@@ -267,13 +382,5 @@ race-clean). `go vet ./...` is also clean.
 
 ## `tools.sh` wiring
 
-This package does not modify `tools.sh` (per this repo's convention, the
-maintainer wires new subcommands). The command a `test-local-rp-go`
-subcommand should run:
-
-```sh
-cd sdks/local-rp/go && go test ./...
-```
-
-with the catalyst-tools Go on `PATH`
-(`source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"` first).
+`./tools.sh test-local-rp-go` runs `go vet` and `go test` for this module
+with the catalyst-tools Go on `PATH`.

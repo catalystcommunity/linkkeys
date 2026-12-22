@@ -65,13 +65,15 @@ import { DeviceAuthorizeRefusalCodeNumbers } from "./types.gen.ts";
 export { DeviceAuthorizeRefusalCodeNumbers };
 import { AuthenticationMethodNumbers } from "./types.gen.ts";
 export { AuthenticationMethodNumbers };
+import { ChannelBindingRoleNumbers } from "./types.gen.ts";
+export { ChannelBindingRoleNumbers };
 import { VerifyingPartyNumbers } from "./types.gen.ts";
 export { VerifyingPartyNumbers };
 import { ClaimCheckStatusNumbers } from "./types.gen.ts";
 export { ClaimCheckStatusNumbers };
 import { ApiErrorCodeNumbers } from "./types.gen.ts";
 export { ApiErrorCodeNumbers };
-import type { AccountKind, AccountLimits, ActAsCredential, ActAsGrant, ActAsGrantRequest, ActAsGrantRevocation, ActAsGrantSummary, ActAsPresentation, ActAsRefreshRequest, ActAsScopeEntry, ActAsScopeSet, ActAsScopeSetRequest, ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminLocalRp, AdminUser, AdminUserClaimsRequest, AdminUserClaimsResponse, AeadSuite, AlgorithmSupport, ApiError, ApiErrorCode, ApiKeyInfo, AppAccessDenial, AppAccessMode, AppAccessPolicy, AppAccessTarget, AppAccessTargetKind, ApplicationCall, ApplicationClaim, ApplicationClaimRequest, ApplicationClaimSetter, ApplicationClaimTypePolicy, ApplicationClaimsRequest, ApplicationClaimsResponse, ApplicationKeyAddition, ApplicationKeyAttestation, ApplicationKeyChallengePurpose, ApplicationKeyRenewal, ApplicationKeyRevocation, ApplicationKeySignature, ApplicationRef, ApplicationSessionAccepted, ApplicationSessionChallenge, ApplicationSessionOpen, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthFlow, AuthFlowContext, AuthRequest, AuthenticateRequest, AuthenticateResponse, AuthenticationMethod, AuthenticationRequirements, AuthorizeFinalizeRequest, AuthorizeFinalizeResponse, AuthorizeValidateRequest, AuthorizeValidateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserActAsParty, BrowserActAsScopeEntry, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserConsentClaim, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, BrowserSessionInfo, ChangePasswordRequest, ChangePasswordResponse, CheckEntries, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CheckValue, Claim, ClaimApproval, ClaimApprovalStatus, ClaimCheck, ClaimCheckStatus, ClaimOperator, ClaimRequest, ClaimSignature, ClaimTypeLabel, ClaimTypePolicy, ClaimValueType, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, ConsentGrant, ConsentRowPolicy, CreateApiKeyRequest, CreateApiKeyResponse, CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, DestinationKind, DeviceAuthorizeRefusal, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceCreateEnrollmentTokenRequest, DeviceEnrollment, DeviceEnrollmentRequest, DeviceEnrollmentState, DeviceEnrollmentStatus, DeviceKeyProtection, DeviceProof, DeviceSummary, DeviceUnenrollRequest, DeviceUnenrollResponse, DomainClaim, DomainPublicKey, DomainSignatureCheck, EmptyRequest, EncryptedToken, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, EnrollDeviceRequest, EnrollDeviceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDeviceEnrollmentStatusRequest, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserClaimsRequest, GetUserClaimsResponse, GetUserInfoRequest, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GranteeProof, GranteeRef, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, IdentityAssertion, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, IssuedClaimOutcome, IssuedClaimResult, KeyAlgorithm, KeyUsage, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListApplicationClaimTypesResponse, ListApplicationClaimsRequest, ListApplicationClaimsResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListDevicesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListMyApplicationClaimsRequest, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSavedApprovalsResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUserDevicesRequest, ListUserSavedApprovalsRequest, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpAdmission, LocalRpCallbackHeader, LocalRpCallbackPayload, LocalRpDescriptor, LocalRpEncryptedCallback, LocalRpLoginRequest, LocalRpPolicy, LocalRpStatus, LocalRpTicketRedemptionRequest, LocalRpTicketRedemptionResponse, LocaleMessages, MyClaimSetting, MyClaimSettingsResponse, NotificationCapability, NotificationChannel, NotificationPurpose, PasswordPolicy, PinRecheckOutcome, PinRecheckResult, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PreviewReleaseRow, Profile, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, Relation, ReleaseDisposition, ReleaseRule, RelyingPartyApplication, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveApplicationClaimRequest, RemoveApplicationClaimResponse, RemoveApplicationClaimTypeRequest, RemoveApplicationClaimTypeResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyApplicationClaimRequest, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, RequestedClaim, ResetPasswordRequest, ResetPasswordResponse, RevocationCertificate, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDeviceRequest, RevokeDeviceResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeSavedApprovalRequest, RevokeSavedApprovalResponse, RevokeUserDeviceRequest, RevokeUserSavedApprovalRequest, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpCacheStatus, RpDecryptRequest, RpDecryptResponse, RpError, RpErrorCode, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUsageDay, RpUserInfoRequest, RpVerifyApplicationClaimsRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SavedApproval, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationClaimRequest, SetApplicationClaimResponse, SetApplicationClaimTypeRequest, SetApplicationClaimTypeResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimOutcome, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyApplicationClaimRequest, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetRule, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SettableClaimPolicy, SignInPolicy, SignedActAsGrant, SignedActAsGrantRequest, SignedActAsGrantRevocation, SignedActAsPresentation, SignedActAsRefreshRequest, SignedActAsScopeSet, SignedApplicationCall, SignedApplicationClaimsRequest, SignedApplicationKeyAddition, SignedApplicationKeyAttestation, SignedApplicationKeyRenewal, SignedApplicationSessionOpen, SignedAuthRequest, SignedConsentGrant, SignedDeviceEnrollment, SignedDeviceEnrollmentRequest, SignedDeviceEnrollmentStatus, SignedDeviceProof, SignedIdentityAssertion, SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest, SignedLocalRpTicketRedemptionRequest, SignedSigningRequest, SignedUserInfoRequest, SigningRequest, SigningRule, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, TrustedIssuer, UiDisplaySettings, UiExtension, UiTheme, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserAuthenticationActivity, UserInfo, UserInfoRequest, UserPublicKey, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse, VerifiedContactMethod, VerifyingParty } from "./types.gen.ts";
+import type { AccountKind, AccountLimits, ActAsCredential, ActAsGrant, ActAsGrantRequest, ActAsGrantRevocation, ActAsGrantSummary, ActAsPresentation, ActAsRefreshRequest, ActAsScopeEntry, ActAsScopeSet, ActAsScopeSetRequest, ActivateUserRequest, ActivateUserResponse, AddApplicationKeyRequest, AddApplicationKeyResponse, AddTrustedIssuerRequest, AddTrustedIssuerResponse, AdminIssueAttestationRequest, AdminIssueAttestationResponse, AdminLocalRp, AdminUser, AdminUserClaimsRequest, AdminUserClaimsResponse, AeadSuite, AlgorithmSupport, ApiError, ApiErrorCode, ApiKeyInfo, AppAccessDenial, AppAccessMode, AppAccessPolicy, AppAccessTarget, AppAccessTargetKind, ApplicationCall, ApplicationClaim, ApplicationClaimRequest, ApplicationClaimSetter, ApplicationClaimTypePolicy, ApplicationClaimsRequest, ApplicationClaimsResponse, ApplicationKeyAddition, ApplicationKeyAttestation, ApplicationKeyChallengePurpose, ApplicationKeyRenewal, ApplicationKeyRevocation, ApplicationKeySignature, ApplicationRef, ApplicationSessionAccepted, ApplicationSessionChallenge, ApplicationSessionOpen, ApproveClaimRequest, ApproveClaimResponse, ApproveLocalRpRequest, ApproveLocalRpResponse, AuthFlow, AuthFlowContext, AuthRequest, AuthenticateRequest, AuthenticateResponse, AuthenticationMethod, AuthenticationRequirements, AuthorizeFinalizeRequest, AuthorizeFinalizeResponse, AuthorizeValidateRequest, AuthorizeValidateResponse, BrowserActAsCompleteRequest, BrowserActAsCompleteResponse, BrowserActAsInspectRequest, BrowserActAsInspectResponse, BrowserActAsParty, BrowserActAsScopeEntry, BrowserAuthorizationCompleteRequest, BrowserAuthorizationCompleteResponse, BrowserAuthorizationInspectRequest, BrowserAuthorizationInspectResponse, BrowserConsentClaim, BrowserLocalRpCompleteRequest, BrowserLocalRpCompleteResponse, BrowserLocalRpInspectRequest, BrowserLocalRpInspectResponse, BrowserSessionInfo, ChangePasswordRequest, ChangePasswordResponse, ChannelBindRequest, ChannelBindResponse, ChannelBindingProof, ChannelBindingRole, CheckEntries, CheckPermissionRequest, CheckPermissionResponse, CheckResult, CheckValue, Claim, ClaimApproval, ClaimApprovalStatus, ClaimCheck, ClaimCheckStatus, ClaimOperator, ClaimRequest, ClaimSignature, ClaimTypeLabel, ClaimTypePolicy, ClaimValueType, CompletePasswordRecoveryRequest, CompletePasswordRecoveryResponse, ConfirmContactVerificationRequest, ConfirmContactVerificationResponse, ConsentGrant, ConsentRowPolicy, CreateApiKeyRequest, CreateApiKeyResponse, CreateDeviceEnrollmentTokenRequest, CreateDeviceEnrollmentTokenResponse, CreateGuestbookRequest, CreateProfileRequest, CreateProfileResponse, CreateUserRequest, CreateUserResponse, DeactivateUserRequest, DeactivateUserResponse, DeleteGuestbookRequest, DeleteGuestbookResponse, DenyLocalRpRequest, DenyLocalRpResponse, DepositClaimRequest, DepositClaimResponse, DestinationKind, DeviceAuthorizeRefusal, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceCreateEnrollmentTokenRequest, DeviceEnrollment, DeviceEnrollmentRequest, DeviceEnrollmentState, DeviceEnrollmentStatus, DeviceKeyProtection, DeviceProof, DeviceSummary, DeviceUnenrollRequest, DeviceUnenrollResponse, DomainClaim, DomainPublicKey, DomainSignatureCheck, EmptyRequest, EncryptedToken, EnrollApplicationInstanceRequest, EnrollApplicationInstanceResponse, EnrollDeviceRequest, EnrollDeviceResponse, GetAccountLimitsRequest, GetAccountLimitsResponse, GetActAsGrantRevocationsRequest, GetActAsGrantRevocationsResponse, GetApplicationKeysRequest, GetApplicationKeysResponse, GetApplicationUsageRequest, GetApplicationUsageResponse, GetDeviceEnrollmentStatusRequest, GetDomainKeysResponse, GetLocalRpPolicyRequest, GetLocalRpPolicyResponse, GetLocalRpRequest, GetLocalRpResponse, GetMyInfoResponse, GetNotificationCapabilitiesResponse, GetRevocationsRequest, GetRevocationsResponse, GetUiConfigurationResponse, GetUserAuthenticationActivityRequest, GetUserAuthenticationActivityResponse, GetUserClaimsRequest, GetUserClaimsResponse, GetUserInfoRequest, GetUserKeysRequest, GetUserKeysResponse, GetUserRequest, GetUserResponse, GrantRelationRequest, GrantRelationResponse, GranteeProof, GranteeRef, GuestbookEntry, GuestbookListRequest, GuestbookListResponse, HandshakeRequest, HandshakeResponse, HelloRequest, HelloResponse, IdentityAssertion, InspectSigningRequestRequest, InspectSigningRequestResponse, IntrospectBrowserSessionRequest, IntrospectBrowserSessionResponse, IssueForSigningRequestRequest, IssueForSigningRequestResponse, IssuedClaimOutcome, IssuedClaimResult, KeyAlgorithm, KeySuccession, KeySuccessionSignature, KeyUsage, ListActAsGrantsResponse, ListApiKeysRequest, ListApiKeysResponse, ListAppAccessPoliciesResponse, ListApplicationClaimTypesResponse, ListApplicationClaimsRequest, ListApplicationClaimsResponse, ListClaimTypeLabelsResponse, ListClaimTypesResponse, ListDevicesResponse, ListLocalRpsRequest, ListLocalRpsResponse, ListLocalesResponse, ListMyApplicationClaimsRequest, ListPendingClaimApprovalsResponse, ListRelationsRequest, ListRelationsResponse, ListReleaseRulesResponse, ListSavedApprovalsResponse, ListSettablePoliciesResponse, ListTrustedIssuersResponse, ListUserClaimsRequest, ListUserClaimsResponse, ListUserDevicesRequest, ListUserSavedApprovalsRequest, ListUsersRequest, ListUsersResponse, ListVerifiedContactMethodsResponse, LocalRpAdmission, LocalRpCallbackHeader, LocalRpCallbackPayload, LocalRpDescriptor, LocalRpEncryptedCallback, LocalRpLoginRequest, LocalRpPolicy, LocalRpStatus, LocalRpTicketRedemptionRequest, LocalRpTicketRedemptionResponse, LocaleMessages, MyClaimSetting, MyClaimSettingsResponse, NotificationCapability, NotificationChannel, NotificationPurpose, PasswordPolicy, PinRecheckOutcome, PinRecheckResult, PreviewAppAccessRequest, PreviewAppAccessResponse, PreviewIssuerPolicyRequest, PreviewIssuerPolicyResponse, PreviewReleasePolicyRequest, PreviewReleasePolicyResponse, PreviewReleaseRow, Profile, PurgeLocalRpTicketsRequest, PurgeLocalRpTicketsResponse, PurgeUserRequest, PurgeUserResponse, RecheckPinsRequest, RecheckPinsResponse, RefreshActAsGrantRequest, RefreshActAsGrantResponse, RejectClaimRequest, RejectClaimResponse, Relation, ReleaseDisposition, ReleaseRule, RelyingPartyApplication, RemoveAppAccessPolicyRequest, RemoveAppAccessPolicyResponse, RemoveApplicationClaimRequest, RemoveApplicationClaimResponse, RemoveApplicationClaimTypeRequest, RemoveApplicationClaimTypeResponse, RemoveClaimRequest, RemoveClaimResponse, RemoveClaimTypeLabelRequest, RemoveClaimTypeLabelResponse, RemoveClaimTypeRequest, RemoveClaimTypeResponse, RemoveCredentialRequest, RemoveCredentialResponse, RemoveMyApplicationClaimRequest, RemoveMyClaimRequest, RemoveMyClaimResponse, RemoveRelationRequest, RemoveRelationResponse, RemoveReleaseRuleRequest, RemoveReleaseRuleResponse, RemoveTrustedIssuerRequest, RemoveTrustedIssuerResponse, RenameUserRequest, RenameUserResponse, RenewApplicationKeyAttestationRequest, RenewApplicationKeyAttestationResponse, RequestContactVerificationRequest, RequestContactVerificationResponse, RequestPasswordRecoveryRequest, RequestPasswordRecoveryResponse, RequestVerificationRequest, RequestVerificationResponse, RequestedClaim, ResetPasswordRequest, ResetPasswordResponse, RevocationCertificate, RevokeActAsGrantRequest, RevokeActAsGrantResponse, RevokeApiKeyRequest, RevokeApiKeyResponse, RevokeApplicationKeyRequest, RevokeApplicationKeyResponse, RevokeDeviceRequest, RevokeDeviceResponse, RevokeDomainKeyRequest, RevokeDomainKeyResponse, RevokeLocalRpRequest, RevokeLocalRpResponse, RevokeSavedApprovalRequest, RevokeSavedApprovalResponse, RevokeUserDeviceRequest, RevokeUserSavedApprovalRequest, RevokeVerifiedContactMethodRequest, RevokeVerifiedContactMethodResponse, RpActAsRefreshRequest, RpCacheStatus, RpDecryptRequest, RpDecryptResponse, RpError, RpErrorCode, RpIssueAttestationRequest, RpIssueAttestationResponse, RpResolveActAsRevocationsRequest, RpResolveApplicationKeysRequest, RpResolveApplicationKeysResponse, RpResolveDomainKeysRequest, RpResolveDomainKeysResponse, RpSignRequest, RpSignResponse, RpUsageDay, RpUserInfoRequest, RpVerifyApplicationClaimsRequest, RpVerifyClaimsRequest, RpVerifyClaimsResponse, RpVerifyRequest, RpVerifyResponse, SavedApproval, SessionCurrentResponse, SessionLogoutResponse, SessionPasswordLoginRequest, SessionPasswordLoginResponse, SetAccountLimitsRequest, SetAccountLimitsResponse, SetAppAccessPolicyRequest, SetAppAccessPolicyResponse, SetApplicationClaimRequest, SetApplicationClaimResponse, SetApplicationClaimTypeRequest, SetApplicationClaimTypeResponse, SetApplicationIdRequest, SetApplicationIdResponse, SetClaimOutcome, SetClaimRequest, SetClaimResponse, SetClaimTypeLabelRequest, SetClaimTypeLabelResponse, SetClaimTypeRequest, SetClaimTypeResponse, SetLocalRpPolicyRequest, SetLocalRpPolicyResponse, SetMyApplicationClaimRequest, SetMyClaimKeepVerifiedRequest, SetMyClaimKeepVerifiedResponse, SetMyClaimRequest, SetMyClaimResponse, SetMyClaimSharingRequest, SetMyClaimSharingResponse, SetReleaseRuleRequest, SetReleaseRuleResponse, SetRule, SetSignInPolicyRequest, SetUserClaimRequest, SetUserClaimResponse, SetUserPasswordLockRequest, SetUserPasswordLockResponse, SettableClaimPolicy, SignInPolicy, SignedActAsGrant, SignedActAsGrantRequest, SignedActAsGrantRevocation, SignedActAsPresentation, SignedActAsRefreshRequest, SignedActAsScopeSet, SignedApplicationCall, SignedApplicationClaimsRequest, SignedApplicationKeyAddition, SignedApplicationKeyAttestation, SignedApplicationKeyRenewal, SignedApplicationSessionOpen, SignedAuthRequest, SignedConsentGrant, SignedDeviceEnrollment, SignedDeviceEnrollmentRequest, SignedDeviceEnrollmentStatus, SignedDeviceProof, SignedIdentityAssertion, SignedLocalRpCallbackPayload, SignedLocalRpDescriptor, SignedLocalRpLoginRequest, SignedLocalRpTicketRedemptionRequest, SignedSigningRequest, SignedUserInfoRequest, SigningRequest, SigningRule, StartApplicationKeyChallengeRequest, StartApplicationKeyChallengeResponse, TranslationsRequest, TranslationsResponse, TrustedIssuer, UiDisplaySettings, UiExtension, UiTheme, UpdateGuestbookRequest, UpdateUserRequest, UpdateUserResponse, UserAuthenticationActivity, UserInfo, UserInfoRequest, UserPublicKey, ValidatePasswordRecoveryRequest, ValidatePasswordRecoveryResponse, VerifiedContactMethod, VerifyingParty } from "./types.gen.ts";
 
 
 export function encodeDate(value: string): CborTag {
@@ -914,6 +916,7 @@ export function toGetDomainKeysResponseCborValue(v: GetDomainKeysResponse): Cbor
   const csilMap = new Map<CborValue, CborValue>();
   csilMap.set("keys", v.keys.map((csilE): CborValue => toDomainPublicKeyCborValue(csilE)));
   csilMap.set("domain", v.domain);
+  if (v.successions !== undefined) csilMap.set("successions", v.successions.map((csilE): CborValue => toKeySuccessionCborValue(csilE)));
   if (v.recentRevocationsAvailable !== undefined) csilMap.set("recent_revocations_available", v.recentRevocationsAvailable);
   return csilMap;
 }
@@ -924,6 +927,7 @@ export function fromGetDomainKeysResponseCborValue(value: CborValue): GetDomainK
     domain: asString(requireKey(value, "domain")),
     keys: asArray(requireKey(value, "keys")).map((csilE) => fromDomainPublicKeyCborValue(csilE)),
     recentRevocationsAvailable: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asBool(csilV))(mapGet(value, "recent_revocations_available")),
+    successions: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asArray(csilV).map((csilE) => fromKeySuccessionCborValue(csilE)))(mapGet(value, "successions")),
   };
 }
 
@@ -933,6 +937,131 @@ export function toGetDomainKeysResponseCbor(v: GetDomainKeysResponse): Uint8Arra
 
 export function fromGetDomainKeysResponseCbor(bytes: Uint8Array): GetDomainKeysResponse {
   return fromGetDomainKeysResponseCborValue(decode(bytes));
+}
+
+export function toKeySuccessionCborValue(v: KeySuccession): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("at", { tag: 0, value: csilTsToText(v.at) });
+  csilMap.set("domain", v.domain);
+  csilMap.set("signatures", v.signatures.map((csilE): CborValue => toKeySuccessionSignatureCborValue(csilE)));
+  csilMap.set("new_fingerprint", v.newFingerprint);
+  csilMap.set("retired_fingerprint", v.retiredFingerprint);
+  return csilMap;
+}
+
+export function fromKeySuccessionCborValue(value: CborValue): KeySuccession {
+  asMap(value);
+  return {
+    domain: asString(requireKey(value, "domain")),
+    newFingerprint: asString(requireKey(value, "new_fingerprint")),
+    retiredFingerprint: asString(requireKey(value, "retired_fingerprint")),
+    at: asTimestamp(requireKey(value, "at")),
+    signatures: asArray(requireKey(value, "signatures")).map((csilE) => fromKeySuccessionSignatureCborValue(csilE)),
+  };
+}
+
+export function toKeySuccessionCbor(v: KeySuccession): Uint8Array {
+  return encodeValue(toKeySuccessionCborValue(v));
+}
+
+export function fromKeySuccessionCbor(bytes: Uint8Array): KeySuccession {
+  return fromKeySuccessionCborValue(decode(bytes));
+}
+
+export function toKeySuccessionSignatureCborValue(v: KeySuccessionSignature): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("signature", v.signature);
+  csilMap.set("signed_by_fingerprint", v.signedByFingerprint);
+  return csilMap;
+}
+
+export function fromKeySuccessionSignatureCborValue(value: CborValue): KeySuccessionSignature {
+  asMap(value);
+  return {
+    signedByFingerprint: asString(requireKey(value, "signed_by_fingerprint")),
+    signature: asBytes(requireKey(value, "signature")),
+  };
+}
+
+export function toKeySuccessionSignatureCbor(v: KeySuccessionSignature): Uint8Array {
+  return encodeValue(toKeySuccessionSignatureCborValue(v));
+}
+
+export function fromKeySuccessionSignatureCbor(bytes: Uint8Array): KeySuccessionSignature {
+  return fromKeySuccessionSignatureCborValue(decode(bytes));
+}
+
+export function toChannelBindingProofCborValue(v: ChannelBindingProof): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("role", ChannelBindingRoleNumbers.numberFromEnum(v.role as Parameters<typeof ChannelBindingRoleNumbers.numberFromEnum>[0]));
+  csilMap.set("domain", v.domain);
+  csilMap.set("algorithm", KeyAlgorithmNumbers.numberFromEnum(v.algorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
+  csilMap.set("signature", v.signature);
+  csilMap.set("public_key", v.publicKey);
+  return csilMap;
+}
+
+export function fromChannelBindingProofCborValue(value: CborValue): ChannelBindingProof {
+  asMap(value);
+  return {
+    domain: asString(requireKey(value, "domain")),
+    role: ChannelBindingRoleNumbers.enumFromNumber(requireKey(value, "role")),
+    algorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "algorithm")),
+    publicKey: asBytes(requireKey(value, "public_key")),
+    signature: asBytes(requireKey(value, "signature")),
+  };
+}
+
+export function toChannelBindingProofCbor(v: ChannelBindingProof): Uint8Array {
+  return encodeValue(toChannelBindingProofCborValue(v));
+}
+
+export function fromChannelBindingProofCbor(bytes: Uint8Array): ChannelBindingProof {
+  return fromChannelBindingProofCborValue(decode(bytes));
+}
+
+export function toChannelBindRequestCborValue(v: ChannelBindRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.clientProof !== undefined) csilMap.set("client_proof", toChannelBindingProofCborValue(v.clientProof));
+  return csilMap;
+}
+
+export function fromChannelBindRequestCborValue(value: CborValue): ChannelBindRequest {
+  asMap(value);
+  return {
+    clientProof: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : fromChannelBindingProofCborValue(csilV))(mapGet(value, "client_proof")),
+  };
+}
+
+export function toChannelBindRequestCbor(v: ChannelBindRequest): Uint8Array {
+  return encodeValue(toChannelBindRequestCborValue(v));
+}
+
+export function fromChannelBindRequestCbor(bytes: Uint8Array): ChannelBindRequest {
+  return fromChannelBindRequestCborValue(decode(bytes));
+}
+
+export function toChannelBindResponseCborValue(v: ChannelBindResponse): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("server_proof", toChannelBindingProofCborValue(v.serverProof));
+  if (v.clientDomain !== undefined) csilMap.set("client_domain", v.clientDomain);
+  return csilMap;
+}
+
+export function fromChannelBindResponseCborValue(value: CborValue): ChannelBindResponse {
+  asMap(value);
+  return {
+    serverProof: fromChannelBindingProofCborValue(requireKey(value, "server_proof")),
+    clientDomain: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "client_domain")),
+  };
+}
+
+export function toChannelBindResponseCbor(v: ChannelBindResponse): Uint8Array {
+  return encodeValue(toChannelBindResponseCborValue(v));
+}
+
+export function fromChannelBindResponseCbor(bytes: Uint8Array): ChannelBindResponse {
+  return fromChannelBindResponseCborValue(decode(bytes));
 }
 
 export function toGetRevocationsRequestCborValue(v: GetRevocationsRequest): CborValue {
@@ -1808,17 +1937,19 @@ export function fromSignedAuthRequestCbor(bytes: Uint8Array): SignedAuthRequest 
 
 export function toEncryptedTokenCborValue(v: EncryptedToken): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("kem", KeyAlgorithmNumbers.numberFromEnum(v.kem as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("nonce", v.nonce);
   if (v.suite !== undefined) csilMap.set("suite", AeadSuiteNumbers.numberFromEnum(v.suite as Parameters<typeof AeadSuiteNumbers.numberFromEnum>[0]));
   csilMap.set("ciphertext", v.ciphertext);
-  csilMap.set("ephemeral_public_key", v.ephemeralPublicKey);
+  csilMap.set("kem_ciphertext", v.kemCiphertext);
   return csilMap;
 }
 
 export function fromEncryptedTokenCborValue(value: CborValue): EncryptedToken {
   asMap(value);
   return {
-    ephemeralPublicKey: asBytes(requireKey(value, "ephemeral_public_key")),
+    kem: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "kem")),
+    kemCiphertext: asBytes(requireKey(value, "kem_ciphertext")),
     ciphertext: asBytes(requireKey(value, "ciphertext")),
     nonce: asBytes(requireKey(value, "nonce")),
     suite: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : AeadSuiteNumbers.enumFromNumber(csilV))(mapGet(value, "suite")),
@@ -5313,14 +5444,16 @@ export function fromBrowserAuthorizationCompleteRequestCbor(bytes: Uint8Array): 
 
 export function toBrowserAuthorizationCompleteResponseCborValue(v: BrowserAuthorizationCompleteResponse): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
-  csilMap.set("redirect_url", v.redirectUrl);
+  csilMap.set("callback_url", v.callbackUrl);
+  csilMap.set("encrypted_token", v.encryptedToken);
   return csilMap;
 }
 
 export function fromBrowserAuthorizationCompleteResponseCborValue(value: CborValue): BrowserAuthorizationCompleteResponse {
   asMap(value);
   return {
-    redirectUrl: asString(requireKey(value, "redirect_url")),
+    callbackUrl: asString(requireKey(value, "callback_url")),
+    encryptedToken: asString(requireKey(value, "encrypted_token")),
   };
 }
 
@@ -5423,14 +5556,16 @@ export function fromBrowserLocalRpCompleteRequestCbor(bytes: Uint8Array): Browse
 
 export function toBrowserLocalRpCompleteResponseCborValue(v: BrowserLocalRpCompleteResponse): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
-  csilMap.set("redirect_url", v.redirectUrl);
+  csilMap.set("callback_url", v.callbackUrl);
+  csilMap.set("encrypted_token", v.encryptedToken);
   return csilMap;
 }
 
 export function fromBrowserLocalRpCompleteResponseCborValue(value: CborValue): BrowserLocalRpCompleteResponse {
   asMap(value);
   return {
-    redirectUrl: asString(requireKey(value, "redirect_url")),
+    callbackUrl: asString(requireKey(value, "callback_url")),
+    encryptedToken: asString(requireKey(value, "encrypted_token")),
   };
 }
 
@@ -5969,14 +6104,16 @@ export function fromAuthorizeFinalizeRequestCbor(bytes: Uint8Array): AuthorizeFi
 
 export function toAuthorizeFinalizeResponseCborValue(v: AuthorizeFinalizeResponse): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
-  csilMap.set("redirect_url", v.redirectUrl);
+  csilMap.set("callback_url", v.callbackUrl);
+  csilMap.set("encrypted_token", v.encryptedToken);
   return csilMap;
 }
 
 export function fromAuthorizeFinalizeResponseCborValue(value: CborValue): AuthorizeFinalizeResponse {
   asMap(value);
   return {
-    redirectUrl: asString(requireKey(value, "redirect_url")),
+    callbackUrl: asString(requireKey(value, "callback_url")),
+    encryptedToken: asString(requireKey(value, "encrypted_token")),
   };
 }
 
@@ -6019,7 +6156,9 @@ export function toLocalRpDescriptorCborValue(v: LocalRpDescriptor): CborValue {
   csilMap.set("fingerprint", v.fingerprint);
   csilMap.set("supported_suites", v.supportedSuites.map((csilE): CborValue => AeadSuiteNumbers.numberFromEnum(csilE as Parameters<typeof AeadSuiteNumbers.numberFromEnum>[0])));
   if (v.localDomainHint !== undefined) csilMap.set("local_domain_hint", v.localDomainHint);
+  csilMap.set("signing_algorithm", KeyAlgorithmNumbers.numberFromEnum(v.signingAlgorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("signing_public_key", v.signingPublicKey);
+  csilMap.set("encryption_algorithm", KeyAlgorithmNumbers.numberFromEnum(v.encryptionAlgorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("encryption_public_key", v.encryptionPublicKey);
   return csilMap;
 }
@@ -6029,7 +6168,9 @@ export function fromLocalRpDescriptorCborValue(value: CborValue): LocalRpDescrip
   return {
     appName: asString(requireKey(value, "app_name")),
     localDomainHint: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "local_domain_hint")),
+    signingAlgorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "signing_algorithm")),
     signingPublicKey: asBytes(requireKey(value, "signing_public_key")),
+    encryptionAlgorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "encryption_algorithm")),
     encryptionPublicKey: asBytes(requireKey(value, "encryption_public_key")),
     fingerprint: asString(requireKey(value, "fingerprint")),
     supportedSuites: asArray(requireKey(value, "supported_suites")).map((csilE) => AeadSuiteNumbers.enumFromNumber(csilE)),
@@ -6133,6 +6274,7 @@ export function fromSignedLocalRpLoginRequestCbor(bytes: Uint8Array): SignedLoca
 
 export function toLocalRpCallbackHeaderCborValue(v: LocalRpCallbackHeader): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("kem", KeyAlgorithmNumbers.numberFromEnum(v.kem as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("nonce", v.nonce);
   csilMap.set("state", v.state);
   csilMap.set("suite", AeadSuiteNumbers.numberFromEnum(v.suite as Parameters<typeof AeadSuiteNumbers.numberFromEnum>[0]));
@@ -6140,7 +6282,7 @@ export function toLocalRpCallbackHeaderCborValue(v: LocalRpCallbackHeader): Cbor
   csilMap.set("aead_nonce", v.aeadNonce);
   csilMap.set("expires_at", { tag: 0, value: csilTsToText(v.expiresAt) });
   csilMap.set("fingerprint", v.fingerprint);
-  csilMap.set("ephemeral_public_key", v.ephemeralPublicKey);
+  csilMap.set("kem_ciphertext", v.kemCiphertext);
   return csilMap;
 }
 
@@ -6151,7 +6293,8 @@ export function fromLocalRpCallbackHeaderCborValue(value: CborValue): LocalRpCal
     nonce: asBytes(requireKey(value, "nonce")),
     state: asBytes(requireKey(value, "state")),
     suite: AeadSuiteNumbers.enumFromNumber(requireKey(value, "suite")),
-    ephemeralPublicKey: asBytes(requireKey(value, "ephemeral_public_key")),
+    kem: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "kem")),
+    kemCiphertext: asBytes(requireKey(value, "kem_ciphertext")),
     aeadNonce: asBytes(requireKey(value, "aead_nonce")),
     issuedAt: asTimestamp(requireKey(value, "issued_at")),
     expiresAt: asTimestamp(requireKey(value, "expires_at")),
@@ -6337,7 +6480,9 @@ export function toAdminLocalRpCborValue(v: AdminLocalRp): CborValue {
   csilMap.set("fingerprint", v.fingerprint);
   if (v.lastSeenAt !== undefined) csilMap.set("last_seen_at", { tag: 0, value: csilTsToText(v.lastSeenAt) });
   if (v.localDomainHint !== undefined) csilMap.set("local_domain_hint", v.localDomainHint);
+  csilMap.set("signing_algorithm", KeyAlgorithmNumbers.numberFromEnum(v.signingAlgorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("signing_public_key", v.signingPublicKey);
+  csilMap.set("encryption_algorithm", KeyAlgorithmNumbers.numberFromEnum(v.encryptionAlgorithm as Parameters<typeof KeyAlgorithmNumbers.numberFromEnum>[0]));
   csilMap.set("encryption_public_key", v.encryptionPublicKey);
   return csilMap;
 }
@@ -6346,7 +6491,9 @@ export function fromAdminLocalRpCborValue(value: CborValue): AdminLocalRp {
   asMap(value);
   return {
     fingerprint: asString(requireKey(value, "fingerprint")),
+    signingAlgorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "signing_algorithm")),
     signingPublicKey: asBytes(requireKey(value, "signing_public_key")),
+    encryptionAlgorithm: KeyAlgorithmNumbers.enumFromNumber(requireKey(value, "encryption_algorithm")),
     encryptionPublicKey: asBytes(requireKey(value, "encryption_public_key")),
     appName: asString(requireKey(value, "app_name")),
     localDomainHint: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "local_domain_hint")),

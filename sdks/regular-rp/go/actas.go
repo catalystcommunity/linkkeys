@@ -60,6 +60,10 @@ const (
 // self-signature covers.
 const localRpDescriptorTag = "linkkeys-local-rp-descriptor-v1alpha"
 
+// localRpSigningAlgorithm is LOCAL_RP_SIGNING_ALGORITHM from
+// crates/liblinkkeys/src/local_rp.rs: a local RP identity key is ML-DSA-65.
+const localRpSigningAlgorithm = AlgorithmMlDsa65
+
 // ---------------------------------------------------------------------------
 // Defaults and bounds
 // ---------------------------------------------------------------------------
@@ -209,7 +213,7 @@ func NewApplicationGranteeSigner(instanceID string, signer ApplicationSigner) Gr
 
 // NewLocalRpGranteeSigner returns a signer for a local RP. descriptor is the
 // local RP's signed descriptor, fingerprint its descriptor fingerprint, and
-// signingPrivateKey the 32-byte Ed25519 seed of the descriptor signing key.
+// signingPrivateKey the 32-byte ML-DSA-65 seed of the descriptor signing key.
 func NewLocalRpGranteeSigner(descriptor api.SignedLocalRpDescriptor, fingerprint string, signingPrivateKey []byte) GranteeSigner {
 	return GranteeSigner{localRp: true, descriptor: descriptor, fingerprint: fingerprint, localKey: signingPrivateKey}
 }
@@ -217,7 +221,7 @@ func NewLocalRpGranteeSigner(descriptor api.SignedLocalRpDescriptor, fingerprint
 // Prove signs message and wraps the signature in a GranteeProof.
 func (s GranteeSigner) Prove(message []byte) (api.GranteeProof, error) {
 	if s.localRp {
-		sig, err := signWithAlgorithm(algorithmEd25519, message, s.localKey)
+		sig, err := signWithAlgorithm(localRpSigningAlgorithm, message, s.localKey)
 		if err != nil {
 			return api.GranteeProof{}, actAsErr(ErrActAsCrypto, err.Error())
 		}
@@ -249,20 +253,26 @@ type VerifiedGranteeSigner struct {
 
 // verifyLocalRpDescriptor mirrors `liblinkkeys::local_rp::verify_local_rp_descriptor`:
 // decode, key lengths, fingerprint == sha256(signing key), the descriptor's
-// own Ed25519 signature over CBOR([localRpDescriptorTag, descriptor_bytes]),
-// then the validity window with skew (both boundaries inclusive).
+// own ML-DSA-65 signature over CBOR([localRpDescriptorTag, descriptor_bytes]),
+// then the validity window with skew (both boundaries inclusive). A local RP
+// is post-quantum only: a descriptor whose keys are not ML-DSA-65 and X-Wing
+// is refused.
 func verifyLocalRpDescriptor(signed api.SignedLocalRpDescriptor, now time.Time, skewSeconds int64) (api.LocalRpDescriptor, error) {
 	descriptor, err := api.DecodeLocalRpDescriptor(signed.Descriptor)
 	if err != nil {
 		return api.LocalRpDescriptor{}, actAsErr(ErrActAsDecode, err.Error())
 	}
-	if len(descriptor.SigningPublicKey) != 32 || len(descriptor.EncryptionPublicKey) != 32 {
+	if descriptor.SigningAlgorithm != localRpSigningAlgorithm || descriptor.EncryptionAlgorithm != AlgorithmXWing {
+		return api.LocalRpDescriptor{}, actAsErr(ErrActAsCrypto, "local RP keys must be ml_dsa_65 and x_wing")
+	}
+	if len(descriptor.SigningPublicKey) != PublicKeyLen(descriptor.SigningAlgorithm) ||
+		len(descriptor.EncryptionPublicKey) != PublicKeyLen(descriptor.EncryptionAlgorithm) {
 		return api.LocalRpDescriptor{}, actAsErr(ErrActAsCrypto, "invalid local RP key length")
 	}
 	if descriptor.Fingerprint != Fingerprint(descriptor.SigningPublicKey) {
 		return api.LocalRpDescriptor{}, actAsMismatch("local_rp_descriptor.fingerprint")
 	}
-	if !verifyEd25519(descriptor.SigningPublicKey, envelopeSignatureInput(localRpDescriptorTag, signed.Descriptor), signed.Signature) {
+	if resolveAndVerify(descriptor.SigningAlgorithm, envelopeSignatureInput(localRpDescriptorTag, signed.Descriptor), signed.Signature, descriptor.SigningPublicKey) != nil {
 		return api.LocalRpDescriptor{}, actAsErr(ErrActAsBadSignature, "local RP descriptor")
 	}
 	created, expires := descriptor.CreatedAt, descriptor.ExpiresAt
@@ -317,7 +327,7 @@ func VerifyGranteeProof(proof api.GranteeProof, message []byte, grantee api.Gran
 			proof.Signature.SignedByKeyId != descriptor.Fingerprint {
 			return VerifiedGranteeSigner{}, actAsMismatch("local_rp_descriptor_fingerprint")
 		}
-		if !verifyEd25519(descriptor.SigningPublicKey, message, proof.Signature.Signature) {
+		if resolveAndVerify(descriptor.SigningAlgorithm, message, proof.Signature.Signature, descriptor.SigningPublicKey) != nil {
 			return VerifiedGranteeSigner{}, actAsErr(ErrActAsBadSignature, "")
 		}
 		return VerifiedGranteeSigner{KeyID: descriptor.Fingerprint}, nil

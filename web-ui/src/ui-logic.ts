@@ -28,12 +28,65 @@ export function authorizationLoginPath(username: string): string {
   return username ? `${base}&username=${encodeURIComponent(username)}` : base;
 }
 
+// ---------------------------------------------------------------------------
+// Hand-offs in POST bodies (docs/post-quantum-migration.md, D8)
+// ---------------------------------------------------------------------------
+
+/** The signed request that the page of a POST entry holds. */
+let pageRequest: string | undefined;
+
+/** Reads the hand-off block that the server puts in the page of a POST entry
+ * (`/auth/authorize`, `/auth/act-as`, `/auth/local-rp`). Removes the block,
+ * keeps the signed request for the gateway page, and returns the `/app/...`
+ * path to show. The signed request never goes into a URL. */
+export function takePageHandoff(doc: Document): string | undefined {
+  const block = doc.getElementById("linkkeys-handoff");
+  if (!block) return undefined;
+  block.remove();
+  try {
+    const data = JSON.parse(block.textContent ?? "") as { path?: unknown; request?: unknown };
+    if (typeof data.path !== "string" || typeof data.request !== "string" || !data.path.startsWith("/app/")) return undefined;
+    pageRequest = data.request;
+    return data.path;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The signed request of an entry: from the page of a POST entry, or else from
+ * the URL fragment of a GET entry. A gateway page uses the page request one
+ * time. */
+export function entryRequest(fragment: string): string | null {
+  const fromPage = pageRequest;
+  pageRequest = undefined;
+  return fromPage ?? new URLSearchParams(fragment.replace(/^#/, "")).get("request");
+}
+
+/** Sends the browser to the application with the sealed token in a form POST.
+ * The CSP of the app allows forms to this origin only. So the form goes to
+ * `/auth/return`, and that page posts the token to the callback URL. */
+export function returnToApplication(callbackUrl: string, encryptedToken: string, doc: Document = document): void {
+  const form = doc.createElement("form");
+  form.method = "post";
+  form.action = "/auth/return";
+  form.hidden = true;
+  for (const [name, value] of [["callback_url", callbackUrl], ["encrypted_token", encryptedToken]]) {
+    const input = doc.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  doc.body.append(form);
+  form.submit();
+}
+
 export function authorizationHandoff(
   search: string,
   fragment: string,
   hasSession: boolean,
 ): { signedRequest: string; path: string } | undefined {
-  const signedRequest = new URLSearchParams(fragment.replace(/^#/, "")).get("request");
+  const signedRequest = entryRequest(fragment);
   if (!signedRequest) return undefined;
   const username = new URLSearchParams(search).get("username") ?? "";
   return {
@@ -168,9 +221,10 @@ export function cleanupOnce(): (cleanup: void | (() => void)) => void {
 
 export const actAsRequestKey = "linkkeys-act-as-request";
 
-/** Takes the signed request from the `/app/act-as#request=` hand-off. */
+/** Takes the signed request from the act-as hand-off (the page of a POST
+ * entry, or the `/app/act-as#request=` fragment). */
 export function actAsHandoff(fragment: string, hasSession: boolean): { signedRequest: string; path: string } | undefined {
-  const signedRequest = new URLSearchParams(fragment.replace(/^#/, "")).get("request");
+  const signedRequest = entryRequest(fragment);
   if (!signedRequest) return undefined;
   return { signedRequest, path: hasSession ? "/app/act-as/consent" : "/app/login?next=/app/act-as/consent" };
 }

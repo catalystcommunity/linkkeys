@@ -11,15 +11,13 @@ public record LocalRpCallbackHeader(
     byte[] nonce /* wire: "nonce" */,
     byte[] state /* wire: "state" */,
     AeadSuite suite /* wire: "suite" */,
-    byte[] ephemeralPublicKey /* wire: "ephemeral_public_key" */,
+    KeyAlgorithm kem /* wire: "kem" */,
+    byte[] kemCiphertext /* wire: "kem_ciphertext" */,
     byte[] aeadNonce /* wire: "aead_nonce" */,
     Instant issuedAt /* wire: "issued_at" */,
     Instant expiresAt /* wire: "expires_at" */
 ) {
     public LocalRpCallbackHeader {
-        if (ephemeralPublicKey.length != 32) {
-            throw new IllegalArgumentException("field 'ephemeralPublicKey' must have length 32");
-        }
         if (aeadNonce.length != 12) {
             throw new IllegalArgumentException("field 'aeadNonce' must have length 12");
         }
@@ -33,7 +31,8 @@ public record LocalRpCallbackHeader(
             && Arrays.equals(nonce, o.nonce)
             && Arrays.equals(state, o.state)
             && Objects.equals(suite, o.suite)
-            && Arrays.equals(ephemeralPublicKey, o.ephemeralPublicKey)
+            && Objects.equals(kem, o.kem)
+            && Arrays.equals(kemCiphertext, o.kemCiphertext)
             && Arrays.equals(aeadNonce, o.aeadNonce)
             && Objects.equals(issuedAt, o.issuedAt)
             && Objects.equals(expiresAt, o.expiresAt)
@@ -41,10 +40,10 @@ public record LocalRpCallbackHeader(
     }
     @Override
     public int hashCode() {
-        return Objects.hash(fingerprint, Arrays.hashCode(nonce), Arrays.hashCode(state), suite, Arrays.hashCode(ephemeralPublicKey), Arrays.hashCode(aeadNonce), issuedAt, expiresAt);
+        return Objects.hash(fingerprint, Arrays.hashCode(nonce), Arrays.hashCode(state), suite, kem, Arrays.hashCode(kemCiphertext), Arrays.hashCode(aeadNonce), issuedAt, expiresAt);
     }
     @Override
     public String toString() {
-        return "LocalRpCallbackHeader[" + "fingerprint=" + fingerprint + ", " + "nonce=" + Arrays.toString(nonce) + ", " + "state=" + Arrays.toString(state) + ", " + "suite=" + suite + ", " + "ephemeralPublicKey=" + Arrays.toString(ephemeralPublicKey) + ", " + "aeadNonce=" + Arrays.toString(aeadNonce) + ", " + "issuedAt=" + issuedAt + ", " + "expiresAt=" + expiresAt + "]";
+        return "LocalRpCallbackHeader[" + "fingerprint=" + fingerprint + ", " + "nonce=" + Arrays.toString(nonce) + ", " + "state=" + Arrays.toString(state) + ", " + "suite=" + suite + ", " + "kem=" + kem + ", " + "kemCiphertext=" + Arrays.toString(kemCiphertext) + ", " + "aeadNonce=" + Arrays.toString(aeadNonce) + ", " + "issuedAt=" + issuedAt + ", " + "expiresAt=" + expiresAt + "]";
     }
 }

@@ -160,13 +160,114 @@ public final class Browser {
      * working without a {@code _linkkeys_apis} record.
      */
     static String resolveBrowserEndpoint(DnsResolver dns, String identityDomain, String route, String signedRequest) {
-        String base;
-        try {
-            base = resolveBrowserBase(dns, identityDomain);
-        } catch (SdkException e) {
-            base = "https://" + identityDomain;
+        return buildBrowserEndpoint(resolveBrowserBaseOrFallback(dns, identityDomain), route, signedRequest);
+    }
+
+    /**
+     * The route URL (no query) for {@code route} under {@code browserBase}:
+     * the {@code action} of a form POST. Same base rules as
+     * {@link #buildBrowserEndpoint}.
+     */
+    public static String buildBrowserRoute(String browserBase, String route) {
+        URI base = validateBrowserBase(browserBase);
+        if (!route.startsWith("/")) {
+            throw new SdkException(SdkException.Kind.INVALID_INPUT, "route must start with /");
         }
-        return buildBrowserEndpoint(base, route, signedRequest);
+        String prefix = base.getRawPath() == null ? "" : base.getRawPath().replaceAll("/+$", "");
+        String url = base.getScheme() + "://" + base.getRawAuthority() + prefix + route;
+        try {
+            return new URI(url).toString();
+        } catch (URISyntaxException e) {
+            throw new SdkException(SdkException.Kind.INVALID_INPUT, "browser endpoint produced an invalid URL", e);
+        }
+    }
+
+    /**
+     * {@link #resolveBrowserBase}, or {@code https://<identityDomain>} when
+     * discovery fails (the same fallback as {@link #resolveBrowserEndpoint}).
+     */
+    static String resolveBrowserBaseOrFallback(DnsResolver dns, String identityDomain) {
+        try {
+            return resolveBrowserBase(dns, identityDomain);
+        } catch (SdkException e) {
+            return "https://" + identityDomain;
+        }
+    }
+
+    /** One field of a {@link FormPost}. */
+    public record FormField(String name, String value) {}
+
+    /**
+     * A browser form POST (docs/post-quantum-migration.md, D8): the app sends
+     * the browser to {@code action} with an auto-submitted
+     * {@code application/x-www-form-urlencoded} form. A PQ signed request is
+     * too large for a URL query, so the begin routes take it in a form body.
+     * {@link #autoSubmitHtml()} gives a complete page; {@link #formBody()}
+     * gives the encoded body for an app that builds its own page or client.
+     */
+    public record FormPost(String action, List<FormField> fields) {
+        public FormPost {
+            fields = List.copyOf(fields);
+        }
+
+        /** The {@code application/x-www-form-urlencoded} body of the form. */
+        public String formBody() {
+            StringBuilder sb = new StringBuilder();
+            for (FormField f : fields) {
+                if (sb.length() > 0) {
+                    sb.append('&');
+                }
+                sb.append(URLEncoder.encode(f.name(), StandardCharsets.UTF_8))
+                        .append('=')
+                        .append(URLEncoder.encode(f.value(), StandardCharsets.UTF_8));
+            }
+            return sb.toString();
+        }
+
+        /**
+         * A complete HTML page that posts the form at once. A browser with no
+         * JavaScript shows a Continue button. Every value is HTML-escaped.
+         * Serve it with {@code Content-Type: text/html; charset=utf-8} and
+         * {@code Cache-Control: no-store}.
+         */
+        public String autoSubmitHtml() {
+            StringBuilder sb = new StringBuilder();
+            sb.append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">")
+                    .append("<meta name=\"referrer\" content=\"no-referrer\">")
+                    .append("<title>Continue to sign in</title></head>\n<body>\n")
+                    .append("<form id=\"linkkeys-post\" method=\"post\" action=\"")
+                    .append(escapeHtml(action))
+                    .append("\" enctype=\"application/x-www-form-urlencoded\">\n");
+            for (FormField f : fields) {
+                sb.append("<input type=\"hidden\" name=\"")
+                        .append(escapeHtml(f.name()))
+                        .append("\" value=\"")
+                        .append(escapeHtml(f.value()))
+                        .append("\">\n");
+            }
+            sb.append("<noscript><p>Select Continue to sign in.</p></noscript>\n")
+                    .append("<button type=\"submit\">Continue</button>\n</form>\n")
+                    .append("<script>document.getElementById(\"linkkeys-post\").submit();</script>\n")
+                    .append("</body></html>\n");
+            return sb.toString();
+        }
+    }
+
+    /** Escape text for an HTML attribute value or text node. */
+    static String escapeHtml(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '&' -> sb.append("&amp;");
+                case '<' -> sb.append("&lt;");
+                case '>' -> sb.append("&gt;");
+                case '"' -> sb.append("&quot;");
+                case '\'' -> sb.append("&#39;");
+                default -> sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     /** Append one {@code name=value} query parameter to an already-built browser URL. */

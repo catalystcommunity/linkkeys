@@ -31,7 +31,9 @@ module Local_rp_descriptor = struct
   type t = {
     app_name : string;
     local_domain_hint : string option;
+    signing_algorithm : string;
     signing_public_key : string;
+    encryption_algorithm : string;
     encryption_public_key : string;
     fingerprint : string;
     supported_suites : string list;
@@ -50,7 +52,9 @@ module Local_rp_descriptor = struct
        ]
       @ opt_field "local_domain_hint" (Option.map (fun s -> Text s) v.local_domain_hint)
       @ [
+          (Text "signing_algorithm", enum_value key_algorithm v.signing_algorithm);
           (Text "signing_public_key", Bytes v.signing_public_key);
+          (Text "encryption_algorithm", enum_value key_algorithm v.encryption_algorithm);
           (Text "encryption_public_key", Bytes v.encryption_public_key);
         ])
 
@@ -58,7 +62,9 @@ module Local_rp_descriptor = struct
     {
       app_name = field_text m "app_name";
       local_domain_hint = field_text_opt m "local_domain_hint";
+      signing_algorithm = field_enum key_algorithm m "signing_algorithm";
       signing_public_key = field_bytes m "signing_public_key";
+      encryption_algorithm = field_enum key_algorithm m "encryption_algorithm";
       encryption_public_key = field_bytes m "encryption_public_key";
       fingerprint = field_text m "fingerprint";
       supported_suites = List.map (as_enum aead_suite) (field_array m "supported_suites");
@@ -139,7 +145,8 @@ module Local_rp_callback_header = struct
     nonce : string;
     state : string;
     suite : string;
-    ephemeral_public_key : string;
+    kem : string;
+    kem_ciphertext : string;
     aead_nonce : string;
     issued_at : string;
     expires_at : string;
@@ -148,6 +155,7 @@ module Local_rp_callback_header = struct
   let to_value (v : t) : Cbor.value =
     Map
       [
+        (Text "kem", enum_value key_algorithm v.kem);
         (Text "nonce", Bytes v.nonce);
         (Text "state", Bytes v.state);
         (Text "suite", enum_value aead_suite v.suite);
@@ -155,7 +163,7 @@ module Local_rp_callback_header = struct
         (Text "aead_nonce", Bytes v.aead_nonce);
         (Text "expires_at", timestamp v.expires_at);
         (Text "fingerprint", Text v.fingerprint);
-        (Text "ephemeral_public_key", Bytes v.ephemeral_public_key);
+        (Text "kem_ciphertext", Bytes v.kem_ciphertext);
       ]
 
   let of_map m =
@@ -164,7 +172,8 @@ module Local_rp_callback_header = struct
       nonce = field_bytes m "nonce";
       state = field_bytes m "state";
       suite = field_enum aead_suite m "suite";
-      ephemeral_public_key = field_bytes m "ephemeral_public_key";
+      kem = field_enum key_algorithm m "kem";
+      kem_ciphertext = field_bytes m "kem_ciphertext";
       aead_nonce = field_bytes m "aead_nonce";
       issued_at = field_timestamp m "issued_at";
       expires_at = field_timestamp m "expires_at";
@@ -741,6 +750,68 @@ module Act_as_credential = struct
     {
       grant = Signed_act_as_grant.of_map (as_map (field_exn m "grant"));
       presentation = Signed_act_as_presentation.of_map (as_map (field_exn m "presentation"));
+    }
+
+  let to_cbor v = encode (to_value v)
+  let of_cbor data = of_map (as_map (decode data))
+end
+
+(* ------------------------------------------------------------------ *)
+(* TCP channel binding (Handshake/bind)                                *)
+(* ------------------------------------------------------------------ *)
+
+(* [ChannelBindingRole]: [server] = 1, [client] = 2. *)
+let channel_binding_role = { enum_name = "ChannelBindingRole"; members = [ ("server", 1); ("client", 2) ] }
+
+module Channel_binding_proof = struct
+  type t = { domain : string; role : string; algorithm : string; public_key : string; signature : string }
+
+  let to_value (v : t) : Cbor.value =
+    Map
+      [
+        (Text "role", enum_value channel_binding_role v.role);
+        (Text "domain", Text v.domain);
+        (Text "algorithm", enum_value key_algorithm v.algorithm);
+        (Text "signature", Bytes v.signature);
+        (Text "public_key", Bytes v.public_key);
+      ]
+
+  let of_map m =
+    {
+      domain = field_text m "domain";
+      role = field_enum channel_binding_role m "role";
+      algorithm = field_enum key_algorithm m "algorithm";
+      public_key = field_bytes m "public_key";
+      signature = field_bytes m "signature";
+    }
+
+  let to_cbor v = encode (to_value v)
+  let of_cbor data = of_map (as_map (decode data))
+end
+
+module Channel_bind_request = struct
+  type t = { client_proof : Channel_binding_proof.t option }
+
+  let to_value (v : t) : Cbor.value = Map (opt_field "client_proof" (Option.map Channel_binding_proof.to_value v.client_proof))
+
+  let of_map m =
+    { client_proof = (match field m "client_proof" with None | Some Null -> None | Some x -> Some (Channel_binding_proof.of_map (as_map x))) }
+  let to_cbor v = encode (to_value v)
+  let of_cbor data = of_map (as_map (decode data))
+end
+
+module Channel_bind_response = struct
+  type t = { server_proof : Channel_binding_proof.t; client_domain : string option }
+
+  let to_value (v : t) : Cbor.value =
+    Map
+      ((Text "server_proof", Channel_binding_proof.to_value v.server_proof)
+      :: opt_field "client_domain" (Option.map (fun s -> Text s) v.client_domain))
+
+  let of_map m =
+    {
+      server_proof = Channel_binding_proof.of_map (as_map (field_exn m "server_proof"));
+      client_domain = (match field m "client_domain" with None | Some Null -> None | Some v -> Some (as_text v));
     }
 
   let to_cbor v = encode (to_value v)

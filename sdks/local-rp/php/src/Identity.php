@@ -10,10 +10,16 @@ use Csilgen\Generated\SignedLocalRpDescriptor;
  * `generateLocalRpIdentity` and the raw-byte storage helpers (design doc:
  * "SDK API Shape", "Byte Storage Helpers").
  *
- * A local RP identity is exactly one Ed25519 signing keypair, one X25519
+ * A local RP identity is exactly one ML-DSA-65 signing keypair, one X-Wing
  * encryption keypair, and a self-signed `SignedLocalRpDescriptor` binding
- * them together. There is no continuity story across rotation — generating
- * a new identity means a new fingerprint, full stop.
+ * them together. Each private key is a 32-byte seed. There is no continuity
+ * story across rotation — generating a new identity means a new
+ * fingerprint, full stop.
+ *
+ * Re-key on upgrade (docs/post-quantum-migration.md, D14): an identity
+ * bundle from an SDK before the post-quantum release holds Ed25519 + X25519
+ * keys. {@see self::loadLocalRpIdentity} makes a new identity for it. The
+ * app saves the new bundle, and only then deletes the old one.
  *
  * Security note (design doc, "Byte Storage Helpers"): the private key
  * fields in {@see LocalRpKeyMaterial} do not directly identify a user, but
@@ -29,8 +35,8 @@ final class Identity
 
     /**
      * `generateLocalRpIdentity(config) -> LocalRpKeyMaterial` (design doc,
-     * "SDK API Shape"). Generates a fresh Ed25519 signing keypair and a
-     * *separate* X25519 encryption keypair (never algebraically derived),
+     * "SDK API Shape"). Generates a fresh ML-DSA-65 signing keypair and a
+     * *separate* X-Wing encryption keypair (never algebraically derived),
      * builds and self-signs the descriptor binding them, and returns
      * everything the app needs to persist.
      */
@@ -40,8 +46,8 @@ final class Identity
             throw new \InvalidArgumentException('app_name must not be empty');
         }
 
-        [$signingPublicKey, $signingPrivateKey] = Crypto::generateEd25519Keypair();
-        [$encryptionPublicKey, $encryptionPrivateKey] = Crypto::generateX25519Keypair();
+        [$signingPublicKey, $signingPrivateKey] = Crypto::generateSigningKeypair();
+        [$encryptionPublicKey, $encryptionPrivateKey] = Crypto::generateKemKeypair();
 
         $suites = $config->supportedSuites ?? Crypto::allSupportedAeadSuites();
         if (empty($suites)) {
@@ -134,9 +140,19 @@ final class Identity
 
     /**
      * Magic prefix for the identity-bundle byte format below. This is an
-     * SDK-local storage convenience, NOT a protocol wire format.
+     * SDK-local storage convenience, NOT a protocol wire format. `LKI2`
+     * holds ML-DSA-65 + X-Wing seeds.
      */
-    private const IDENTITY_BUNDLE_MAGIC = 'LKI1';
+    private const IDENTITY_BUNDLE_MAGIC = 'LKI2';
+
+    /**
+     * The magic of a bundle from an SDK before the post-quantum release:
+     * Ed25519 + X25519 seeds, same layout. {@see self::loadLocalRpIdentity}
+     * re-keys it.
+     */
+    private const CLASSICAL_IDENTITY_BUNDLE_MAGIC = 'LKI1';
+
+    private const BUNDLE_HEADER_LEN = 4 + 32 + 32 + 4;
 
     /**
      * `localRpIdentityToBytes(identity) -> bytes` (design doc, "Byte
@@ -158,42 +174,117 @@ final class Identity
     /**
      * `localRpIdentityFromBytes(bytes) -> LocalRpKeyMaterial` — the inverse
      * of {@see self::localRpIdentityToBytes}. Public keys and the
-     * fingerprint are read back out of the embedded descriptor rather than
-     * re-derived from the private keys. Does no signature/expiry
-     * verification.
+     * fingerprint come from the embedded descriptor. The function checks
+     * that the descriptor names ML-DSA-65 and X-Wing and that both public
+     * keys come from the stored seeds, so a damaged or mixed-up bundle fails
+     * here and not at first use. It does no signature or expiry check.
+     *
+     * A classical bundle throws {@see ClassicalIdentityError}. Use
+     * {@see self::loadLocalRpIdentity} to re-key it.
      */
     public static function localRpIdentityFromBytes(string $bytes): LocalRpKeyMaterial
     {
-        $headerLen = 4 + 32 + 32 + 4;
-        if (strlen($bytes) < $headerLen) {
+        if (strlen($bytes) < self::BUNDLE_HEADER_LEN) {
             throw new \InvalidArgumentException('identity bundle too short');
         }
-        if (substr($bytes, 0, 4) !== self::IDENTITY_BUNDLE_MAGIC) {
+        $magic = substr($bytes, 0, 4);
+        if ($magic === self::CLASSICAL_IDENTITY_BUNDLE_MAGIC) {
+            throw new ClassicalIdentityError();
+        }
+        if ($magic !== self::IDENTITY_BUNDLE_MAGIC) {
             throw new \InvalidArgumentException('identity bundle has an unrecognized magic prefix');
         }
         $signingPrivateKey = substr($bytes, 4, 32);
         $encryptionPrivateKey = substr($bytes, 36, 32);
         $descriptorLen = unpack('N', substr($bytes, 68, 4))[1];
-        if (strlen($bytes) < $headerLen + $descriptorLen) {
+        if (strlen($bytes) < self::BUNDLE_HEADER_LEN + $descriptorLen) {
             throw new \InvalidArgumentException('identity bundle descriptor length exceeds available bytes');
         }
-        $descriptorBytes = substr($bytes, $headerLen, $descriptorLen);
+        $descriptorBytes = substr($bytes, self::BUNDLE_HEADER_LEN, $descriptorLen);
 
         $signedDescriptor = Wire::decodeSignedLocalRpDescriptor($descriptorBytes);
         $descriptor = Wire::decodeLocalRpDescriptor($signedDescriptor->descriptor);
 
-        if (strlen($descriptor->signingPublicKey) !== 32 || strlen($descriptor->encryptionPublicKey) !== 32) {
-            throw new \InvalidArgumentException('descriptor public key was not 32 bytes');
+        if ($descriptor->signingAlgorithm !== LocalRp::LOCAL_RP_SIGNING_ALGORITHM
+            || $descriptor->encryptionAlgorithm !== Crypto::CURRENT_KEM_ALGORITHM) {
+            throw new ClassicalIdentityError();
+        }
+        $signingPublicKey = Crypto::signingPublicKey(LocalRp::LOCAL_RP_SIGNING_ALGORITHM, $signingPrivateKey);
+        $encryptionPublicKey = Crypto::kemPublicKey(Crypto::CURRENT_KEM_ALGORITHM, $encryptionPrivateKey);
+        if ($signingPublicKey !== $descriptor->signingPublicKey || $encryptionPublicKey !== $descriptor->encryptionPublicKey) {
+            throw new \InvalidArgumentException('identity bundle private keys do not match its descriptor');
         }
 
         return new LocalRpKeyMaterial(
             $signingPrivateKey,
-            $descriptor->signingPublicKey,
+            $signingPublicKey,
             $encryptionPrivateKey,
-            $descriptor->encryptionPublicKey,
+            $encryptionPublicKey,
             $signedDescriptor,
             $descriptor->fingerprint
         );
+    }
+
+    /**
+     * Load a stored identity bundle, and re-key it when it is classical
+     * (docs/post-quantum-migration.md, D14). Call it at each start of the
+     * app.
+     *
+     * - A post-quantum bundle loads as {@see self::localRpIdentityFromBytes}
+     *   loads it. `$config` is not used.
+     * - A classical bundle (Ed25519 + X25519, from an older SDK) is not
+     *   changed. The function makes a new ML-DSA-65 + X-Wing identity from
+     *   `$config` and returns it with the old fingerprint. The app saves the
+     *   new bundle first, then deletes the old one. On the next login the
+     *   IDP shows the new descriptor, and the operator approves it again.
+     * - Any other bad bundle is an error. The function never replaces a
+     *   bundle that it cannot read: that can be damage, not an old format.
+     */
+    public static function loadLocalRpIdentity(string $bytes, GenerateLocalRpIdentityConfig $config): LoadedLocalRpIdentity
+    {
+        try {
+            return new LoadedLocalRpIdentity(self::localRpIdentityFromBytes($bytes), null);
+        } catch (ClassicalIdentityError $e) {
+            return new LoadedLocalRpIdentity(self::generateLocalRpIdentity($config), self::classicalBundleFingerprint($bytes));
+        }
+    }
+
+    /** The fingerprint of a classical bundle's Ed25519 signing key, or null. */
+    private static function classicalBundleFingerprint(string $bytes): ?string
+    {
+        if (strlen($bytes) < 36 || substr($bytes, 0, 4) !== self::CLASSICAL_IDENTITY_BUNDLE_MAGIC) {
+            return null;
+        }
+        return Crypto::fingerprint(Crypto::signingPublicKey(Crypto::ALGORITHM_ED25519, substr($bytes, 4, 32)));
+    }
+}
+
+/** What {@see Identity::loadLocalRpIdentity} returns. */
+final class LoadedLocalRpIdentity
+{
+    /** The identity to use. */
+    public LocalRpKeyMaterial $identity;
+    /**
+     * Not null when the stored bundle was classical and the call made a new
+     * identity: the fingerprint of the old identity, so the operator can
+     * revoke it at the IDP. When not null, save `identity` first
+     * ({@see Identity::localRpIdentityToBytes}), then delete the old bundle.
+     */
+    public ?string $replacedFingerprint;
+
+    public function __construct(LocalRpKeyMaterial $identity, ?string $replacedFingerprint)
+    {
+        $this->identity = $identity;
+        $this->replacedFingerprint = $replacedFingerprint;
+    }
+}
+
+/** The stored identity has classical keys (Ed25519 or X25519). Make a new identity. */
+final class ClassicalIdentityError extends \RuntimeException
+{
+    public function __construct()
+    {
+        parent::__construct('stored local RP identity has classical keys; make a new identity');
     }
 }
 
@@ -227,7 +318,7 @@ final class GenerateLocalRpIdentityConfig
  * A local RP's full key material: signing keypair, encryption keypair, the
  * self-signed descriptor binding them, and the identity fingerprint.
  *
- * Private key fields are raw 32-byte strings — see {@see Identity}'s class
+ * Private key fields are raw 32-byte seeds — see {@see Identity}'s class
  * docs before persisting them.
  */
 final class LocalRpKeyMaterial

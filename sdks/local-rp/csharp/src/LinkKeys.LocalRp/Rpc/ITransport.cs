@@ -4,8 +4,8 @@ namespace LinkKeys.LocalRp.Rpc;
 
 /// <summary>
 /// The TCP dial seam. Deliberately narrow: this interface only *connects a byte-stream
-/// socket* to <c>host:port</c>. TLS (certificate-pin verification against DNS
-/// <c>fp=</c> records) is layered on top in <see cref="RpcClient"/>, not here, so a
+/// socket* to <c>host:port</c>. TLS and the channel binding against DNS <c>fp=</c>
+/// records are layered on top in <see cref="BoundConnection"/>, not here, so a
 /// test double can swap out "how do I open a socket" without also having to fake a TLS
 /// handshake.
 ///

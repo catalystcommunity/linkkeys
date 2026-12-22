@@ -29,14 +29,22 @@ CheckResult = {
 ;; Each value is sent as its number. Never reuse or renumber a value; add new
 ;; values with new numbers. Servers store the label text.
 
-;; Public-key algorithm of a domain, user, or application key.
+;; Public-key algorithm of a domain, user, application, device, or local RP key.
+;; `ml_dsa_65` (FIPS 204) signs and `x_wing` (ML-KEM-768 + X25519 hybrid KEM)
+;; encrypts. `ed25519` and `x25519` are the classical algorithms from before
+;; the post-quantum migration: they stay in this list so stored keys and old
+;; records still decode, and verifiers accept `ed25519` only in the migration
+;; paths until the classical sunset (docs/post-quantum-migration.md).
 KeyAlgorithm = &(
     ed25519: 1,
-    x25519: 2
+    x25519: 2,
+    ml_dsa_65: 3,
+    x_wing: 4
 )
 
 ;; What a key is for. Domain and user keys are `sign` or `encrypt`.
-;; Application keys are `sign` or `agree` (X25519 key agreement).
+;; Application keys are `sign` or `agree` (a KEM key that proves possession by
+;; opening a sealed challenge).
 KeyUsage = &(
     sign: 1,
     encrypt: 2,
@@ -367,7 +375,7 @@ EmptyRequest = {
 ;; ============================================================
 
 ;; Fingerprint is SHA-256 of the public key bytes, hex-encoded.
-;; key_usage is `sign` (Ed25519 identity/signing) or `encrypt` (X25519 sealed-box
+;; key_usage is `sign` (ML-DSA-65 identity/signing) or `encrypt` (X-Wing sealed-box
 ;; recipient). Keys are single-purpose: a sign key never receives sealed boxes and
 ;; an encrypt key never verifies signatures.
 ;;
@@ -397,7 +405,62 @@ GetDomainKeysResponse = {
     ;; window (admin-configurable, default 14 days). Signals a fetcher to pull
     ;; get-revocations — no DNS change required. Optional for wire compatibility
     ;; with older peers (absent == none recent).
-    ? recent_revocations_available: bool
+    ? recent_revocations_available: bool,
+    ;; Signed key succession records (spec trust-and-anchors §4.3). A peer
+    ;; whose pinned fingerprint set lost more than one key walks this chain
+    ;; from its pin to the current DNS set before it declares a mismatch.
+    ? successions: [* KeySuccession]
+}
+
+;; One step of a signing-key replacement: `new_fingerprint` joins the set and
+;; `retired_fingerprint` leaves it. Each signature covers the deterministic
+;; CBOR of ("linkkeys-key-succession-v1alpha", domain, new_fingerprint,
+;; retired_fingerprint, at). A step is accepted when at least two distinct
+;; keys of the set current at that step signed it and none of them is the
+;; retired key.
+KeySuccession = {
+    domain: text,
+    new_fingerprint: text,
+    retired_fingerprint: text,
+    at: timestamp,
+    signatures: [* KeySuccessionSignature]
+}
+
+KeySuccessionSignature = {
+    signed_by_fingerprint: text,
+    signature: bytes
+}
+
+;; TCP channel binding (spec trust-and-anchors §5). After the TLS handshake
+;; each side that speaks for a domain proves it with a domain signing key over
+;; the deterministic CBOR of ("linkkeys-tls-binding-v1alpha", domain, role,
+;; exporter), where `exporter` is 32 bytes of TLS 1.3 exporter output with
+;; label "EXPORTER-linkkeys-binding" and an empty context. The TLS certificate
+;; carries no trust. A verifier recomputes the fingerprint of `public_key` and
+;; requires it in the DNS-pinned set of `domain`.
+ChannelBindingRole = &(
+    server: 1,
+    client: 2
+)
+
+ChannelBindingProof = {
+    domain: text,
+    role: ChannelBindingRole,
+    algorithm: KeyAlgorithm,
+    public_key: bytes,
+    signature: bytes
+}
+
+;; The client sends its own proof when it speaks for a domain (server-to-
+;; server calls); an anonymous client (an SDK) omits it.
+ChannelBindRequest = {
+    ? client_proof: ChannelBindingProof
+}
+
+ChannelBindResponse = {
+    server_proof: ChannelBindingProof,
+    ;; The domain the server accepted from `client_proof`, if any.
+    ? client_domain: text
 }
 
 ;; SEC-08 revocation exchange. get-revocations returns the sibling-signed
@@ -823,7 +886,10 @@ SignedAuthRequest = {
 ;; ============================================================
 
 EncryptedToken = {
-    ephemeral_public_key: bytes,
+    ;; KEM of the recipient encryption key (`x_wing`). Bound into the KDF.
+    kem: KeyAlgorithm,
+    ;; KEM ciphertext that the recipient decapsulates.
+    kem_ciphertext: bytes,
     ciphertext: bytes,
     nonce: bytes,
     ;; Negotiated AEAD suite (registry defined below, "Local RP" section).
@@ -1896,7 +1962,12 @@ BrowserAuthorizationCompleteRequest = {
 }
 
 BrowserAuthorizationCompleteResponse = {
-    redirect_url: text
+    ;; The callback URL of the application, from the signed request.
+    callback_url: text,
+    ;; The sealed token for the application. The browser sends it to
+    ;; callback_url in an HTTP POST form body (application/x-www-form-urlencoded)
+    ;; with the field name `encrypted_token`. Never put it in a URL.
+    encrypted_token: text
 }
 
 ;; Local-app (DNS-less local RP) sign-in through the browser app.
@@ -1939,7 +2010,12 @@ BrowserLocalRpCompleteRequest = {
 }
 
 BrowserLocalRpCompleteResponse = {
-    redirect_url: text
+    ;; The callback URL of the application, from the signed request.
+    callback_url: text,
+    ;; The sealed token for the application. The browser sends it to
+    ;; callback_url in an HTTP POST form body (application/x-www-form-urlencoded)
+    ;; with the field name `encrypted_token`. Never put it in a URL.
+    encrypted_token: text
 }
 
 ;; ============================================================
@@ -2178,7 +2254,9 @@ AuthorizeValidateResponse = {
 }
 
 ;; Finalize a login the consent UI approved: burn the request nonce, persist
-;; the consent grant, sign + encrypt the assertion, return the callback URL.
+;; the consent grant, sign + encrypt the assertion, and return the callback URL
+;; and the sealed token. The consent UI sends the browser to the callback URL
+;; with an auto-submitted form POST.
 AuthorizeFinalizeRequest = {
     user_id: text,
     ;; URL-param-encoded SignedAuthRequest.
@@ -2188,7 +2266,12 @@ AuthorizeFinalizeRequest = {
 }
 
 AuthorizeFinalizeResponse = {
-    redirect_url: text
+    ;; The callback URL of the application, from the signed request.
+    callback_url: text,
+    ;; The sealed token for the application. The browser sends it to
+    ;; callback_url in an HTTP POST form body (application/x-www-form-urlencoded)
+    ;; with the field name `encrypted_token`. Never put it in a URL.
+    encrypted_token: text
 }
 
 ;; ============================================================
@@ -2236,7 +2319,7 @@ ApiError = {
 ;; ============================================================
 ;;
 ;; A local RP has no DNS-pinned domain; its identity is the fingerprint of its
-;; own Ed25519 signing public key (SSH-host-key style), with a separate X25519
+;; own ML-DSA-65 signing public key (SSH-host-key style), with a separate X-Wing
 ;; encryption key bound to that identity by a signed descriptor. Every signed
 ;; structure below follows the envelope pattern used elsewhere (e.g.
 ;; SignedIdentityAssertion): the signed field carries the exact CBOR bytes of
@@ -2251,8 +2334,10 @@ ApiError = {
 LocalRpDescriptor = {
     app_name: text,
     ? local_domain_hint: text,
-    signing_public_key: bytes .size 32,
-    encryption_public_key: bytes .size 32,
+    signing_algorithm: KeyAlgorithm,
+    signing_public_key: bytes,
+    encryption_algorithm: KeyAlgorithm,
+    encryption_public_key: bytes,
     ;; sha256(signing_public_key), hex-encoded — the existing
     ;; liblinkkeys::crypto::fingerprint format.
     fingerprint: text,
@@ -2264,7 +2349,7 @@ LocalRpDescriptor = {
 
 SignedLocalRpDescriptor = {
     descriptor: bytes,  ;; exact CBOR of LocalRpDescriptor
-    signature: bytes    ;; ed25519 over CBOR([context, descriptor]); context linkkeys-local-rp-descriptor-v1alpha
+    signature: bytes    ;; signing_algorithm over CBOR([context, descriptor]); context linkkeys-local-rp-descriptor-v1alpha
 }
 
 ;; A local RP's signed request to begin a browser login at a LinkKeys domain.
@@ -2285,7 +2370,7 @@ LocalRpLoginRequest = {
 
 SignedLocalRpLoginRequest = {
     request: bytes,   ;; exact CBOR of LocalRpLoginRequest
-    signature: bytes  ;; ed25519 over CBOR([context, request]); context linkkeys-local-rp-login-request-v1alpha
+    signature: bytes  ;; signing_algorithm over CBOR([context, request]); context linkkeys-local-rp-login-request-v1alpha
 }
 
 ;; Cleartext routing/decryption metadata carried alongside the sealed callback.
@@ -2298,7 +2383,9 @@ LocalRpCallbackHeader = {
     nonce: bytes,
     state: bytes,
     suite: AeadSuite,
-    ephemeral_public_key: bytes .size 32,
+    ;; KEM of the descriptor's encryption key (`x_wing`), and its ciphertext.
+    kem: KeyAlgorithm,
+    kem_ciphertext: bytes,
     aead_nonce: bytes .size 12,
     issued_at: timestamp,
     expires_at: timestamp
@@ -2335,7 +2422,7 @@ LocalRpCallbackPayload = {
 SignedLocalRpCallbackPayload = {
     payload: bytes,       ;; exact CBOR of LocalRpCallbackPayload
     signing_key_id: text,
-    signature: bytes      ;; ed25519 over CBOR([context, payload]); context linkkeys-local-rp-callback-v1alpha
+    signature: bytes      ;; signing_algorithm over CBOR([context, payload]); context linkkeys-local-rp-callback-v1alpha
 }
 
 ;; Redemption of a claim-get ticket from LocalRpCallbackPayload, signed with
@@ -2349,7 +2436,7 @@ LocalRpTicketRedemptionRequest = {
 
 SignedLocalRpTicketRedemptionRequest = {
     request: bytes,   ;; exact CBOR of LocalRpTicketRedemptionRequest
-    signature: bytes  ;; ed25519 over CBOR([context, request]); context linkkeys-local-rp-ticket-redemption-v1alpha
+    signature: bytes  ;; signing_algorithm over CBOR([context, request]); context linkkeys-local-rp-ticket-redemption-v1alpha
 }
 
 LocalRpTicketRedemptionResponse = {
@@ -2365,8 +2452,10 @@ LocalRpTicketRedemptionResponse = {
 ;; re-identification.
 AdminLocalRp = {
     fingerprint: text,
-    signing_public_key: bytes .size 32,
-    encryption_public_key: bytes .size 32,
+    signing_algorithm: KeyAlgorithm,
+    signing_public_key: bytes,
+    encryption_algorithm: KeyAlgorithm,
+    encryption_public_key: bytes,
     app_name: text,
     ? local_domain_hint: text,
     status: LocalRpStatus,
@@ -2617,7 +2706,7 @@ ListLocalesResponse = {
 ;; identity). A profile is a presentation persona, not a second identity, so an
 ;; application key never attaches to a profile.
 ;;
-;; Ed25519 keys sign. X25519 keys do key agreement. An X25519 key cannot make a
+;; ML-DSA-65 keys sign. X-Wing keys are KEM keys. An X-Wing key cannot make a
 ;; quorum signature and never counts toward one.
 
 ;; One signature by an application key. The signer is identified by application
@@ -2643,7 +2732,7 @@ ApplicationKeyAttestation = {
     application_id: text,
     instance_id: text,
     key_id: text,
-    ;; `sign` (Ed25519) or `agree` (X25519)
+    ;; `sign` (ML-DSA-65) or `agree` (X-Wing)
     key_usage: KeyUsage,
     algorithm: KeyAlgorithm,
     public_key: bytes,
@@ -2669,10 +2758,10 @@ SignedApplicationKeyAttestation = {
 ;; counts toward that quorum and must separately prove possession.
 ;;
 ;; `challenge` carries the home-domain nonce from `start-key-challenge`. For an
-;; Ed25519 key the nonce is handed over in the clear and `possession_proof` is
-;; the new key's own signature. For an X25519 key the nonce is delivered sealed
+;; signing key the nonce is handed over in the clear and `possession_proof` is
+;; the new key's own signature. For a KEM key the nonce is delivered sealed
 ;; to the claimed public key, and returning the plaintext here IS the proof of
-;; possession — an X25519 key cannot sign.
+;; possession — a KEM key cannot sign.
 ApplicationKeyAddition = {
     subject_user_id: text,
     subject_domain: text,
@@ -2718,9 +2807,9 @@ ApplicationKeyRenewal = {
 }
 
 ;; `renewal` is the deterministic CBOR encoding of `ApplicationKeyRenewal`.
-;; For an Ed25519 target the key signs its own renewal in `possession_proof`
+;; For a signing-key target the key signs its own renewal in `possession_proof`
 ;; (tag `linkkeys-application-key-possession-v1alpha`), which is both the proof
-;; and the authentication. An X25519 target cannot sign, so it proves possession
+;; and the authentication. A KEM target cannot sign, so it proves possession
 ;; by returning the sealed challenge plaintext and the request carries at least
 ;; one signature from a currently valid sibling signing key under
 ;; `linkkeys-application-key-renewal-v1alpha`.
@@ -2766,7 +2855,7 @@ StartApplicationKeyChallengeRequest = {
 
 ;; Exactly one of `challenge` and `sealed_challenge` is set. A signing key gets
 ;; the plaintext `challenge` (it proves possession by signing). A key-agreement
-;; key gets `sealed_challenge`, a sealed box to the claimed X25519 public key,
+;; key gets `sealed_challenge`, a sealed box to the claimed X-Wing public key,
 ;; and proves possession by returning the plaintext it recovers.
 StartApplicationKeyChallengeResponse = {
     challenge_id: text,
@@ -3756,7 +3845,10 @@ service Handshake {
     ;; Protocol and algorithm negotiation. Called before any other
     ;; operation to establish which version and algorithms both
     ;; sides support. Returns the intersection of capabilities.
-    handshake: HandshakeRequest -> HandshakeResponse
+    handshake: HandshakeRequest -> HandshakeResponse,
+    ;; TCP channel binding. The first call on every TCP connection. A client
+    ;; sends no other request until it has verified `server_proof`.
+    bind: ChannelBindRequest -> ChannelBindResponse
 }
 
 ;; Serves the UI i18n catalog: pure data (crates/liblinkkeys::i18n), no auth

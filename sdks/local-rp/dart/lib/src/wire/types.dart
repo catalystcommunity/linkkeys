@@ -16,7 +16,9 @@ import '../crypto/aead_suite.dart';
 /// CSIL `KeyAlgorithm`. On the wire: a CBOR unsigned integer.
 enum KeyAlgorithm {
   ed25519(1, 'ed25519'),
-  x25519(2, 'x25519');
+  x25519(2, 'x25519'),
+  mlDsa65(3, 'ml_dsa_65'),
+  xWing(4, 'x_wing');
 
   final int number;
 
@@ -27,6 +29,14 @@ enum KeyAlgorithm {
   static KeyAlgorithm? fromNumber(int n) {
     for (final v in values) {
       if (v.number == n) return v;
+    }
+    return null;
+  }
+
+  /// The algorithm with CSIL label [s] (e.g. `ml_dsa_65`), or `null`.
+  static KeyAlgorithm? fromLabel(String s) {
+    for (final v in values) {
+      if (v.label == s) return v;
     }
     return null;
   }
@@ -101,15 +111,18 @@ class DomainPublicKey {
       keyUsage: keyUsage ?? this.keyUsage,
       createdAt: createdAt ?? this.createdAt,
       expiresAt: expiresAt ?? this.expiresAt,
-      revokedAt: identical(revokedAt, _sentinel)
-          ? this.revokedAt
-          : revokedAt as DateTime?,
-      signedByKeyId: identical(signedByKeyId, _sentinel)
-          ? this.signedByKeyId
-          : signedByKeyId as String?,
-      keySignature: identical(keySignature, _sentinel)
-          ? this.keySignature
-          : keySignature as Uint8List?,
+      revokedAt:
+          identical(revokedAt, _sentinel)
+              ? this.revokedAt
+              : revokedAt as DateTime?,
+      signedByKeyId:
+          identical(signedByKeyId, _sentinel)
+              ? this.signedByKeyId
+              : signedByKeyId as String?,
+      keySignature:
+          identical(keySignature, _sentinel)
+              ? this.keySignature
+              : keySignature as Uint8List?,
     );
   }
 }
@@ -206,12 +219,14 @@ class Claim {
       signatures: signatures ?? this.signatures,
       attestedAt: attestedAt ?? this.attestedAt,
       createdAt: createdAt ?? this.createdAt,
-      expiresAt: identical(expiresAt, _sentinel)
-          ? this.expiresAt
-          : expiresAt as DateTime?,
-      revokedAt: identical(revokedAt, _sentinel)
-          ? this.revokedAt
-          : revokedAt as DateTime?,
+      expiresAt:
+          identical(expiresAt, _sentinel)
+              ? this.expiresAt
+              : expiresAt as DateTime?,
+      revokedAt:
+          identical(revokedAt, _sentinel)
+              ? this.revokedAt
+              : revokedAt as DateTime?,
     );
   }
 }
@@ -219,7 +234,9 @@ class Claim {
 class LocalRpDescriptor {
   final String appName;
   final String? localDomainHint;
+  final KeyAlgorithm signingAlgorithm;
   final Uint8List signingPublicKey;
+  final KeyAlgorithm encryptionAlgorithm;
   final Uint8List encryptionPublicKey;
   final String fingerprint;
   final List<AeadSuite> supportedSuites;
@@ -229,7 +246,9 @@ class LocalRpDescriptor {
   const LocalRpDescriptor({
     required this.appName,
     this.localDomainHint,
+    required this.signingAlgorithm,
     required this.signingPublicKey,
+    required this.encryptionAlgorithm,
     required this.encryptionPublicKey,
     required this.fingerprint,
     required this.supportedSuites,
@@ -241,8 +260,10 @@ class LocalRpDescriptor {
 class SignedLocalRpDescriptor {
   final Uint8List descriptor;
   final Uint8List signature;
-  const SignedLocalRpDescriptor(
-      {required this.descriptor, required this.signature});
+  const SignedLocalRpDescriptor({
+    required this.descriptor,
+    required this.signature,
+  });
 }
 
 class LocalRpLoginRequest {
@@ -270,8 +291,10 @@ class LocalRpLoginRequest {
 class SignedLocalRpLoginRequest {
   final Uint8List request;
   final Uint8List signature;
-  const SignedLocalRpLoginRequest(
-      {required this.request, required this.signature});
+  const SignedLocalRpLoginRequest({
+    required this.request,
+    required this.signature,
+  });
 }
 
 class LocalRpCallbackHeader {
@@ -279,7 +302,8 @@ class LocalRpCallbackHeader {
   final Uint8List nonce;
   final Uint8List state;
   final AeadSuite suite;
-  final Uint8List ephemeralPublicKey;
+  final KeyAlgorithm kem;
+  final Uint8List kemCiphertext;
   final Uint8List aeadNonce;
   final DateTime issuedAt;
   final DateTime expiresAt;
@@ -289,7 +313,8 @@ class LocalRpCallbackHeader {
     required this.nonce,
     required this.state,
     required this.suite,
-    required this.ephemeralPublicKey,
+    required this.kem,
+    required this.kemCiphertext,
     required this.aeadNonce,
     required this.issuedAt,
     required this.expiresAt,
@@ -299,8 +324,10 @@ class LocalRpCallbackHeader {
 class LocalRpEncryptedCallback {
   final Uint8List header;
   final Uint8List ciphertext;
-  const LocalRpEncryptedCallback(
-      {required this.header, required this.ciphertext});
+  const LocalRpEncryptedCallback({
+    required this.header,
+    required this.ciphertext,
+  });
 }
 
 class LocalRpCallbackPayload {
@@ -354,8 +381,10 @@ class LocalRpTicketRedemptionRequest {
 class SignedLocalRpTicketRedemptionRequest {
   final Uint8List request;
   final Uint8List signature;
-  const SignedLocalRpTicketRedemptionRequest(
-      {required this.request, required this.signature});
+  const SignedLocalRpTicketRedemptionRequest({
+    required this.request,
+    required this.signature,
+  });
 }
 
 class LocalRpTicketRedemptionResponse {
@@ -370,4 +399,52 @@ class LocalRpTicketRedemptionResponse {
     required this.claims,
     required this.ticketExpiresAt,
   });
+}
+
+/// CSIL `ChannelBindingRole`. On the wire: a CBOR unsigned integer.
+enum ChannelBindingRole {
+  server(1),
+  client(2);
+
+  final int number;
+  const ChannelBindingRole(this.number);
+
+  static ChannelBindingRole? fromNumber(int n) {
+    for (final v in values) {
+      if (v.number == n) return v;
+    }
+    return null;
+  }
+}
+
+/// CSIL `ChannelBindingProof`: a domain's signature over the TLS exporter
+/// value of one session.
+class ChannelBindingProof {
+  final String domain;
+  final ChannelBindingRole role;
+  final KeyAlgorithm algorithm;
+  final Uint8List publicKey;
+  final Uint8List signature;
+
+  const ChannelBindingProof({
+    required this.domain,
+    required this.role,
+    required this.algorithm,
+    required this.publicKey,
+    required this.signature,
+  });
+}
+
+/// CSIL `ChannelBindRequest`. An SDK speaks for no domain, so
+/// [clientProof] is always `null` here.
+class ChannelBindRequest {
+  final ChannelBindingProof? clientProof;
+  const ChannelBindRequest({this.clientProof});
+}
+
+/// CSIL `ChannelBindResponse`.
+class ChannelBindResponse {
+  final ChannelBindingProof serverProof;
+  final String? clientDomain;
+  const ChannelBindResponse({required this.serverProof, this.clientDomain});
 }

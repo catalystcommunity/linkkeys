@@ -75,8 +75,17 @@ defmodule LinkkeysLocalRp.ActAs do
   end
 
   defmodule ActAsRedirect do
-    @moduledoc "The URL the app sends the user's browser to. The SDK never performs the redirect itself."
-    defstruct [:redirect_url]
+    @moduledoc """
+    Where the app sends the user's browser. The SDK never sends the browser
+    itself. Prefer the form POST: `form_action` with `form_fields`
+    (`signed_request`); `auto_submit_page/1` makes the HTML page.
+    `redirect_url` is the same request as a GET URL.
+    """
+    defstruct [:redirect_url, :form_action, form_fields: []]
+
+    @doc "The auto-submit HTML page for this redirect."
+    def auto_submit_page(%__MODULE__{form_action: action, form_fields: fields}),
+      do: LinkkeysLocalRp.Browser.auto_submit_page(action, fields)
   end
 
   defmodule PendingActAs do
@@ -115,7 +124,7 @@ defmodule LinkkeysLocalRp.ActAs do
       local_rp_descriptor: km.descriptor,
       signature: %ApplicationKeySignature{
         signed_by_key_id: km.fingerprint,
-        signature: Crypto.ed25519_sign(message, km.signing_private_key)
+        signature: Crypto.sign(message, km.signing_private_key)
       }
     }
   end
@@ -221,8 +230,11 @@ defmodule LinkkeysLocalRp.ActAs do
         {:error, reason} -> raise ActAsError, message: "browser endpoint could not be built: #{inspect(reason)}"
       end
 
-    {%ActAsRedirect{redirect_url: redirect_url},
-     %PendingActAs{nonce: nonce, user_domain: domain, callback_url: callback_url}}
+    {%ActAsRedirect{
+       redirect_url: redirect_url,
+       form_action: Browser.form_action(redirect_url),
+       form_fields: [{"signed_request", param}]
+     }, %PendingActAs{nonce: nonce, user_domain: domain, callback_url: callback_url}}
   end
 
   defp decode_scope_set!(bytes) when is_binary(bytes) do

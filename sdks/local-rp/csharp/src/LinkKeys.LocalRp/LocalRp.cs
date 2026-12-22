@@ -42,6 +42,34 @@ public static class LocalRp
 
     private const string LocalRpCallbackBoxTag = "linkkeys-local-rp-callback-box-v1alpha";
 
+    /// <summary>The signing algorithm of every local RP identity key: ML-DSA-65.</summary>
+    public const string LocalRpSigningAlgorithm = Crypto.Crypto.MlDsa65;
+
+    /// <summary>The encryption (KEM) algorithm of every local RP encryption key: X-Wing.</summary>
+    public const string LocalRpEncryptionAlgorithm = Crypto.Crypto.XWing;
+
+    /// <summary>
+    /// Verify a signature of a domain key with the key's own algorithm label
+    /// (<c>ml_dsa_65</c>, or <c>ed25519</c> before the classical sunset).
+    /// </summary>
+    internal static void VerifyDomainSignature(DomainPublicKey key, byte[] message, byte[] signature)
+    {
+        bool ok;
+        try
+        {
+            ok = Crypto.Crypto.VerifyWithAlgorithm(key.Algorithm, message, signature, key.PublicKey);
+        }
+        catch (Crypto.Crypto.UnsupportedAlgorithmException e)
+        {
+            throw new LocalRpError(LocalRpError.ErrorKind.UnsupportedAlgorithm, e.Algorithm);
+        }
+
+        if (!ok)
+        {
+            throw new LocalRpError(LocalRpError.ErrorKind.SignatureInvalid, null);
+        }
+    }
+
     // -----------------------------------------------------------------
     // Envelope signature input
     // -----------------------------------------------------------------
@@ -177,8 +205,8 @@ public static class LocalRp
     /// <summary>
     /// Cross-check the (unsigned) ticket-redemption response's identity against the
     /// SIGNED callback payload's identity. Fatal on mismatch, unconditionally: the
-    /// redemption response is trusted only because it was fetched over the DNS-pinned TLS
-    /// channel for the domain the signed callback payload named — that is not the same as
+    /// redemption response is trusted only because it was fetched over the TCP connection
+    /// bound to the domain the signed callback payload named — that is not the same as
     /// the redemption response actually agreeing with the payload. A
     /// compromised/malicious IDP could otherwise hand back claims for a different user
     /// than the one it cryptographically vouched for in the signed callback (e.g. to
@@ -268,7 +296,9 @@ public static class LocalRp
         DateTimeOffset expiresAt) => new(
         appName,
         localDomainHint,
+        LocalRpSigningAlgorithm,
         (byte[])signingPublicKey.Clone(),
+        LocalRpEncryptionAlgorithm,
         (byte[])encryptionPublicKey.Clone(),
         Crypto.Crypto.Fingerprint(signingPublicKey),
         supportedSuites,
@@ -279,7 +309,7 @@ public static class LocalRp
     {
         var descriptorBytes = Codec.EncodeLocalRpDescriptor(descriptor);
         var sigInput = EnvelopeSignatureInput(CtxLocalRpDescriptor, descriptorBytes);
-        var signature = Crypto.Crypto.SignEd25519(sigInput, privateKeySeed);
+        var signature = Crypto.Crypto.SignMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpDescriptor(descriptorBytes, signature);
     }
 
@@ -295,7 +325,18 @@ public static class LocalRp
             throw new LocalRpError(LocalRpError.ErrorKind.Decode, e.Message, e);
         }
 
-        if (descriptor.SigningPublicKey.Length != 32)
+        // A local RP is PQ only: ML-DSA-65 identity key, X-Wing encryption key. A
+        // classical descriptor is refused; the SDK makes new keys on upgrade (D14).
+        if (descriptor.SigningAlgorithm != LocalRpSigningAlgorithm
+            || descriptor.EncryptionAlgorithm != LocalRpEncryptionAlgorithm)
+        {
+            throw new LocalRpError(
+                LocalRpError.ErrorKind.UnsupportedAlgorithm,
+                $"local RP keys must be {LocalRpSigningAlgorithm} and {LocalRpEncryptionAlgorithm}");
+        }
+
+        if (descriptor.SigningPublicKey.Length != Crypto.Crypto.MlDsa65PublicKeyLen
+            || descriptor.EncryptionPublicKey.Length != Crypto.Crypto.XWingPublicKeyLen)
         {
             throw new LocalRpError(LocalRpError.ErrorKind.InvalidKeyLength, null);
         }
@@ -307,7 +348,7 @@ public static class LocalRp
         }
 
         var sigInput = EnvelopeSignatureInput(CtxLocalRpDescriptor, signed.Descriptor);
-        if (!Crypto.Crypto.VerifyEd25519(sigInput, signed.Signature, descriptor.SigningPublicKey))
+        if (!Crypto.Crypto.VerifyMlDsa65(sigInput, signed.Signature, descriptor.SigningPublicKey))
         {
             throw new LocalRpError(LocalRpError.ErrorKind.SignatureInvalid, null);
         }
@@ -334,7 +375,7 @@ public static class LocalRp
     {
         var requestBytes = Codec.EncodeLocalRpLoginRequest(request);
         var sigInput = EnvelopeSignatureInput(CtxLocalRpLoginRequest, requestBytes);
-        var signature = Crypto.Crypto.SignEd25519(sigInput, privateKeySeed);
+        var signature = Crypto.Crypto.SignMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpLoginRequest(requestBytes, signature);
     }
 
@@ -353,7 +394,7 @@ public static class LocalRp
         var descriptor = VerifyLocalRpDescriptor(request.Descriptor, now, skewSeconds);
 
         var sigInput = EnvelopeSignatureInput(CtxLocalRpLoginRequest, signed.Request);
-        if (!Crypto.Crypto.VerifyEd25519(sigInput, signed.Signature, descriptor.SigningPublicKey))
+        if (!Crypto.Crypto.VerifyMlDsa65(sigInput, signed.Signature, descriptor.SigningPublicKey))
         {
             throw new LocalRpError(LocalRpError.ErrorKind.SignatureInvalid, null);
         }
@@ -374,7 +415,7 @@ public static class LocalRp
     {
         var requestBytes = Codec.EncodeLocalRpTicketRedemptionRequest(request);
         var sigInput = EnvelopeSignatureInput(CtxLocalRpTicketRedemption, requestBytes);
-        var signature = Crypto.Crypto.SignEd25519(sigInput, privateKeySeed);
+        var signature = Crypto.Crypto.SignMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpTicketRedemptionRequest(requestBytes, signature);
     }
 
@@ -388,7 +429,7 @@ public static class LocalRp
         SignedLocalRpTicketRedemptionRequest signed, byte[] signingPublicKey, string expectedFingerprint)
     {
         var sigInput = EnvelopeSignatureInput(CtxLocalRpTicketRedemption, signed.Request);
-        if (!Crypto.Crypto.VerifyEd25519(sigInput, signed.Signature, signingPublicKey))
+        if (!Crypto.Crypto.VerifyMlDsa65(sigInput, signed.Signature, signingPublicKey))
         {
             throw new LocalRpError(LocalRpError.ErrorKind.SignatureInvalid, null);
         }
@@ -437,7 +478,7 @@ public static class LocalRp
     {
         var payloadBytes = Codec.EncodeLocalRpCallbackPayload(payload);
         var sigInput = EnvelopeSignatureInput(CtxLocalRpCallback, payloadBytes);
-        var signature = Crypto.Crypto.SignEd25519(sigInput, privateKeySeed);
+        var signature = Crypto.Crypto.SignMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpCallbackPayload(payloadBytes, keyId, signature);
     }
 
@@ -454,16 +495,7 @@ public static class LocalRp
 
         CheckSigningKeyValid(key);
 
-        if (key.Algorithm != "ed25519")
-        {
-            throw new LocalRpError(LocalRpError.ErrorKind.UnsupportedAlgorithm, key.Algorithm);
-        }
-
-        var sigInput = EnvelopeSignatureInput(CtxLocalRpCallback, signed.Payload);
-        if (!Crypto.Crypto.VerifyEd25519(sigInput, signed.Signature, key.PublicKey))
-        {
-            throw new LocalRpError(LocalRpError.ErrorKind.SignatureInvalid, null);
-        }
+        VerifyDomainSignature(key, EnvelopeSignatureInput(CtxLocalRpCallback, signed.Payload), signed.Signature);
 
         LocalRpCallbackPayload payload;
         try
@@ -520,34 +552,29 @@ public static class LocalRp
     private sealed record KdfResult(byte[] Key, byte[] Context);
 
     /// <summary>
-    /// Derive the AEAD key and construct the KDF <c>info</c>/AAD-prefix context for the
-    /// local-RP callback sealed box:
-    /// <c>tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)</c>, raw
-    /// concatenation. HKDF-SHA256 with no salt, expanded to 32 bytes.
+    /// Derive the AEAD key and build the KDF <c>info</c>/AAD-prefix context of the local
+    /// RP callback box (liblinkkeys <c>kem_box_kdf</c>):
+    /// <c>tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext || recipient_public</c>,
+    /// raw concatenation. HKDF-SHA256 with no salt, expanded to 32 bytes.
     /// </summary>
-    private static KdfResult LocalRpCallbackKdf(Crypto.AeadSuite suite, byte[] ephemeralPublic, byte[] recipientPublic, byte[] sharedSecret)
+    private static KdfResult LocalRpCallbackKdf(
+        Crypto.AeadSuite suite, string kem, byte[] kemCiphertext, byte[] recipientPublic, byte[] sharedSecret)
     {
-        var tag = System.Text.Encoding.UTF8.GetBytes(LocalRpCallbackBoxTag);
-        var suiteId = System.Text.Encoding.UTF8.GetBytes(suite.WireId());
-        var context = new byte[tag.Length + suiteId.Length + 32 + 32];
-        int pos = 0;
-        tag.CopyTo(context, pos);
-        pos += tag.Length;
-        suiteId.CopyTo(context, pos);
-        pos += suiteId.Length;
-        ephemeralPublic.CopyTo(context, pos);
-        pos += 32;
-        recipientPublic.CopyTo(context, pos);
-
-        var key = Crypto.Crypto.HkdfSha256(sharedSecret, context, 32);
-        return new KdfResult(key, context);
+        using var context = new MemoryStream();
+        context.Write(System.Text.Encoding.UTF8.GetBytes(LocalRpCallbackBoxTag));
+        context.Write(System.Text.Encoding.UTF8.GetBytes(suite.WireId()));
+        context.Write(System.Text.Encoding.UTF8.GetBytes(kem));
+        context.Write(kemCiphertext);
+        context.Write(recipientPublic);
+        var info = context.ToArray();
+        return new KdfResult(Crypto.Crypto.HkdfSha256(sharedSecret, info, 32), info);
     }
 
     /// <summary>
     /// Seal a <see cref="SignedLocalRpCallbackPayload"/> into a
-    /// <see cref="LocalRpEncryptedCallback"/> for <paramref name="recipientEncryptionPublicKey"/>,
-    /// using <paramref name="suite"/>. Production path: fresh random ephemeral X25519
-    /// keypair and AEAD nonce.
+    /// <see cref="LocalRpEncryptedCallback"/> for the X-Wing key
+    /// <paramref name="recipientEncryptionPublicKey"/>, with <paramref name="suite"/>. This
+    /// is the IDP side. The SDK has it only for fake IDPs in tests.
     /// </summary>
     public static LocalRpEncryptedCallback SealLocalRpCallback(
         SignedLocalRpCallbackPayload signedPayload,
@@ -557,21 +584,15 @@ public static class LocalRp
         byte[] nonce,
         byte[] state,
         DateTimeOffset issuedAt,
-        DateTimeOffset expiresAt)
-    {
-        var ephemeral = Crypto.Crypto.GenerateX25519KeyPair();
-        var aeadNonce = Crypto.Crypto.RandomBytes(12);
-        return SealLocalRpCallbackInner(
+        DateTimeOffset expiresAt) =>
+        SealLocalRpCallbackWithRandomness(
             signedPayload, suite, recipientEncryptionPublicKey, fingerprint, nonce, state, issuedAt, expiresAt,
-            ephemeral.PrivateKey, ephemeral.PublicKey, aeadNonce);
-    }
+            Crypto.Crypto.RandomBytes(64), Crypto.Crypto.RandomBytes(12));
 
     /// <summary>
-    /// Deterministic variant of <see cref="SealLocalRpCallback"/>: the caller supplies
-    /// the ephemeral X25519 private key and AEAD nonce instead of sourcing them from the
-    /// CSPRNG. Production code must always use <see cref="SealLocalRpCallback"/>; this
-    /// variant exists solely so tests can reproduce the checked-in conformance vectors'
-    /// exact ciphertexts.
+    /// <see cref="SealLocalRpCallback"/> with caller-supplied 64 bytes of KEM randomness
+    /// and a caller-supplied AEAD nonce. Only tests use it, to make the conformance
+    /// vectors again byte for byte.
     /// </summary>
     public static LocalRpEncryptedCallback SealLocalRpCallbackWithRandomness(
         SignedLocalRpCallbackPayload signedPayload,
@@ -582,55 +603,34 @@ public static class LocalRp
         byte[] state,
         DateTimeOffset issuedAt,
         DateTimeOffset expiresAt,
-        byte[] ephemeralPrivateKey,
-        byte[] aeadNonce)
-    {
-        var ephemeralPublic = Crypto.Crypto.DerivePublicFromX25519Private(ephemeralPrivateKey);
-        return SealLocalRpCallbackInner(
-            signedPayload, suite, recipientEncryptionPublicKey, fingerprint, nonce, state, issuedAt, expiresAt,
-            ephemeralPrivateKey, ephemeralPublic, aeadNonce);
-    }
-
-    private static LocalRpEncryptedCallback SealLocalRpCallbackInner(
-        SignedLocalRpCallbackPayload signedPayload,
-        Crypto.AeadSuite suite,
-        byte[] recipientEncryptionPublicKey,
-        string fingerprint,
-        byte[] nonce,
-        byte[] state,
-        DateTimeOffset issuedAt,
-        DateTimeOffset expiresAt,
-        byte[] ephemeralPrivateKey,
-        byte[] ephemeralPublicKey,
+        byte[] kemRandomness,
         byte[] aeadNonce)
     {
         var plaintext = Codec.EncodeSignedLocalRpCallbackPayload(signedPayload);
+        var encapsulation = Crypto.Crypto.XWingEncapsulateWithRandomness(recipientEncryptionPublicKey, kemRandomness);
 
-        var sharedSecret = Crypto.Crypto.X25519DiffieHellman(ephemeralPrivateKey, recipientEncryptionPublicKey);
-
-        var header = new LocalRpCallbackHeader(fingerprint, nonce, state, suite.WireId(), ephemeralPublicKey, aeadNonce, issuedAt, expiresAt);
+        var header = new LocalRpCallbackHeader(
+            fingerprint, nonce, state, suite.WireId(), LocalRpEncryptionAlgorithm, encapsulation.Ciphertext, aeadNonce, issuedAt,
+            expiresAt);
         var headerBytes = Codec.EncodeLocalRpCallbackHeader(header);
 
-        var kdf = LocalRpCallbackKdf(suite, ephemeralPublicKey, recipientEncryptionPublicKey, sharedSecret);
-
-        var aad = new byte[kdf.Context.Length + headerBytes.Length];
-        kdf.Context.CopyTo(aad, 0);
-        headerBytes.CopyTo(aad, kdf.Context.Length);
-
-        var ciphertext = Crypto.Crypto.AeadEncrypt(suite, kdf.Key, aeadNonce, aad, plaintext);
+        var kdf = LocalRpCallbackKdf(
+            suite, LocalRpEncryptionAlgorithm, encapsulation.Ciphertext, recipientEncryptionPublicKey, encapsulation.SharedSecret);
+        var ciphertext = Crypto.Crypto.AeadEncrypt(suite, kdf.Key, aeadNonce, [.. kdf.Context, .. headerBytes], plaintext);
         return new LocalRpEncryptedCallback(headerBytes, ciphertext);
     }
 
     /// <summary>
-    /// Open a <see cref="LocalRpEncryptedCallback"/> with the local RP's encryption
-    /// private key. <paramref name="allowedSuites"/> is the local RP's own
-    /// supported-suite list (from its descriptor): a header advertising a suite NOT in
-    /// that list is rejected even if it is otherwise a valid registry id.
+    /// Open a <see cref="LocalRpEncryptedCallback"/> with the local RP's 32-byte X-Wing
+    /// seed. <paramref name="allowedSuites"/> is the local RP's own supported-suite list
+    /// (from its descriptor): a header with a suite NOT in that list is rejected even if
+    /// the suite is in the registry. A KEM other than <c>x_wing</c>, or a KEM ciphertext
+    /// that is not 1120 bytes, is rejected before decapsulation.
     ///
     /// <para>Returns the decoded header and the still domain-signature-unverified
-    /// <see cref="SignedLocalRpCallbackPayload"/> — callers must still call
+    /// <see cref="SignedLocalRpCallbackPayload"/>. Callers must still call
     /// <see cref="VerifyLocalRpCallbackPayload"/> against fetched domain keys, and then
-    /// <see cref="CheckCallbackHeaderMatchesPayload"/>, before trusting the result.</para>
+    /// <see cref="CheckCallbackHeaderMatchesPayload"/>, before they trust the result.</para>
     /// </summary>
     public sealed record OpenedCallback(LocalRpCallbackHeader Header, SignedLocalRpCallbackPayload SignedPayload);
 
@@ -647,49 +647,41 @@ public static class LocalRp
             throw new LocalRpError(LocalRpError.ErrorKind.Decode, e.Message, e);
         }
 
-        var suite = Crypto.AeadSuiteExtensions.Parse(header.Suite);
-        if (suite is null)
-        {
-            throw new LocalRpError(LocalRpError.ErrorKind.UnsupportedSuite, header.Suite);
-        }
+        var suite = Crypto.AeadSuiteExtensions.Parse(header.Suite)
+            ?? throw new LocalRpError(LocalRpError.ErrorKind.UnsupportedSuite, header.Suite);
 
-        if (!allowedSuites.Contains(suite.Value))
+        if (!allowedSuites.Contains(suite))
         {
             throw new LocalRpError(LocalRpError.ErrorKind.SuiteNotAdvertised, header.Suite);
         }
 
-        if (header.EphemeralPublicKey.Length != 32)
+        if (header.Kem != LocalRpEncryptionAlgorithm)
+        {
+            throw new LocalRpError(LocalRpError.ErrorKind.UnsupportedAlgorithm, header.Kem);
+        }
+
+        if (header.KemCiphertext.Length != Crypto.Crypto.XWingCiphertextLen || header.AeadNonce.Length != 12)
         {
             throw new LocalRpError(LocalRpError.ErrorKind.InvalidKeyLength, null);
         }
 
-        if (header.AeadNonce.Length != 12)
-        {
-            throw new LocalRpError(LocalRpError.ErrorKind.InvalidKeyLength, null);
-        }
-
-        var recipientPublic = Crypto.Crypto.DerivePublicFromX25519Private(recipientEncryptionPrivateKey);
-
-        byte[] sharedSecret;
+        Crypto.Crypto.KemDecapsulation decapsulation;
         try
         {
-            sharedSecret = Crypto.Crypto.X25519DiffieHellman(recipientEncryptionPrivateKey, header.EphemeralPublicKey);
+            decapsulation = Crypto.Crypto.XWingDecapsulate(header.KemCiphertext, recipientEncryptionPrivateKey);
         }
         catch (Crypto.CryptoException e)
         {
-            throw new LocalRpError(LocalRpError.ErrorKind.Crypto, "non-contributory ephemeral key", e);
+            throw new LocalRpError(LocalRpError.ErrorKind.Crypto, "KEM decapsulation failed", e);
         }
 
-        var kdf = LocalRpCallbackKdf(suite.Value, header.EphemeralPublicKey, recipientPublic, sharedSecret);
-
-        var aad = new byte[kdf.Context.Length + encrypted.Header.Length];
-        kdf.Context.CopyTo(aad, 0);
-        encrypted.Header.CopyTo(aad, kdf.Context.Length);
+        var kdf = LocalRpCallbackKdf(
+            suite, header.Kem, header.KemCiphertext, decapsulation.RecipientPublicKey, decapsulation.SharedSecret);
 
         byte[] plaintext;
         try
         {
-            plaintext = Crypto.Crypto.AeadDecrypt(suite.Value, kdf.Key, header.AeadNonce, aad, encrypted.Ciphertext);
+            plaintext = Crypto.Crypto.AeadDecrypt(suite, kdf.Key, header.AeadNonce, [.. kdf.Context, .. encrypted.Header], encrypted.Ciphertext);
         }
         catch (Crypto.CryptoException e)
         {

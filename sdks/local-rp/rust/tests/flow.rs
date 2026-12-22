@@ -1,12 +1,13 @@
 //! Flow tests: `complete_local_login`'s full verification chain, end to end,
 //! against a real (but locally spun up, fake-identity) LinkKeys IDP —
-//! DNS-pinned TLS, CSIL-RPC framing, and all. Only two things are faked: the
+//! channel-bound TLS (the server signs the TLS exporter with a DNS-pinned
+//! key), CSIL-RPC framing, and all. Only two things are faked: the
 //! DNS TXT answers ([`FakeDnsResolver`], so no real network/DNS is touched)
 //! and the IDP's identity itself (a throwaway domain signing key generated
 //! per test, not a real LinkKeys deployment). The [`Transport`] seam is also
 //! exercised via a small custom impl ([`TestTransport`]) rather than the
 //! crate's default, demonstrating the seam is genuinely injectable — the TLS
-//! handshake, certificate-pinning, and RPC wire format underneath it are all
+//! handshake, channel binding, and RPC wire format underneath it are all
 //! the SDK's real production code paths.
 //!
 //! Canned callback/ticket-redemption/domain-keys responses are built with
@@ -46,7 +47,6 @@ use linkkeys_local_rp::{
 };
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
 
 // Same fixed seeds as sdks/local-rp/conformance/keys.json.
@@ -106,12 +106,12 @@ impl DnsResolver for FakeDnsResolver {
 // ---------------------------------------------------------------------
 
 /// Spawns a background thread that accepts `expected_requests` TLS
-/// connections on a fresh loopback port, presenting a certificate derived
-/// from `domain_seed` (so its SPKI fingerprint is whatever the test's DNS
-/// answer pins to), and answers each with `dispatch(service, op, payload)`.
+/// connections on a fresh loopback port, presenting a throwaway certificate,
+/// proves the domain with the ML-DSA-65 key of `domain_seed` in the channel
+/// bind (so the test's DNS answer pins that key), and answers each with `dispatch(service, op, payload)`.
 /// Returns the bound address. The thread is deliberately not joined: a
-/// connection that never completes its TLS handshake (the "bad pin" test)
-/// would otherwise hang the test on join.
+/// scenario that fails early sends fewer requests than primed, and the
+/// thread would wait on `accept` forever.
 fn spawn_fake_idp<F>(
     domain_seed: [u8; 32],
     expected_requests: usize,
@@ -120,18 +120,9 @@ fn spawn_fake_idp<F>(
 where
     F: Fn(&str, &str, &[u8]) -> csilgen_transport::rpc::RpcResponse + Send + Sync + 'static,
 {
-    let (cert_der, key_der) =
-        linkkeys_rpc_client::tls::generate_domain_tls_cert(USER_DOMAIN, &domain_seed)
-            .expect("generate fake IDP TLS cert");
-    let certs = vec![rustls::pki_types::CertificateDer::from(cert_der)];
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-        key_der,
-    ));
-    let server_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .expect("build fake IDP server TLS config");
-    let server_config = Arc::new(server_config);
+    let server_config = linkkeys_rpc_client::tls::throwaway_server_config(USER_DOMAIN)
+        .expect("build fake server TLS config");
+    let bind_identity = seed_identity(USER_DOMAIN, domain_seed);
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake IDP listener");
     let addr = listener.local_addr().expect("fake IDP local_addr");
@@ -145,6 +136,9 @@ where
                 continue;
             };
             let mut tls = rustls::StreamOwned::new(conn, stream);
+            if linkkeys_rpc_client::answer_bind(&mut tls, &bind_identity).is_err() {
+                continue;
+            }
 
             let mut len_buf = [0u8; 4];
             if tls.read_exact(&mut len_buf).is_err() {
@@ -180,10 +174,9 @@ where
 // ---------------------------------------------------------------------
 
 fn fixed_key_material(now: OffsetDateTime) -> LocalRpKeyMaterial {
-    let signing_key = ed25519_dalek::SigningKey::from_bytes(&LOCAL_RP_SIGNING_SEED);
-    let signing_public_key = *signing_key.verifying_key().as_bytes();
-    let enc_secret = x25519_dalek::StaticSecret::from(LOCAL_RP_ENCRYPTION_PRIVATE);
-    let encryption_public_key = *x25519_dalek::PublicKey::from(&enc_secret).as_bytes();
+    let (signing_public_key, _) =
+        crypto::keypair_from_seed(crypto::SigningAlgorithm::MlDsa65, &LOCAL_RP_SIGNING_SEED);
+    let (encryption_public_key, _) = crypto::kem_keypair_from_seed(&LOCAL_RP_ENCRYPTION_PRIVATE);
 
     let created_at = now - Duration::days(1);
     let expires_at = now + Duration::days(3650);
@@ -214,13 +207,12 @@ fn fixed_key_material(now: OffsetDateTime) -> LocalRpKeyMaterial {
 /// used both for the primary domain key (`domain_public_key`, below) and for
 /// the sibling keys the certificate-revocation test needs a quorum from.
 fn keyed_domain_public_key(now: OffsetDateTime, seed: [u8; 32], key_id: &str) -> DomainPublicKey {
-    let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
-    let pk = *sk.verifying_key().as_bytes();
+    let (pk, _) = crypto::keypair_from_seed(crypto::SigningAlgorithm::MlDsa65, &seed);
     DomainPublicKey {
         key_id: key_id.to_string(),
         public_key: pk.to_vec(),
         fingerprint: crypto::fingerprint(&pk),
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         key_usage: KeyUsage::Sign,
         signed_by_key_id: None,
         key_signature: None,
@@ -257,6 +249,9 @@ struct Scenario {
     /// failure is fatal (fail-closed), not swallowed.
     fail_revocations: bool,
     dns_fingerprint_override: Option<String>,
+    /// Deliver the callback as a GET with `?encrypted_token=` (the form
+    /// before D8) in place of the form POST.
+    get_callback: bool,
     expected_requests: usize,
 }
 
@@ -271,6 +266,7 @@ impl Default for Scenario {
             revocations: Vec::new(),
             fail_revocations: false,
             dns_fingerprint_override: None,
+            get_callback: false,
             // get-domain-keys + get-revocations (always fetched, see module
             // docs) + redeem-claim-ticket.
             expected_requests: 3,
@@ -316,7 +312,7 @@ fn run_scenario(scenario: Scenario) -> Result<linkkeys_local_rp::VerifiedLocalLo
     let signed_payload = local_rp::sign_local_rp_callback_payload(
         &payload,
         DOMAIN_KEY_ID,
-        crypto::SigningAlgorithm::Ed25519,
+        crypto::SigningAlgorithm::MlDsa65,
         &DOMAIN_SIGNING_SEED,
     )
     .unwrap();
@@ -324,6 +320,7 @@ fn run_scenario(scenario: Scenario) -> Result<linkkeys_local_rp::VerifiedLocalLo
     let encrypted = local_rp::seal_local_rp_callback(
         &signed_payload,
         &AeadSuite::Aes256Gcm,
+        &KeyAlgorithm::XWing,
         &key_material.encryption_public_key,
         &payload.audience_fingerprint,
         payload.nonce.clone(),
@@ -332,9 +329,22 @@ fn run_scenario(scenario: Scenario) -> Result<linkkeys_local_rp::VerifiedLocalLo
         payload.expires_at,
     )
     .unwrap();
-    let encrypted_token =
+    let token =
         liblinkkeys::encoding::local_rp_encrypted_callback_to_url_param(&encrypted).unwrap();
-    let arrived_url = format!("{CALLBACK_URL}?encrypted_token={encrypted_token}");
+    // The IDP posts the token as a form field to the callback URL exactly as
+    // signed (D8). The older GET form puts it in the query string.
+    let (encrypted_token, arrived_url) = if scenario.get_callback {
+        (
+            token.clone(),
+            format!("{CALLBACK_URL}?encrypted_token={token}"),
+        )
+    } else {
+        let body = format!("encrypted_token={token}");
+        (
+            linkkeys_local_rp::form_field(&body, linkkeys_local_rp::ENCRYPTED_TOKEN_FIELD).unwrap(),
+            CALLBACK_URL.to_string(),
+        )
+    };
 
     let mut claim = sign_claim(
         &ClaimSpec {
@@ -349,7 +359,7 @@ fn run_scenario(scenario: Scenario) -> Result<linkkeys_local_rp::VerifiedLocalLo
         &[ClaimSigner {
             domain: USER_DOMAIN,
             key_id: DOMAIN_KEY_ID,
-            algorithm: crypto::SigningAlgorithm::Ed25519,
+            algorithm: crypto::SigningAlgorithm::MlDsa65,
             private_key_bytes: &DOMAIN_SIGNING_SEED,
         }],
     )
@@ -381,6 +391,7 @@ fn run_scenario(scenario: Scenario) -> Result<linkkeys_local_rp::VerifiedLocalLo
                     // scenario proves get-revocations is fetched
                     // unconditionally, not gated on this hint.
                     recent_revocations_available: None,
+                    successions: None,
                 };
                 csilgen_transport::rpc::RpcResponse::ok(
                     "GetDomainKeysResponse",
@@ -457,6 +468,15 @@ fn happy_path_returns_verified_login() {
 }
 
 #[test]
+fn get_callback_with_query_token_still_verifies() {
+    let scenario = Scenario {
+        get_callback: true,
+        ..Scenario::default()
+    };
+    run_scenario(scenario).unwrap_or_else(|e| panic!("expected success, got {e}"));
+}
+
+#[test]
 fn wrong_audience_fingerprint_is_rejected() {
     let scenario = Scenario {
         mutate_payload: Box::new(|p| {
@@ -525,10 +545,9 @@ fn dns_fingerprint_pin_mismatch_is_rejected() {
         expected_requests: 1,
         ..Scenario::default()
     };
-    // Fails during the TLS handshake (the fake IDP's real cert fingerprint
-    // no longer matches the pinned set) or, if it somehow connects, during
-    // trust_keys — either way it must never reach a verified result.
-    assert!(run_scenario(scenario).is_err());
+    // The server's channel-binding proof is signed by a key that is not in
+    // the DNS set, so the SDK refuses the connection before any request.
+    assert!(matches!(run_scenario(scenario), Err(Error::Tls(_))));
 }
 
 #[test]
@@ -689,13 +708,13 @@ fn revocation_certificate_drops_signing_key_and_login_fails_closed() {
             ClaimSigner {
                 domain: USER_DOMAIN,
                 key_id: SIBLING_A_KEY_ID,
-                algorithm: crypto::SigningAlgorithm::Ed25519,
+                algorithm: crypto::SigningAlgorithm::MlDsa65,
                 private_key_bytes: &SIBLING_A_SEED,
             },
             ClaimSigner {
                 domain: USER_DOMAIN,
                 key_id: SIBLING_B_KEY_ID,
-                algorithm: crypto::SigningAlgorithm::Ed25519,
+                algorithm: crypto::SigningAlgorithm::MlDsa65,
                 private_key_bytes: &SIBLING_B_SEED,
             },
         ],
@@ -715,4 +734,19 @@ fn revocation_certificate_drops_signing_key_and_login_fails_closed() {
         run_scenario(scenario),
         Err(Error::Verification(_))
     ));
+}
+
+/// The ML-DSA-65 identity of `seed` for `domain`: the fake server proves it in
+/// the channel bind, so a DNS `fp=` of that key pins the fake server.
+fn seed_identity(domain: &str, seed: [u8; 32]) -> linkkeys_rpc_client::DomainIdentity {
+    let (public_key, private_key) = liblinkkeys::crypto::keypair_from_seed(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &seed,
+    );
+    linkkeys_rpc_client::DomainIdentity {
+        domain: domain.to_string(),
+        algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        public_key,
+        private_key: zeroize::Zeroizing::new(private_key),
+    }
 }

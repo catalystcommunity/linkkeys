@@ -17,16 +17,15 @@ defmodule LinkkeysLocalRp.FlowTest do
   repeated, `domain_signing_key` = 0x03 repeated) so this test suite and
   the conformance vectors describe the same identities.
 
-  The fake IDP's TLS certificate is minted with the `openssl` CLI (see
-  the SDK README's "Ed25519-cert-with-:ssl outcome" section for why: OTP's
-  `:public_key` has no single-call "build and self-sign an X.509
-  certificate" helper the way `openssl req -x509` does, so — like the
-  sibling TypeScript/Java SDKs — this test shells out to mint one
-  deterministically from the fixed domain seed). If `openssl` isn't on
-  `PATH`, every test in this module is skipped with a clear reason rather
-  than failing; `LinkkeysLocalRp.Tls`'s pin-extraction logic is still
-  covered directly against a real Ed25519 certificate fixture in
-  `test/tls_test.exs`, independent of `openssl` availability.
+  The fake IDP speaks the real TCP wire: TLS 1.3 with a throwaway
+  certificate (`:public_key.pkix_test_root_cert/2`, an ECDSA P-256 key;
+  the certificate carries no trust), then the `Handshake/bind` channel
+  binding as the first frame (an ML-DSA-65 proof by the domain signing key
+  over the TLS exporter of the connection), then one request. The
+  `bind:` option of `spawn_fake_idp/4` makes a hostile server (wrong
+  exporter, wrong role, unpinned key). The fake IDP sends
+  `{:fake_idp_request, service, op}` to the test process for each request
+  after the bind, so a test can prove that NO request went out.
   """
 
   use ExUnit.Case, async: false
@@ -35,6 +34,7 @@ defmodule LinkkeysLocalRp.FlowTest do
   alias LinkkeysLocalRp.Begin
   alias LinkkeysLocalRp.Cbor
   alias LinkkeysLocalRp.Cbor.Tag
+  alias LinkkeysLocalRp.ChannelBinding
   alias LinkkeysLocalRp.Claims
   alias LinkkeysLocalRp.Claims.{ClaimSigner, ClaimSpec}
   alias LinkkeysLocalRp.Complete
@@ -61,73 +61,34 @@ defmodule LinkkeysLocalRp.FlowTest do
   @user_domain "example.test"
   @callback_url "http://localhost/callback"
 
-  @openssl_available System.find_executable("openssl") != nil
-
-  @moduletag skip:
-               if(@openssl_available,
-                 do: false,
-                 else: "openssl CLI not found on PATH; skipping TLS fake-IDP flow tests"
-               )
-
   # ---------------------------------------------------------------------
   # Test doubles / fake IDP
   # ---------------------------------------------------------------------
 
-  # Fixed 16-byte RFC 8410 PKCS8 prefix for an unencrypted Ed25519 private
-  # key, verified byte-for-byte against `openssl genpkey -algorithm
-  # ed25519`'s own DER output (see the SDK README's crypto-probe section):
-  # `SEQUENCE { INTEGER 0, SEQUENCE { OID 1.3.101.112 }, OCTET STRING {
-  # OCTET STRING <32-byte-seed> } }`.
-  @pkcs8_ed25519_prefix Base.decode16!("302E020100300506032B657004220420", case: :mixed)
+  # The throwaway server certificate. Trust comes only from the channel
+  # binding, so any key type that OTP :ssl can serve is good.
+  defp throwaway_cert do
+    %{cert: cert, key: key} =
+      :public_key.pkix_test_root_cert(~c"throwaway.test", key: {:namedCurve, :secp256r1}, digest: :sha256)
 
-  defp pkcs8_der_from_seed(seed) when byte_size(seed) == 32, do: @pkcs8_ed25519_prefix <> seed
-
-  defp pem_wrap(der, label) do
-    body =
-      der
-      |> Base.encode64()
-      |> String.codepoints()
-      |> Enum.chunk_every(64)
-      |> Enum.map(&Enum.join/1)
-      |> Enum.join("\n")
-
-    "-----BEGIN #{label}-----\n#{body}\n-----END #{label}-----\n"
+    {cert, {:ECPrivateKey, :public_key.der_encode(:ECPrivateKey, key)}}
   end
 
-  defp generate_domain_tls_cert(domain_name, seed) do
-    key_der = pkcs8_der_from_seed(seed)
-    key_pem = pem_wrap(key_der, "PRIVATE KEY")
+  # IDP side of the channel binding (the SDK only verifies proofs).
+  defp make_proof(domain, role, exporter, seed) do
+    %Types.ChannelBindingProof{
+      domain: domain,
+      role: role,
+      algorithm: "ml_dsa_65",
+      public_key: Crypto.signing_public_key(seed),
+      signature: Crypto.sign(ChannelBinding.binding_payload(domain, role, exporter), seed)
+    }
+  end
 
-    tmp = Path.join(System.tmp_dir!(), "linkkeys-local-rp-elixir-test-#{:erlang.unique_integer([:positive])}")
-    File.mkdir_p!(tmp)
-    keyfile = Path.join(tmp, "domain.key.pem")
-    certfile = Path.join(tmp, "domain.cert.der")
-
-    try do
-      File.write!(keyfile, key_pem)
-
-      {_out, 0} =
-        System.cmd("openssl", [
-          "req",
-          "-new",
-          "-x509",
-          "-key",
-          keyfile,
-          "-days",
-          "3650",
-          "-subj",
-          "/CN=#{domain_name}",
-          "-outform",
-          "DER",
-          "-out",
-          certfile
-        ])
-
-      cert_der = File.read!(certfile)
-      {cert_der, key_der}
-    after
-      File.rm_rf!(tmp)
-    end
+  defp bind_response(proof, client_domain \\ nil) do
+    encode_ok_response(
+      Types.channel_bind_response_to_cbor(%Types.ChannelBindResponse{server_proof: proof, client_domain: client_domain})
+    )
   end
 
   defp decode_request_envelope(data) do
@@ -178,31 +139,39 @@ defmodule LinkkeysLocalRp.FlowTest do
   end
 
   # Spawns a background process that accepts up to `expected_requests` TLS
-  # connections on a fresh loopback port, presenting a certificate derived
-  # from `domain_seed` (so its SPKI fingerprint is whatever the test's DNS
-  # answer pins to), and answers each with `dispatch.(service, op,
-  # payload)`. Returns `"host:port"`.
-  defp spawn_fake_idp(domain_seed, expected_requests, dispatch) do
-    {cert_der, key_der} = generate_domain_tls_cert(@user_domain, domain_seed)
+  # connections on a fresh loopback port. On each one it answers the first
+  # frame (which must be Handshake/bind) with `bind.(exporter)`, the
+  # response bytes, or `:close`. The default proves `domain_seed` for
+  # @user_domain over the real exporter. Then it answers one request with
+  # `dispatch.(service, op, payload)`. Returns `"host:port"`.
+  defp spawn_fake_idp(domain_seed, expected_requests, dispatch, opts \\ []) do
+    {cert, key} = throwaway_cert()
+
+    bind =
+      Keyword.get(opts, :bind, fn exporter ->
+        bind_response(make_proof(@user_domain, "server", exporter, domain_seed))
+      end)
+
+    test_pid = self()
 
     {:ok, listen} =
-      :ssl.listen(0, [:binary, active: false, cert: cert_der, key: {:PrivateKeyInfo, key_der}, reuseaddr: true])
+      :ssl.listen(0, [:binary, active: false, cert: cert, key: key, versions: [:"tlsv1.3"], reuseaddr: true])
 
     {:ok, {_, port}} = :ssl.sockname(listen)
 
-    spawn(fn -> serve(listen, expected_requests, dispatch) end)
+    spawn(fn -> serve(listen, expected_requests, bind, dispatch, test_pid) end)
 
     "127.0.0.1:#{port}"
   end
 
-  defp serve(_listen, 0, _dispatch), do: :ok
+  defp serve(_listen, 0, _bind, _dispatch, _test_pid), do: :ok
 
-  defp serve(listen, remaining, dispatch) do
+  defp serve(listen, remaining, bind, dispatch, test_pid) do
     case :ssl.transport_accept(listen, 10_000) do
       {:ok, tsock} ->
         case :ssl.handshake(tsock, 5000) do
           {:ok, ssock} ->
-            handle_one(ssock, dispatch)
+            handle_one(ssock, bind, dispatch, test_pid)
             :ssl.close(ssock)
 
           {:error, _reason} ->
@@ -213,24 +182,31 @@ defmodule LinkkeysLocalRp.FlowTest do
         :ok
     end
 
-    serve(listen, remaining - 1, dispatch)
+    serve(listen, remaining - 1, bind, dispatch, test_pid)
   end
 
-  defp handle_one(ssock, dispatch) do
-    case ssl_recv_frame(ssock) do
-      nil ->
-        :ok
+  defp handle_one(ssock, bind, dispatch, test_pid) do
+    {:ok, [exporter]} = :ssl.export_key_materials(ssock, ["EXPORTER-linkkeys-binding"], [:no_context], [32])
 
-      request_bytes ->
-        {service, op, payload} = decode_request_envelope(request_bytes)
+    with bind_frame when is_binary(bind_frame) <- ssl_recv_frame(ssock),
+         {"Handshake", "bind", bind_payload} <- decode_request_envelope(bind_frame),
+         true <- bind_payload == Types.channel_bind_request_to_cbor(%Types.ChannelBindRequest{}),
+         reply when is_binary(reply) <- bind.(exporter),
+         :ok <- ssl_send_frame(ssock, reply),
+         request_bytes when is_binary(request_bytes) <- ssl_recv_frame(ssock) do
+      {service, op, payload} = decode_request_envelope(request_bytes)
+      send(test_pid, {:fake_idp_request, service, op})
 
-        case dispatch.(service, op, payload) do
-          # Simulates a peer that accepts the connection but never answers
-          # (or drops mid-response) — the client must observe this as a
-          # failure, never as a silent "nothing to report".
-          :no_response -> :ok
-          resp -> ssl_send_frame(ssock, resp)
-        end
+      case dispatch.(service, op, payload) do
+        # Simulates a peer that accepts the connection but never answers
+        # (or drops mid-response) — the client must observe this as a
+        # failure, never as a silent "nothing to report".
+        :no_response -> :ok
+        resp -> ssl_send_frame(ssock, resp)
+      end
+    else
+      {service, op, _payload} -> send(test_pid, {:fake_idp_unbound_first_frame, service, op})
+      _ -> :ok
     end
   end
 
@@ -239,8 +215,8 @@ defmodule LinkkeysLocalRp.FlowTest do
   # ---------------------------------------------------------------------
 
   defp fixed_key_material(now) do
-    signing_public_key = Crypto.ed25519_public_from_private(@local_rp_signing_seed)
-    encryption_public_key = Crypto.x25519_public_from_private(@local_rp_encryption_private)
+    signing_public_key = Crypto.signing_public_key(@local_rp_signing_seed)
+    encryption_public_key = Crypto.kem_public_key(@local_rp_encryption_private)
 
     created_at = Timeutil.whole_seconds(DateTime.add(now, -86_400, :second))
     expires_at = Timeutil.whole_seconds(DateTime.add(now, 3650 * 86_400, :second))
@@ -270,13 +246,13 @@ defmodule LinkkeysLocalRp.FlowTest do
   end
 
   defp sibling_key(seed, key_id, now) do
-    pk = Crypto.ed25519_public_from_private(seed)
+    pk = Crypto.signing_public_key(seed)
 
     %DomainPublicKey{
       key_id: key_id,
       public_key: pk,
       fingerprint: Crypto.fingerprint(pk),
-      algorithm: "ed25519",
+      algorithm: "ml_dsa_65",
       key_usage: "sign",
       signed_by_key_id: nil,
       key_signature: nil,
@@ -299,6 +275,8 @@ defmodule LinkkeysLocalRp.FlowTest do
       revocation_certs: [],
       revocations_response_override: nil,
       claim_type_override: nil,
+      bind: nil,
+      callback_method: "POST",
       # get-domain-keys + get-revocations (ALWAYS fetched now, regardless
       # of recent_revocations_available — SEC fix B) + redeem-claim-ticket.
       expected_requests: 3
@@ -353,8 +331,20 @@ defmodule LinkkeysLocalRp.FlowTest do
         payload.expires_at
       )
 
-    encrypted_token = Encoding.local_rp_encrypted_callback_to_url_param(encrypted)
-    arrived_url = "#{@callback_url}?encrypted_token=#{encrypted_token}"
+    token_value = Encoding.local_rp_encrypted_callback_to_url_param(encrypted)
+
+    # The IDP sends the browser to the callback URL with a form POST; the
+    # GET form (`?encrypted_token=`) stays accepted for one release.
+    {arrived_url, {:ok, encrypted_token}} =
+      case scenario.callback_method do
+        "POST" ->
+          body = URI.encode_query(%{"encrypted_token" => token_value})
+          {@callback_url, Complete.encrypted_token_from_request("POST", body, nil)}
+
+        "GET" ->
+          query = "encrypted_token=#{token_value}"
+          {"#{@callback_url}?#{query}", Complete.encrypted_token_from_request("GET", nil, query)}
+      end
 
     claim =
       Claims.sign_claim(
@@ -423,7 +413,8 @@ defmodule LinkkeysLocalRp.FlowTest do
       end
     end
 
-    tcp_addr = spawn_fake_idp(@domain_signing_seed, scenario.expected_requests, dispatch)
+    bind_opts = if scenario.bind, do: [bind: scenario.bind], else: []
+    tcp_addr = spawn_fake_idp(@domain_signing_seed, scenario.expected_requests, dispatch, bind_opts)
 
     real_fingerprint = Crypto.fingerprint(domain_key.public_key)
     pinned_fingerprint = scenario.dns_fingerprint_override || real_fingerprint
@@ -498,12 +489,65 @@ defmodule LinkkeysLocalRp.FlowTest do
     assert {:error, _} = run_scenario(%{mutate_payload: mutate, expected_requests: 2})
   end
 
-  test "dns fingerprint pin mismatch is rejected" do
-    # Fails during the TLS pin check (the fake IDP's real cert fingerprint
-    # no longer matches the pinned set) on the very first connection
-    # attempt (get-domain-keys) — must never reach a verified result, and
-    # never even reach get-revocations.
-    assert {:error, _} = run_scenario(%{dns_fingerprint_override: String.duplicate("c", 64), expected_requests: 1})
+  test "the GET callback form (?encrypted_token=) still completes" do
+    assert {:ok, %VerifiedLocalLogin{user_id: "user-1"}} = run_scenario(%{callback_method: "GET"})
+  end
+
+  # -- Channel binding (docs/post-quantum-migration.md §2.1) -------------
+  # Each of these fails in the bind step of the FIRST connection
+  # (get-domain-keys). The fake IDP reports every request it receives after
+  # the bind; `refute_received` proves the SDK sent none.
+
+  defp assert_binding_refused(result) do
+    assert {:error, %LinkkeysLocalRp.Rpc.BindingError{}} = result
+    # Wait a moment: a request, if one went out, reaches the fake IDP
+    # process asynchronously.
+    refute_receive {:fake_idp_request, _, _}, 200
+    refute_received {:fake_idp_unbound_first_frame, _, _}
+  end
+
+  test "the happy path binds the channel before each request" do
+    assert {:ok, _} = run_scenario(%{})
+    assert_received {:fake_idp_request, "DomainKeys", "get-domain-keys"}
+    assert_received {:fake_idp_request, "DomainKeys", "get-revocations"}
+    assert_received {:fake_idp_request, "LocalRp", "redeem-claim-ticket"}
+    refute_received {:fake_idp_unbound_first_frame, _, _}
+  end
+
+  test "dns fingerprint not in the pinned set: binding refused, no request sent" do
+    assert_binding_refused(run_scenario(%{dns_fingerprint_override: String.duplicate("c", 64), expected_requests: 1}))
+  end
+
+  test "a proof over another exporter (a relayed session) is refused, no request sent" do
+    bind = fn _real_exporter ->
+      bind_response(make_proof(@user_domain, "server", :binary.copy(<<0x5B>>, 32), @domain_signing_seed))
+    end
+
+    assert_binding_refused(run_scenario(%{bind: bind, expected_requests: 1}))
+  end
+
+  test "a proof with the client role is refused, no request sent" do
+    bind = fn exporter -> bind_response(make_proof(@user_domain, "client", exporter, @domain_signing_seed)) end
+    assert_binding_refused(run_scenario(%{bind: bind, expected_requests: 1}))
+  end
+
+  test "a proof by a key that DNS does not pin is refused, no request sent" do
+    bind = fn exporter -> bind_response(make_proof(@user_domain, "server", exporter, :binary.copy(<<0x44>>, 32))) end
+    assert_binding_refused(run_scenario(%{bind: bind, expected_requests: 1}))
+  end
+
+  test "a bind response that confirms a client domain is refused, no request sent" do
+    bind = fn exporter ->
+      bind_response(make_proof(@user_domain, "server", exporter, @domain_signing_seed), "attacker.test")
+    end
+
+    assert_binding_refused(run_scenario(%{bind: bind, expected_requests: 1}))
+  end
+
+  test "a bind error status is refused, no request sent" do
+    bind = fn _exporter -> encode_error_response(7, "bind refused") end
+    assert {:error, %LinkkeysLocalRp.Rpc.ServerError{status: 7}} = run_scenario(%{bind: bind, expected_requests: 1})
+    refute_received {:fake_idp_request, _, _}
   end
 
   test "revoked signing key is rejected" do
@@ -648,7 +692,7 @@ defmodule LinkkeysLocalRp.FlowTest do
         {:ok, payload} =
           LinkkeysLocalRp.Revocation.revocation_payload(target.key_id, target.fingerprint, revoked_at, @user_domain)
 
-        sig = Crypto.ed25519_sign(payload, seed)
+        sig = Crypto.sign(payload, seed)
         %Types.ClaimSignature{domain: @user_domain, signed_by_key_id: key.key_id, signature: sig}
       end)
 
@@ -795,7 +839,8 @@ defmodule LinkkeysLocalRp.FlowTest do
     assert signed.proof.local_rp_descriptor == key_material.descriptor
     assert signed.proof.signature.signed_by_key_id == key_material.fingerprint
 
-    assert Crypto.ed25519_verify(
+    assert Crypto.verify(
+             "ml_dsa_65",
              LocalRp.envelope_signature_input(ActAs.refresh_request_tag(), signed.request),
              signed.proof.signature.signature,
              key_material.signing_public_key

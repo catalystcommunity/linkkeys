@@ -11,12 +11,19 @@
 //! - Fresh set == pinned set -> trust (touch last-checked).
 //! - Exactly one pinned fingerprint gone (single-key rotation) -> accept: re-pin
 //!   to the new set, retire the old cached key, audit it, and trust.
-//! - More than one pinned fingerprint gone -> refuse (fail closed), enqueue an
-//!   admin review item, and audit it. A human decides.
+//! - More than one pinned fingerprint gone, but the domain serves a signed
+//!   succession chain that leads from the pinned set to the fresh set (each
+//!   step signed by 2 keys of the set current at that step; see
+//!   `liblinkkeys::succession`) -> accept: re-pin, audit `pin.succession`, and
+//!   trust. This is how a peer follows a full key replacement (the
+//!   post-quantum migration) that the domain made with one DNS edit.
+//! - Else more than one pinned fingerprint gone -> refuse (fail closed),
+//!   enqueue an admin review item, and audit it. A human decides.
 //!
 //! This is the OUTBOUND pin table (this server resolving a peer's DNS). It is
 //! kept in step with `tcp::dns_pin_cache::MTLS_DNS_PIN_CACHE` — the INBOUND
-//! mTLS client-certificate verifier's in-memory cache — at every write below,
+//! channel binding's in-memory cache of client-domain fingerprints (the name
+//! is from the time of mTLS) — at every write below,
 //! so a rotated or disputed fingerprint cannot keep authenticating an inbound
 //! connection from a stale cache entry for up to its TTL, and so an accepted
 //! rotation is immediately reflected for inbound verification too (not just
@@ -36,8 +43,20 @@ pub enum PinOutcome {
     Unchanged,
     /// A single-key rotation was accepted and re-pinned.
     Rotated,
+    /// More than one key changed, and a signed succession chain from the
+    /// pinned set leads to the fresh set; accepted and re-pinned.
+    Succeeded,
     /// More than one key changed — refused; a review item was enqueued.
     Mismatch,
+}
+
+/// What a domain served with its keys, to let a pin follow a key succession.
+/// The keys are untrusted: a step counts only signatures by fingerprints
+/// already in the pinned set (or added by an accepted earlier step), and
+/// fingerprints are recomputed from the public keys.
+pub struct SuccessionEvidence<'a> {
+    pub keys: &'a [liblinkkeys::generated::types::DomainPublicKey],
+    pub successions: &'a [liblinkkeys::generated::types::KeySuccession],
 }
 
 impl PinOutcome {
@@ -62,13 +81,24 @@ fn canonicalize(fingerprints: &[String]) -> (Vec<String>, String) {
 /// treated as Unchanged-trust only when there was already a matching pin;
 /// otherwise it fails closed to Mismatch.
 pub fn check_and_update_pin(pool: &DbPool, domain: &str, fresh: &[String]) -> PinOutcome {
+    check_and_update_pin_with(pool, domain, fresh, None)
+}
+
+/// [`check_and_update_pin`] that can follow a signed key succession that the
+/// domain served (`evidence`).
+pub fn check_and_update_pin_with(
+    pool: &DbPool,
+    domain: &str,
+    fresh: &[String],
+    evidence: Option<SuccessionEvidence<'_>>,
+) -> PinOutcome {
     let (fresh_set, fresh_joined) = canonicalize(fresh);
 
     let existing = match pool.find_domain_pin(domain) {
         Ok(p) => p,
         Err(e) => {
             log::error!("pin lookup for {domain} failed: {e}");
-            // Fail-closed: don't leave a possibly-stale mTLS cache entry
+            // Fail-closed: don't leave a possibly-stale inbound cache entry
             // standing in for an answer we could not actually verify.
             MTLS_DNS_PIN_CACHE.invalidate(domain);
             return PinOutcome::Mismatch; // fail closed
@@ -88,7 +118,7 @@ pub fn check_and_update_pin(pool: &DbPool, domain: &str, fresh: &[String]) -> Pi
             Some("system"),
             Some(&fresh_joined),
         );
-        // Warm the inbound mTLS verifier's cache with the same set we just
+        // Warm the inbound channel-binding cache with the same set we just
         // pinned outbound — a peer we resolve outbound is very often one
         // that also connects to us inbound.
         MTLS_DNS_PIN_CACHE.insert_positive(domain, fresh_set);
@@ -139,7 +169,32 @@ pub fn check_and_update_pin(pool: &DbPool, domain: &str, fresh: &[String]) -> Pi
         return PinOutcome::Rotated;
     }
 
-    // More than one pinned key vanished at once: refuse and escalate to a human.
+    // More than one pinned key vanished at once. Follow a signed succession
+    // chain from the pinned set when the domain served one.
+    if let Some(ev) = evidence {
+        if succession_reaches(domain, &pinned_set, &fresh_set, &ev) {
+            if let Err(e) = pool.rotate_domain_pin(domain, &fresh_joined) {
+                log::error!("re-pinning {domain} failed: {e}");
+                MTLS_DNS_PIN_CACHE.invalidate(domain);
+                return PinOutcome::Mismatch;
+            }
+            for fp in &removed {
+                let _ = pool.revoke_peer_key_by_fingerprint(domain, fp);
+            }
+            let detail = format!("pinned=[{}] observed=[{}]", pin.fingerprints, fresh_joined);
+            let _ = pool.write_audit(
+                "pin.succession",
+                Some(domain),
+                Some("system"),
+                Some(&detail),
+            );
+            MTLS_DNS_PIN_CACHE.insert_positive(domain, fresh_set);
+            log::info!("pin for {domain} followed a signed key succession to the new key set");
+            return PinOutcome::Succeeded;
+        }
+    }
+
+    // Refuse and escalate to a human.
     let detail = format!("pinned=[{}] observed=[{}]", pin.fingerprints, fresh_joined);
     let _ = pool.enqueue_review("key_mismatch", Some(domain), Some(&detail));
     let _ = pool.write_audit("pin.mismatch", Some(domain), Some("system"), Some(&detail));
@@ -155,6 +210,49 @@ pub fn check_and_update_pin(pool: &DbPool, domain: &str, fresh: &[String]) -> Pi
     PinOutcome::Mismatch
 }
 
+/// True when the served succession chain leads from `pinned` to a set that
+/// differs from `fresh` by at most one removed fingerprint (the normal
+/// single-rotation rule, applied after the chain).
+fn succession_reaches(
+    domain: &str,
+    pinned: &[String],
+    fresh: &[String],
+    evidence: &SuccessionEvidence<'_>,
+) -> bool {
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let fresh_lower: Vec<String> = fresh.iter().map(|f| f.to_ascii_lowercase()).collect();
+    let reaches = |start: &[String]| {
+        let reached = liblinkkeys::succession::walk_succession(
+            domain,
+            start,
+            evidence.successions,
+            evidence.keys,
+            &now,
+        );
+        reached.iter().filter(|f| !fresh_lower.contains(f)).count() <= 1
+            && reached.iter().any(|f| fresh_lower.contains(f))
+    };
+    if reaches(pinned) {
+        return true;
+    }
+    // A peer that pinned the transition record (the old and the new keys,
+    // docs/post-quantum-migration.md §8) already holds the keys that the
+    // chain adds. Walk again from the pinned keys without them: that is the
+    // set before the migration. A smaller start set can only trust less.
+    let added: Vec<String> = evidence
+        .successions
+        .iter()
+        .filter(|s| s.domain == domain)
+        .map(|s| s.new_fingerprint.to_ascii_lowercase())
+        .collect();
+    let before: Vec<String> = pinned
+        .iter()
+        .filter(|f| !added.contains(&f.to_ascii_lowercase()))
+        .cloned()
+        .collect();
+    before.len() < pinned.len() && !before.is_empty() && reaches(&before)
+}
+
 /// Resolve a domain's current DNS `fp=` set and run the pin policy against it.
 /// This is the reusable recheck entry point behind the lazy fetch-time hook, the
 /// `linkkeys pins recheck` CLI command (cron-friendly), and the admin RPC op.
@@ -166,7 +264,38 @@ pub async fn recheck_domain(
     let fps = crate::web::rp::fetch_dns_fingerprints(net, domain)
         .await
         .map_err(|e| format!("resolving _linkkeys for {domain} failed: {e}"))?;
-    Ok(check_and_update_pin(pool, domain, &fps))
+    // A full key replacement is accepted only along the signed succession
+    // chain that the domain serves, so fetch it when the set changed by more
+    // than one key.
+    let response = if needs_succession(pool, domain, &fps) {
+        crate::web::rp::fetch_succession_response(net, domain, &fps).await
+    } else {
+        None
+    };
+    let evidence = response.as_ref().and_then(|r| {
+        r.successions
+            .as_deref()
+            .map(|successions| SuccessionEvidence {
+                keys: &r.keys,
+                successions,
+            })
+    });
+    Ok(check_and_update_pin_with(pool, domain, &fps, evidence))
+}
+
+/// True when more than one pinned fingerprint of `domain` is missing from
+/// `fresh` (so only a succession chain can make the change trusted). A lookup
+/// error is `false`: the pin check then fails closed by itself.
+fn needs_succession(pool: &DbPool, domain: &str, fresh: &[String]) -> bool {
+    let Ok(Some(pin)) = pool.find_domain_pin(domain) else {
+        return false;
+    };
+    let (fresh_set, _) = canonicalize(fresh);
+    pin.fingerprints
+        .split(',')
+        .filter(|f| !f.is_empty() && !fresh_set.iter().any(|x| x == f))
+        .count()
+        > 1
 }
 
 /// Recheck every currently-pinned domain. Returns per-domain outcomes (or the
@@ -192,7 +321,109 @@ pub async fn recheck_all(
 
 #[cfg(test)]
 mod tests {
-    use super::canonicalize;
+    use super::*;
+    use liblinkkeys::crypto::SigningAlgorithm;
+    use liblinkkeys::generated::types::{DomainPublicKey, KeyUsage};
+    use liblinkkeys::succession::{build_succession, SuccessionSigner};
+
+    struct Key {
+        alg: SigningAlgorithm,
+        public: Vec<u8>,
+        private: Vec<u8>,
+    }
+
+    impl Key {
+        fn new(alg: SigningAlgorithm) -> Self {
+            let (public, private) = liblinkkeys::crypto::generate_keypair(alg);
+            Key {
+                alg,
+                public,
+                private,
+            }
+        }
+        fn fp(&self) -> String {
+            liblinkkeys::crypto::fingerprint(&self.public)
+        }
+        fn signer(&self) -> SuccessionSigner<'_> {
+            SuccessionSigner {
+                algorithm: self.alg,
+                public_key: &self.public,
+                private_key_bytes: &self.private,
+            }
+        }
+        fn record(&self) -> DomainPublicKey {
+            let now = liblinkkeys::timestamp::now_whole_milliseconds();
+            DomainPublicKey {
+                key_id: self.fp(),
+                public_key: self.public.clone(),
+                fingerprint: self.fp(),
+                algorithm: self.alg.key_algorithm(),
+                key_usage: KeyUsage::Sign,
+                created_at: now,
+                expires_at: now + time::Duration::days(30),
+                revoked_at: None,
+                signed_by_key_id: None,
+                key_signature: None,
+            }
+        }
+    }
+
+    /// The chain the migration serves: three keys replaced, one per step.
+    fn chain(old: &[Key], new: &[Key]) -> Vec<liblinkkeys::generated::types::KeySuccession> {
+        let at = liblinkkeys::timestamp::now_whole_seconds();
+        (0..3)
+            .map(|step| {
+                let mut signers: Vec<SuccessionSigner<'_>> =
+                    old[step..].iter().map(Key::signer).collect();
+                signers.extend(new[..step].iter().map(Key::signer));
+                build_succession("d.example", &new[step].fp(), &old[step].fp(), at, &signers)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    fn sets() -> (Vec<Key>, Vec<Key>) {
+        // Classical pins are only followed before the sunset; this test pins
+        // ML-DSA keys on both sides so it does not depend on the date.
+        let old = (0..3)
+            .map(|_| Key::new(SigningAlgorithm::MlDsa65))
+            .collect();
+        let new = (0..3)
+            .map(|_| Key::new(SigningAlgorithm::MlDsa65))
+            .collect();
+        (old, new)
+    }
+
+    #[test]
+    fn a_full_succession_chain_reaches_the_fresh_set() {
+        let (old, new) = sets();
+        let steps = chain(&old, &new);
+        let keys: Vec<DomainPublicKey> = old.iter().chain(new.iter()).map(Key::record).collect();
+        let pinned: Vec<String> = old.iter().map(Key::fp).collect();
+        let fresh: Vec<String> = new.iter().map(Key::fp).collect();
+        let ev = SuccessionEvidence {
+            keys: &keys,
+            successions: &steps,
+        };
+        assert!(succession_reaches("d.example", &pinned, &fresh, &ev));
+        // The same chain does not vouch for a set with an unknown key.
+        let mut other = fresh.clone();
+        other[2] = Key::new(SigningAlgorithm::MlDsa65).fp();
+        other.push(Key::new(SigningAlgorithm::MlDsa65).fp());
+        assert!(!succession_reaches("d.example", &pinned, &other[1..], &ev));
+    }
+
+    #[test]
+    fn no_chain_reaches_nothing() {
+        let (old, new) = sets();
+        let pinned: Vec<String> = old.iter().map(Key::fp).collect();
+        let fresh: Vec<String> = new.iter().map(Key::fp).collect();
+        let ev = SuccessionEvidence {
+            keys: &[],
+            successions: &[],
+        };
+        assert!(!succession_reaches("d.example", &pinned, &fresh, &ev));
+    }
 
     #[test]
     fn canonicalize_is_order_and_dup_independent() {

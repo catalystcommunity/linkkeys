@@ -8,8 +8,9 @@
  * This mode lets a locally-installed app (a LAN jukebox, a desktop tool, a
  * self-hosted service with no public DNS) use LinkKeys for login without
  * running its own DNS-pinned relying party. The app's identity is the
- * fingerprint of a locally-generated Ed25519 signing key (SSH-host-key
- * style), not a domain.
+ * fingerprint of a locally-generated ML-DSA-65 signing key (SSH-host-key
+ * style), not a domain. Callbacks are sealed to a separate X-Wing (ML-KEM-768
+ * + X25519) encryption key. Requires OpenSSL 3.5 or later.
  *
  * ## Ownership rules (read this before calling anything)
  *
@@ -39,7 +40,11 @@
  *     .app_name = "My LAN Jukebox",
  *     .now_unix = time(NULL),
  * };
- * if (lrp_generate_local_rp_identity(&gen_cfg, &id, &err) != LRP_OK) { ... }
+ * // At each start: load the stored bundle. A classical (pre-post-quantum)
+ * // bundle is re-keyed: save the new bundle, then delete the old one.
+ * lrp_loaded_identity loaded = {0};
+ * if (lrp_load_local_rp_identity(stored_data, stored_len, &gen_cfg, &loaded, &err) != LRP_OK) { ... }
+ * // ... or, on first start: lrp_generate_local_rp_identity(&gen_cfg, &id, &err);
  *
  * lrp_bytes stored = {0};
  * lrp_local_rp_identity_to_bytes(&id, &stored, &err);
@@ -55,7 +60,9 @@
  *     .now_unix = time(NULL),
  * };
  * lrp_begin_local_login(&begin_cfg, &redirect, &pending, &err);
- * // ... app: persist `pending`, redirect the browser to redirect.redirect_url ...
+ * // ... app: persist `pending`, send the browser to the IDP: redirect to
+ * // redirect.redirect_url (GET), or serve redirect.form_page (an auto-submit
+ * // POST form, for requests that are too large for a URL) ...
  * // begin discovers the browser host from `_linkkeys_apis.<domain>` (its
  * // https= endpoint) and falls back to https://<domain>; set
  * // begin_cfg.dns to inject a resolver (NULL = system resolver).
@@ -64,8 +71,10 @@
  * lrp_complete_login_config complete_cfg = {
  *     .identity = &id,
  *     .pending = &pending,
- *     .encrypted_token = encrypted_token_from_query_string,
- *     .arrived_url = full_request_url,
+ *     // The IDP POSTs the browser to callback_url with the form field
+ *     // encrypted_token. lrp_callback_token_from_form reads it.
+ *     .encrypted_token = encrypted_token_from_form_body,
+ *     .arrived_url = callback_url_without_query,
  *     .now_unix = time(NULL),
  * };
  * lrp_complete_local_login(&complete_cfg, &verified, &err);
@@ -106,6 +115,9 @@ typedef enum lrp_error_code {
     LRP_ERR_REVOCATION,
     LRP_ERR_CRYPTO,
     LRP_ERR_OUT_OF_MEMORY,
+    /* The stored identity uses classical keys (Ed25519 / X25519). Use
+     * lrp_load_local_rp_identity to re-key it. */
+    LRP_ERR_CLASSICAL_IDENTITY,
 } lrp_error_code;
 
 #define LRP_ERROR_MESSAGE_LEN 256
@@ -158,11 +170,14 @@ int lrp_hex_to_bytes(const char *hex, lrp_bytes *out, lrp_error *err);
 /* --------------------------------------------------------------------- */
 
 #define LRP_FINGERPRINT_HEX_LEN 64
+#define LRP_ML_DSA_65_PUBLIC_KEY_LEN 1952
+#define LRP_X_WING_PUBLIC_KEY_LEN 1216
 
-/* A local RP's full key material: an Ed25519 signing keypair, a *separate*
- * X25519 encryption keypair (never algebraically derived from the signing
+/* A local RP's full key material: an ML-DSA-65 signing keypair, a
+ * *separate* X-Wing encryption keypair (never derived from the signing
  * key), and the self-signed descriptor envelope binding them together
- * (design doc: "Encryption Key Is Separate, Not Derived").
+ * (design doc: "Encryption Key Is Separate, Not Derived"). Each private key
+ * is a 32-byte seed; the full key is derived from it.
  *
  * Security note: `signing_private_key`/`encryption_private_key` control
  * this app's entire local RP identity. Store the bytes from
@@ -171,10 +186,10 @@ int lrp_hex_to_bytes(const char *hex, lrp_bytes *out, lrp_error *err);
  * configuration. `lrp_identity_free` zeroizes both private keys before
  * releasing this struct. */
 typedef struct lrp_identity {
-    uint8_t signing_private_key[32];   /* Ed25519 seed */
-    uint8_t signing_public_key[32];
-    uint8_t encryption_private_key[32]; /* X25519 */
-    uint8_t encryption_public_key[32];
+    uint8_t signing_private_key[32];    /* ML-DSA-65 seed (FIPS 204 xi) */
+    uint8_t signing_public_key[LRP_ML_DSA_65_PUBLIC_KEY_LEN];
+    uint8_t encryption_private_key[32]; /* X-Wing seed */
+    uint8_t encryption_public_key[LRP_X_WING_PUBLIC_KEY_LEN];
     /* Exact CBOR bytes of the LocalRpDescriptor payload, and its envelope
      * signature (context "linkkeys-local-rp-descriptor-v1alpha"). Reused as-is in
      * every begin_local_login call (no per-login descriptor churn). */
@@ -203,11 +218,41 @@ int lrp_generate_local_rp_identity(const lrp_generate_identity_config *config,
                                     lrp_identity *out, lrp_error *err);
 
 /* Byte Storage Helpers: local_rp_identity_to_bytes / _from_bytes. The
- * packed format is an SDK-local storage convenience (magic "LKI1"), not a
- * protocol wire format. */
+ * packed format is an SDK-local storage convenience (magic "LKI2"), not a
+ * protocol wire format. _from_bytes checks that the descriptor names
+ * ml_dsa_65 and x_wing and that both public keys come from the stored
+ * seeds. A classical bundle (magic "LKI1", from an SDK before the
+ * post-quantum release) fails with LRP_ERR_CLASSICAL_IDENTITY. */
 int lrp_local_rp_identity_to_bytes(const lrp_identity *id, lrp_bytes *out, lrp_error *err);
 int lrp_local_rp_identity_from_bytes(const uint8_t *data, size_t len,
                                       lrp_identity *out, lrp_error *err);
+
+/* What lrp_load_local_rp_identity returns. */
+typedef struct lrp_loaded_identity {
+    lrp_identity identity;
+    /* Non-zero when the stored bundle was classical and this call made a
+     * new identity. Then the app must save `identity` first
+     * (lrp_local_rp_identity_to_bytes) and only then delete the old bundle.
+     * The operator approves the new descriptor again at the IDP. */
+    int replaced;
+    /* When `replaced`: the fingerprint of the old identity (so the operator
+     * can revoke it), or "" if the old bundle was too short to hold a seed. */
+    char replaced_fingerprint[LRP_FINGERPRINT_HEX_LEN + 1];
+} lrp_loaded_identity;
+
+void lrp_loaded_identity_free(lrp_loaded_identity *l);
+
+/* Load a stored identity bundle at each start of the app, and re-key it when
+ * it is classical (docs/post-quantum-migration.md, D14):
+ * - A post-quantum bundle loads like lrp_local_rp_identity_from_bytes;
+ *   `config` is not used.
+ * - A classical bundle is not changed. A new ML-DSA-65 + X-Wing identity is
+ *   made from `config` and returned with `replaced` set.
+ * - Any other bad bundle is an error: a bundle that cannot be read is never
+ *   replaced (it can be damage, not an old format). */
+int lrp_load_local_rp_identity(const uint8_t *data, size_t len,
+                               const lrp_generate_identity_config *config,
+                               lrp_loaded_identity *out, lrp_error *err);
 
 /* --------------------------------------------------------------------- */
 /* Expiration helper                                                     */
@@ -239,8 +284,44 @@ int lrp_check_expirations(const lrp_identity *id, int64_t now_unix,
 /* begin_local_login                                                     */
 /* --------------------------------------------------------------------- */
 
+/* A browser form POST to the IDP (D8): the app sends the browser with
+ * `POST <action>`, `application/x-www-form-urlencoded`, fields
+ * `signed_request` and, when present, `username`. A post-quantum signed
+ * request is about 13 KB of base64url, which is too large for some URL
+ * limits, so prefer the form to the GET redirect URL.
+ * lrp_browser_form_html renders an auto-submit page for it. */
+typedef struct lrp_browser_form {
+    lrp_str action;         /* https://<browser base><route>, no query */
+    lrp_str signed_request; /* value of the signed_request field */
+    lrp_str username;       /* value of the username field; .data NULL if absent */
+} lrp_browser_form;
+
+void lrp_browser_form_free(lrp_browser_form *f);
+
+/* Render a complete HTML page that POSTs `form` at load. The page has a
+ * small inline script that submits the form, and a Continue button for a
+ * browser with no JavaScript. All values are HTML-escaped. If the app sends
+ * a Content-Security-Policy, it must allow this inline script (or the user
+ * clicks Continue). Free with lrp_str_free. */
+int lrp_browser_form_html(const lrp_browser_form *form, lrp_str *out, lrp_error *err);
+
+/* Read the `encrypted_token` field from the IDP's callback POST body
+ * (`application/x-www-form-urlencoded`). The field must occur exactly once;
+ * the value is form-decoded ('+' is a space, %XX escapes). The IDP sends the
+ * browser with POST to callback_url exactly as signed, so the callback
+ * handler passes that URL (with no encrypted_token query) as
+ * lrp_complete_login_config.arrived_url. The POST is a cross-site top-level
+ * navigation: SameSite=Lax/Strict cookies are NOT sent with it. Keep the
+ * pending-login cookie `SameSite=None; Secure`, or do not tie the pending
+ * state to a cookie. Free with lrp_str_free. */
+int lrp_callback_token_from_form(const char *form_body, lrp_str *out, lrp_error *err);
+
 typedef struct lrp_login_redirect {
+    /* GET form of the request: <action>?signed_request=...[&username=...].
+     * It still works for small requests. */
     lrp_str redirect_url;
+    /* POST form of the same request (preferred). */
+    lrp_browser_form form;
 } lrp_login_redirect;
 
 void lrp_login_redirect_free(lrp_login_redirect *r);
@@ -325,8 +406,9 @@ typedef enum lrp_address_policy {
 } lrp_address_policy;
 
 /* Transport dials host:port and returns a byte stream. Deliberately narrow
- * (connects a byte stream only); TLS + certificate pinning are layered on
- * top in rpc.c. */
+ * (connects a byte stream only); TLS and channel binding (the server's
+ * ML-DSA-65 proof over the TLS exporter, its key in the DNS fp= set) are
+ * layered on top in rpc.c. */
 typedef struct lrp_transport {
     void *ctx;
     int (*dial)(struct lrp_transport *self, const char *host_port,
@@ -400,6 +482,42 @@ int lrp_build_browser_endpoint(const char *browser_base, const char *route,
                                const char *signed_request, lrp_str *out, lrp_error *err);
 
 /* --------------------------------------------------------------------- */
+/* TCP channel binding (exported for other glue)                         */
+/* --------------------------------------------------------------------- */
+
+/* Every TCP CSIL-RPC connection to a LinkKeys server is channel-bound
+ * (docs/spec/trust-and-anchors.md §5). This SDK does it internally for its
+ * own calls. Other glue on its own TLS 1.3 connection (for example a
+ * regular RP that calls its RP server) does this:
+ * 1. Export LRP_CHANNEL_BINDING_EXPORTER_LEN bytes with label
+ *    LRP_CHANNEL_BINDING_EXPORTER_LABEL and NO context (OpenSSL:
+ *    SSL_export_keying_material(..., NULL, 0, 0)).
+ * 2. Send the first frame: service "Handshake", op "bind", payload
+ *    LRP_CHANNEL_BIND_REQUEST_CBOR (an empty ChannelBindRequest).
+ * 3. On status 0, pass the reply payload to lrp_verify_channel_bind_response
+ *    with the server domain's DNS fp= set.
+ * 4. Send other requests on the same connection only after that succeeds;
+ *    on any failure close the connection. */
+#define LRP_CHANNEL_BINDING_EXPORTER_LABEL "EXPORTER-linkkeys-binding"
+#define LRP_CHANNEL_BINDING_EXPORTER_LEN 32
+#define LRP_CHANNEL_BIND_SERVICE "Handshake"
+#define LRP_CHANNEL_BIND_OP "bind"
+/* CBOR of ChannelBindRequest with no client proof: the empty map (1 byte). */
+#define LRP_CHANNEL_BIND_REQUEST_CBOR ((const uint8_t *)"\xa0")
+#define LRP_CHANNEL_BIND_REQUEST_CBOR_LEN 1
+
+/* Verify a ChannelBindResponse (CBOR) for an anonymous client: the server
+ * proof has the server role, its key's SHA-256 fingerprint is in
+ * `pinned_fingerprints` (case-insensitive hex), its algorithm is a signing
+ * algorithm, its signature verifies over
+ * CBOR(["linkkeys-tls-binding-v1alpha", domain, 1, bstr(exporter)]), and
+ * the reply names no client domain. LRP_ERR_TLS on any failure. */
+int lrp_verify_channel_bind_response(const uint8_t *response_cbor, size_t response_cbor_len,
+                                     const uint8_t exporter[LRP_CHANNEL_BINDING_EXPORTER_LEN],
+                                     const char *const *pinned_fingerprints, size_t pinned_count,
+                                     lrp_error *err);
+
+/* --------------------------------------------------------------------- */
 /* complete_local_login                                                  */
 /* --------------------------------------------------------------------- */
 
@@ -453,8 +571,15 @@ void lrp_verified_login_free(lrp_verified_login *v);
 typedef struct lrp_complete_login_config {
     const lrp_identity *identity;      /* required, same as begin used */
     const lrp_pending_login *pending;  /* required, from begin */
-    const char *encrypted_token;       /* required: encrypted_token= value */
-    const char *arrived_url;           /* required: full URL callback arrived at */
+    /* Required: the encrypted_token form field of the callback POST (see
+     * lrp_callback_token_from_form). The GET query value is also accepted
+     * for one release. */
+    const char *encrypted_token;
+    /* Required: the URL the callback arrived at. For the POST callback this
+     * is callback_url exactly as signed. A GET callback URL that ends with
+     * an encrypted_token query parameter is also accepted; that parameter
+     * is removed before the comparison. */
+    const char *arrived_url;
     int64_t now_unix;
     /* Clock-skew tolerance in seconds. 0 => default 300. */
     int64_t clock_skew_seconds;
@@ -494,7 +619,8 @@ typedef struct lrp_application_ref {
 } lrp_application_ref;
 
 typedef struct lrp_act_as_redirect {
-    lrp_str redirect_url;
+    lrp_str redirect_url;  /* GET form (small requests only) */
+    lrp_browser_form form; /* POST form to /auth/act-as (preferred) */
 } lrp_act_as_redirect;
 
 void lrp_act_as_redirect_free(lrp_act_as_redirect *r);
@@ -534,8 +660,8 @@ typedef struct lrp_begin_act_as_config {
 } lrp_begin_act_as_config;
 
 /* Build and sign an ActAsGrantRequest and return the browser redirect
- * (<discovered browser base>/auth/act-as?signed_request=...) plus the
- * pending state. Discovery and fallback match lrp_begin_local_login. */
+ * (<discovered browser base>/auth/act-as?signed_request=..., and the same
+ * request as a POST form) plus the pending state. Discovery and fallback match lrp_begin_local_login. */
 int lrp_begin_act_as(const lrp_begin_act_as_config *config, lrp_act_as_redirect *out_redirect,
                      lrp_pending_act_as *out_pending, lrp_error *err);
 
@@ -567,7 +693,7 @@ typedef struct lrp_refresh_act_as_config {
 } lrp_refresh_act_as_config;
 
 /* Fetch or renew the grant: TCP CSIL-RPC ActAs/refresh-grant on the
- * user's home domain, through the same DNS discovery and fp= pinned TLS as
+ * user's home domain, through the same DNS discovery and channel-bound TLS as
  * claim-ticket redemption. The returned grant must name grant_id and this
  * local RP as grantee. The grant is not verified here: the audience
  * verifies it. */

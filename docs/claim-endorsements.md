@@ -19,7 +19,7 @@
 
 | Item | State |
 | --- | --- |
-| User keys | Built at user creation: three Ed25519 keys (2, 3, 4 year life), private halves encrypted under the domain passphrase. Served by `GetUserKeys` over TCP. **The private halves are never used.** Signing user keys carry no domain vouch. |
+| User keys | Built at user creation: three ML-DSA-65 keys (2, 3, 4 year life). The post-quantum migration re-keys existing users the same way, private halves encrypted under the domain passphrase. Served by `GetUserKeys` over TCP. **The private halves are never used.** Signing user keys carry no domain vouch. |
 | Attested claims (lane C) | Built. `SigningRequest` (home-domain-signed, addressed to one `issuer_domain`). The issuer operator pastes the base64 text in the browser app (`BrowserIssuer` inspect/issue). The issuer signs with its **domain** keys and deposits to the subject's domain over TCP, or hands back a code. |
 | Who may issue | `issue_claims` relation on a `claim_type`, or `manage_claims` on the domain. |
 | Receiving gate | `trusted_issuers (claim_type, issuer_domain)`. The issuer signature is kept and shown (`claim-trust-verification.md` §4). |

@@ -16,8 +16,15 @@ public class SdkException extends RuntimeException {
         DNS,
         /** The TCP transport could not reach a domain's endpoint. */
         TRANSPORT,
-        /** TLS handshake / certificate pinning failed. */
+        /** The TLS 1.3 handshake failed, or the TLS stack gave no exporter value. */
         TLS,
+        /**
+         * The server did not prove its domain on the TCP channel: the bind
+         * reply was an error or malformed, or the server proof has the wrong
+         * role, a key outside the DNS {@code fp=} set, or a bad signature
+         * over this session's TLS exporter. No request was sent.
+         */
+        CHANNEL_BINDING,
         /** The CSIL-RPC envelope could not be encoded/decoded, or wire framing was malformed. */
         PROTOCOL,
         /** The peer returned a non-Ok RPC transport status. */

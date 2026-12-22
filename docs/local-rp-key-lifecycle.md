@@ -64,6 +64,25 @@ review. If your app needs stable, continuous identity across a key change,
 or organization-level key continuity, run a normal DNS-pinned RP or IDP
 instead of local RP mode.
 
+## Re-key after the post-quantum upgrade
+
+A local RP identity has an ML-DSA-65 signing key and an X-Wing encryption
+key. An identity from an SDK before the post-quantum release has an Ed25519
+signing key and an X25519 encryption key. A LinkKeys domain refuses a
+descriptor with these classical keys.
+
+When the SDK loads a classical identity, it makes a new post-quantum
+identity. This is a rotation as described above:
+
+- The new identity has a new fingerprint. Each domain admin must approve it
+  again.
+- The SDK does not change or delete the old identity bytes. Save the new
+  identity first. Then delete the old bytes.
+- Ask the domain admins to revoke the old fingerprint.
+
+Each SDK README names its load function for this. In the Rust SDK it is
+`load_local_rp_identity`.
+
 ## Practical guidance
 
 - Plan for rotation as a scheduled, deliberate maintenance operation, not

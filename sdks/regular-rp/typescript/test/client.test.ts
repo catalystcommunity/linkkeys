@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { Claim, IdentityAssertion, RpSignRequest, UserInfo } from "../generated/types.gen.ts";
-import { requestLoginRedirect, startLinkKeysLogin } from "../src/browser.ts";
+import { requestLoginHandoff, requestLoginRedirect, startLinkKeysLogin, type BrowserFormPost } from "../src/browser.ts";
+import { FormPostError, readLoginCallback, renderAutoSubmitPage } from "../src/formPost.ts";
 import { RegularRpClient, LoginError, type RegularRpOperations } from "../src/client.ts";
 import type { DnsResolver } from "../src/dns.ts";
 import { parseIdentityInput } from "../src/identityInput.ts";
@@ -108,7 +109,17 @@ test("begin and complete a login through the high-level API", async () => {
   assert.equal(redirect.searchParams.get("signed_request"), "signed-request");
   assert.equal(new URL(redirect.searchParams.get("callback_url")!).searchParams.get("lk_state"), "state-1");
 
-  const completed = await sdk.completeLogin({ state: begun.state, encryptedToken: "encrypted-token", sessionBinding: "browser-session-1" });
+  // The form POST carries the same signed request, in the body.
+  assert.equal(begun.form.method, "POST");
+  assert.equal(begun.form.action, "https://login.id.example/linkkeys/auth/authorize");
+  assert.deepEqual(begun.form.fields, { signed_request: "signed-request", username: "Alice.Tag+dev" });
+
+  // The IDP posts the token to the signed callback URL (with lk_state).
+  const callbackUrl = redirect.searchParams.get("callback_url")!;
+  const callback = readLoginCallback({ url: callbackUrl, body: "encrypted_token=encrypted-token" });
+  assert.deepEqual(callback, { state: "state-1", encryptedToken: "encrypted-token" });
+
+  const completed = await sdk.completeLogin({ ...callback, sessionBinding: "browser-session-1" });
   assert.equal(completed.userId, "user-1");
   assert.equal(completed.domain, "id.example");
   assert.deepEqual(completed.claims[0]!.signingDomains, ["id.example"]);
@@ -298,4 +309,72 @@ test("a callback canceled before work starts does not consume pending state", as
     sessionBinding: "browser-session-1",
   });
   assert.equal(completed.userId, "user-1");
+});
+
+test("readLoginCallback: POST body first, GET query for one release, refusals", () => {
+  const url = "https://app.example/callback?return=%2F&lk_state=s-1";
+  assert.deepEqual(readLoginCallback({ url, body: new URLSearchParams({ encrypted_token: "from-body" }) }), {
+    state: "s-1",
+    encryptedToken: "from-body",
+  });
+  assert.deepEqual(readLoginCallback({ url: `${url}&encrypted_token=from-query`, body: "encrypted_token=from-body" }).encryptedToken, "from-body");
+  assert.deepEqual(readLoginCallback({ url: `${url}&encrypted_token=from-query` }).encryptedToken, "from-query");
+  assert.throws(() => readLoginCallback({ url, body: "" }), FormPostError);
+  assert.throws(() => readLoginCallback({ url: "https://app.example/callback", body: "encrypted_token=t" }), FormPostError);
+  assert.throws(() => readLoginCallback({ url: "not a url" }), FormPostError);
+});
+
+test("renderAutoSubmitPage escapes values, sets the nonce, and refuses a non-HTTPS action", () => {
+  const form: BrowserFormPost = {
+    action: "https://id.example/auth/authorize",
+    method: "POST",
+    fields: { signed_request: "a\"><script>x</script>", username: "alice" },
+  };
+  const page = renderAutoSubmitPage(form, { scriptNonce: "n0nce", continueLabel: "Weiter" });
+  assert.match(page, /<form id="linkkeys-handoff" method="post" action="https:\/\/id\.example\/auth\/authorize">/);
+  assert.ok(page.includes('value="a&quot;&gt;&lt;script&gt;x&lt;/script&gt;"'));
+  assert.ok(!page.includes("<script>x"));
+  assert.ok(page.includes('<script nonce="n0nce">'));
+  assert.ok(page.includes("<button type=\"submit\">Weiter</button>"));
+  assert.throws(() => renderAutoSubmitPage({ ...form, action: "javascript:alert(1)" }), FormPostError);
+  assert.throws(() => renderAutoSubmitPage({ ...form, action: "http://id.example/auth/authorize" }), FormPostError);
+});
+
+test("browser helper submits the IDP form that the backend returns", async () => {
+  const form: BrowserFormPost = {
+    action: "https://id.example/auth/authorize",
+    method: "POST",
+    fields: { signed_request: "x".repeat(12_000), username: "alice" },
+  };
+  const fakeFetch = (async () => new Response(JSON.stringify({ form }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })) as typeof fetch;
+  assert.deepEqual(await requestLoginHandoff({ backendUrl: "/api/login", identity: "alice@id.example", fetch: fakeFetch }), {
+    kind: "form",
+    form,
+  });
+  await assert.rejects(
+    requestLoginRedirect({ backendUrl: "/api/login", identity: "alice@id.example", fetch: fakeFetch }),
+    /use startLinkKeysLogin/,
+  );
+  let submitted: BrowserFormPost | undefined;
+  let navigated = false;
+  await startLinkKeysLogin({
+    backendUrl: "/api/login",
+    identity: "alice@id.example",
+    fetch: fakeFetch,
+    submitForm: (f) => { submitted = f; },
+    navigate: () => { navigated = true; },
+  });
+  assert.deepEqual(submitted, form);
+  assert.equal(navigated, false);
+
+  const badFetch = (async () => new Response(JSON.stringify({ form: { ...form, action: "http://id.example/" } }), {
+    status: 200,
+  })) as typeof fetch;
+  await assert.rejects(
+    requestLoginHandoff({ backendUrl: "/api/login", identity: "alice@id.example", fetch: badFetch }),
+    /form is invalid/,
+  );
 });

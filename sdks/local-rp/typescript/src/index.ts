@@ -19,8 +19,8 @@
  *
  * ```ts
  * import {
- *   generateLocalRpIdentity, beginLocalLogin, completeLocalLogin,
- *   localRpIdentityToBytes, localRpIdentityFromBytes,
+ *   generateLocalRpIdentity, loadLocalRpIdentity, beginLocalLogin, completeLocalLogin,
+ *   localRpIdentityToBytes, renderAutoSubmitPage, encryptedTokenFromCallback,
  * } from "@linkkeys/local-rp";
  *
  * // Once, at install/setup time — persist the returned bytes with ordinary
@@ -28,29 +28,34 @@
  * const identity = generateLocalRpIdentity({ appName: "My LAN Jukebox", now: new Date() });
  * const storedBytes = localRpIdentityToBytes(identity);
  *
- * // Later, per login attempt:
- * const restored = localRpIdentityFromBytes(storedBytes);
- * const { redirect, pending } = await beginLocalLogin({
+ * // At each start: load the identity. A classical (pre-post-quantum) bundle
+ * // is re-keyed; save the new bundle BEFORE you delete the old one.
+ * const loaded = loadLocalRpIdentity(storedBytes, { appName: "My LAN Jukebox", now: new Date() });
+ * if (loaded.replacedFingerprint) saveBundle(localRpIdentityToBytes(loaded.identity));
+ * const restored = loaded.identity;
+ *
+ * // Per login attempt:
+ * const { form, pending } = await beginLocalLogin({
  *   keyMaterial: restored,
  *   callbackUrl: "http://jukebox.lan:8080/auth/callback",
  *   userDomain: "example.com",
  *   now: new Date(),
  * });
- * // App: persist `pending` (e.g. in a server-side session), then redirect
- * // the browser to `redirect.redirectUrl`.
+ * // App: persist `pending` (e.g. in a server-side session), then answer the
+ * // browser with `renderAutoSubmitPage(form)`: a form POST to the IDP.
  * //
  * // `beginLocalLogin` reads the `_linkkeys_apis.<domain>` TXT record and
  * // sends the browser to its `https=` endpoint. Pass `dns` to inject a
  * // resolver. If the lookup fails, or no record has a valid `https=`
- * // value, the redirect falls back to `https://<domain>`.
+ * // value, it falls back to `https://<domain>`.
  *
- * // On callback (app's HTTP handler received `arrivedUrl` with an
- * // `encrypted_token=` query parameter whose value is `encryptedToken`):
+ * // On callback: the IDP sends the browser with POST to the callback URL,
+ * // form field `encrypted_token`.
  * const verified = await completeLocalLogin({
  *   keyMaterial: restored,
  *   pending,
- *   encryptedToken,
- *   arrivedUrl,
+ *   encryptedToken: encryptedTokenFromCallback({ body: requestBodyText }),
+ *   arrivedUrl: requestUrl,
  *   now: new Date(),
  * });
  * // `verified` carries user id/domain, claims, domain keys used, the local
@@ -79,16 +84,19 @@
  *   lifecycle is the app's to manage.
  * - Key rotation is not supported as a continuity operation: generating a
  *   new identity means a new fingerprint and re-approval at every LinkKeys
- *   domain.
- * - Domain keys and revocations fetched over the network are only ever
- *   trusted after DNS `fp=` pinning (`src/rpc.ts`) — an unpinned/
- *   unauthenticated key can never reach the verification chain.
+ *   domain. The post-quantum re-key (`loadLocalRpIdentity`) is such a new
+ *   identity.
+ * - Every TCP connection is authenticated by the channel binding: the server
+ *   signs this TLS session's exporter value with a key in the domain's DNS
+ *   `fp=` set (`src/rpc.ts`). Domain keys are trusted only after `fp=`
+ *   pinning — an unpinned key can never reach the verification chain.
  * - The default DNS resolver is the OS-configured system resolver; LAN
  *   resolver spoofing is an accepted, documented tradeoff for this mode.
  *   Inject a hardened `DnsResolver` if your deployment needs more.
  */
 
 export {
+  ClassicalIdentityError,
   DEFAULT_LIFETIME_MS,
   InvalidInputError,
   encryptionKeyFromBytes,
@@ -98,9 +106,11 @@ export {
   generateLocalRpIdentity,
   localRpIdentityFromBytes,
   localRpIdentityToBytes,
+  loadLocalRpIdentity,
   signingKeyFromBytes,
   signingKeyToBytes,
   type GenerateLocalRpIdentityConfig,
+  type LoadedLocalRpIdentity,
   type LocalRpKeyMaterial,
 } from "./identity.ts";
 
@@ -118,8 +128,14 @@ export {
   BROWSER_ROUTE_ACT_AS,
   BROWSER_ROUTE_AUTHORIZE,
   BROWSER_ROUTE_LOCAL_RP,
+  ENCRYPTED_TOKEN_FIELD,
   buildBrowserEndpoint,
+  buildBrowserFormPost,
+  encryptedTokenFromCallback,
+  renderAutoSubmitPage,
   resolveBrowserBase,
+  type AutoSubmitPageOptions,
+  type BrowserFormPost,
 } from "./browser.ts";
 
 export {
@@ -164,6 +180,7 @@ export { DnsParseError, isValidFingerprint } from "./dnsRecords.ts";
 export { DnsLookupError, SystemDnsResolver, type DnsResolver } from "./dns.ts";
 export { NodeTransport, TransportError, type AddressPolicy, type Transport } from "./transport.ts";
 export { NoTrustedDomainKeysError, ProtocolError, RpcServerError, TlsError } from "./rpc.ts";
+export { ChannelBindingError, type ChannelBindingErrorCode } from "./channelBinding.ts";
 export { defaultDnsResolver, defaultTransport } from "./defaults.ts";
 
 // Re-exported so app code doesn't need a direct dependency on the generated

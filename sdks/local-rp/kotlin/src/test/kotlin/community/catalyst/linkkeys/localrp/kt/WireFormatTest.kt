@@ -21,8 +21,8 @@ class WireFormatTest {
     private val t: Instant = Instant.parse("2026-01-01T00:10:00Z")
     private val later: Instant = Instant.now().plusSeconds(3600)
 
-    private fun signingKey(id: String, pair: JCrypto.Ed25519KeyPair) = DomainPublicKey(
-        id, pair.publicKey(), JCrypto.fingerprint(pair.publicKey()), "ed25519", "sign", t, later, null, null, null,
+    private fun signingKey(id: String, pair: JCrypto.MlDsa65KeyPair) = DomainPublicKey(
+        id, pair.publicKey(), JCrypto.fingerprint(pair.publicKey()), "ml_dsa_65", "sign", t, later, null, null, null,
     )
 
     @Test
@@ -43,8 +43,10 @@ class WireFormatTest {
 
     @Test
     fun enumNumbersMatchTheCsilAndUnknownIsRefused() {
-        val m = JCbor.decode(JCodec.encodeDomainPublicKey(signingKey("k1", JCrypto.generateEd25519KeyPair()).toJava()))
-        assertEquals(1L, JCbor.asInt(JCbor.require(m, "algorithm")))
+        val m = JCbor.decode(JCodec.encodeDomainPublicKey(signingKey("k1", JCrypto.generateMlDsa65KeyPair()).toJava()))
+        assertEquals(3L, JCbor.asInt(JCbor.require(m, "algorithm")))
+        assertEquals(1L, JCbor.KEY_ALGORITHM.number("ed25519"))
+        assertEquals(4L, JCbor.KEY_ALGORITHM.number("x_wing"))
         assertEquals(1L, JCbor.asInt(JCbor.require(m, "key_usage")))
         assertEquals(2L, JCbor.KEY_USAGE.number("encrypt"))
         assertEquals(3L, JCbor.KEY_USAGE.number("agree"))
@@ -57,7 +59,7 @@ class WireFormatTest {
 
     @Test
     fun fractionalClaimTimeFailsVerification() {
-        val signer = JCrypto.generateEd25519KeyPair()
+        val signer = JCrypto.generateMlDsa65KeyPair()
         val spec = JClaims.ClaimSpec("c1", "handle", byteArrayOf(1), "u1", "example.com", null, t)
         val claim = JClaims.signClaim(spec, listOf(JClaims.ClaimSigner("example.com", "k1", signer.privateKeySeed())))
         val keys = listOf(ClaimDomainKeySet("example.com", listOf(signingKey("k1", signer))))
@@ -76,8 +78,8 @@ class WireFormatTest {
 
     @Test
     fun fractionalRevocationTimeIsNotCounted() {
-        val s1 = JCrypto.generateEd25519KeyPair()
-        val s2 = JCrypto.generateEd25519KeyPair()
+        val s1 = JCrypto.generateMlDsa65KeyPair()
+        val s2 = JCrypto.generateMlDsa65KeyPair()
         val keys = listOf(signingKey("s1", s1), signingKey("s2", s2))
         val payload = JCbor.encode(
             JCbor.tuple(
@@ -89,8 +91,8 @@ class WireFormatTest {
             ),
         )
         val sigs = listOf(
-            ClaimSignature("example.com", "s1", JCrypto.signEd25519(payload, s1.privateKeySeed())),
-            ClaimSignature("example.com", "s2", JCrypto.signEd25519(payload, s2.privateKeySeed())),
+            ClaimSignature("example.com", "s1", JCrypto.signMlDsa65(payload, s1.privateKeySeed())),
+            ClaimSignature("example.com", "s2", JCrypto.signMlDsa65(payload, s2.privateKeySeed())),
         )
         assertDoesNotThrow { Revocations.verify(RevocationCertificate("target", "fp", t, sigs), keys, "example.com") }
         assertThrows(LocalRpException.Revocation::class.java) {

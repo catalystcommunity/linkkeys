@@ -31,8 +31,7 @@ struct Domain {
 }
 
 fn domain(name: &str) -> Domain {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
+    let (public_key, sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let now = liblinkkeys::timestamp::now_whole_seconds();
     Domain {
         name: name.to_string(),
@@ -40,7 +39,7 @@ fn domain(name: &str) -> Domain {
             key_id: format!("{name}-sign-1"),
             fingerprint: crypto::fingerprint(&public_key),
             public_key,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -48,7 +47,7 @@ fn domain(name: &str) -> Domain {
             expires_at: now + Duration::days(365),
             revoked_at: None,
         },
-        private_key: sk.to_bytes().to_vec(),
+        private_key: sk.clone(),
     }
 }
 
@@ -74,6 +73,7 @@ fn net_for(domains: &[&Domain]) -> Net {
                 domain: d.name.clone(),
                 keys: vec![d.key.clone()],
                 recent_revocations_available: None,
+                successions: None,
             })
             .unwrap(),
         );
@@ -94,7 +94,7 @@ fn claim(
         .map(|d| ClaimSigner {
             domain: &d.name,
             key_id: &d.key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &d.private_key,
         })
         .collect();
@@ -503,7 +503,7 @@ fn store_claim(login: &Login, claim_type: &str, value: &[u8], signed: bool) {
             &[ClaimSigner {
                 domain: RP_DOMAIN,
                 key_id: &login.domain_key.id,
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &sk,
             }],
         )
@@ -565,7 +565,7 @@ fn start(login: &Login, claims: ClaimRequest, authorized: &[&str]) -> String {
     let signed = liblinkkeys::assertions::sign_assertion(
         &assertion,
         &login.domain_key.id,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &sk,
     )
     .unwrap();

@@ -13,26 +13,36 @@ Mirrors the Rust reference SDK (`sdks/local-rp/rust/`) and the Python SDK
 first if you want the fullest protocol picture; this one notes only where
 Ruby differs.
 
-**Zero gem dependencies.** Everything is built on Ruby's standard library:
-the bundled `openssl` gem (Ed25519, X25519, AES-256-GCM, ChaCha20-Poly1305,
-HKDF, SHA-256) and stdlib `resolv` (DNS TXT lookups). There is no csilgen
-Ruby target yet, so the CSIL-RPC wire codec and framing are hand-written in
-this gem — see "No generated code" below.
+**One gem dependency: `openssl` >= 4.1.** All keys are post-quantum:
+ML-DSA-65 (FIPS 204) signs, and the X-Wing hybrid KEM (ML-KEM-768 + X25519)
+encrypts. The SDK uses the `openssl` gem for ML-DSA-65, ML-KEM-768, X25519,
+SHAKE256, SHA3-256, AES-256-GCM, ChaCha20-Poly1305, HKDF, SHA-256, TLS 1.3
+and the TLS exporter. It builds X-Wing from ML-KEM-768, X25519, SHAKE256 and
+SHA3-256, as draft-connolly-cfrg-xwing-kem-06 specifies. It uses stdlib
+`resolv` for DNS TXT lookups. There is no csilgen Ruby target yet, so the
+CSIL-RPC wire codec and framing are hand-written in this gem. See "No
+generated code" below.
 
 ## Requirements
 
-- **Ruby >= 3.1**, developed and tested against system Ruby **3.4.8**.
-- **OpenSSL >= 1.1.1** linked into Ruby's `openssl` gem (needed for raw
-  Ed25519/X25519 key import/export via `OpenSSL::PKey.new_raw_private_key`/
-  `new_raw_public_key`/`#raw_public_key`, and for `chacha20-poly1305` cipher
-  support). Tested against OpenSSL 3.6.1. Every crypto primitive this SDK
-  uses was verified directly against `sdks/local-rp/conformance/`'s fixed
-  test vectors (byte-exact plaintext/ciphertext/signature matches) before
-  being relied on — see `lib/linkkeys_local_rp/crypto.rb`'s docs for the
-  HKDF/AEAD details that make this portable.
-- No external gems. `Gemfile`/`bundle` are unnecessary; `require
-  "linkkeys_local_rp"` after adding `lib/` to `$LOAD_PATH` (or installing
-  the gem) is enough.
+- **Ruby >= 3.1**. Tested with Ruby 3.4.13.
+- **The `openssl` gem >= 4.1**, linked to **OpenSSL >= 3.5**. Tested with
+  gem 4.1.0 and OpenSSL 4.1.1. The default gem of Ruby 3.4 (3.3.x) has
+  ML-DSA, but it has no `PKey#encapsulate` / `PKey#decapsulate` (ML-KEM)
+  and no `Digest#squeeze` (SHAKE256 of any length). The gemspec declares
+  the dependency. Without Bundler, install the gem once:
+
+  ```sh
+  gem install --user-install openssl -v '~> 4.1'
+  ```
+
+  The gem compiles against the system OpenSSL. `require
+  "linkkeys_local_rp"` activates the newer gem before it loads `openssl`.
+  If your app loads the old default gem first, the SDK stops with a
+  `LoadError` that tells you this. Require `linkkeys_local_rp` before
+  `openssl`, or put `gem "openssl", "~> 4.1"` in your Gemfile.
+- `Gemfile`/`bundle` are not necessary. Add `lib/` to `$LOAD_PATH` (or
+  install the gem), then `require "linkkeys_local_rp"`.
 
 ## Package layout
 
@@ -50,14 +60,17 @@ sdks/local-rp/ruby/
                                  # ~19 CSIL types this SDK touches (exact
                                  # wire field order verified against every
                                  # conformance fixture)
-      identity.rb                # generate_local_rp_identity + byte
-                                 # storage helpers
+      openssl_gem.rb             # activates the openssl gem >= 4.1
+      identity.rb                # generate_local_rp_identity,
+                                 # load_local_rp_identity (re-key of a
+                                 # classical identity) + byte storage
+                                 # helpers
       begin.rb                   # begin_local_login
       act_as.rb                  # act-as grantee: begin_act_as,
                                  # complete_act_as_callback,
                                  # refresh_act_as_grant, present
-      browser.rb                 # _linkkeys_apis https= discovery + browser
-                                 # URL builder
+      browser.rb                 # _linkkeys_apis https= discovery, browser
+                                 # URL and form POST builders, form_field
       complete.rb                 # complete_local_login (the full
                                  # verification chain)
       local_rp.rb                  # pure protocol helpers (envelope
@@ -71,15 +84,15 @@ sdks/local-rp/ruby/
                                  # certificate verification + application
                                  # to the trusted key set -- mirrors
                                  # crates/liblinkkeys/src/revocation.rs
-      crypto.rb                     # Ed25519/X25519/AEAD/HKDF/fingerprint
-                                 # wrappers over the bundled `openssl` gem
+      crypto.rb                     # ML-DSA-65, X-Wing, AEAD, HKDF and
+                                 # fingerprint over the `openssl` gem
       dns.rb                         # _linkkeys/_linkkeys_apis TXT
                                  # parsing, key pinning, the DnsResolver
                                  # duck-type seam + SystemDnsResolver
                                  # (stdlib Resolv::DNS)
-      tls.rb                          # SPKI-fingerprint TLS pinning (the
-                                 # trust anchor for every TCP peer this SDK
-                                 # talks to)
+      tls.rb                          # TLS 1.3 + the channel binding (the
+                                 # server proves its DNS-pinned key over
+                                 # the TLS exporter)
       transport.rb                     # the TCP dial seam + AddressPolicy
       rpc.rb                            # hand-rolled CSIL-RPC framing +
                                  # fetch_domain_keys / redeem_claim_ticket /
@@ -93,7 +106,13 @@ sdks/local-rp/ruby/
     test_helper.rb
     test_conformance_*.rb          # one file per conformance vector JSON
                                  # file
+    fake_idp.rb                     # the fake IDP: TLS 1.3, channel
+                                 # binding, CSIL-RPC
     test_flow.rb                    # fake-IDP end-to-end flow tests
+    test_channel_binding.rb         # channel_binding.json + live binding
+                                 # tests (good and bad proofs)
+    test_identity.rb                # identity bundle + re-key
+    test_pq_known_answers.rb        # ML-DSA-65 ACVP and X-Wing vectors
     test_act_as.rb                  # act-as grantee vectors, begin, callback
     run_all.rb                       # loads and runs every test_*.rb file
 ```
@@ -127,14 +146,17 @@ Wire forms in `types.rb`:
 - In a signed tuple payload (claim, key revocation, key vouch), a timestamp
   is whole Unix seconds as a CBOR integer. A timestamp with a fraction of a
   second cannot be signed, so its verification fails.
-- The callback box KDF context binds the suite text id (`aes-256-gcm`), not
-  the suite number in the header.
+- The callback box KDF context binds the suite text id (`aes-256-gcm`) and
+  the KEM text id (`x_wing`), not their numbers in the header.
 
 Every byte-level construction here (envelope signature inputs, the callback
 sealed box, revocation-certificate payloads, claim payloads, CBOR struct
 field order, base64url encoding) was verified directly against
 `sdks/local-rp/conformance/`'s fixed test vectors before being relied on
-elsewhere in this SDK — see the test suite.
+elsewhere in this SDK — see the test suite. The conformance signatures use
+the FIPS 204 deterministic variant. This SDK signs in the hedged
+(randomized) variant. The tests use `Crypto.with_deterministic_signatures`
+to compare signatures byte for byte. Production code must not call it.
 
 A request for a csilgen Ruby target has been filed at
 `~/repos/catalystcommunity/csilgen/docs/csilgen-requests/`.
@@ -153,8 +175,21 @@ identity = LinkkeysLocalRp.generate_local_rp_identity(
 )
 stored_bytes = LinkkeysLocalRp.local_rp_identity_to_bytes(identity)
 
-# Later, per login attempt:
-identity = LinkkeysLocalRp.local_rp_identity_from_bytes(stored_bytes)
+# At each start: load the bundle. An old classical bundle gives a new
+# post-quantum identity (see "Upgrade from a classical identity").
+loaded = LinkkeysLocalRp.load_local_rp_identity(
+  stored_bytes,
+  LinkkeysLocalRp::Identity::GenerateLocalRpIdentityConfig.new(
+    app_name: "My LAN Jukebox", now: Time.now.utc
+  )
+)
+if loaded.rekeyed?
+  save_bundle(LinkkeysLocalRp.local_rp_identity_to_bytes(loaded.identity))
+  delete_old_bundle # only after the new bundle is saved
+end
+identity = loaded.identity
+
+# Per login attempt:
 redirect, pending = LinkkeysLocalRp.begin_local_login(
   LinkkeysLocalRp::Begin::BeginLocalLoginConfig.new(
     key_material: identity,
@@ -164,11 +199,15 @@ redirect, pending = LinkkeysLocalRp.begin_local_login(
     # dns: my_dns_resolver  # optional; defaults to Dns::SystemDnsResolver.new
   )
 )
-# App: persist `pending` (e.g. pending.to_h into a session), then redirect
-# the browser to redirect.redirect_url.
+# App: persist `pending` (e.g. pending.to_h into a session). Then send this
+# page to the browser, with `Cache-Control: no-store`. It posts the signed
+# request to the IDP.
+html = redirect.form.auto_submit_html
 
-# On callback (app's HTTP handler received `arrived_url` with an
-# `encrypted_token=` query parameter):
+# On callback: the IDP posts the form field `encrypted_token` to the
+# callback URL. `body` is the request body. `arrived_url` is the full
+# request URL.
+encrypted_token = LinkkeysLocalRp.callback_encrypted_token(body, arrived_url)
 verified = LinkkeysLocalRp.complete_local_login(
   identity, pending, encrypted_token, arrived_url, Time.now.utc
 )
@@ -176,6 +215,55 @@ verified = LinkkeysLocalRp.complete_local_login(
 # creation, local user records, and authorization are all the app's own
 # responsibility.
 ```
+
+## Browser form POST
+
+A post-quantum signed request is about 13 KB. That is too long for a URL on
+many proxies. Thus the browser sends the request and the sealed token in
+form bodies (`application/x-www-form-urlencoded`).
+
+- **Begin.** `begin_local_login` returns `redirect.form`, a
+  `Browser::BrowserForm`. `form.action` is the IDP route URL with no query.
+  `form.fields` is `signed_request` and, if the input has a user name,
+  `username`. Serve `form.auto_submit_html`. The page posts the form when it
+  loads. Without JavaScript, the user selects "Continue". You can also post
+  the fields from your own page. `redirect.redirect_url` is the same request
+  as a GET URL. Use it only for a client that cannot post a form.
+- **Callback.** The IDP sends the browser with `POST` to `callback_url`
+  exactly as signed. The form field `encrypted_token` holds the sealed
+  token. `LinkkeysLocalRp.callback_encrypted_token(body, arrived_url)` reads
+  it from the body. For one release, it also reads the old
+  `?encrypted_token=` query parameter of a GET callback.
+- **Cookies.** The callback POST is a cross-site top-level navigation. The
+  browser does not send `SameSite=Lax` or `SameSite=Strict` cookies with
+  it. If a cookie finds the pending login, set it with `SameSite=None;
+  Secure`. Or keep the pending state in a way that does not need a cookie.
+- `LinkkeysLocalRp.build_browser_form(base, route, signed_request,
+  username)` and `LinkkeysLocalRp.form_field(body, field)` are exported for
+  regular-RP glue.
+
+## Upgrade from a classical identity
+
+Older versions of this SDK made Ed25519 signing keys and X25519 encryption
+keys (bundle magic `LKI1`). The IDP refuses those keys now.
+
+1. Call `LinkkeysLocalRp.load_local_rp_identity(stored_bytes, config)` at
+   each start of the app. Do not call `local_rp_identity_from_bytes` for
+   this. That function raises `Identity::ClassicalIdentity` for an old
+   bundle.
+2. If the stored bundle is classical, the function makes a new ML-DSA-65
+   and X-Wing identity from `config`. It does not change the old bundle.
+   `loaded.rekeyed?` is true, and `loaded.replaced_fingerprint` is the
+   fingerprint of the old identity.
+3. Save the new bundle (`local_rp_identity_to_bytes(loaded.identity)`).
+   Delete the old bundle only after the new bundle is saved.
+4. On the next login, the IDP shows the new descriptor. The operator
+   approves it again. The old fingerprint stays at the IDP. The operator
+   can revoke it.
+
+The function does not replace a bundle that it cannot read. A damaged
+bundle raises `Identity::Error`, so that damage does not become a silent
+new identity.
 
 ## App developer responsibilities
 
@@ -187,7 +275,8 @@ verified = LinkkeysLocalRp.complete_local_login(
 - **`PendingLogin`**: persist it (e.g. via `.to_h`/`.from_h`, which
   hex-encodes the byte fields for JSON-safety) between `begin_local_login`
   and `complete_local_login`, and discard it after one completion attempt.
-  This gem owns no storage and cannot enforce single-use itself.
+  This gem owns no storage and cannot enforce single-use itself. The
+  callback is a cross-site POST (see "Browser form POST" for cookies).
 - **Sessions, local user records, authorization**: entirely the app's. This
   gem returns verified protocol facts (`VerifiedLocalLogin`); it never
   creates a session or writes to an app database.
@@ -202,7 +291,8 @@ verified = LinkkeysLocalRp.complete_local_login(
 
 `begin_local_login` does one DNS TXT lookup of `_linkkeys_apis.<domain>`
 (the identity domain). The `https=` value of the first valid `v=lk1` record
-names the browser-facing host. The redirect URL uses that host. A path
+names the browser-facing host. The form action and the redirect URL use
+that host. A path
 prefix in the `https=` value is kept. The identity domain stays in
 `pending.user_domain`. Verification binds to the identity domain, never to
 the discovered host.
@@ -249,8 +339,9 @@ carries the signed descriptor. The act-as types are hand-written in
    Optional fields: `requested_lifetime_seconds`,
    `requested_renewal_window_seconds`, `dns`, and `request_window_seconds`
    (default 300, maximum 900). It returns `[redirect, pending]`. Keep
-   `pending` (`to_h` / `from_h`). Send the browser to
-   `redirect.redirect_url`. Browser endpoint discovery and its fallback are
+   `pending` (`to_h` / `from_h`). Serve `redirect.form.auto_submit_html`
+   (a form POST with `signed_request`). `redirect.redirect_url` is the same
+   request as a GET URL. Browser endpoint discovery and its fallback are
    the same as for `begin_local_login`. The route is `/auth/act-as`.
 3. On the callback, call
    `LinkkeysLocalRp.complete_act_as_callback(pending, arrived_url)`. It
@@ -258,7 +349,7 @@ carries the signed descriptor. The act-as types are hand-written in
    `pending` one time only.
 4. Call `LinkkeysLocalRp.refresh_act_as_grant(key_material,
    pending.user_domain, grant_id, now)` to get the grant. It calls
-   `ActAs/refresh-grant` over the same pinned TCP path as claim-ticket
+   `ActAs/refresh-grant` over the same bound TCP path as claim-ticket
    redemption. It returns `grant` and `signed`. Call it again when less than
    half of the grant's life remains.
 5. For each call to the audience, call
@@ -278,10 +369,20 @@ The SDK does not verify the grant. The audience verifies it.
   domain.
 - Domain keys fetched over the network are only ever trusted after DNS
   `fp=` pinning (`Rpc` module) — an unpinned/unauthenticated key can never
-  reach the verification chain. TLS to the CSIL-RPC TCP port is pinned by
-  SPKI Ed25519-public-key fingerprint only (`Tls` module,
-  `OpenSSL::SSL::VERIFY_NONE` + a mandatory manual post-handshake pin
-  check) — there is no WebPKI/CA-chain trust involved anywhere in this SDK.
+  reach the verification chain.
+- **TCP channel binding.** Each connection to the CSIL-RPC TCP port uses
+  TLS 1.3 only. The client offers `X25519MLKEM768` first, then `X25519`.
+  The server certificate is a throwaway self-signed certificate. The SDK
+  does not check or pin it (`VERIFY_NONE`), but OpenSSL still verifies the
+  handshake signature. After the handshake, both sides read 32 bytes of TLS
+  exporter output (label `EXPORTER-linkkeys-binding`, no context). The
+  first frame is `Handshake/bind`. The server answers with an ML-DSA-65
+  signature over the exporter by a key in the domain's DNS `fp=` set. The
+  SDK sends no request before that proof verifies. A failed proof closes
+  the connection. There is no WebPKI/CA-chain trust anywhere in this SDK.
+- Ed25519 signatures by domain keys verify only before the classical
+  sunset (2027-01-21T00:00:00Z), as in `liblinkkeys`. This SDK makes no
+  Ed25519 or X25519 keys.
 - The default DNS resolver is the OS-configured system resolver via stdlib
   `Resolv::DNS`; LAN resolver spoofing is an accepted, documented tradeoff
   for this mode (design doc, "Decided"). Inject a hardened `dns:` object if
@@ -315,16 +416,17 @@ Or run an individual conformance/flow file directly, e.g.:
 ruby -Ilib -Itest test/test_flow.rb
 ```
 
-The test suite loads `sdks/local-rp/conformance/*.json` directly (all eight
-files) and additionally spins up a real loopback TCP+TLS "fake IDP" server
-(`test/test_flow.rb`, mirroring the Python/Rust reference suites'
-`test_flow.py`/`flow.rs`) to exercise `complete_local_login`'s full
-verification chain end to end — DNS-pinned TLS handshake, CSIL-RPC framing,
-domain-key fetch, revocation fetch/application, and ticket redemption
-included — against a throwaway Ed25519 domain identity, not a real
-LinkKeys deployment.
+The test suite loads `sdks/local-rp/conformance/*.json` directly (all ten
+files, `channel_binding.json` included) and
+`crates/liblinkkeys/tests/data/pq_known_answers.json`. It also starts a
+real loopback TCP + TLS 1.3 "fake IDP" (`test/fake_idp.rb`). The flow tests
+(`test/test_flow.rb`, which mirrors the Python and Rust suites) use it to
+run the full verification chain of `complete_local_login` end to end: the
+channel binding, CSIL-RPC framing, domain-key fetch, revocation fetch and
+application, and ticket redemption. The fake IDP has a throwaway ML-DSA-65
+domain key and a throwaway ECDSA certificate, as a LinkKeys server does. It
+is not a real LinkKeys deployment.
 
-No `rake`/`bundler`/gemspec-declared test framework is required: `minitest`
-ships with system Ruby (`minitest/autorun` from the standard distribution),
-so `ruby -Ilib -Itest test/run_all.rb` is the complete, dependency-free test
-command.
+`minitest` ships with system Ruby, so `ruby -Ilib -Itest test/run_all.rb`
+is the complete test command. The only setup is the `openssl` gem >= 4.1
+(see "Requirements").

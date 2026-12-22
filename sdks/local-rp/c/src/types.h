@@ -24,8 +24,9 @@
 /* ----------------------------- encoders ------------------------------- */
 
 int lrp_encode_descriptor(const char *app_name, const char *local_domain_hint,
-                           const uint8_t signing_public_key[32],
-                           const uint8_t encryption_public_key[32], const char *fingerprint,
+                           const uint8_t *signing_public_key /* 1952 B ML-DSA-65 */,
+                           const uint8_t *encryption_public_key /* 1216 B X-Wing */,
+                           const char *fingerprint,
                            const char *const *supported_suites, size_t supported_suites_count,
                            const char *created_at, const char *expires_at, lrp_bytes *out,
                            lrp_error *err);
@@ -61,7 +62,8 @@ typedef struct lrp_w_callback_header {
     lrp_bytes nonce;
     lrp_bytes state;
     lrp_str suite;
-    uint8_t ephemeral_public_key[32];
+    lrp_str kem;            /* KeyAlgorithm label; only "x_wing" opens */
+    lrp_bytes kem_ciphertext;
     uint8_t aead_nonce[12];
     lrp_str issued_at;
     lrp_str expires_at;

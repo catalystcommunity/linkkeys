@@ -69,20 +69,23 @@ final class Begin
 
         $encoded = Encoding::signedLocalRpLoginRequestToUrlParam($signed);
 
-        // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-        // — mirrors the existing GET /auth/authorize?signed_request=... shape.
-        // The host comes from `_linkkeys_apis.<userDomain>` discovery (with a
+        // Begin route: `POST /auth/local-rp` with the form fields
+        // `signed_request` and optional `username` (D8); the GET form
+        // `/auth/local-rp?signed_request=<...>` still works for small
+        // requests. The host comes from `_linkkeys_apis.<userDomain>` discovery (with a
         // fallback to the identity domain itself); PendingLogin::$userDomain
         // stays the identity domain — verification is bound to it, never to
         // the discovered service host.
         $dns = $config->dns ?? new SystemDnsResolver();
-        $redirectUrl = Browser::resolveBrowserEndpoint($dns, $domain, Browser::ROUTE_LOCAL_RP, $encoded);
+        $base = Browser::browserBaseOrApex($dns, $domain);
+        $form = Browser::buildBrowserForm($base, Browser::ROUTE_LOCAL_RP, $encoded, $username);
+        $redirectUrl = Browser::buildBrowserEndpoint($base, Browser::ROUTE_LOCAL_RP, $encoded);
         if ($username !== null) {
             $redirectUrl = self::appendQueryParam($redirectUrl, 'username', $username);
         }
 
         return [
-            new LocalLoginRedirect($redirectUrl),
+            new LocalLoginRedirect($redirectUrl, $form),
             new PendingLogin($nonce, $state, $domain, $config->callbackUrl, $requiredClaims),
         ];
     }
@@ -186,16 +189,24 @@ final class BeginLocalLoginConfig
 }
 
 /**
- * The redirect URL the app should send the user's browser to. The SDK never
- * performs the redirect itself (design doc: "Browser-only Flow").
+ * Where the app sends the user's browser. The SDK never does the hand-off
+ * itself (design doc: "Browser-only Flow").
+ *
+ * Use `form` (docs/post-quantum-migration.md, D8): serve
+ * {@see BrowserForm::autoSubmitHtml}, or post the fields from your own
+ * page. A post-quantum signed request is about 13 KB, which is too long for
+ * a URL on many proxies. `redirectUrl` is the same request as a GET URL,
+ * for clients that cannot post a form.
  */
 final class LocalLoginRedirect
 {
     public string $redirectUrl;
+    public BrowserForm $form;
 
-    public function __construct(string $redirectUrl)
+    public function __construct(string $redirectUrl, BrowserForm $form)
     {
         $this->redirectUrl = $redirectUrl;
+        $this->form = $form;
     }
 }
 

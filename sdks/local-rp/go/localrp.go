@@ -210,13 +210,18 @@ func checkSigningKeyValid(key api.DomainPublicKey) error {
 // BuildLocalRpDescriptor builds an unsigned LocalRpDescriptor. Fingerprint is
 // always derived from signingPublicKey via Fingerprint — callers cannot set
 // it directly, so it can never drift from the key it names.
-func BuildLocalRpDescriptor(appName string, localDomainHint *string, signingPublicKey, encryptionPublicKey [32]byte, supportedSuites []AeadSuite, createdAt, expiresAt time.Time) api.LocalRpDescriptor {
+//
+// The descriptor names the current algorithms: ML-DSA-65 for signing and
+// X-Wing for encryption.
+func BuildLocalRpDescriptor(appName string, localDomainHint *string, signingPublicKey, encryptionPublicKey []byte, supportedSuites []AeadSuite, createdAt, expiresAt time.Time) api.LocalRpDescriptor {
 	return api.LocalRpDescriptor{
 		AppName:             appName,
 		LocalDomainHint:     localDomainHint,
-		SigningPublicKey:    append([]byte{}, signingPublicKey[:]...),
-		EncryptionPublicKey: append([]byte{}, encryptionPublicKey[:]...),
-		Fingerprint:         Fingerprint(signingPublicKey[:]),
+		SigningAlgorithm:    api.KeyAlgorithmMlDsa65,
+		SigningPublicKey:    append([]byte{}, signingPublicKey...),
+		EncryptionAlgorithm: api.KeyAlgorithmXWing,
+		EncryptionPublicKey: append([]byte{}, encryptionPublicKey...),
+		Fingerprint:         Fingerprint(signingPublicKey),
 		SupportedSuites:     append([]AeadSuite{}, supportedSuites...),
 		CreatedAt:           createdAt,
 		ExpiresAt:           expiresAt,
@@ -231,7 +236,10 @@ func SignLocalRpDescriptor(descriptor api.LocalRpDescriptor, signingPrivateKeySe
 		return api.SignedLocalRpDescriptor{}, encodeFailed("LocalRpDescriptor", err)
 	}
 	sigInput := EnvelopeSignatureInput(CtxLocalRpDescriptor, descriptorBytes)
-	sig := signEd25519(signingPrivateKeySeed, sigInput)
+	sig, err := signMLDSA65(signingPrivateKeySeed, sigInput)
+	if err != nil {
+		return api.SignedLocalRpDescriptor{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
+	}
 	return api.SignedLocalRpDescriptor{Descriptor: descriptorBytes, Signature: sig}, nil
 }
 
@@ -246,7 +254,13 @@ func VerifyLocalRpDescriptor(signed api.SignedLocalRpDescriptor, now time.Time, 
 		return nil, &LocalRpError{Kind: ErrKindDecode, Detail: err.Error()}
 	}
 
-	if len(descriptor.SigningPublicKey) != 32 {
+	// A local RP is post-quantum only: ML-DSA-65 identity key, X-Wing
+	// encryption key. A classical descriptor is refused; the SDK re-keys on
+	// upgrade (docs/post-quantum-migration.md, D14).
+	if descriptor.SigningAlgorithm != api.KeyAlgorithmMlDsa65 || descriptor.EncryptionAlgorithm != api.KeyAlgorithmXWing {
+		return nil, &LocalRpError{Kind: ErrKindUnsupportedAlgorithm, Detail: "local RP keys must be ml_dsa_65 and x_wing"}
+	}
+	if len(descriptor.SigningPublicKey) != MLDSA65PublicKeySize || len(descriptor.EncryptionPublicKey) != XWingPublicKeySize {
 		return nil, &LocalRpError{Kind: ErrKindInvalidKeyLength}
 	}
 
@@ -256,7 +270,7 @@ func VerifyLocalRpDescriptor(signed api.SignedLocalRpDescriptor, now time.Time, 
 	}
 
 	sigInput := EnvelopeSignatureInput(CtxLocalRpDescriptor, signed.Descriptor)
-	if err := resolveAndVerify(api.KeyAlgorithmEd25519, sigInput, signed.Signature, descriptor.SigningPublicKey); err != nil {
+	if err := resolveAndVerify(api.KeyAlgorithmMlDsa65, sigInput, signed.Signature, descriptor.SigningPublicKey); err != nil {
 		return nil, err
 	}
 
@@ -294,7 +308,10 @@ func SignLocalRpLoginRequest(request api.LocalRpLoginRequest, signingPrivateKeyS
 		return api.SignedLocalRpLoginRequest{}, encodeFailed("LocalRpLoginRequest", err)
 	}
 	sigInput := EnvelopeSignatureInput(CtxLocalRpLoginRequest, requestBytes)
-	sig := signEd25519(signingPrivateKeySeed, sigInput)
+	sig, err := signMLDSA65(signingPrivateKeySeed, sigInput)
+	if err != nil {
+		return api.SignedLocalRpLoginRequest{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
+	}
 	return api.SignedLocalRpLoginRequest{Request: requestBytes, Signature: sig}, nil
 }
 
@@ -315,7 +332,7 @@ func VerifyLocalRpLoginRequest(signed api.SignedLocalRpLoginRequest, now time.Ti
 	}
 
 	sigInput := EnvelopeSignatureInput(CtxLocalRpLoginRequest, signed.Request)
-	if err := resolveAndVerify(api.KeyAlgorithmEd25519, sigInput, signed.Signature, descriptor.SigningPublicKey); err != nil {
+	if err := resolveAndVerify(api.KeyAlgorithmMlDsa65, sigInput, signed.Signature, descriptor.SigningPublicKey); err != nil {
 		return nil, err
 	}
 
@@ -349,7 +366,10 @@ func SignLocalRpTicketRedemptionRequest(request api.LocalRpTicketRedemptionReque
 		return api.SignedLocalRpTicketRedemptionRequest{}, encodeFailed("LocalRpTicketRedemptionRequest", err)
 	}
 	sigInput := EnvelopeSignatureInput(CtxLocalRpTicketRedemption, requestBytes)
-	sig := signEd25519(signingPrivateKeySeed, sigInput)
+	sig, err := signMLDSA65(signingPrivateKeySeed, sigInput)
+	if err != nil {
+		return api.SignedLocalRpTicketRedemptionRequest{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
+	}
 	return api.SignedLocalRpTicketRedemptionRequest{Request: requestBytes, Signature: sig}, nil
 }
 
@@ -360,7 +380,7 @@ func SignLocalRpTicketRedemptionRequest(request api.LocalRpTicketRedemptionReque
 // field must both equal expectedFingerprint.
 func VerifyLocalRpTicketRedemptionRequest(signed api.SignedLocalRpTicketRedemptionRequest, signingPublicKey []byte, expectedFingerprint string) (*api.LocalRpTicketRedemptionRequest, error) {
 	sigInput := EnvelopeSignatureInput(CtxLocalRpTicketRedemption, signed.Request)
-	if err := resolveAndVerify(api.KeyAlgorithmEd25519, sigInput, signed.Signature, signingPublicKey); err != nil {
+	if err := resolveAndVerify(api.KeyAlgorithmMlDsa65, sigInput, signed.Signature, signingPublicKey); err != nil {
 		return nil, err
 	}
 
@@ -397,7 +417,7 @@ func BuildLocalRpCallbackPayload(userID, userDomain string, claimTicket []byte, 
 }
 
 // SignLocalRpCallbackPayload signs a LocalRpCallbackPayload with one of the
-// issuing domain's signing keys (keyID identifies which one — a domain holds
+// issuing domain's ML-DSA-65 signing keys (keyID identifies which one — a domain holds
 // several signing keys). This is a server-side (IDP) operation exposed here
 // only because it is a pure protocol helper, mirroring
 // liblinkkeys::local_rp; the local-RP SDK itself never calls it in
@@ -408,7 +428,10 @@ func SignLocalRpCallbackPayload(payload api.LocalRpCallbackPayload, keyID string
 		return api.SignedLocalRpCallbackPayload{}, encodeFailed("LocalRpCallbackPayload", err)
 	}
 	sigInput := EnvelopeSignatureInput(CtxLocalRpCallback, payloadBytes)
-	sig := signEd25519(signingPrivateKeySeed, sigInput)
+	sig, err := signMLDSA65(signingPrivateKeySeed, sigInput)
+	if err != nil {
+		return api.SignedLocalRpCallbackPayload{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
+	}
 	return api.SignedLocalRpCallbackPayload{Payload: payloadBytes, SigningKeyId: keyID, Signature: sig}, nil
 }
 
@@ -479,49 +502,53 @@ func CheckCallbackHeaderMatchesPayload(header api.LocalRpCallbackHeader, payload
 // ---------------------------------------------------------------------
 
 // SealLocalRpCallback seals a SignedLocalRpCallbackPayload into a
-// LocalRpEncryptedCallback for recipientEncryptionPublicKey, using suite.
-// This is a server-side (IDP) operation exposed here as a pure protocol
-// helper (mirroring liblinkkeys::local_rp::seal_local_rp_callback); the
-// local-RP SDK itself never calls it in production, only test fixtures.
-func SealLocalRpCallback(signedPayload api.SignedLocalRpCallbackPayload, suite AeadSuite, recipientEncryptionPublicKey [32]byte, fingerprint string, nonce, state []byte, issuedAt, expiresAt time.Time) (api.LocalRpEncryptedCallback, error) {
-	ephemeralPriv, ephemeralPub, err := generateX25519Keypair()
-	if err != nil {
+// LocalRpEncryptedCallback for the local RP's X-Wing encryption key
+// (recipientEncryptionPublicKey), using suite. This is a server-side (IDP)
+// operation exposed here as a pure protocol helper (mirroring
+// liblinkkeys::local_rp::seal_local_rp_callback); the local-RP SDK itself
+// never calls it in production, only test fixtures.
+func SealLocalRpCallback(signedPayload api.SignedLocalRpCallbackPayload, suite AeadSuite, recipientEncryptionPublicKey []byte, fingerprint string, nonce, state []byte, issuedAt, expiresAt time.Time) (api.LocalRpEncryptedCallback, error) {
+	var kemRandomness [64]byte
+	var aeadNonce [12]byte
+	if err := randomBytes(kemRandomness[:]); err != nil {
 		return api.LocalRpEncryptedCallback{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}
-	var aeadNonce [12]byte
 	if err := randomBytes(aeadNonce[:]); err != nil {
 		return api.LocalRpEncryptedCallback{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}
-	return sealLocalRpCallbackInner(signedPayload, suite, recipientEncryptionPublicKey, fingerprint, nonce, state, issuedAt, expiresAt, ephemeralPriv, ephemeralPub, aeadNonce)
+	return sealLocalRpCallbackInner(signedPayload, suite, recipientEncryptionPublicKey, fingerprint, nonce, state, issuedAt, expiresAt, kemRandomness, aeadNonce)
 }
 
-func sealLocalRpCallbackInner(signedPayload api.SignedLocalRpCallbackPayload, suite AeadSuite, recipientPub [32]byte, fingerprint string, nonce, state []byte, issuedAt, expiresAt time.Time, ephemeralPriv, ephemeralPub [32]byte, aeadNonce [12]byte) (api.LocalRpEncryptedCallback, error) {
+// sealLocalRpCallbackInner is SealLocalRpCallback with the KEM randomness and
+// the AEAD nonce from the caller (the conformance vectors fix both).
+func sealLocalRpCallbackInner(signedPayload api.SignedLocalRpCallbackPayload, suite AeadSuite, recipientPub []byte, fingerprint string, nonce, state []byte, issuedAt, expiresAt time.Time, kemRandomness [64]byte, aeadNonce [12]byte) (api.LocalRpEncryptedCallback, error) {
 	plaintext, err := api.EncodeSignedLocalRpCallbackPayload(signedPayload)
 	if err != nil {
 		return api.LocalRpEncryptedCallback{}, encodeFailed("SignedLocalRpCallbackPayload", err)
 	}
 
-	sharedSecret, err := x25519ECDH(ephemeralPriv, recipientPub)
+	kemCiphertext, sharedSecret, err := xwingEncapsulate(recipientPub, kemRandomness)
 	if err != nil {
-		return api.LocalRpEncryptedCallback{}, &LocalRpError{Kind: ErrKindCrypto, Detail: "non-contributory recipient key"}
+		return api.LocalRpEncryptedCallback{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}
 
 	header := api.LocalRpCallbackHeader{
-		Fingerprint:        fingerprint,
-		Nonce:              nonce,
-		State:              state,
-		Suite:              suite,
-		EphemeralPublicKey: append([]byte{}, ephemeralPub[:]...),
-		AeadNonce:          append([]byte{}, aeadNonce[:]...),
-		IssuedAt:           issuedAt,
-		ExpiresAt:          expiresAt,
+		Fingerprint:   fingerprint,
+		Nonce:         nonce,
+		State:         state,
+		Suite:         suite,
+		Kem:           api.KeyAlgorithmXWing,
+		KemCiphertext: kemCiphertext,
+		AeadNonce:     append([]byte{}, aeadNonce[:]...),
+		IssuedAt:      issuedAt,
+		ExpiresAt:     expiresAt,
 	}
 	headerBytes, err := api.EncodeLocalRpCallbackHeader(header)
 	if err != nil {
 		return api.LocalRpEncryptedCallback{}, encodeFailed("LocalRpCallbackHeader", err)
 	}
 
-	aeadKey, kdfContext, err := localRpCallbackKDF(suite, ephemeralPub, recipientPub, sharedSecret)
+	aeadKey, kdfContext, err := kemBoxKDF(localRpCallbackBoxTag, suite, api.KeyAlgorithmXWing, kemCiphertext, recipientPub, sharedSecret)
 	if err != nil {
 		return api.LocalRpEncryptedCallback{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}
@@ -536,9 +563,10 @@ func sealLocalRpCallbackInner(signedPayload api.SignedLocalRpCallbackPayload, su
 }
 
 // OpenLocalRpCallback opens a LocalRpEncryptedCallback with the local RP's
-// encryption private key. allowedSuites is the local RP's own
-// supported-suite list (from its descriptor): a header advertising a suite
-// NOT in that list is rejected even if it is otherwise a valid registry id.
+// encryption private key (its 32-byte X-Wing seed). allowedSuites is the
+// local RP's own supported-suite list (from its descriptor): a header
+// advertising a suite NOT in that list is rejected even if it is otherwise a
+// valid registry id.
 //
 // Returns the decoded header (cleartext routing metadata) and the still
 // domain-signature-unverified SignedLocalRpCallbackPayload — callers must
@@ -561,29 +589,21 @@ func OpenLocalRpCallback(encrypted api.LocalRpEncryptedCallback, recipientEncryp
 		return nil, nil, &LocalRpError{Kind: ErrKindSuiteNotAdvertised, Detail: suiteID}
 	}
 
-	if len(header.EphemeralPublicKey) != 32 {
-		return nil, nil, &LocalRpError{Kind: ErrKindInvalidKeyLength}
+	if header.Kem != api.KeyAlgorithmXWing {
+		return nil, nil, &LocalRpError{Kind: ErrKindUnsupportedAlgorithm, Detail: keyAlgorithmLabel(header.Kem)}
 	}
-	var ephemeralPub [32]byte
-	copy(ephemeralPub[:], header.EphemeralPublicKey)
-
 	if len(header.AeadNonce) != 12 {
 		return nil, nil, &LocalRpError{Kind: ErrKindInvalidKeyLength}
 	}
 	var aeadNonce [12]byte
 	copy(aeadNonce[:], header.AeadNonce)
 
-	recipientPub, err := x25519PublicFromPrivate(recipientEncryptionPrivateKey)
+	sharedSecret, recipientPub, err := xwingDecapsulate(header.KemCiphertext, recipientEncryptionPrivateKey)
 	if err != nil {
-		return nil, nil, &LocalRpError{Kind: ErrKindInvalidKeyLength, Detail: err.Error()}
+		return nil, nil, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}
 
-	sharedSecret, err := x25519ECDH(recipientEncryptionPrivateKey, ephemeralPub)
-	if err != nil {
-		return nil, nil, &LocalRpError{Kind: ErrKindCrypto, Detail: "non-contributory ephemeral key"}
-	}
-
-	aeadKey, kdfContext, err := localRpCallbackKDF(suite, ephemeralPub, recipientPub, sharedSecret)
+	aeadKey, kdfContext, err := kemBoxKDF(localRpCallbackBoxTag, suite, header.Kem, header.KemCiphertext, recipientPub, sharedSecret)
 	if err != nil {
 		return nil, nil, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
 	}

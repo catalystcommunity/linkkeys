@@ -1,7 +1,7 @@
 //! Act-as grantee tests for the Zig local-RP SDK. No live network: DNS
 //! answers are canned, and the refresh call goes to a fake IDP on loopback
-//! through the plaintext `SecureDial` seam that `tests/flow.zig` uses (see
-//! that file's module docs for why pinned TLS is not available here).
+//! through the plaintext `SecureDial` seam that `tests/flow.zig` uses
+//! (`support.zig`); channel binding still runs on it.
 //!
 //! The byte-exact vectors come from
 //! `sdks/regular-rp/conformance/act_as_grantee_signing.json`, case
@@ -12,6 +12,7 @@ const std = @import("std");
 const lrp = @import("linkkeys_local_rp");
 const build_options = @import("build_options");
 const act_as = lrp.act_as;
+const support = @import("support.zig");
 
 const user_domain = "example.test";
 /// The home domain of the vector's local-RP grant.
@@ -57,12 +58,12 @@ fn localRpCase(root: std.json.Value) !std.json.Value {
 fn vectorKeyMaterial(a: std.mem.Allocator, root: std.json.Value) !lrp.LocalRpKeyMaterial {
     const local = get(root, "local_rp_grantee");
     const seed = try lrp.crypto.hexDecodeFixed(32, str(local, "signing_private_key_hex"));
-    const kp = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(seed);
+    const kp = try lrp.crypto.mlDsa65KeyPairFromSeed(seed);
     return .{
         .signing_private_key = seed,
-        .signing_public_key = kp.public_key.toBytes(),
+        .signing_public_key = try a.dupe(u8, &kp.public_key),
         .encryption_private_key = [_]u8{0} ** 32,
-        .encryption_public_key = [_]u8{0} ** 32,
+        .encryption_public_key = &.{},
         .descriptor = try lrp.types.decodeSignedLocalRpDescriptor(a, try hex(a, local, "signed_descriptor_cbor_hex")),
         .fingerprint = str(local, "fingerprint"),
     };
@@ -101,9 +102,20 @@ test "act_as_grantee_signing.json local_rp_grantee: grant request, refresh reque
         .expires_at = str(gi, "expires_at"),
     }, km);
     try std.testing.expectEqualSlices(u8, try hex(a, g, "request_cbor_hex"), signed.request);
-    try std.testing.expectEqualSlices(u8, try hex(a, g, "signature_input_cbor_hex"), try lrp.local_rp.envelopeSignatureInput(a, act_as.tag_grant_request, signed.request));
-    try std.testing.expectEqualSlices(u8, try hex(a, g, "signed_cbor_hex"), try act_as.encodeSignedActAsGrantRequest(a, signed));
-    try std.testing.expectEqualStrings(str(g, "url_param"), try act_as.signedActAsGrantRequestToUrlParam(a, signed));
+    const g_input = try lrp.local_rp.envelopeSignatureInput(a, act_as.tag_grant_request, signed.request);
+    try std.testing.expectEqualSlices(u8, try hex(a, g, "signature_input_cbor_hex"), g_input);
+    // Our signature is hedged, so it differs from the (deterministic) vector
+    // signature. It must verify; the deterministic signature of the same key
+    // must equal the vector's; and with the vector's signature in place the
+    // envelope bytes must be identical.
+    const now_g = try lrp.local_rp.parseTimestamp(str(gi, "requested_at"));
+    try act_as.verifyLocalRpProof(a, signed.proof, act_as.tag_grant_request, signed.request, km.fingerprint, now_g);
+    const vector_g = try act_as.decodeSignedActAsGrantRequest(a, try hex(a, g, "signed_cbor_hex"));
+    try expectDeterministicSignature(km, g_input, vector_g.proof.signature.signature);
+    var g_swapped = signed;
+    g_swapped.proof.signature.signature = vector_g.proof.signature.signature;
+    try std.testing.expectEqualSlices(u8, try hex(a, g, "signed_cbor_hex"), try act_as.encodeSignedActAsGrantRequest(a, g_swapped));
+    try std.testing.expectEqualStrings(str(g, "url_param"), try act_as.signedActAsGrantRequestToUrlParam(a, g_swapped));
 
     // Refresh request.
     const r = get(case, "refresh_request");
@@ -116,7 +128,15 @@ test "act_as_grantee_signing.json local_rp_grantee: grant request, refresh reque
         .nonce = str(ri, "nonce"),
     }, km);
     try std.testing.expectEqualSlices(u8, try hex(a, r, "request_cbor_hex"), refresh.request);
-    try std.testing.expectEqualSlices(u8, try hex(a, r, "signed_cbor_hex"), try act_as.encodeSignedActAsRefreshRequest(a, refresh));
+    const now_r = try lrp.local_rp.parseTimestamp(str(ri, "requested_at"));
+    try act_as.verifyLocalRpProof(a, refresh.proof, act_as.tag_refresh_request, refresh.request, km.fingerprint, now_r);
+    // The vector is CBOR(SignedActAsRefreshRequest): proof.signature.signature.
+    const vector_r = try lrp.cbor.decode(a, try hex(a, r, "signed_cbor_hex"));
+    const vector_r_sig = try lrp.cbor.asBytes(try lrp.cbor.require(try lrp.cbor.require(try lrp.cbor.require(vector_r, "proof"), "signature"), "signature"));
+    try expectDeterministicSignature(km, try lrp.local_rp.envelopeSignatureInput(a, act_as.tag_refresh_request, refresh.request), vector_r_sig);
+    var r_swapped = refresh;
+    r_swapped.proof.signature.signature = vector_r_sig;
+    try std.testing.expectEqualSlices(u8, try hex(a, r, "signed_cbor_hex"), try act_as.encodeSignedActAsRefreshRequest(a, r_swapped));
 
     // Presentation / credential.
     const p = get(case, "presentation");
@@ -141,7 +161,23 @@ test "act_as_grantee_signing.json local_rp_grantee: grant request, refresh reque
     try std.testing.expectEqualSlices(u8, try hex(a, p, "grant_hash_hex"), presentation.grant_hash);
     try expectSameInstant(str(pi, "presented_at"), presentation.presented_at);
     try std.testing.expectEqualSlices(u8, try hex(a, p, "presentation_cbor_hex"), presented.credential.presentation.presentation);
-    try std.testing.expectEqualSlices(u8, try hex(a, p, "credential_cbor_hex"), presented.credential_cbor);
+    const now_p = try lrp.local_rp.parseTimestamp(str(pi, "presented_at"));
+    try act_as.verifyLocalRpProof(a, presented.credential.presentation.proof, act_as.tag_presentation, presented.credential.presentation.presentation, km.fingerprint, now_p);
+    // The vector credential's presentation signature, read from its CBOR:
+    // credential.presentation.proof.signature.signature.
+    const cred = try lrp.cbor.decode(a, try hex(a, p, "credential_cbor_hex"));
+    const vector_sig = try lrp.cbor.asBytes(try lrp.cbor.require(try lrp.cbor.require(try lrp.cbor.require(try lrp.cbor.require(cred, "presentation"), "proof"), "signature"), "signature"));
+    try expectDeterministicSignature(km, try lrp.local_rp.envelopeSignatureInput(a, act_as.tag_presentation, presented.credential.presentation.presentation), vector_sig);
+    var cred_swapped = presented.credential;
+    cred_swapped.presentation.proof.signature.signature = vector_sig;
+    try std.testing.expectEqualSlices(u8, try hex(a, p, "credential_cbor_hex"), try act_as.encodeActAsCredential(a, cred_swapped));
+}
+
+/// The FIPS 204 deterministic signature of the vector key over `input`
+/// equals the vector's signature (the vectors are made that way).
+fn expectDeterministicSignature(km: lrp.LocalRpKeyMaterial, input: []const u8, expected: []const u8) !void {
+    const sig = try lrp.crypto.signMlDsa65Deterministic(km.signing_private_key, input);
+    try std.testing.expectEqualSlices(u8, expected, &sig);
 }
 
 // ---------------------------------------------------------------------
@@ -189,6 +225,11 @@ test "beginActAs uses the discovered https host and signs a verifiable request" 
     });
     const url = result.redirect.redirect_url;
     try std.testing.expect(std.mem.startsWith(u8, url, "https://linkkeys.example.test/lk/auth/act-as?signed_request="));
+    // The form POST carries the same signed request, with no username.
+    try std.testing.expectEqualStrings("https://linkkeys.example.test/lk/auth/act-as", result.redirect.form.action);
+    try std.testing.expectEqual(@as(usize, 1), result.redirect.form.fields.len);
+    try std.testing.expectEqualStrings("signed_request", result.redirect.form.fields[0].name);
+    try std.testing.expectEqualStrings(signedRequestParam(url), result.redirect.form.fields[0].value);
     try std.testing.expect(std.mem.indexOf(u8, url, "username=") == null);
     try std.testing.expectEqualStrings(user_domain, result.pending.user_domain);
     try std.testing.expectEqualStrings("http://app.lan:8080/act-as/callback", result.pending.callback_url);
@@ -289,13 +330,13 @@ test "completeActAsCallback accepts the pending nonce and rejects another" {
 // Refresh against a fake IDP
 // ---------------------------------------------------------------------
 
-fn plaintextSecureDial(transport: lrp.Transport, allocator: std.mem.Allocator, endpoint: lrp.rpc.DomainEndpoint) anyerror!std.net.Stream {
-    _ = allocator;
-    return transport.dial(endpoint.tcp_addr);
-}
+/// The ML-DSA-65 seed of the fake home domain's signing key (the key that
+/// signs the channel-binding proof; DNS pins its fingerprint).
+const grant_domain_seed = [_]u8{0x33} ** 32;
 
 const RefreshDns = struct {
     apis_txt: []const u8,
+    linkkeys_txt: []const u8 = "",
 
     fn resolver(self: *RefreshDns) lrp.DnsResolver {
         return .{ .ptr = self, .txtLookupFn = txtLookupImpl };
@@ -305,7 +346,7 @@ const RefreshDns = struct {
         const self: *RefreshDns = @ptrCast(@alignCast(ptr));
         const out = try allocator.alloc([]const u8, 1);
         if (std.ascii.eqlIgnoreCase(name, "_linkkeys." ++ grant_domain)) {
-            out[0] = "v=lk1 fp=" ++ ("ab" ** 32);
+            out[0] = self.linkkeys_txt;
         } else if (std.ascii.eqlIgnoreCase(name, "_linkkeys_apis." ++ grant_domain)) {
             out[0] = self.apis_txt;
         } else {
@@ -338,6 +379,8 @@ fn serveRefresh(ctx: *RefreshIdp) void {
     defer arena.deinit();
     const a = arena.allocator();
 
+    const bound = support.serveBind(a, conn.stream, .{ .domain = grant_domain, .signing_seed = grant_domain_seed }) catch return;
+    if (!bound) return;
     const frame = (lrp.rpc.readLengthPrefixed(a, conn.stream, lrp.rpc.max_frame_size) catch return) orelse return;
     const req = lrp.rpc.decodeRpcRequest(a, frame) catch return;
     ctx.saw_refresh_op = std.mem.eql(u8, req.service, "ActAs") and std.mem.eql(u8, req.op, "refresh-grant");
@@ -401,7 +444,12 @@ fn runRefresh(a: std.mem.Allocator, error_status: ?u64, wrong_grant_id: bool) !R
     defer ctx.server.deinit();
     const thread = try std.Thread.spawn(.{}, serveRefresh, .{&ctx});
 
-    var dns = RefreshDns{ .apis_txt = try std.fmt.allocPrint(a, "v=lk1 tcp={}", .{ctx.server.listen_address}) };
+    const domain_kp = try lrp.crypto.mlDsa65KeyPairFromSeed(grant_domain_seed);
+    const domain_fp = lrp.crypto.fingerprintHex(&domain_kp.public_key);
+    var dns = RefreshDns{
+        .apis_txt = try std.fmt.allocPrint(a, "v=lk1 tcp={}", .{ctx.server.listen_address}),
+        .linkkeys_txt = try std.fmt.allocPrint(a, "v=lk1 fp={s}", .{&domain_fp}),
+    };
     var std_transport = lrp.StdTransport{};
     const result = lrp.refreshActAsGrant(a, .{
         .key_material = km,
@@ -409,7 +457,7 @@ fn runRefresh(a: std.mem.Allocator, error_status: ?u64, wrong_grant_id: bool) !R
         .grant_id = str(ri, "grant_id"),
         .now = now,
         .transport = std_transport.transport(),
-        .secure_dial = plaintextSecureDial,
+        .secure_dial = support.plaintextSecureDial,
         .dns = dns.resolver(),
     });
     // If the client failed before it connected, the server still waits in
@@ -453,14 +501,14 @@ test "refreshActAsGrant rejects a grant for another grant id" {
     try std.testing.expectError(error.GrantMismatch, outcome.result);
 }
 
-test "refreshActAsGrant fails closed without a pinned-TLS dialer" {
+test "refreshActAsGrant with the default TLS dialer fails closed when nothing answers" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     const root = try parseVectors(a);
-    var dns = RefreshDns{ .apis_txt = "v=lk1 tcp=127.0.0.1:1" };
+    var dns = RefreshDns{ .apis_txt = "v=lk1 tcp=127.0.0.1:1", .linkkeys_txt = "v=lk1 fp=" ++ ("ab" ** 32) };
     var std_transport = lrp.StdTransport{};
-    try std.testing.expectError(error.PinnedTlsUnavailable, lrp.refreshActAsGrant(a, .{
+    try std.testing.expectError(error.ConnectionRefused, lrp.refreshActAsGrant(a, .{
         .key_material = try vectorKeyMaterial(a, root),
         .user_domain = grant_domain,
         .grant_id = "grant-1",

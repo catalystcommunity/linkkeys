@@ -65,15 +65,19 @@ func localRpGrantee(km *LocalRpKeyMaterial) api.GranteeRef {
 
 // proveActAs signs CBOR([tag, payload]) with the descriptor signing key and
 // wraps the signature in a local-RP GranteeProof.
-func proveActAs(km *LocalRpKeyMaterial, tag string, payload []byte) api.GranteeProof {
+func proveActAs(km *LocalRpKeyMaterial, tag string, payload []byte) (api.GranteeProof, error) {
 	descriptor := km.Descriptor
+	sig, err := signMLDSA65(km.SigningPrivateKey, EnvelopeSignatureInput(tag, payload))
+	if err != nil {
+		return api.GranteeProof{}, &LocalRpError{Kind: ErrKindCrypto, Detail: err.Error()}
+	}
 	return api.GranteeProof{
 		LocalRpDescriptor: &descriptor,
 		Signature: api.ApplicationKeySignature{
 			SignedByKeyId: km.Fingerprint,
-			Signature:     signEd25519(km.SigningPrivateKey, EnvelopeSignatureInput(tag, payload)),
+			Signature:     sig,
 		},
-	}
+	}, nil
 }
 
 func checkKeyMaterial(km *LocalRpKeyMaterial) error {
@@ -94,7 +98,11 @@ func SignActAsGrantRequest(request api.ActAsGrantRequest, km *LocalRpKeyMaterial
 	if err != nil {
 		return api.SignedActAsGrantRequest{}, encodeFailed("ActAsGrantRequest", err)
 	}
-	return api.SignedActAsGrantRequest{Request: bytes, Proof: proveActAs(km, CtxActAsGrantRequest, bytes)}, nil
+	proof, err := proveActAs(km, CtxActAsGrantRequest, bytes)
+	if err != nil {
+		return api.SignedActAsGrantRequest{}, err
+	}
+	return api.SignedActAsGrantRequest{Request: bytes, Proof: proof}, nil
 }
 
 // SignActAsRefreshRequest encodes request with the CSIL codec and signs it
@@ -107,7 +115,11 @@ func SignActAsRefreshRequest(request api.ActAsRefreshRequest, km *LocalRpKeyMate
 	if err != nil {
 		return api.SignedActAsRefreshRequest{}, encodeFailed("ActAsRefreshRequest", err)
 	}
-	return api.SignedActAsRefreshRequest{Request: bytes, Proof: proveActAs(km, CtxActAsRefreshRequest, bytes)}, nil
+	proof, err := proveActAs(km, CtxActAsRefreshRequest, bytes)
+	if err != nil {
+		return api.SignedActAsRefreshRequest{}, err
+	}
+	return api.SignedActAsRefreshRequest{Request: bytes, Proof: proof}, nil
 }
 
 // SignedActAsGrantRequestToURLParam encodes a signed grant request for the
@@ -157,8 +169,12 @@ type BeginActAsConfig struct {
 }
 
 // ActAsRedirect is the URL the app sends the user's browser to.
+//
+// Use Form (a POST with signed_request, docs/post-quantum-migration.md D8);
+// RedirectURL is the same request as a GET URL.
 type ActAsRedirect struct {
 	RedirectURL string
+	Form        BrowserForm
 }
 
 // PendingActAs is the state the app persists between BeginActAs and
@@ -230,11 +246,16 @@ func BeginActAs(config BeginActAsConfig) (*ActAsRedirect, *PendingActAs, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	redirectURL, err := resolveBrowserEndpoint(dns, identity.domain, BrowserRouteActAs, encoded)
+	base := browserBaseOrApex(dns, identity.domain)
+	form, err := BuildBrowserForm(base, BrowserRouteActAs, encoded, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	return &ActAsRedirect{RedirectURL: redirectURL}, &PendingActAs{
+	redirectURL, err := BuildBrowserEndpoint(base, BrowserRouteActAs, encoded)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &ActAsRedirect{RedirectURL: redirectURL, Form: *form}, &PendingActAs{
 		Nonce:       nonce,
 		UserDomain:  identity.domain,
 		CallbackURL: config.CallbackURL,
@@ -413,11 +434,15 @@ func PresentActAs(grant api.SignedActAsGrant, audience api.ApplicationRef, reque
 	if err != nil {
 		return nil, nil, encodeFailed("ActAsPresentation", err)
 	}
+	proof, err := proveActAs(km, CtxActAsPresentation, presentation)
+	if err != nil {
+		return nil, nil, err
+	}
 	credential := api.ActAsCredential{
 		Grant: grant,
 		Presentation: api.SignedActAsPresentation{
 			Presentation: presentation,
-			Proof:        proveActAs(km, CtxActAsPresentation, presentation),
+			Proof:        proof,
 		},
 	}
 	credentialBytes, err := api.EncodeActAsCredential(credential)

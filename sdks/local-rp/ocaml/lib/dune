@@ -1,5 +1,14 @@
 (library
  (name linkkeys_local_rp)
+ (public_name linkkeys_local_rp)
+ (foreign_stubs
+  (language c)
+  (names pq_stubs)
+  (flags
+   (:standard
+    (:include c_flags.sexp))))
+ (c_library_flags
+  (:include c_library_flags.sexp))
  (libraries
   mirage-crypto
   mirage-crypto-ec
@@ -14,3 +23,8 @@
   domain-name
   eqaf
   unix))
+
+(rule
+ (targets c_flags.sexp c_library_flags.sexp)
+ (action
+  (run ./config/discover.exe)))

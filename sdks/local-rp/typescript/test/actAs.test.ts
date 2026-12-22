@@ -11,6 +11,8 @@ import test from "node:test";
 
 import {
   ACT_AS_GRANT_REQUEST_TAG,
+  ACT_AS_PRESENTATION_TAG,
+  ACT_AS_REFRESH_REQUEST_TAG,
   actAsGrantHash,
   beginActAs,
   completeActAsCallback,
@@ -21,9 +23,10 @@ import {
   signedActAsGrantRequestToUrlParam,
   type ActAsSigningMaterial,
 } from "../src/actAs.ts";
-import { verifyEd25519 } from "../src/crypto.ts";
+import { verifyMlDsa65 } from "../src/crypto.ts";
 import type { DnsResolver } from "../src/dns.ts";
 import * as generated from "../src/generated/codec.gen.ts";
+import type { GranteeProof } from "../src/generated/types.gen.ts";
 import { InvalidInputError } from "../src/identity.ts";
 import { envelopeSignatureInput, LocalRpError } from "../src/localRp.ts";
 
@@ -48,6 +51,26 @@ const keyMaterial: ActAsSigningMaterial = {
 
 function descriptorPublicKey(): Uint8Array {
   return generated.fromLocalRpDescriptorCbor(keyMaterial.descriptor.descriptor).signingPublicKey;
+}
+
+/**
+ * The vectors sign deterministically; this SDK signs hedged. So compare the
+ * signed bytes, and verify both the vector's signature and ours over them.
+ */
+function assertSameSignedEnvelope(
+  ours: { bytes: Uint8Array; proof: GranteeProof },
+  vector: { bytes: Uint8Array; proof: GranteeProof },
+  tag: string,
+): void {
+  assert.equal(toHex(ours.bytes), toHex(vector.bytes));
+  assert.equal(ours.proof.signature.signedByKeyId, vector.proof.signature.signedByKeyId);
+  assert.equal(
+    toHex(generated.toSignedLocalRpDescriptorCbor(ours.proof.localRpDescriptor!)),
+    toHex(generated.toSignedLocalRpDescriptorCbor(vector.proof.localRpDescriptor!)),
+  );
+  const input = envelopeSignatureInput(tag, ours.bytes);
+  assert.ok(verifyMlDsa65(input, vector.proof.signature.signature, descriptorPublicKey()), "vector signature");
+  assert.ok(verifyMlDsa65(input, ours.proof.signature.signature, descriptorPublicKey()), "SDK signature");
 }
 
 test("vector: descriptor round-trips through the codec", () => {
@@ -79,8 +102,18 @@ test("vector: grant request bytes, signed bytes, and url param", () => {
     toHex(envelopeSignatureInput(ACT_AS_GRANT_REQUEST_TAG, signed.request)),
     localCase.grant_request.signature_input_cbor_hex,
   );
-  assert.equal(toHex(generated.toSignedActAsGrantRequestCbor(signed)), localCase.grant_request.signed_cbor_hex);
-  assert.equal(signedActAsGrantRequestToUrlParam(signed), localCase.grant_request.url_param);
+  const vector = generated.fromSignedActAsGrantRequestCbor(hex(localCase.grant_request.signed_cbor_hex));
+  assertSameSignedEnvelope(
+    { bytes: signed.request, proof: signed.proof },
+    { bytes: vector.request, proof: vector.proof },
+    ACT_AS_GRANT_REQUEST_TAG,
+  );
+  // The URL parameter is unpadded base64url of the signed CBOR.
+  assert.equal(signedActAsGrantRequestToUrlParam(vector), localCase.grant_request.url_param);
+  assert.equal(
+    signedActAsGrantRequestToUrlParam(signed),
+    Buffer.from(generated.toSignedActAsGrantRequestCbor(signed)).toString("base64url"),
+  );
 });
 
 test("vector: refresh request signed bytes", () => {
@@ -96,7 +129,12 @@ test("vector: refresh request signed bytes", () => {
     keyMaterial,
   );
   assert.equal(toHex(signed.request), localCase.refresh_request.request_cbor_hex);
-  assert.equal(toHex(generated.toSignedActAsRefreshRequestCbor(signed)), localCase.refresh_request.signed_cbor_hex);
+  const vector = generated.fromSignedActAsRefreshRequestCbor(hex(localCase.refresh_request.signed_cbor_hex));
+  assertSameSignedEnvelope(
+    { bytes: signed.request, proof: signed.proof },
+    { bytes: vector.request, proof: vector.proof },
+    ACT_AS_REFRESH_REQUEST_TAG,
+  );
 });
 
 test("vector: presentation and credential bytes", () => {
@@ -116,7 +154,14 @@ test("vector: presentation and credential bytes", () => {
     keyMaterial,
   });
   assert.equal(toHex(credential.presentation.presentation), localCase.presentation.presentation_cbor_hex);
-  assert.equal(toHex(credentialCbor), localCase.presentation.credential_cbor_hex);
+  const vector = generated.fromActAsCredentialCbor(hex(localCase.presentation.credential_cbor_hex));
+  assert.equal(toHex(generated.toSignedActAsGrantCbor(credential.grant)), toHex(generated.toSignedActAsGrantCbor(vector.grant)));
+  assertSameSignedEnvelope(
+    { bytes: credential.presentation.presentation, proof: credential.presentation.proof },
+    { bytes: vector.presentation.presentation, proof: vector.presentation.proof },
+    ACT_AS_PRESENTATION_TAG,
+  );
+  assert.equal(toHex(credentialCbor), toHex(generated.toActAsCredentialCbor(credential)));
 });
 
 test("actAsTime drops fractional seconds", () => {
@@ -183,7 +228,7 @@ test("beginActAs uses the discovered https host and signs a verifiable request",
     vectors.local_rp_grantee.signed_descriptor_cbor_hex,
   );
   assert.ok(
-    verifyEd25519(
+    verifyMlDsa65(
       envelopeSignatureInput(ACT_AS_GRANT_REQUEST_TAG, signed.request),
       signed.proof.signature.signature,
       descriptorPublicKey(),

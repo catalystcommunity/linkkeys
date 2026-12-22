@@ -135,10 +135,10 @@ int cbor_write_timestamp(cbor_buf *b, const char *rfc3339) {
     return cbor_write_text_cstr(b, rfc3339);
 }
 
-static const char *const key_algorithm_labels[] = {"ed25519", "x25519"};
+static const char *const key_algorithm_labels[] = {"ed25519", "x25519", "ml_dsa_65", "x_wing"};
 static const char *const key_usage_labels[] = {"sign", "encrypt", "agree"};
 static const char *const aead_suite_labels[] = {"aes-256-gcm", "chacha20-poly1305"};
-const cbor_enum CBOR_ENUM_KEY_ALGORITHM = {"KeyAlgorithm", key_algorithm_labels, 2};
+const cbor_enum CBOR_ENUM_KEY_ALGORITHM = {"KeyAlgorithm", key_algorithm_labels, 4};
 const cbor_enum CBOR_ENUM_KEY_USAGE = {"KeyUsage", key_usage_labels, 3};
 const cbor_enum CBOR_ENUM_AEAD_SUITE = {"AeadSuite", aead_suite_labels, 2};
 

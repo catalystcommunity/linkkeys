@@ -654,7 +654,7 @@ public static class Cbor
         public long Number(string label) => AsInt(Encode(label));
     }
 
-    public static readonly WireEnum KeyAlgorithm = new("KeyAlgorithm", ("ed25519", 1), ("x25519", 2));
+    public static readonly WireEnum KeyAlgorithm = new("KeyAlgorithm", ("ed25519", 1), ("x25519", 2), ("ml_dsa_65", 3), ("x_wing", 4));
 
     public static readonly WireEnum KeyUsage = new("KeyUsage", ("sign", 1), ("encrypt", 2), ("agree", 3));
 

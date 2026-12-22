@@ -70,7 +70,7 @@ let count_valid_signers ?now (cert : Types.Revocation_certificate.t) (domain_key
             else if Crypto.signing_key_validity key.expires_at key.revoked_at now <> Crypto.Valid then acc
             else
               let payload = revocation_payload cert.target_key_id cert.target_fingerprint cert.revoked_at sig_.domain in
-              let ok = try Crypto.resolve_and_verify key.algorithm payload sig_.signature key.public_key; true with _ -> false in
+              let ok = try Crypto.resolve_and_verify ~now key.algorithm payload sig_.signature key.public_key; true with _ -> false in
               if ok then SS.add sig_.signed_by_key_id acc else acc)
       SS.empty cert.signatures
   in

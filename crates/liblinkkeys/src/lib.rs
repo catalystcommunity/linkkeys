@@ -10,6 +10,7 @@ pub mod application_keys;
 pub mod application_session;
 pub mod assertions;
 pub mod auth_request;
+pub mod channel_binding;
 pub mod claim_policy;
 pub mod claims;
 pub mod consent;
@@ -27,6 +28,7 @@ pub mod legacy_signatures;
 pub mod local_rp;
 pub mod revocation;
 pub mod signing_request;
+pub mod succession;
 pub mod timestamp;
 pub mod userinfo;
 

@@ -25,12 +25,13 @@ class KeysConformanceTest {
             byte[] expectedPublic = Fixtures.hex(node.get("public_key_hex").asString());
             String expectedFp = node.get("fingerprint_hex").asString();
 
-            // Confirm seed and public key correspond to the same Ed25519
-            // keypair: signing with the seed and verifying against the
-            // fixture's public key must succeed.
+            // The seed derives the published ML-DSA-65 public key, and a
+            // signature by the seed verifies against it.
+            assertEquals("ml_dsa_65", node.get("algorithm").asString());
+            assertArrayEquals(expectedPublic, Crypto.mlDsa65PublicKey(seed));
             byte[] message = "conformance-check".getBytes(StandardCharsets.UTF_8);
-            byte[] sig = Crypto.signEd25519(message, seed);
-            assertTrue(Crypto.verifyEd25519(message, sig, expectedPublic));
+            assertTrue(Crypto.verifyMlDsa65(message, Crypto.signMlDsa65(message, seed), expectedPublic));
+            assertTrue(Crypto.verifyMlDsa65(message, Crypto.signMlDsa65Deterministic(message, seed), expectedPublic));
 
             String computed = Crypto.fingerprint(expectedPublic);
             assertEquals(expectedFp, computed);
@@ -48,12 +49,14 @@ class KeysConformanceTest {
     }
 
     @Test
-    void x25519PublicKeysDeriveFromPrivateKeys() {
+    void xWingPublicKeysDeriveFromSeeds() {
         JsonValue d = Fixtures.load("keys.json");
         for (JsonValue node : new JsonValue[] {d.get("local_rp").get("encryption"), d.get("domain_encryption_recipient")}) {
             byte[] priv = Fixtures.hex(node.get("private_key_hex").asString());
             byte[] expectedPublic = Fixtures.hex(node.get("public_key_hex").asString());
-            assertArrayEquals(expectedPublic, Crypto.derivePublicFromX25519Private(priv));
+            assertEquals("x_wing", node.get("algorithm").asString());
+            assertEquals(Crypto.X_WING_PUBLIC_KEY_LEN, expectedPublic.length);
+            assertArrayEquals(expectedPublic, Crypto.xWingPublicKey(priv));
         }
     }
 }

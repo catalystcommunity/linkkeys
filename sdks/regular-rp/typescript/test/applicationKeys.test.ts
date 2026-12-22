@@ -33,12 +33,14 @@ import {
   attestationSignatureInput,
   ATTESTATION_TAG,
   type ApplicationKeyRef,
+  checkKeyShape,
   REVOCATION_QUORUM,
   REVOCATION_TAG,
   revocationPayload,
   verifyApplicationKeyRevocation,
   verifyAttestationSignature,
 } from "../src/applicationKeys.ts";
+import { CLASSICAL_SUNSET_UNIX, fingerprint } from "../src/crypto.ts";
 
 const CONFORMANCE_DIR = resolve(process.cwd(), "../conformance");
 
@@ -185,4 +187,24 @@ test("application-key revocation: a revoked_at with a fraction of a second never
   assert.equal(verifyApplicationKeyRevocation(rev, keys), true);
   const fractional = { ...rev, revokedAt: new Date(rev.revokedAt.getTime() + 250) };
   assert.equal(verifyApplicationKeyRevocation(fractional, keys), false);
+});
+
+test("checkKeyShape: post-quantum algorithms, and classical keys only before the sunset", () => {
+  const sign = new Uint8Array(1952).fill(1);
+  const agree = new Uint8Array(1216).fill(2);
+  const classical = new Uint8Array(32).fill(3);
+  const before = new Date((CLASSICAL_SUNSET_UNIX - 1) * 1000);
+  const after = new Date(CLASSICAL_SUNSET_UNIX * 1000);
+  assert.equal(checkKeyShape("sign", "ml_dsa_65", sign, fingerprint(sign), after), true);
+  assert.equal(checkKeyShape("agree", "x_wing", agree, fingerprint(agree), after), true);
+  // The wrong length for the algorithm, or the wrong algorithm for the use.
+  assert.equal(checkKeyShape("sign", "ml_dsa_65", agree, fingerprint(agree), after), false);
+  assert.equal(checkKeyShape("sign", "x_wing", agree, fingerprint(agree), after), false);
+  assert.equal(checkKeyShape("agree", "ml_dsa_65", sign, fingerprint(sign), after), false);
+  // An existing classical key stays valid until the sunset (PQ key addition).
+  assert.equal(checkKeyShape("sign", "ed25519", classical, fingerprint(classical), before), true);
+  assert.equal(checkKeyShape("agree", "x25519", classical, fingerprint(classical), before), true);
+  assert.equal(checkKeyShape("sign", "ed25519", classical, fingerprint(classical), after), false);
+  assert.equal(checkKeyShape("agree", "x25519", classical, fingerprint(classical), after), false);
+  assert.equal(checkKeyShape("sign", "ml_dsa_65", sign, "00".repeat(32), after), false);
 });

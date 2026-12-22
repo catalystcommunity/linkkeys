@@ -59,8 +59,29 @@ does not constrain.
 
 ### 3.1 Algorithms
 
-Signing is Ed25519. Encryption is X25519. Authenticated encryption is
-`aes-256-gcm` or `chacha20-poly1305`.
+Signing is ML-DSA-65 (FIPS 204, pure mode, empty context string). Encryption is
+the X-Wing hybrid KEM (ML-KEM-768 and X25519,
+draft-connolly-cfrg-xwing-kem-06). Authenticated encryption is `aes-256-gcm` or
+`chacha20-poly1305`.
+
+| `KeyAlgorithm` | Number | Text id | Public key | Signature or ciphertext |
+| --- | --- | --- | --- | --- |
+| ML-DSA-65 | 3 | `ml_dsa_65` | 1952 bytes | 3309 bytes |
+| X-Wing | 4 | `x_wing` | 1216 bytes | 1120 bytes |
+| Ed25519 (classical) | 1 | `ed25519` | 32 bytes | 64 bytes |
+| X25519 (classical) | 2 | `x25519` | 32 bytes | — |
+
+The text ids are normative: key derivation contexts include them. The private
+key of each key is its 32-byte seed. An implementation derives the full key from
+the seed.
+
+A signer of ML-DSA-65 SHOULD use the hedged (randomized) variant. A verifier
+accepts the hedged and the deterministic variants.
+
+The classical algorithms are accepted only for migration, and only until the
+classical sunset (`CLASSICAL_SUNSET_UNIX` = 1800489600, 2027-01-21T00:00:00Z).
+After the sunset, a verifier MUST refuse an Ed25519 signature. An implementation
+MUST NOT seal to an X25519 key.
 
 Algorithm identifiers are carried explicitly on the wire and negotiated at
 handshake. An implementation MUST NOT infer an algorithm from key length or

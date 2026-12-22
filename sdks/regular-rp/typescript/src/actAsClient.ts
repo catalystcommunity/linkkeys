@@ -32,6 +32,7 @@ import {
 } from "./actAs.ts";
 import { buildBrowserUrl, resolveBrowserBase } from "./browserDiscovery.ts";
 import type { DnsResolver } from "./dns.ts";
+import type { BrowserFormPost } from "./formPost.ts";
 import { verifyRevocationCertificate } from "./revocation.ts";
 import type { RpcCallOptions } from "./rpc.ts";
 
@@ -196,8 +197,27 @@ export function encodeSignedGrantRequestParam(signed: SignedActAsGrantRequest): 
 }
 
 /**
- * Build the browser URL that sends the user to their home domain's act-as
- * consent page. The browser base comes from `_linkkeys_apis.<subjectDomain>`
+ * Build the form POST that sends the user to their home domain's act-as
+ * consent page (field `signed_request`). Use this, not `actAsRequestUrl`: a
+ * post-quantum signed request can be too long for a URL. Send it with
+ * `renderAutoSubmitPage`. The browser base comes from
+ * `_linkkeys_apis.<subjectDomain>` (`https=`), with `https://<subjectDomain>`
+ * as the defined fallback. The act-as callback stays a GET with
+ * `?act_as_grant_id=&nonce=`.
+ */
+export async function actAsRequestForm(
+  dns: DnsResolver,
+  subjectDomain: string,
+  signed: SignedActAsGrantRequest,
+): Promise<BrowserFormPost> {
+  requireDomain(subjectDomain);
+  const url = buildBrowserUrl(await resolveBrowserBase(dns, subjectDomain), ACT_AS_ROUTE);
+  return { action: url.href, method: "POST", fields: { signed_request: encodeSignedGrantRequestParam(signed) } };
+}
+
+/**
+ * Build the browser GET URL that sends the user to their home domain's act-as
+ * consent page. Use it only for small requests; prefer `actAsRequestForm`. The browser base comes from `_linkkeys_apis.<subjectDomain>`
  * (`https=`), with `https://<subjectDomain>` as the defined fallback.
  */
 export async function actAsRequestUrl(

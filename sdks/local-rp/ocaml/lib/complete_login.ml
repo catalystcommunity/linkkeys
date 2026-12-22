@@ -67,8 +67,14 @@ type verified_local_login = {
   ticket_expires_at : float;
 }
 
-(* Undo the exact [?]/[&] + [encrypted_token=] suffix construction the IDP
-   uses to deliver the callback, so the recovered value can be compared
+(* The [encrypted_token] field of the callback's form body
+   ([application/x-www-form-urlencoded]). The IDP sends the browser to
+   [callback_url] with an HTTP POST that carries this one field
+   (docs/post-quantum-migration.md, D8). Pass the raw request body. *)
+let encrypted_token_of_form_body (body : string) : (string, Error.t) result = Browser.form_field body "encrypted_token"
+
+(* Undo the exact [?]/[&] + [encrypted_token=] suffix construction of the
+   old GET callback (this SDK still accepts it for one release), so the recovered value can be compared
    against the signed payload's [callback_url]. If the arrived URL doesn't
    end with that exact suffix, returns it unchanged -- the subsequent
    [verify_callback_url] equality check then correctly fails closed rather
@@ -146,8 +152,13 @@ let check_required_claims_satisfied (required_claims : string list) (verified_cl
    - key_material: the same identity [begin_local_login] used.
    - pending: the pending-login state [begin_local_login] returned, exactly
      as the app persisted it. Treat as single-use.
-   - encrypted_token: the [encrypted_token] query-parameter's raw value.
-   - arrived_url: the full URL the callback actually arrived at.
+   - encrypted_token: the [encrypted_token] value. The IDP POSTs it as a
+     form field ([encrypted_token_of_form_body]). An old GET callback
+     carries it as a query parameter instead.
+   - arrived_url: the full URL the callback actually arrived at. For the
+     POST callback this is the callback URL with no [encrypted_token]
+     query. For the old GET callback, the SDK removes the trailing
+     [encrypted_token=] parameter before it compares the URL.
    - now: the current time (never read from the system clock internally).
    - transport / dns: the network seams. Default to
      [Transport.default_transport] / [Dns.default_resolver] when omitted. *)

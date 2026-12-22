@@ -89,13 +89,13 @@ class VerifiedLocalLogin:
 
 
 def _strip_encrypted_token_param(arrived_url: str) -> str:
-    """Undo the exact `?`/`&` + `encrypted_token=` suffix construction the
-    IDP uses to deliver the callback, so the recovered value can be compared
-    against the signed payload's `callback_url` (Wire Precision, "URL and
-    parameter conventions"). If the arrived URL doesn't end with that exact
-    suffix, returns it unchanged — the subsequent `verify_callback_url`
-    equality check then correctly fails closed rather than this function
-    guessing."""
+    """The IDP sends the callback with POST to `callback_url` exactly as
+    signed, so a POST callback's URL has no `encrypted_token` and this
+    returns it unchanged. For one release a GET callback also works: undo
+    the exact `?`/`&` + `encrypted_token=` suffix construction the IDP used
+    to append, so the recovered value can be compared against the signed
+    payload's `callback_url`. Anything else is returned unchanged, and the
+    subsequent `verify_callback_url` equality check fails closed."""
     for sep in ("?", "&"):
         marker = f"{sep}encrypted_token="
         idx = arrived_url.rfind(marker)
@@ -123,8 +123,11 @@ def complete_local_login(
     - `key_material`: the same identity `begin_local_login` used.
     - `pending`: the pending-login state `begin_local_login` returned,
       exactly as the app persisted it. Treat as single-use.
-    - `encrypted_token`: the `encrypted_token` query-parameter's raw value.
-    - `arrived_url`: the full URL the callback actually arrived at.
+    - `encrypted_token`: the raw `encrypted_token` value. The IDP posts it
+      in the form body of the callback request; read it with
+      `browser.encrypted_token_from_callback`.
+    - `arrived_url`: the full URL the callback actually arrived at. For a
+      POST callback that is `callback_url` itself.
     - `now`: the current time (never read from the system clock internally).
     - `transport` / `dns`: the network seams. Defaults to
       `transport.StdTransport()` / `dns.SystemDnsResolver()` when omitted.
@@ -138,7 +141,8 @@ def complete_local_login(
 
         dns = SystemDnsResolver()
 
-    # 1. Decode the callback's URL-param encoding.
+    # 1. Decode the callback token (base64url CBOR, from the form body or
+    # the legacy query parameter).
     encrypted = encoding.local_rp_encrypted_callback_from_url_param(encrypted_token)
 
     # 2. Open it, restricted to suites THIS identity's own descriptor
@@ -152,7 +156,7 @@ def complete_local_login(
         encrypted, key_material.encryption_private_key, allowed_suites
     )
 
-    # 3. Fetch the PENDING state's domain's keys, DNS-pinned, over TCP
+    # 3. Fetch the PENDING state's domain's keys, on a connection bound to the DNS `fp=` set, over TCP
     # CSIL-RPC (design doc: "fetches domain public keys ... for the domain
     # the login was begun with").
     user_domain_keys = rpc.fetch_domain_keys(transport, dns, pending.user_domain)

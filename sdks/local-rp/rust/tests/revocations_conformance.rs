@@ -35,7 +35,6 @@ use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 fn load_revocations() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../conformance/revocations.json");
@@ -211,7 +210,7 @@ impl DnsResolver for FakeDnsResolver {
 }
 
 /// Minimal fake IDP: answers `expected_requests` CSIL-RPC requests over TLS
-/// on a fresh loopback port, presenting a cert derived from `domain_seed`
+/// on a fresh loopback port, proving the ML-DSA-65 key of `domain_seed`
 /// (same shape as `tests/flow.rs`'s fake IDP).
 fn spawn_fake_idp<F>(
     domain: &str,
@@ -222,19 +221,9 @@ fn spawn_fake_idp<F>(
 where
     F: Fn(&str, &str) -> csilgen_transport::rpc::RpcResponse + Send + Sync + 'static,
 {
-    let (cert_der, key_der) =
-        linkkeys_rpc_client::tls::generate_domain_tls_cert(domain, &domain_seed)
-            .expect("generate fake IDP TLS cert");
-    let certs = vec![rustls::pki_types::CertificateDer::from(cert_der)];
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-        key_der,
-    ));
-    let server_config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .expect("build fake IDP server TLS config"),
-    );
+    let server_config = linkkeys_rpc_client::tls::throwaway_server_config(domain)
+        .expect("build fake server TLS config");
+    let bind_identity = seed_identity(domain, domain_seed);
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake IDP listener");
     let addr = listener.local_addr().expect("fake IDP local_addr");
@@ -248,6 +237,9 @@ where
                 continue;
             };
             let mut tls = rustls::StreamOwned::new(conn, stream);
+            if linkkeys_rpc_client::answer_bind(&mut tls, &bind_identity).is_err() {
+                continue;
+            }
 
             let mut len_buf = [0u8; 4];
             if tls.read_exact(&mut len_buf).is_err() {
@@ -288,10 +280,12 @@ fn revocations_application_case_flips_envelope_from_valid_to_invalid() {
     // Sanity: the fixture's first key really is the seed this test derives
     // the fake IDP's TLS cert from.
     {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&FIXTURE_DOMAIN_SEED);
+        let (pk, _) = liblinkkeys::crypto::keypair_from_seed(
+            liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+            &FIXTURE_DOMAIN_SEED,
+        );
         assert_eq!(
-            sk.verifying_key().as_bytes().to_vec(),
-            keys[0].public_key,
+            pk, keys[0].public_key,
             "FIXTURE_DOMAIN_SEED no longer matches domain_keys[0] — fixture changed?"
         );
     }
@@ -346,6 +340,7 @@ fn revocations_application_case_flips_envelope_from_valid_to_invalid() {
                     domain: domain_for_wire.clone(),
                     keys: keys_for_wire.clone(),
                     recent_revocations_available: Some(true),
+                    successions: None,
                 })
                 .unwrap(),
             ),
@@ -402,4 +397,19 @@ fn revocations_application_case_flips_envelope_from_valid_to_invalid() {
         result.is_err(),
         "envelope signed by the revoked key must fail after applying the certificate"
     );
+}
+
+/// The ML-DSA-65 identity of `seed` for `domain`: the fake server proves it in
+/// the channel bind, so a DNS `fp=` of that key pins the fake server.
+fn seed_identity(domain: &str, seed: [u8; 32]) -> linkkeys_rpc_client::DomainIdentity {
+    let (public_key, private_key) = liblinkkeys::crypto::keypair_from_seed(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &seed,
+    );
+    linkkeys_rpc_client::DomainIdentity {
+        domain: domain.to_string(),
+        algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        public_key,
+        private_key: zeroize::Zeroizing::new(private_key),
+    }
 }

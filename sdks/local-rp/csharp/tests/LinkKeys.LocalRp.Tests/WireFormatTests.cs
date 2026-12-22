@@ -16,7 +16,7 @@ public class WireFormatTests
     private static readonly DateTimeOffset Expires = Fixtures.Time("2126-01-01T00:00:00Z");
 
     private static DomainPublicKey SigningKey(byte[] publicKey) =>
-        new("key-1", publicKey, Crypto.Crypto.Fingerprint(publicKey), "ed25519", "sign", Created, Expires, null, null, null);
+        new("key-1", publicKey, Crypto.Crypto.Fingerprint(publicKey), "ml_dsa_65", "sign", Created, Expires, null, null, null);
 
     [Fact]
     public void TimestampEncodesAsTagZeroUtcText()
@@ -56,7 +56,7 @@ public class WireFormatTests
     {
         var key = SigningKey(new byte[32]);
         var map = Cbor.Decode(Codec.EncodeDomainPublicKey(key));
-        Assert.Equal(1, Cbor.AsInt(Cbor.Require(map, "algorithm")));
+        Assert.Equal(3, Cbor.AsInt(Cbor.Require(map, "algorithm")));
         Assert.Equal(1, Cbor.AsInt(Cbor.Require(map, "key_usage")));
         Assert.Equal(2, Cbor.AeadSuite.Number("chacha20-poly1305"));
         Assert.Equal("aes-256-gcm", Cbor.AeadSuite.Decode(Cbor.VInteger(1)));
@@ -67,7 +67,7 @@ public class WireFormatTests
     [Fact]
     public void ClaimWithFractionalSignedTimeIsRefused()
     {
-        var pair = Crypto.Crypto.GenerateEd25519KeyPair();
+        var pair = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var keys = new[] { new Claims.DomainKeySet("example.test", [SigningKey(pair.PublicKey)]) };
         var spec = new Claims.ClaimSpec(
             "claim-1", "handle", Encoding.UTF8.GetBytes("v"), "user-1", "example.test", null, Created.AddMilliseconds(500));
@@ -86,8 +86,8 @@ public class WireFormatTests
     [Fact]
     public void RevocationWithFractionalRevokedAtCountsNoSigners()
     {
-        var a = Crypto.Crypto.GenerateEd25519KeyPair();
-        var b = Crypto.Crypto.GenerateEd25519KeyPair();
+        var a = Crypto.Crypto.GenerateMlDsa65KeyPair();
+        var b = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var keys = new List<DomainPublicKey>
         {
             SigningKey(a.PublicKey) with { KeyId = "a" },
@@ -96,8 +96,8 @@ public class WireFormatTests
         var payload = Revocation.RevocationPayload("target", "fp", Created.ToUnixTimeSeconds(), "example.test");
         var signatures = new List<ClaimSignature>
         {
-            new("example.test", "a", Crypto.Crypto.SignEd25519(payload, a.PrivateKeySeed)),
-            new("example.test", "b", Crypto.Crypto.SignEd25519(payload, b.PrivateKeySeed)),
+            new("example.test", "a", Crypto.Crypto.SignMlDsa65(payload, a.PrivateKeySeed)),
+            new("example.test", "b", Crypto.Crypto.SignMlDsa65(payload, b.PrivateKeySeed)),
         };
         var cert = new RevocationCertificate("target", "fp", Created, signatures);
 

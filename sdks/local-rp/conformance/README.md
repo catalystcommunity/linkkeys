@@ -37,6 +37,17 @@ example of "how to consume these vectors" available, independent of language.
 - All timestamps are fixed RFC3339 constants baked into the generator, not
   wall-clock time. Regenerating the vectors is deterministic (see
   "Regenerating" below) — the same run always produces byte-identical files.
+- **Algorithms.** All signatures are ML-DSA-65 (FIPS 204, pure mode, empty
+  context string). All encryption uses the X-Wing hybrid KEM (ML-KEM-768 +
+  X25519, draft-connolly-cfrg-xwing-kem-06). Each private key is a 32-byte
+  seed. An ML-DSA-65 public key is 1952 bytes and a signature is 3309 bytes.
+  An X-Wing public key is 1216 bytes and a ciphertext is 1120 bytes.
+  Algorithm labels are the `KeyAlgorithm` text ids: `ml_dsa_65`, `x_wing`.
+- **Signatures in these files are deterministic.** The generator signs with
+  the FIPS 204 deterministic variant (`rnd` = 32 zero bytes), so that the
+  files do not change. Production signers use the hedged variant (random
+  `rnd`). A verifier accepts both. Do not compare your own signatures with
+  `signature_hex` unless your signer also uses the deterministic variant.
 
 ## The four signature contexts
 
@@ -45,8 +56,9 @@ Every signed structure in this protocol is verified over
 string first, then the exact payload bytes as a CBOR byte string. This is
 **not** a bare `context || payload` concatenation; see `envelopes.json` below
 and the design doc's "Signature input bytes" for why the CBOR array framing
-matters. There is no signature versioning: Ed25519 only, forever, for these
-four structures.
+matters. All four structures are signed with ML-DSA-65 only. The descriptor
+names its algorithms (`signing_algorithm` = `ml_dsa_65`,
+`encryption_algorithm` = `x_wing`); a verifier refuses other values.
 
 | Structure | Context string |
 |---|---|
@@ -79,12 +91,17 @@ member (`callback_box.json`'s `unadvertised_suite_rejected` case).
 
 (Full authority: design doc, "Callback sealed box".) For a chosen suite:
 
-1. Ephemeral X25519 keypair; ECDH with the recipient's (local RP's) X25519
-   encryption public key. An all-zero shared secret (forced by a low-order/
-   all-zero ephemeral public key) must be rejected outright.
-2. KDF/AAD-prefix context: `tag || suite_id_utf8 || ephemeral_public(32) ||
-   recipient_public(32)` — raw byte concatenation. `tag` is the ASCII bytes
-   of `linkkeys-local-rp-callback-box-v1alpha`.
+1. X-Wing encapsulation to the recipient's (local RP's) X-Wing encryption
+   public key. This gives a 1120-byte KEM ciphertext and a 32-byte shared
+   secret. The recipient decapsulates with its 32-byte X-Wing seed. A KEM
+   other than `x_wing`, or a KEM ciphertext that is not 1120 bytes, must be
+   rejected. The decapsulating side also rejects a non-contributory X25519
+   part (an all-zero X25519 shared secret).
+2. KDF/AAD-prefix context: `tag || suite_id_utf8 || kem_id_utf8 ||
+   kem_ciphertext(1120) || recipient_public(1216)` — raw byte concatenation.
+   `tag` is the ASCII bytes of `linkkeys-local-rp-callback-box-v1alpha`.
+   `kem_id_utf8` is the KEM's `KeyAlgorithm` text id (`x_wing`), not its
+   number.
 3. AEAD key = HKDF-SHA256(salt=none, ikm=shared_secret).expand(info=context,
    32 bytes).
 4. AEAD = the negotiated suite, random 12-byte nonce (fixed, for these
@@ -92,7 +109,8 @@ member (`callback_box.json`'s `unadvertised_suite_rejected` case).
 5. AAD = `context || header_cbor_bytes`, where `header_cbor_bytes` is the
    **exact** bytes shipped as `LocalRpEncryptedCallback.header` (i.e. the
    canonical CBOR encoding of `LocalRpCallbackHeader`, which already contains
-   the ephemeral public key and AEAD nonce — both exist before encryption).
+   the KEM id, the KEM ciphertext and the AEAD nonce — all exist before
+   encryption).
 
 The plaintext being encrypted is the CBOR encoding of a
 `SignedLocalRpCallbackPayload` envelope (itself a domain-signed envelope
@@ -106,14 +124,16 @@ around `LocalRpCallbackPayload`, context `linkkeys-local-rp-callback-v1alpha` �
 Fixed test-only key material, referenced by name from every other file.
 
 ```
-local_rp.signing            — Ed25519: seed_hex, private_key_hex (== seed_hex
-                               for Ed25519 — the "private key" IS the 32-byte
-                               seed), public_key_hex, fingerprint_hex
-local_rp.encryption          — X25519: private_key_hex, public_key_hex
-domain_signing_key           — Ed25519, PLUS key_id (a domain holds several
+local_rp.signing            — ml_dsa_65: seed_hex, private_key_hex (== seed_hex
+                               — the "private key" IS the 32-byte FIPS 204
+                               seed xi), public_key_hex (1952 bytes),
+                               fingerprint_hex
+local_rp.encryption          — x_wing: private_key_hex (the 32-byte X-Wing
+                               seed), public_key_hex (1216 bytes)
+domain_signing_key           — ml_dsa_65, PLUS key_id (a domain holds several
                                signing keys; this is the one used to sign the
                                callback payload in every vector here)
-domain_encryption_recipient  — X25519: a SECOND, distinct keypair. It is
+domain_encryption_recipient  — x_wing: a SECOND, distinct keypair. It is
                                NOT the callback box's real recipient (that's
                                local_rp.encryption) — it exists purely to
                                give callback_box.json a real-but-wrong key
@@ -142,21 +162,21 @@ signing_key_id            — present ONLY for callback_payload (domain keys
 payload_cbor_hex          — exact bytes of the payload being enveloped
 signature_input_cbor_hex  — CBOR([context, payload_cbor_hex]) — what the
                             signature actually covers
-signature_hex             — Ed25519 signature over signature_input_cbor_hex
-verify_key_hex            — the Ed25519 public key to verify against
+signature_hex             — ML-DSA-65 signature over signature_input_cbor_hex
+verify_key_hex            — the ML-DSA-65 public key to verify against
 expected_valid            — true for cases[], false for negative_cases[]
 ```
 
 To validate a case: recompute `CBOR([context, payload_cbor_hex])` yourself and
 confirm it equals `signature_input_cbor_hex` (this is the part every SDK must
 implement correctly — two-element CBOR array, definite-length, context as a
-CBOR text string, payload as a CBOR byte string); then Ed25519-verify
+CBOR text string, payload as a CBOR byte string); then ML-DSA-65-verify
 `signature_hex` over that message with `verify_key_hex`, and check the result
 against `expected_valid`.
 
 `negative_cases[]` covers, per structure: one tampered-payload case (last
 byte flipped, original signature reused), one wrong-key case (a real but
-different Ed25519 key), and three wrong-context cases (the structure's own
+different ML-DSA-65 key), and three wrong-context cases (the structure's own
 payload+signature, verified under each of the *other* three context strings).
 That's `4 × 5 = 20` negative cases.
 
@@ -169,8 +189,14 @@ That's `4 × 5 = 20` negative cases.
 
 ```
 suite                     — "aes-256-gcm" | "chacha20-poly1305"
-ephemeral_private_key_hex — FIXED (not random — see "Regenerating" below)
-ephemeral_public_key_hex
+kem / kem_number          — "x_wing" and its KeyAlgorithm number
+kem_randomness_hex        — FIXED 64 bytes of X-Wing encapsulation
+                             randomness (the draft's eseed; not random —
+                             see "Regenerating" below)
+kem_ciphertext_hex        — the 1120-byte KEM ciphertext (also in the header)
+kem_shared_secret_hex     — the 32-byte X-Wing shared secret (the HKDF
+                             input). Publish so you can test your KEM and
+                             your HKDF step separately
 aead_nonce_hex            — FIXED, 12 bytes
 recipient_public_key_hex  — == local_rp.encryption.public_key_hex
 decrypt_private_key_hex   — == local_rp.encryption.private_key_hex
@@ -194,30 +220,34 @@ allowed_suites            — the suite list to pass as the decrypting side's
 expected_valid            — true
 ```
 
-`negative_cases[]` (13 total), all built from the `aes-256-gcm` positive case
+`negative_cases[]` (17 total), all built from the `aes-256-gcm` positive case
 unless noted:
 
 - 8 **header-field-flip** cases (`header_<field>_flip_fails_aad`) — one field
   of the decoded `LocalRpCallbackHeader` changed, then re-encoded and swapped
   in with the *original, untouched* ciphertext. Fields covered: `fingerprint`,
   `nonce`, `state`, `suite` (swapped to the other real suite id), `issued_at`,
-  `expires_at`, `ephemeral_public_key` (one byte flipped — a garden-variety
-  tamper, not the low-order case below), `aead_nonce`. Every one of these must
-  fail because the header is bound as AEAD associated data.
+  `expires_at`, `kem_ciphertext` (first byte flipped), `aead_nonce`. Every one
+  of these must fail: the header is bound as AEAD associated data, and the
+  KEM ciphertext is also bound into the KDF context.
 - `unadvertised_suite_rejected` — a validly-encrypted `chacha20-poly1305`
   ciphertext, opened with `allowed_suites: ["aes-256-gcm"]` only. Must fail
   even though the suite is a real registry member.
-- `unknown_suite_id_rejected` — header's `suite` field set to a string
-  outside the registry entirely (`"made-up-suite"`).
-- `low_order_ephemeral_key_rejected` — header's `ephemeral_public_key`
-  replaced with 32 zero bytes (a low-order X25519 point that forces an
-  all-zero ECDH output regardless of the recipient's private key). This must
-  be rejected as a low-order/non-contributory key, distinct from an ordinary
-  AEAD-tag failure — implementations should reject this before or as part of
-  deriving the AEAD key, not merely observe a tag mismatch.
+- `unknown_suite_id_rejected` — header's `suite` field set to the number 99,
+  which is outside the registry. The header must fail to decode.
+- `kem_ciphertext_truncated_rejected` (1119 bytes),
+  `kem_ciphertext_extended_rejected` (1121 bytes) and
+  `kem_ciphertext_classical_length_rejected` (32 zero bytes, the length of
+  the old X25519 ephemeral key) — a KEM ciphertext of the wrong length. Reject
+  it before decapsulation.
+- `kem_x25519_rejected` and `kem_ml_dsa_65_rejected` — header's `kem` set to
+  a value that is not `x_wing` (the old classical KEM, and a signing
+  algorithm). Reject the box.
 - `wrong_recipient_key_rejected` — the original, untouched
   `header_cbor_hex`/`ciphertext_hex`, opened with
   `domain_encryption_recipient`'s private key instead of the true recipient's.
+  X-Wing decapsulation with the wrong key gives a different shared secret
+  (implicit rejection), so the AEAD tag check fails.
 - `truncated_ciphertext_rejected` — last 4 bytes of the ciphertext dropped
   (chops into the AEAD authentication tag).
 
@@ -416,7 +446,7 @@ signature can never be replayed for another domain.
    is not a currently-valid signing key (wrong `key_usage`, expired, or
    itself revoked).
 2. For the rest, recompute the payload using the signature's **wire** `domain`
-   field and verify the Ed25519 signature with the signer's public key.
+   field and verify the ML-DSA-65 signature with the signer's public key.
 3. Count **distinct** signer key ids that verified. The certificate is valid
    iff that count reaches the quorum (**2**).
 
@@ -536,13 +566,19 @@ past (invalid).
 ## Regenerating
 
 ```sh
-cargo run -p liblinkkeys --example generate_conformance_vectors
+cargo run -p liblinkkeys --features deterministic-signatures \
+    --example generate_conformance_vectors
 ```
+
+The `deterministic-signatures` feature is necessary: without it ML-DSA-65
+signs in hedged mode and every run gives different signatures. The generator
+stops with an error if you run it without the feature. The server and the
+SDKs never enable this feature.
 
 Optionally pass an output directory as the first argument (default is this
 directory, resolved relative to the crate — not the current working
-directory). The generator is deterministic: every seed, nonce, and timestamp
-is a fixed constant (see the constants at the top of
+directory). The generator is deterministic: every seed, KEM randomness value,
+nonce, and timestamp is a fixed constant (see the constants at the top of
 `crates/liblinkkeys/examples/generate_conformance_vectors.rs`), so re-running
 it produces byte-identical files. If a re-run produces a diff, either the
 generator changed on purpose (commit the new vectors) or something in

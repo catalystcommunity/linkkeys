@@ -20,6 +20,7 @@ const char *lrp_error_code_name(lrp_error_code code) {
         case LRP_ERR_REVOCATION: return "revocation";
         case LRP_ERR_CRYPTO: return "crypto";
         case LRP_ERR_OUT_OF_MEMORY: return "out_of_memory";
+        case LRP_ERR_CLASSICAL_IDENTITY: return "classical_identity";
         default: return "unknown";
     }
 }

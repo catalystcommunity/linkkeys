@@ -60,7 +60,7 @@ struct Key {
 }
 
 fn key(id: &str) -> Key {
-    let (public, private) = generate_keypair(SigningAlgorithm::Ed25519);
+    let (public, private) = generate_keypair(SigningAlgorithm::MlDsa65);
     Key {
         id: id.to_string(),
         public,
@@ -72,7 +72,7 @@ impl Key {
     fn signer(&self) -> ApplicationSigner<'_> {
         ApplicationSigner {
             key_id: &self.id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private,
         }
     }
@@ -81,7 +81,7 @@ impl Key {
         ApplicationKeyRef {
             key_id: self.id.clone(),
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             public_key: self.public.clone(),
             fingerprint: fingerprint(&self.public),
             created_at: liblinkkeys::timestamp::now_whole_milliseconds() - Duration::days(1),
@@ -749,14 +749,19 @@ fn the_revocation_read_is_bounded() {
 }
 
 fn local_rp_descriptor(signing_private: &[u8]) -> (SignedLocalRpDescriptor, String) {
-    let sk = ed25519_dalek::SigningKey::from_bytes(signing_private.try_into().unwrap());
-    let public = sk.verifying_key().to_bytes().to_vec();
+    let public = liblinkkeys::crypto::signing_public_key(
+        liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM,
+        signing_private,
+    )
+    .unwrap();
     let fp = fingerprint(&public);
     let descriptor = LocalRpDescriptor {
         app_name: "Desk App".into(),
         local_domain_hint: None,
+        signing_algorithm: liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM.key_algorithm(),
         signing_public_key: public,
-        encryption_public_key: vec![9; 32],
+        encryption_algorithm: liblinkkeys::crypto::CURRENT_KEM_ALGORITHM,
+        encryption_public_key: liblinkkeys::crypto::generate_kem_keypair().0,
         fingerprint: fp.clone(),
         supported_suites: vec![liblinkkeys::generated::types::AeadSuite::Chacha20Poly1305],
         created_at: liblinkkeys::timestamp::now_whole_milliseconds() - Duration::days(1),
@@ -833,7 +838,7 @@ fn handle_claim(
         &[liblinkkeys::claims::ClaimSigner {
             domain: &subject.subject_domain,
             key_id: &domain_key.id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &domain_key.private,
         }],
     )
@@ -845,7 +850,7 @@ fn domain_public(k: &Key) -> DomainPublicKey {
         key_id: k.id.clone(),
         public_key: k.public.clone(),
         fingerprint: fingerprint(&k.public),
-        algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
         key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
         created_at: OffsetDateTime::UNIX_EPOCH,
         expires_at: liblinkkeys::timestamp::parse_rfc3339("2126-01-01T00:00:00Z").unwrap(),

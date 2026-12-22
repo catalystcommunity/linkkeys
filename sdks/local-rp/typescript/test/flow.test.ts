@@ -1,27 +1,26 @@
 // Flow tests: `completeLocalLogin`'s full verification chain, end to end,
-// against a real (but locally spun up, fake-identity) LinkKeys IDP —
-// DNS-pinned TLS, CSIL-RPC framing, and all. Only two things are faked: the
-// DNS TXT answers (`FakeDnsResolver`, so no real network/DNS is touched) and
-// the IDP's identity itself (a throwaway domain signing key, not a real
-// LinkKeys deployment). A small custom `Transport` is used instead of
-// `NodeTransport` to demonstrate the seam is genuinely injectable — the TLS
-// handshake, certificate pinning, and RPC wire format underneath it are all
-// this SDK's real production code paths (`src/rpc.ts`).
+// against a real (but locally spun up, fake-identity) LinkKeys IDP — TLS
+// 1.3, the channel binding, CSIL-RPC framing, and all. Only two things are
+// faked: the DNS TXT answers (`FakeDnsResolver`, so no real network/DNS is
+// touched) and the IDP's identity itself (a throwaway domain signing key,
+// not a real LinkKeys deployment). A small custom `Transport` is used
+// instead of `NodeTransport` to demonstrate the seam is genuinely
+// injectable — the TLS handshake, channel binding, and RPC wire format
+// underneath it are all this SDK's real production code paths
+// (`src/rpc.ts`).
 //
 // Uses the same fixed, publicly-known test key seeds as
 // `sdks/local-rp/conformance/keys.json` (`local_rp.signing` = 0x01 repeated,
 // `local_rp.encryption` = 0x02 repeated, `domain_signing_key` = 0x03
-// repeated), verified byte-for-byte interoperable with the Rust reference's
-// ed25519-dalek/x25519-dalek derivation before this file was written.
+// repeated).
 //
-// The fake IDP's TLS certificate is minted with the system `openssl` CLI
-// (there is no certificate-issuing API in Node's stdlib) from the fixed
-// domain signing seed, so its SPKI fingerprint is exactly what the test's
-// fake DNS answer pins to.
+// The fake IDP's TLS certificate is a throwaway self-signed ECDSA P-256
+// certificate, like the real server's. It carries no trust: the fake IDP
+// proves its domain with an ML-DSA-65 signature over the TLS exporter.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import net from "node:net";
@@ -31,14 +30,16 @@ import test from "node:test";
 import { ACT_AS_REFRESH_REQUEST_TAG, refreshActAsGrant } from "../src/actAs.ts";
 import { beginLocalLogin } from "../src/begin.ts";
 import { signClaim, ClaimError, type ClaimSigner } from "../src/claims.ts";
+import { makeChannelBindingProof } from "../src/channelBinding.ts";
 import {
-  derivePublicKeyFromEd25519PrivateKey,
-  derivePublicKeyFromX25519PrivateKey,
   fingerprint,
-  signEd25519,
-  verifyEd25519,
+  mlDsa65PublicKeyFromSeed,
+  signMlDsa65,
+  verifyMlDsa65,
+  xWingPublicKeyFromSeed,
 } from "../src/crypto.ts";
 import type { DnsResolver } from "../src/dns.ts";
+import { encryptedTokenFromCallback } from "../src/browser.ts";
 import { localRpEncryptedCallbackToUrlParam } from "../src/encoding.ts";
 import * as generated from "../src/generated/codec.gen.ts";
 import type {
@@ -59,7 +60,8 @@ import {
   signLocalRpDescriptor,
 } from "../src/localRp.ts";
 import { completeLocalLogin, type VerifiedLocalLogin } from "../src/complete.ts";
-import { RpcServerError } from "../src/rpc.ts";
+import { bindingExporter, RpcServerError } from "../src/rpc.ts";
+import { ChannelBindingError } from "../src/channelBinding.ts";
 import { revocationPayload } from "../src/revocation.ts";
 import { wholeSeconds } from "../src/timestamp.ts";
 import type { Transport } from "../src/transport.ts";
@@ -117,74 +119,97 @@ class FakeDnsResolver implements DnsResolver {
 }
 
 // ---------------------------------------------------------------------
-// Fake IDP TLS certificate (minted via system `openssl`, from a fixed seed)
+// Fake IDP TLS certificate: throwaway, self-signed, ECDSA P-256
 // ---------------------------------------------------------------------
 
-const ED25519_PKCS8_PREFIX_HEX = "302e020100300506032b657004220420";
+let throwawayCert: { keyPem: string; certPem: string } | undefined;
 
-function ed25519SeedToPkcs8Pem(seed: Uint8Array): string {
-  const der = Buffer.concat([Buffer.from(ED25519_PKCS8_PREFIX_HEX, "hex"), Buffer.from(seed)]);
-  const b64 = der.toString("base64");
-  const lines = b64.match(/.{1,64}/g) ?? [];
-  return `-----BEGIN PRIVATE KEY-----\n${lines.join("\n")}\n-----END PRIVATE KEY-----\n`;
-}
-
-/** Self-sign a certificate for `domain` from `seed` via the system `openssl` CLI (Node's stdlib has no certificate-issuing API). Returns PEM key + cert. */
-function generateDomainTlsCertPem(domain: string, seed: Uint8Array): { keyPem: string; certPem: string } {
+/** A throwaway self-signed certificate via the system `openssl` CLI (Node's stdlib has no certificate-issuing API). It carries no trust. */
+function throwawayTlsCertPem(): { keyPem: string; certPem: string } {
+  if (throwawayCert) return throwawayCert;
   const dir = mkdtempSync(join(tmpdir(), "linkkeys-local-rp-flow-test-"));
   const keyPath = join(dir, "key.pem");
   const certPath = join(dir, "cert.pem");
-  const keyPem = ed25519SeedToPkcs8Pem(seed);
-  writeFileSync(keyPath, keyPem);
   execFileSync("openssl", [
-    "req",
-    "-new",
-    "-x509",
-    "-key",
-    keyPath,
-    "-days",
-    "3",
-    "-subj",
-    `/CN=${domain}`,
-    "-out",
-    certPath,
-  ]);
-  return { keyPem, certPem: readFileSync(certPath, "utf8") };
+    "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+    "-keyout", keyPath, "-out", certPath, "-days", "1", "-subj", "/CN=linkkeys-throwaway",
+  ], { stdio: "ignore" });
+  throwawayCert = { keyPem: readFileSync(keyPath, "utf8"), certPem: readFileSync(certPath, "utf8") };
+  rmSync(dir, { recursive: true, force: true });
+  return throwawayCert;
 }
 
 // ---------------------------------------------------------------------
-// Fake IDP: a real TCP+TLS(fp-pinned)+CSIL-RPC server, one request per connection
+// Fake IDP: a real TCP + TLS 1.3 + channel binding + CSIL-RPC server
 // ---------------------------------------------------------------------
 
 type Dispatch = (service: string, op: string, payload: Uint8Array) => RpcResponse;
 
-/** Spawns a fake IDP TLS server bound to a fresh loopback port, presenting a certificate derived from `domainSeed`, answering each connection's one request via `dispatch`. Returns the bound address string and a `close()`. */
-function spawnFakeIdp(domainSeed: Uint8Array, dispatch: Dispatch): Promise<{ addr: string; close: () => void }> {
-  const { keyPem, certPem } = generateDomainTlsCertPem(USER_DOMAIN, domainSeed);
-  const server = tls.createServer({ key: keyPem, cert: certPem }, (socket) => {
+/** How the fake IDP answers `Handshake/bind`. Everything but `"good"` is a hostile server. */
+type BindMode = "good" | "relayed-exporter" | "client-role" | "error-status";
+
+interface FakeIdpOptions {
+  /** The domain signing seed that signs the binding proof. Defaults to `DOMAIN_SIGNING_SEED`. */
+  bindSeed?: Uint8Array;
+  bindMode?: BindMode;
+}
+
+interface FakeIdp {
+  addr: string;
+  /** `service/op` of every request frame AFTER the bind frame, in order. */
+  requests: string[];
+  close: () => void;
+}
+
+function frame(resp: RpcResponse): Buffer {
+  const encoded = resp.encode();
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(encoded.length, 0);
+  return Buffer.concat([lenBuf, Buffer.from(encoded)]);
+}
+
+/**
+ * Spawns a fake IDP on a fresh loopback port. The first frame of each
+ * connection must be `Handshake/bind`; the server answers with a proof over
+ * its own TLS exporter value (or a hostile variant, see `BindMode`). Later
+ * frames go to `dispatch`.
+ */
+function spawnFakeIdp(dispatch: Dispatch, options: FakeIdpOptions = {}): Promise<FakeIdp> {
+  const { keyPem, certPem } = throwawayTlsCertPem();
+  const bindSeed = options.bindSeed ?? DOMAIN_SIGNING_SEED;
+  const bindMode = options.bindMode ?? "good";
+  const requests: string[] = [];
+  const server = tls.createServer({ key: keyPem, cert: certPem, minVersion: "TLSv1.3" }, (socket) => {
     let buf = Buffer.alloc(0);
+    let bound = false;
     socket.on("data", (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
-      if (buf.length < 4) return;
-      const len = buf.readUInt32BE(0);
-      if (buf.length < 4 + len) return;
-      const body = buf.subarray(4, 4 + len);
-      buf = buf.subarray(4 + len);
+      while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32BE(0)) {
+        const len = buf.readUInt32BE(0);
+        const body = buf.subarray(4, 4 + len);
+        buf = buf.subarray(4 + len);
 
-      let resp: RpcResponse;
-      try {
-        const req = RpcRequest.decode(new Uint8Array(body));
-        resp = dispatch(req.service, req.op, req.payload);
-      } catch (e) {
-        resp = RpcResponse.transportError(Status.MalformedEnvelope, String(e));
+        let resp: RpcResponse;
+        try {
+          const req = RpcRequest.decode(new Uint8Array(body));
+          if (!bound) {
+            if (req.service !== "Handshake" || req.op !== "bind") {
+              socket.destroy();
+              return;
+            }
+            bound = true;
+            resp = bindResponse(socket, bindSeed, bindMode);
+          } else {
+            requests.push(`${req.service}/${req.op}`);
+            resp = dispatch(req.service, req.op, req.payload);
+          }
+        } catch (e) {
+          resp = RpcResponse.transportError(Status.MalformedEnvelope, String(e));
+        }
+        socket.write(frame(resp));
       }
-      const encoded = resp.encode();
-      const lenBuf = Buffer.alloc(4);
-      lenBuf.writeUInt32BE(encoded.length, 0);
-      socket.write(Buffer.concat([lenBuf, Buffer.from(encoded)]));
     });
-    // A deliberately-bad-pin test's client aborts the TLS handshake before
-    // ever reaching this handler; the server side may still see a reset.
+    // A refused binding makes the client close the connection.
     socket.on("error", () => undefined);
   });
 
@@ -192,9 +217,23 @@ function spawnFakeIdp(domainSeed: Uint8Array, dispatch: Dispatch): Promise<{ add
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
-      resolve({ addr: `127.0.0.1:${port}`, close: () => server.close() });
+      resolve({ addr: `127.0.0.1:${port}`, requests, close: () => server.close() });
     });
   });
+}
+
+function bindResponse(socket: tls.TLSSocket, seed: Uint8Array, mode: BindMode): RpcResponse {
+  if (mode === "error-status") {
+    return RpcResponse.transportError(Status.Unavailable, "binding unavailable");
+  }
+  let exporter = bindingExporter(socket);
+  if (mode === "relayed-exporter") {
+    // A relay forwards a proof made for ANOTHER TLS session.
+    exporter = new Uint8Array(exporter).map((b) => b ^ 0x5b);
+  }
+  const role = mode === "client-role" ? "client" : "server";
+  const proof = makeChannelBindingProof(USER_DOMAIN, role, exporter, mlDsa65PublicKeyFromSeed(seed), seed);
+  return RpcResponse.ok("ChannelBindResponse", generated.toChannelBindResponseCbor({ serverProof: proof }));
 }
 
 // ---------------------------------------------------------------------
@@ -202,8 +241,8 @@ function spawnFakeIdp(domainSeed: Uint8Array, dispatch: Dispatch): Promise<{ add
 // ---------------------------------------------------------------------
 
 function fixedKeyMaterial(now: Date): LocalRpKeyMaterial {
-  const signingPublicKey = derivePublicKeyFromEd25519PrivateKey(LOCAL_RP_SIGNING_SEED);
-  const encryptionPublicKey = derivePublicKeyFromX25519PrivateKey(LOCAL_RP_ENCRYPTION_PRIVATE);
+  const signingPublicKey = mlDsa65PublicKeyFromSeed(LOCAL_RP_SIGNING_SEED);
+  const encryptionPublicKey = xWingPublicKeyFromSeed(LOCAL_RP_ENCRYPTION_PRIVATE);
 
   const createdAt = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const expiresAt = new Date(now.getTime() + 3650 * 24 * 60 * 60 * 1000);
@@ -234,12 +273,12 @@ function domainPublicKey(
   seed: Uint8Array = DOMAIN_SIGNING_SEED,
   keyId: string = DOMAIN_KEY_ID,
 ): DomainPublicKey {
-  const pk = derivePublicKeyFromEd25519PrivateKey(seed);
+  const pk = mlDsa65PublicKeyFromSeed(seed);
   return {
     keyId,
     publicKey: pk,
     fingerprint: fingerprint(pk),
-    algorithm: "ed25519",
+    algorithm: "ml_dsa_65",
     keyUsage: "sign",
     signedByKeyId: undefined,
     keySignature: undefined,
@@ -269,6 +308,12 @@ interface Scenario {
    * response), or an explicit list of certificates to return.
    */
   revocations?: "empty" | "error" | "malformed" | RevocationCertificate[];
+  /** How the fake IDP answers the channel binding. */
+  idp?: FakeIdpOptions;
+  /** Deliver the token the old way, in `?encrypted_token=` on a GET callback. */
+  getCallback?: boolean;
+  /** Receives the `service/op` list of requests the fake IDP saw after the bind frame. */
+  onRequests?: (requests: readonly string[]) => void;
 }
 
 async function runScenario(scenario: Scenario): Promise<VerifiedLocalLogin> {
@@ -314,8 +359,13 @@ async function runScenario(scenario: Scenario): Promise<VerifiedLocalLogin> {
     payload.issuedAt,
     payload.expiresAt,
   );
-  const encryptedToken = localRpEncryptedCallbackToUrlParam(encrypted);
-  const arrivedUrl = `${CALLBACK_URL}?encrypted_token=${encryptedToken}`;
+  const token = localRpEncryptedCallbackToUrlParam(encrypted);
+  // The IDP posts the token in the form body to the callback URL exactly as
+  // signed (D8). The old GET delivery appends `?encrypted_token=`.
+  const arrivedUrl = scenario.getCallback ? `${CALLBACK_URL}?encrypted_token=${token}` : CALLBACK_URL;
+  const encryptedToken = scenario.getCallback
+    ? encryptedTokenFromCallback({ url: arrivedUrl })
+    : encryptedTokenFromCallback({ body: new URLSearchParams({ encrypted_token: token }).toString() });
 
   const claimSigner: ClaimSigner = {
     domain: USER_DOMAIN,
@@ -381,7 +431,7 @@ async function runScenario(scenario: Scenario): Promise<VerifiedLocalLogin> {
     );
   };
 
-  const { addr, close } = await spawnFakeIdp(DOMAIN_SIGNING_SEED, dispatch);
+  const { addr, close, requests } = await spawnFakeIdp(dispatch, scenario.idp);
   try {
     const realFingerprints = allDomainKeys.map((k) => fingerprint(k.publicKey));
     const pinnedFingerprints = scenario.dnsFingerprintOverride ? [scenario.dnsFingerprintOverride] : realFingerprints;
@@ -401,6 +451,7 @@ async function runScenario(scenario: Scenario): Promise<VerifiedLocalLogin> {
       dns,
     });
   } finally {
+    scenario.onRequests?.(requests);
     close();
   }
 }
@@ -453,11 +504,68 @@ test("expired callback payload is rejected", async () => {
   );
 });
 
-test("DNS fingerprint pin mismatch is rejected", async () => {
-  // Fails during the TLS handshake pin check (the fake IDP's real cert
-  // fingerprint no longer matches the pinned set) — either way it must
-  // never reach a verified result.
-  await assert.rejects(runScenario({ dnsFingerprintOverride: "c".repeat(64) }));
+test("a binding key that is not in the DNS fp= set is refused before any request", async () => {
+  let seen: readonly string[] = ["not called"];
+  await assert.rejects(
+    runScenario({ dnsFingerprintOverride: "c".repeat(64), onRequests: (r) => (seen = r) }),
+    (e: unknown) => e instanceof ChannelBindingError && e.code === "key-not-pinned",
+  );
+  assert.deepEqual(seen, []);
+});
+
+test("channel binding: a proof by an unpinned key (an impostor server) sends no request", async () => {
+  let seen: readonly string[] = ["not called"];
+  await assert.rejects(
+    runScenario({ idp: { bindSeed: new Uint8Array(32).fill(9) }, onRequests: (r) => (seen = r) }),
+    (e: unknown) => e instanceof ChannelBindingError && e.code === "key-not-pinned",
+  );
+  assert.deepEqual(seen, []);
+});
+
+test("channel binding: a proof over another session's exporter (a relay) sends no request", async () => {
+  let seen: readonly string[] = ["not called"];
+  await assert.rejects(
+    runScenario({ idp: { bindMode: "relayed-exporter" }, onRequests: (r) => (seen = r) }),
+    (e: unknown) => e instanceof ChannelBindingError && e.code === "bad-signature",
+  );
+  assert.deepEqual(seen, []);
+});
+
+test("channel binding: a proof with the client role sends no request", async () => {
+  let seen: readonly string[] = ["not called"];
+  await assert.rejects(
+    runScenario({ idp: { bindMode: "client-role" }, onRequests: (r) => (seen = r) }),
+    (e: unknown) => e instanceof ChannelBindingError && e.code === "wrong-role",
+  );
+  assert.deepEqual(seen, []);
+});
+
+test("channel binding: an error status on bind sends no request", async () => {
+  let seen: readonly string[] = ["not called"];
+  await assert.rejects(
+    runScenario({ idp: { bindMode: "error-status" }, onRequests: (r) => (seen = r) }),
+    (e: unknown) => e instanceof RpcServerError && e.status === Status.Unavailable,
+  );
+  assert.deepEqual(seen, []);
+});
+
+test("channel binding: a good proof binds, then the requests go out on the bound connection", async () => {
+  let seen: readonly string[] = [];
+  await runScenario({ onRequests: (r) => (seen = r) });
+  assert.deepEqual(seen, ["DomainKeys/get-domain-keys", "DomainKeys/get-revocations", "LocalRp/redeem-claim-ticket"]);
+});
+
+test("the older GET callback with ?encrypted_token= still verifies", async () => {
+  const verified = await runScenario({ getCallback: true });
+  assert.equal(verified.userId, "user-1");
+});
+
+test("a POST callback verified against a URL with an extra query is refused", async () => {
+  // The callback URL must be the signed one exactly.
+  await assert.rejects(
+    runScenario({ mutatePayload: (p) => (p.callbackUrl = `${CALLBACK_URL}?x=1`) }),
+    (e: unknown) => e instanceof LocalRpError && e.code === "callback-url-mismatch",
+  );
 });
 
 test("revoked signing key is rejected", async () => {
@@ -553,7 +661,7 @@ test("[hostile IDP 5] a quorum-verified revocation certificate for the callback'
   const siblingA = domainPublicKey(now, siblingSeedA, "test-domain-key-2");
   const siblingB = domainPublicKey(now, siblingSeedB, "test-domain-key-3");
 
-  const targetFingerprint = fingerprint(derivePublicKeyFromEd25519PrivateKey(DOMAIN_SIGNING_SEED));
+  const targetFingerprint = fingerprint(mlDsa65PublicKeyFromSeed(DOMAIN_SIGNING_SEED));
   const revokedAt = wholeSeconds(now);
   const cert: RevocationCertificate = {
     targetKeyId: DOMAIN_KEY_ID,
@@ -565,7 +673,7 @@ test("[hostile IDP 5] a quorum-verified revocation certificate for the callback'
     ].map(({ keyId, seed }) => ({
       domain: USER_DOMAIN,
       signedByKeyId: keyId,
-      signature: signEd25519(
+      signature: signMlDsa65(
         revocationPayload(DOMAIN_KEY_ID, targetFingerprint, revokedAt, USER_DOMAIN),
         seed,
       ),
@@ -591,9 +699,9 @@ async function withActAsIdp<T>(
   dispatch: Dispatch,
   run: (transport: Transport, dns: DnsResolver) => Promise<T>,
 ): Promise<T> {
-  const { addr, close } = await spawnFakeIdp(DOMAIN_SIGNING_SEED, dispatch);
+  const { addr, close } = await spawnFakeIdp(dispatch);
   try {
-    const fp = fingerprint(derivePublicKeyFromEd25519PrivateKey(DOMAIN_SIGNING_SEED));
+    const fp = fingerprint(mlDsa65PublicKeyFromSeed(DOMAIN_SIGNING_SEED));
     const dns = new FakeDnsResolver(`v=lk1 fp=${fp}`, `v=lk1 tcp=${addr}`);
     return await run(new TestTransport(), dns);
   } finally {
@@ -668,7 +776,7 @@ test("refreshActAsGrant calls ActAs/refresh-grant with a verifiable signed reque
     Buffer.from(generated.toSignedLocalRpDescriptorCbor(keyMaterial.descriptor)),
   );
   assert.ok(
-    verifyEd25519(
+    verifyMlDsa65(
       envelopeSignatureInput(ACT_AS_REFRESH_REQUEST_TAG, signed.request),
       signed.proof.signature.signature,
       keyMaterial.signingPublicKey,

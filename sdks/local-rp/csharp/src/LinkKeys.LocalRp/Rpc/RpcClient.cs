@@ -5,15 +5,16 @@ using static LinkKeys.LocalRp.Wire.Types;
 namespace LinkKeys.LocalRp.Rpc;
 
 /// <summary>
-/// CSIL-RPC over the injected <see cref="ITransport"/>, TLS-pinned to a domain's DNS
-/// <c>fp=</c> records — this SDK's only network surface, per the design doc's "Required
+/// CSIL-RPC over the injected <see cref="ITransport"/>. Each connection is bound to a
+/// domain's DNS <c>fp=</c> records by the channel binding proof of the server
+/// (<see cref="BoundConnection"/>) — this SDK's only network surface, per the design doc's "Required
 /// Network Access": domain public keys, revocations, and claim-ticket redemption, all
 /// unauthenticated-TLS TCP CSIL-RPC calls.
 /// </summary>
 public static class RpcClient
 {
-    /// <summary>A discovered endpoint for a domain: its pinned trust-anchor fingerprints and its CSIL-RPC TCP address.</summary>
-    public sealed record DomainEndpoint(IReadOnlyList<string> Fingerprints, string TcpAddr);
+    /// <summary>A discovered endpoint for a domain: the domain, its pinned trust-anchor fingerprints, and its CSIL-RPC TCP address.</summary>
+    public sealed record DomainEndpoint(string Domain, IReadOnlyList<string> Fingerprints, string TcpAddr);
 
     /// <summary>
     /// Look up a domain's trust anchor + TCP endpoint over DNS TXT. Fails closed: a
@@ -72,7 +73,7 @@ public static class RpcClient
             throw new SdkException(SdkException.ErrorKind.Dns, $"no usable {apisName} TXT record with tcp= entry");
         }
 
-        return new DomainEndpoint(fingerprints, tcpAddr);
+        return new DomainEndpoint(domain, fingerprints, tcpAddr);
     }
 
     private static string ExtractHostname(string hostPort)
@@ -90,24 +91,17 @@ public static class RpcClient
         return idx == -1 ? hostPort : hostPort[..idx];
     }
 
-    /// <summary>Send one CSIL-RPC request over a fresh TLS connection to <paramref name="endpoint"/> and return the decoded success payload.</summary>
+    /// <summary>
+    /// Send one CSIL-RPC request over a fresh TLS connection to <paramref name="endpoint"/>
+    /// and return the decoded success payload. The request goes out only after the server
+    /// proved the domain with a channel binding proof (<see cref="BoundConnection"/>).
+    /// </summary>
     private static byte[] Call(ITransport transport, DomainEndpoint endpoint, string service, string op, byte[] payload)
     {
         var raw = transport.Dial(endpoint.TcpAddr);
         var hostname = ExtractHostname(endpoint.TcpAddr);
-        using var tls = TlsPinning.ConnectPinned(raw, hostname, endpoint.Fingerprints);
-
-        var request = new RpcEnvelope.Request(service, op, payload);
-        StreamFraming.SendFrame(tls, request.Encode());
-        var respBytes = StreamFraming.ReadFrame(tls);
-        var resp = RpcEnvelope.DecodeResponse(respBytes);
-
-        if (!resp.IsOk)
-        {
-            throw new SdkException(resp.StatusCode, resp.Error ?? "unknown error");
-        }
-
-        return resp.Payload;
+        using var connection = BoundConnection.Open(raw, hostname, endpoint.Domain, endpoint.Fingerprints);
+        return connection.Call(service, op, payload);
     }
 
     /// <summary>
@@ -191,7 +185,7 @@ public static class RpcClient
 
     /// <summary>
     /// Redeem a claim ticket with <paramref name="domain"/>'s IDP:
-    /// <c>LocalRp/redeem-claim-ticket</c> over TCP CSIL-RPC, pinned via the domain's DNS
+    /// <c>LocalRp/redeem-claim-ticket</c> over TCP CSIL-RPC, bound to the domain's DNS
     /// <c>fp=</c> set. Unauthenticated at the transport layer (no client cert) — the
     /// redemption request itself is signed with the local RP's signing key, which is the
     /// possession proof the server checks.
@@ -207,7 +201,7 @@ public static class RpcClient
 
     /// <summary>
     /// Fetch or renew an act-as grant with <paramref name="domain"/>'s home domain:
-    /// <c>ActAs/refresh-grant</c> over TCP CSIL-RPC, pinned via the domain's DNS
+    /// <c>ActAs/refresh-grant</c> over TCP CSIL-RPC, bound to the domain's DNS
     /// <c>fp=</c> set — the same discovery and pinned transport as
     /// <see cref="RedeemClaimTicket"/>. The signed refresh request is the possession
     /// proof; the TLS layer carries no client certificate.

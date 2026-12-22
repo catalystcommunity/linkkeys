@@ -50,7 +50,7 @@ pub fn active_signers(
     let mut signers = Vec::new();
     for k in keys {
         // Only signing keys can sign claims. A domain's active key set also
-        // includes encryption keys (e.g. x25519), which must be skipped — they
+        // includes encryption keys (e.g. X-Wing), which must be skipped — they
         // are not parseable as a SigningAlgorithm and cannot produce signatures.
         if crate::conversions::stored_key_usage(&k.key_usage)
             != liblinkkeys::generated::types::KeyUsage::Sign
@@ -104,7 +104,7 @@ pub fn sign_with_active(
 mod tests {
     use super::*;
     use crate::db::models::DomainKey;
-    use liblinkkeys::crypto::{encrypt_private_key, generate_ed25519_keypair};
+    use liblinkkeys::crypto::{encrypt_private_key, generate_keypair, SigningAlgorithm};
 
     fn domain_key(id: &str, usage: &str, algorithm: &str, encrypted: Vec<u8>) -> DomainKey {
         DomainKey {
@@ -123,22 +123,22 @@ mod tests {
         }
     }
 
-    /// Regression: a domain's active key set includes an x25519 encryption key
-    /// alongside the ed25519 signing keys. `active_signers` must sign with the
+    /// Regression: a domain's active key set includes an X-Wing encryption key
+    /// alongside the ML-DSA signing keys. `active_signers` must sign with the
     /// signing keys only and silently skip the encryption key — not bail out on
     /// the unsupported algorithm (which previously broke set_claim and the
     /// startup re-sign backfill).
     #[test]
     fn active_signers_skips_encryption_keys() {
         let pass = b"test-pass";
-        let (_, sk) = generate_ed25519_keypair();
-        let encrypted = encrypt_private_key(&sk.to_bytes(), pass).unwrap();
+        let (_, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let encrypted = encrypt_private_key(&sk, pass).unwrap();
 
         let keys = vec![
-            domain_key("sign-1", "sign", "ed25519", encrypted),
+            domain_key("sign-1", "sign", "ml_dsa_65", encrypted),
             // Encryption key carries no decryptable signing material and must be
             // skipped before decrypt is ever attempted.
-            domain_key("enc-1", "encrypt", "x25519", vec![]),
+            domain_key("enc-1", "encrypt", "x_wing", vec![]),
         ];
 
         let signers = active_signers(&keys, pass).expect("must succeed using the signing key");
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn active_signers_errors_when_no_signing_keys() {
-        let keys = vec![domain_key("enc-1", "encrypt", "x25519", vec![])];
+        let keys = vec![domain_key("enc-1", "encrypt", "x_wing", vec![])];
         assert!(matches!(
             active_signers(&keys, b"pw"),
             Err(SignerError::NoActiveKeys)

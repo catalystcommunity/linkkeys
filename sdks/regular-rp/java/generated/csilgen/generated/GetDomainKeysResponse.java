@@ -7,6 +7,7 @@ import java.util.List;
 public record GetDomainKeysResponse(
     String domain /* wire: "domain" */,
     List<DomainPublicKey> keys /* wire: "keys" */,
-    Boolean recentRevocationsAvailable /* wire: "recent_revocations_available" */
+    Boolean recentRevocationsAvailable /* wire: "recent_revocations_available" */,
+    List<KeySuccession> successions /* wire: "successions" */
 ) {
 }

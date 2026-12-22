@@ -252,7 +252,7 @@ fn signed_request_with(
     );
     request.relying_party_claims = None;
     let signed =
-        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::MlDsa65, &sk).unwrap();
     liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
 }
 
@@ -1338,33 +1338,31 @@ fn run_authorize_on_terminal(
     }
 }
 
-/// A TLS server of the home domain for the binary: it pins to the returned
-/// fingerprint and gives each CSIL-RPC frame to the real dispatcher (HTTPS
-/// carrier, offline network) with the test database.
+/// A TLS server of the home domain for the binary: it answers the channel
+/// bind with a key of the returned fingerprint and gives each later CSIL-RPC
+/// frame to the real dispatcher (HTTPS carrier, offline network) with the
+/// test database.
 struct HomeServer {
     listener: std::net::TcpListener,
     tls: Arc<rustls::ServerConfig>,
+    identity: linkkeys_rpc_client::DomainIdentity,
     fingerprint: String,
 }
 
 impl HomeServer {
     fn new() -> Self {
-        let (vk, sk) = crypto::generate_ed25519_keypair();
-        let (cert, key) =
-            linkkeys::tcp::tls::generate_domain_tls_cert(DOMAIN, &sk.to_bytes()).unwrap();
-        let tls = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![rustls::pki_types::CertificateDer::from(cert)],
-                rustls::pki_types::PrivateKeyDer::Pkcs8(
-                    rustls::pki_types::PrivatePkcs8KeyDer::from(key),
-                ),
-            )
-            .unwrap();
+        let (public_key, private_key) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
+        let fingerprint = crypto::fingerprint(&public_key);
         Self {
             listener: std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
-            tls: Arc::new(tls),
-            fingerprint: crypto::fingerprint(vk.as_bytes()),
+            tls: linkkeys::tcp::tls::build_server_config(DOMAIN).unwrap(),
+            identity: linkkeys_rpc_client::DomainIdentity {
+                domain: DOMAIN.to_string(),
+                algorithm: SigningAlgorithm::MlDsa65,
+                public_key,
+                private_key: zeroize::Zeroizing::new(private_key),
+            },
+            fingerprint,
         }
     }
 
@@ -1401,6 +1399,7 @@ impl HomeServer {
         stream.set_nonblocking(false).unwrap();
         let connection = rustls::ServerConnection::new(self.tls.clone()).unwrap();
         let mut tls = rustls::StreamOwned::new(connection, stream);
+        linkkeys_rpc_client::answer_bind(&mut tls, &self.identity).unwrap();
         let mut length = [0u8; 4];
         tls.read_exact(&mut length).unwrap();
         let mut frame = vec![0u8; u32::from_be_bytes(length) as usize];

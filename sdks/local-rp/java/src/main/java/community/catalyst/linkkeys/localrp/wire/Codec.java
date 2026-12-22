@@ -13,6 +13,9 @@ import community.catalyst.linkkeys.localrp.wire.Types.ActAsPresentation;
 import community.catalyst.linkkeys.localrp.wire.Types.ActAsRefreshRequest;
 import community.catalyst.linkkeys.localrp.wire.Types.ApplicationKeySignature;
 import community.catalyst.linkkeys.localrp.wire.Types.ApplicationRef;
+import community.catalyst.linkkeys.localrp.wire.Types.ChannelBindRequest;
+import community.catalyst.linkkeys.localrp.wire.Types.ChannelBindResponse;
+import community.catalyst.linkkeys.localrp.wire.Types.ChannelBindingProof;
 import community.catalyst.linkkeys.localrp.wire.Types.Claim;
 import community.catalyst.linkkeys.localrp.wire.Types.ClaimSignature;
 import community.catalyst.linkkeys.localrp.wire.Types.DomainPublicKey;
@@ -64,6 +67,60 @@ public final class Codec {
     public static EmptyRequest decodeEmptyRequest(byte[] data) {
         Cbor.decode(data);
         return new EmptyRequest();
+    }
+
+    // -----------------------------------------------------------------
+    // Channel binding (Handshake/bind)
+    // -----------------------------------------------------------------
+
+    /** {@code ChannelBindingRole}: server = 1, client = 2. */
+    public static final Cbor.WireEnum CHANNEL_BINDING_ROLE =
+            new Cbor.WireEnum("ChannelBindingRole", new String[] {"server", "client"}, new long[] {1, 2});
+
+    static Value encChannelBindingProof(ChannelBindingProof v) {
+        List<Entry> e = new ArrayList<>();
+        Cbor.putText(e, "domain", v.domain());
+        e.add(Cbor.entry("role", CHANNEL_BINDING_ROLE.encode(v.role())));
+        e.add(Cbor.entry("algorithm", Cbor.KEY_ALGORITHM.encode(v.algorithm())));
+        Cbor.putBytes(e, "public_key", v.publicKey());
+        Cbor.putBytes(e, "signature", v.signature());
+        return Cbor.vmap(e);
+    }
+
+    static ChannelBindingProof decChannelBindingProof(Value m) {
+        return new ChannelBindingProof(
+                Cbor.requireText(m, "domain"),
+                CHANNEL_BINDING_ROLE.decode(Cbor.require(m, "role")),
+                Cbor.KEY_ALGORITHM.decode(Cbor.require(m, "algorithm")),
+                Cbor.requireBytes(m, "public_key"),
+                Cbor.requireBytes(m, "signature"));
+    }
+
+    public static byte[] encodeChannelBindRequest(ChannelBindRequest v) {
+        List<Entry> e = new ArrayList<>();
+        if (v.clientProof() != null) {
+            e.add(Cbor.entry("client_proof", encChannelBindingProof(v.clientProof())));
+        }
+        return Cbor.encode(Cbor.vmap(e));
+    }
+
+    public static ChannelBindRequest decodeChannelBindRequest(byte[] data) {
+        Value m = Cbor.decode(data);
+        Value proof = Cbor.mapGet(m, "client_proof");
+        return new ChannelBindRequest(proof == null ? null : decChannelBindingProof(proof));
+    }
+
+    public static byte[] encodeChannelBindResponse(ChannelBindResponse v) {
+        List<Entry> e = new ArrayList<>();
+        e.add(Cbor.entry("server_proof", encChannelBindingProof(v.serverProof())));
+        Cbor.putOptText(e, "client_domain", v.clientDomain());
+        return Cbor.encode(Cbor.vmap(e));
+    }
+
+    public static ChannelBindResponse decodeChannelBindResponse(byte[] data) {
+        Value m = Cbor.decode(data);
+        return new ChannelBindResponse(
+                decChannelBindingProof(Cbor.require(m, "server_proof")), Cbor.optText(m, "client_domain"));
     }
 
     // -----------------------------------------------------------------
@@ -233,7 +290,9 @@ public final class Codec {
         List<Entry> e = new ArrayList<>();
         Cbor.putText(e, "app_name", v.appName());
         Cbor.putOptText(e, "local_domain_hint", v.localDomainHint());
+        e.add(Cbor.entry("signing_algorithm", Cbor.KEY_ALGORITHM.encode(v.signingAlgorithm())));
         Cbor.putBytes(e, "signing_public_key", v.signingPublicKey());
+        e.add(Cbor.entry("encryption_algorithm", Cbor.KEY_ALGORITHM.encode(v.encryptionAlgorithm())));
         Cbor.putBytes(e, "encryption_public_key", v.encryptionPublicKey());
         Cbor.putText(e, "fingerprint", v.fingerprint());
         e.add(Cbor.entry(
@@ -249,7 +308,9 @@ public final class Codec {
         return new LocalRpDescriptor(
                 Cbor.requireText(m, "app_name"),
                 Cbor.optText(m, "local_domain_hint"),
+                Cbor.KEY_ALGORITHM.decode(Cbor.require(m, "signing_algorithm")),
                 Cbor.requireBytes(m, "signing_public_key"),
+                Cbor.KEY_ALGORITHM.decode(Cbor.require(m, "encryption_algorithm")),
                 Cbor.requireBytes(m, "encryption_public_key"),
                 Cbor.requireText(m, "fingerprint"),
                 suites.stream().map(Cbor.AEAD_SUITE::decode).toList(),
@@ -355,7 +416,8 @@ public final class Codec {
         Cbor.putBytes(e, "nonce", v.nonce());
         Cbor.putBytes(e, "state", v.state());
         e.add(Cbor.entry("suite", Cbor.AEAD_SUITE.encode(v.suite())));
-        Cbor.putBytes(e, "ephemeral_public_key", v.ephemeralPublicKey());
+        e.add(Cbor.entry("kem", Cbor.KEY_ALGORITHM.encode(v.kem())));
+        Cbor.putBytes(e, "kem_ciphertext", v.kemCiphertext());
         Cbor.putBytes(e, "aead_nonce", v.aeadNonce());
         Cbor.putTimestamp(e, "issued_at", v.issuedAt());
         Cbor.putTimestamp(e, "expires_at", v.expiresAt());
@@ -368,7 +430,8 @@ public final class Codec {
                 Cbor.requireBytes(m, "nonce"),
                 Cbor.requireBytes(m, "state"),
                 Cbor.AEAD_SUITE.decode(Cbor.require(m, "suite")),
-                Cbor.requireBytes(m, "ephemeral_public_key"),
+                Cbor.KEY_ALGORITHM.decode(Cbor.require(m, "kem")),
+                Cbor.requireBytes(m, "kem_ciphertext"),
                 Cbor.requireBytes(m, "aead_nonce"),
                 Cbor.requireTimestamp(m, "issued_at"),
                 Cbor.requireTimestamp(m, "expires_at"));

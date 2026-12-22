@@ -71,9 +71,18 @@ export interface CompleteLocalLoginConfig {
   keyMaterial: LocalRpKeyMaterial;
   /** The pending-login state `beginLocalLogin` returned, exactly as the app persisted it. Treat as single-use. */
   pending: PendingLogin;
-  /** The `encrypted_token` query-parameter value (base64url CBOR `LocalRpEncryptedCallback`). */
+  /**
+   * The `encrypted_token` value (base64url CBOR `LocalRpEncryptedCallback`).
+   * The IDP posts it in the form body of the callback request; see
+   * `encryptedTokenFromCallback`.
+   */
   encryptedToken: string;
-  /** The URL the callback actually arrived at (including the `encrypted_token` query parameter, which this SDK strips before comparing). */
+  /**
+   * The URL the callback arrived at. For a POST callback this is the request
+   * URL as is. For a GET callback (still accepted for one release) it
+   * includes the `encrypted_token` query parameter, which this SDK strips
+   * before comparing.
+   */
   arrivedUrl: string;
   now: Date;
   /** Clock-skew tolerance for timestamp checks, in seconds. Defaults to `DEFAULT_CLOCK_SKEW_SECONDS` (300). */
@@ -201,7 +210,7 @@ export async function completeLocalLogin(config: CompleteLocalLoginConfig): Prom
 
   // 7a. Identity binding: the ticket-redemption response itself carries no
   // signature over its own `userId`/`userDomain` — it is trusted only
-  // because it arrived over the pinned-TLS RPC channel to the domain the
+  // because it arrived over the bound RPC channel to the domain the
   // login was begun with. That is NOT the same guarantee as the
   // domain-signed callback payload's identity, so a compromised/malicious
   // IDP must not be able to redeem a ticket for a DIFFERENT subject than the

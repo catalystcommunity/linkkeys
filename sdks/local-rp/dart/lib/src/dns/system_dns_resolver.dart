@@ -10,8 +10,7 @@
 // for the design doc's mandatory `_linkkeys`/`_linkkeys_apis` TXT lookups.
 // The design doc allows two paths: (a) a minimal hand-rolled UDP DNS TXT
 // query, bounded in scope, or (b) a pub DNS package IF it is genuinely
-// well-maintained (health-checked the same way as the `cryptography_plus`
-// crypto choice; see the package README).
+// well-maintained (health-checked; see the package README).
 //
 // Every pub.dev DNS-lookup candidate surveyed failed that health check:
 //   * `dns_client` -- its listed GitHub repository no longer resolves at all
@@ -58,9 +57,9 @@ class SystemDnsResolver implements DnsResolver {
   /// [servers] entries are plain IP addresses (IPv4 or IPv6). If omitted,
   /// nameservers are read from `/etc/resolv.conf`.
   SystemDnsResolver({List<String>? servers, Duration? timeout, int port = 53})
-      : _servers = servers ?? _readResolvConf(),
-        _timeout = timeout ?? const Duration(seconds: 5),
-        _port = port;
+    : _servers = servers ?? _readResolvConf(),
+      _timeout = timeout ?? const Duration(seconds: 5),
+      _port = port;
 
   static List<String> _readResolvConf() {
     const path = '/etc/resolv.conf';
@@ -83,8 +82,10 @@ class SystemDnsResolver implements DnsResolver {
   @override
   Future<List<String>> txtLookup(String name) async {
     if (_servers.isEmpty) {
-      throw SdkException(SdkExceptionKind.dns,
-          '$name: no DNS servers configured (checked /etc/resolv.conf)');
+      throw SdkException(
+        SdkExceptionKind.dns,
+        '$name: no DNS servers configured (checked /etc/resolv.conf)',
+      );
     }
 
     final id = Random.secure().nextInt(0x10000);
@@ -106,8 +107,10 @@ class SystemDnsResolver implements DnsResolver {
       }
     }
     throw SdkException(
-        SdkExceptionKind.dns, '$name: all DNS servers failed: $lastError',
-        cause: lastError);
+      SdkExceptionKind.dns,
+      '$name: all DNS servers failed: $lastError',
+      cause: lastError,
+    );
   }
 
   // -----------------------------------------------------------------
@@ -136,7 +139,9 @@ class SystemDnsResolver implements DnsResolver {
       final bytes = _asciiBytes(label);
       if (bytes.length > 63) {
         throw SdkException(
-            SdkExceptionKind.invalidInput, 'DNS label too long: $label');
+          SdkExceptionKind.invalidInput,
+          'DNS label too long: $label',
+        );
       }
       out.addByte(bytes.length);
       out.add(bytes);
@@ -160,11 +165,16 @@ class SystemDnsResolver implements DnsResolver {
   // -----------------------------------------------------------------
 
   static Future<Uint8List> _queryUdp(
-      String server, int port, Uint8List query, Duration timeout) async {
+    String server,
+    int port,
+    Uint8List query,
+    Duration timeout,
+  ) async {
     final serverAddr = InternetAddress(server);
-    final bindAddr = serverAddr.type == InternetAddressType.IPv6
-        ? InternetAddress.anyIPv6
-        : InternetAddress.anyIPv4;
+    final bindAddr =
+        serverAddr.type == InternetAddressType.IPv6
+            ? InternetAddress.anyIPv6
+            : InternetAddress.anyIPv4;
     final socket = await RawDatagramSocket.bind(bindAddr, 0);
     try {
       socket.send(query, InternetAddress(server), port);
@@ -189,7 +199,11 @@ class SystemDnsResolver implements DnsResolver {
   }
 
   static Future<Uint8List> _queryTcp(
-      String server, int port, Uint8List query, Duration timeout) async {
+    String server,
+    int port,
+    Uint8List query,
+    Duration timeout,
+  ) async {
     final socket = await Socket.connect(server, port, timeout: timeout);
     try {
       final framed = Uint8List(2 + query.length);
@@ -220,8 +234,12 @@ class SystemDnsResolver implements DnsResolver {
         },
         onDone: () {
           if (!completer.isCompleted) {
-            completer.completeError(SdkException(
-                SdkExceptionKind.dns, 'TCP DNS connection closed early'));
+            completer.completeError(
+              SdkException(
+                SdkExceptionKind.dns,
+                'TCP DNS connection closed early',
+              ),
+            );
           }
         },
       );
@@ -318,7 +336,9 @@ class SystemDnsResolver implements DnsResolver {
       p += 1 + len;
     }
     throw SdkException(
-        SdkExceptionKind.protocol, 'DNS name field ran past end of message');
+      SdkExceptionKind.protocol,
+      'DNS name field ran past end of message',
+    );
   }
 }
 

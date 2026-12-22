@@ -61,10 +61,10 @@ import {
   type AudienceContext,
   type GranteeSigner,
 } from "../src/actAs.ts";
-import { ACT_AS_ROUTE, ActAsRpClient, actAsRequestUrl, type RpCallTransport } from "../src/actAsClient.ts";
+import { ACT_AS_ROUTE, ActAsRpClient, actAsRequestForm, actAsRequestUrl, encodeSignedGrantRequestParam, type RpCallTransport } from "../src/actAsClient.ts";
 import type { ApplicationKeyRef } from "../src/applicationKeys.ts";
 import { signClaim } from "../src/claims.ts";
-import { derivePublicKeyFromEd25519PrivateKey, fingerprint, signEd25519 } from "../src/crypto.ts";
+import { mlDsa65PublicKeyFromSeed, fingerprint, signMlDsa65 } from "../src/crypto.ts";
 import type { DnsResolver } from "../src/dns.ts";
 import type { RpcCallOptions } from "../src/rpc.ts";
 
@@ -120,7 +120,7 @@ function homeSign(grant: ActAsGrant): SignedActAsGrant {
   const bytes = toActAsGrantCbor(grant);
   return {
     grant: bytes,
-    signatures: [{ domain: HOME, signedByKeyId: V.keys.home.key_id, signature: signEd25519(actAsSignatureInput(ACT_AS_GRANT_TAG, bytes), HOME_PRIVATE) }],
+    signatures: [{ domain: HOME, signedByKeyId: V.keys.home.key_id, signature: signMlDsa65(actAsSignatureInput(ACT_AS_GRANT_TAG, bytes), HOME_PRIVATE) }],
   };
 }
 
@@ -128,7 +128,7 @@ function homeRevoke(grantId: string): SignedActAsGrantRevocation {
   const bytes = toActAsGrantRevocationCbor({ grantId, userId: "user-a", subjectDomain: HOME, revokedAt: new Date("2026-10-06T12:30:00Z") });
   return {
     revocation: bytes,
-    signatures: [{ domain: HOME, signedByKeyId: V.keys.home.key_id, signature: signEd25519(actAsSignatureInput(ACT_AS_GRANT_REVOCATION_TAG, bytes), HOME_PRIVATE) }],
+    signatures: [{ domain: HOME, signedByKeyId: V.keys.home.key_id, signature: signMlDsa65(actAsSignatureInput(ACT_AS_GRANT_REVOCATION_TAG, bytes), HOME_PRIVATE) }],
   };
 }
 
@@ -140,9 +140,9 @@ const SECOND_SIGNER = { keyId: "audience-key-test-2", privateKey: SECOND_SEED };
 const SECOND_KEY: ApplicationKeyRef = {
   keyId: SECOND_SIGNER.keyId,
   keyUsage: "sign",
-  algorithm: "ed25519",
-  publicKey: derivePublicKeyFromEd25519PrivateKey(SECOND_SEED),
-  fingerprint: fingerprint(derivePublicKeyFromEd25519PrivateKey(SECOND_SEED)),
+  algorithm: "ml_dsa_65",
+  publicKey: mlDsa65PublicKeyFromSeed(SECOND_SEED),
+  fingerprint: fingerprint(mlDsa65PublicKeyFromSeed(SECOND_SEED)),
   createdAt: new Date("2026-01-01T00:00:00Z"),
   expiresAt: new Date("2027-01-01T00:00:00Z"),
 };
@@ -430,11 +430,21 @@ test("actAsRequestUrl falls back to the subject domain when DNS fails", async ()
   await assert.rejects(actAsRequestUrl(dns, "evil.example/path?x=", signed), TypeError);
 });
 
+test("actAsRequestForm posts the signed request to the act-as route", async () => {
+  const signed = fromSignedActAsGrantRequestCbor(hex(V.grant_request.signed_cbor_hex));
+  const dns: DnsResolver = { txtLookup: async () => { throw new Error("NXDOMAIN"); } };
+  const form = await actAsRequestForm(dns, HOME, signed);
+  assert.equal(form.method, "POST");
+  assert.equal(form.action, `https://${HOME}${ACT_AS_ROUTE}`);
+  assert.deepEqual(form.fields, { signed_request: encodeSignedGrantRequestParam(signed) });
+  await assert.rejects(actAsRequestForm(dns, "evil.example/path?x=", signed), TypeError);
+});
+
 
 test("usableKeyRefs keeps only usable keys", () => {
   const attestation = (keyId: string): ApplicationKeyAttestation => ({
     subjectUserId: "u", subjectDomain: "d.example", applicationId: "a", instanceId: "i",
-    keyId, keyUsage: "sign", algorithm: "ed25519", publicKey: new Uint8Array(32), fingerprint: "f",
+    keyId, keyUsage: "sign", algorithm: "ml_dsa_65", publicKey: new Uint8Array(1952), fingerprint: "f",
     keyCreatedAt: new Date("2026-01-01T00:00:00Z"), keyExpiresAt: new Date("2027-01-01T00:00:00Z"),
     attestedAt: new Date("2026-01-01T00:00:00Z"), attestationExpiresAt: new Date("2026-12-01T00:00:00Z"),
   });
@@ -528,12 +538,12 @@ const PARTY_SEED = new Uint8Array(32).fill(9);
 const OTHER_SEED = new Uint8Array(32).fill(11);
 
 function domainKey(keyId: string, seed: Uint8Array): DomainPublicKey {
-  const publicKey = derivePublicKeyFromEd25519PrivateKey(seed);
+  const publicKey = mlDsa65PublicKeyFromSeed(seed);
   return {
     keyId,
     publicKey,
     fingerprint: fingerprint(publicKey),
-    algorithm: "ed25519",
+    algorithm: "ml_dsa_65",
     keyUsage: "sign",
     createdAt: new Date("2026-01-01T00:00:00Z"),
     expiresAt: new Date("2027-01-01T00:00:00Z"),
@@ -618,7 +628,7 @@ test("a grant request's handle claim must name the grantee's account; a local RP
 test("attestedKeyRefs keeps every attested key, with revokedAt for a revoked key", () => {
   const attestation = (keyId: string): ApplicationKeyAttestation => ({
     subjectUserId: "u", subjectDomain: "d.example", applicationId: "a", instanceId: "i",
-    keyId, keyUsage: "sign", algorithm: "ed25519", publicKey: new Uint8Array(32), fingerprint: "f",
+    keyId, keyUsage: "sign", algorithm: "ml_dsa_65", publicKey: new Uint8Array(1952), fingerprint: "f",
     keyCreatedAt: new Date("2026-01-01T00:00:00Z"), keyExpiresAt: new Date("2027-01-01T00:00:00Z"),
     attestedAt: new Date("2026-01-01T00:00:00Z"), attestationExpiresAt: new Date("2026-12-01T00:00:00Z"),
   });

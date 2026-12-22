@@ -25,7 +25,7 @@ struct Key {
 }
 
 fn key(id: &str) -> Key {
-    let (public, private) = generate_keypair(SigningAlgorithm::Ed25519);
+    let (public, private) = generate_keypair(SigningAlgorithm::MlDsa65);
     Key {
         id: id.to_string(),
         public,
@@ -37,7 +37,7 @@ fn app_key_ref(k: &Key) -> ApplicationKeyRef {
     ApplicationKeyRef {
         key_id: k.id.clone(),
         key_usage: crate::generated::types::KeyUsage::Sign,
-        algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
         public_key: k.public.clone(),
         fingerprint: fingerprint(&k.public),
         created_at: at("2026-01-01T00:00:00Z"),
@@ -49,7 +49,7 @@ fn app_key_ref(k: &Key) -> ApplicationKeyRef {
 fn app_signer(k: &Key) -> ApplicationSigner<'_> {
     ApplicationSigner {
         key_id: &k.id,
-        algorithm: SigningAlgorithm::Ed25519,
+        algorithm: SigningAlgorithm::MlDsa65,
         private_key_bytes: &k.private,
     }
 }
@@ -59,7 +59,7 @@ fn domain_public(k: &Key) -> DomainPublicKey {
         key_id: k.id.clone(),
         public_key: k.public.clone(),
         fingerprint: fingerprint(&k.public),
-        algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
         key_usage: crate::generated::types::KeyUsage::Sign,
         created_at: at("2026-01-01T00:00:00Z"),
         // Domain key validity is checked against wall-clock time.
@@ -74,7 +74,7 @@ fn domain_signer<'a>(k: &'a Key, domain: &'a str) -> ClaimSigner<'a> {
     ClaimSigner {
         domain,
         key_id: &k.id,
-        algorithm: SigningAlgorithm::Ed25519,
+        algorithm: SigningAlgorithm::MlDsa65,
         private_key_bytes: &k.private,
     }
 }
@@ -747,13 +747,15 @@ fn a_grantee_with_both_forms_is_malformed() {
 // ---------------------------------------------------------------------------
 
 fn local_rp() -> (SignedLocalRpDescriptor, String, Vec<u8>) {
-    let (public, private) = generate_keypair(SigningAlgorithm::Ed25519);
+    let (public, private) = generate_keypair(SigningAlgorithm::MlDsa65);
     let fp = fingerprint(&public);
     let descriptor = LocalRpDescriptor {
         app_name: "desk-app".into(),
         local_domain_hint: None,
+        signing_algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
         signing_public_key: public,
-        encryption_public_key: vec![7u8; 32],
+        encryption_algorithm: crate::generated::types::KeyAlgorithm::XWing,
+        encryption_public_key: crate::crypto::kem_keypair_from_seed(&[7u8; 32]).0,
         fingerprint: fp.clone(),
         supported_suites: vec![crate::generated::types::AeadSuite::Chacha20Poly1305],
         created_at: at("2026-01-01T00:00:00Z"),

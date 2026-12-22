@@ -2,7 +2,7 @@
 //! remote domain keys and remote application-key attestations
 //! (docs/application-keys.md, "Caches"). No real
 //! sockets — DNS and CSIL-RPC are served by the canned `Net` seam
-//! (`tests/common/net.rs`), each fake remote domain gets its own Ed25519
+//! (`tests/common/net.rs`), each fake remote domain gets its own ML-DSA-65
 //! signing key, and every attestation/revocation is built and signed with
 //! `liblinkkeys::application_keys`'s own pure signing helpers so this test
 //! exercises the exact same wire shapes a real home domain would produce.
@@ -52,8 +52,7 @@ struct DomainFixture {
 }
 
 fn domain_fixture(domain: &str) -> DomainFixture {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
+    let (pk, sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let fp = crypto::fingerprint(&pk);
     let now = liblinkkeys::timestamp::now_whole_seconds();
     let key_id = format!("{domain}-sign-1");
@@ -64,7 +63,7 @@ fn domain_fixture(domain: &str) -> DomainFixture {
             key_id,
             public_key: pk,
             fingerprint: fp,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
             created_at: now,
             expires_at: now + Duration::days(365),
@@ -72,7 +71,7 @@ fn domain_fixture(domain: &str) -> DomainFixture {
             signed_by_key_id: None,
             key_signature: None,
         },
-        private_key: sk.to_bytes().to_vec(),
+        private_key: sk.clone(),
     }
 }
 
@@ -93,6 +92,7 @@ fn domain_keys_response_bytes(domain: &DomainFixture) -> Vec<u8> {
         domain: domain.domain.clone(),
         keys: vec![domain.public.clone()],
         recent_revocations_available: None,
+        successions: None,
     })
     .unwrap()
 }
@@ -103,22 +103,21 @@ struct AppKeyFixture {
 }
 
 fn app_signing_key(id: &str) -> AppKeyFixture {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
+    let (pk, sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let fp = crypto::fingerprint(&pk);
     let now = liblinkkeys::timestamp::now_whole_seconds();
     AppKeyFixture {
         key_ref: ApplicationKeyRef {
             key_id: id.to_string(),
             key_usage: ak::KEY_USAGE_SIGN,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
             public_key: pk,
             fingerprint: fp,
             created_at: now,
             expires_at: now + Duration::days(365),
             revoked_at: None,
         },
-        private_key: sk.to_bytes().to_vec(),
+        private_key: sk.clone(),
     }
 }
 
@@ -134,7 +133,7 @@ fn attest(
         &[ClaimSigner {
             domain: &domain.domain,
             key_id: &domain.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &domain.private_key,
         }],
     )
@@ -151,7 +150,7 @@ fn revoke(
         .iter()
         .map(|s| ak::ApplicationSigner {
             key_id: &s.key_ref.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &s.private_key,
         })
         .collect();
@@ -212,7 +211,7 @@ impl DomainRpc for CountingRpc {
         addr: &str,
         hostname: &str,
         fingerprints: Vec<String>,
-        client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         payload: Vec<u8>,
@@ -255,7 +254,7 @@ impl DomainRpc for DeadRpc {
         _addr: &str,
         hostname: &str,
         _fingerprints: Vec<String>,
-        _client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        _client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         _payload: Vec<u8>,

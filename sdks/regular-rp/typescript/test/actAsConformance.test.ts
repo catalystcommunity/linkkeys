@@ -24,7 +24,9 @@ import {
   toSignedActAsGrantRequestCbor,
   toSignedActAsRefreshRequestCbor,
 } from "../generated/codec.gen.ts";
-import type { ApplicationRef, DomainPublicKey, GranteeRef } from "../generated/types.gen.ts";
+import { fromLocalRpDescriptorCbor, toSignedActAsGrantCbor, toSignedLocalRpDescriptorCbor } from "../generated/codec.gen.ts";
+import type { ApplicationRef, DomainPublicKey, GranteeProof, GranteeRef } from "../generated/types.gen.ts";
+import { verifyMlDsa65 } from "../src/crypto.ts";
 import {
   ACT_AS_GRANT_REQUEST_TAG,
   ACT_AS_GRANT_REVOCATION_TAG,
@@ -321,6 +323,27 @@ test("act_as_terms.json: offered terms, issued terms, and refresh decisions", ()
   }
 });
 
+/** Same signed bytes, signer, and descriptor; both signatures verify. */
+function assertSameSignedEnvelope(
+  what: string,
+  ours: { bytes: Uint8Array; proof: GranteeProof },
+  vector: { bytes: Uint8Array; proof: GranteeProof },
+  tag: string,
+  publicKey: Uint8Array,
+): void {
+  assert.equal(toHex(ours.bytes), toHex(vector.bytes), `${what}: bytes`);
+  assert.equal(ours.proof.signature.signedByKeyId, vector.proof.signature.signedByKeyId, `${what}: signer`);
+  assert.equal(ours.proof.applicationInstanceId, vector.proof.applicationInstanceId, `${what}: instance`);
+  assert.equal(
+    ours.proof.localRpDescriptor && toHex(toSignedLocalRpDescriptorCbor(ours.proof.localRpDescriptor)),
+    vector.proof.localRpDescriptor && toHex(toSignedLocalRpDescriptorCbor(vector.proof.localRpDescriptor)),
+    `${what}: descriptor`,
+  );
+  const input = actAsSignatureInput(tag, ours.bytes);
+  assert.ok(verifyMlDsa65(input, vector.proof.signature.signature, publicKey), `${what}: vector signature`);
+  assert.ok(verifyMlDsa65(input, ours.proof.signature.signature, publicKey), `${what}: SDK signature`);
+}
+
 test("act_as_grantee_signing.json: grantee bytes are identical for both grantee forms", () => {
   const v = load("act_as_grantee_signing.json");
   const appKey = v.application_grantee.key;
@@ -342,6 +365,9 @@ test("act_as_grantee_signing.json: grantee bytes are identical for both grantee 
           fingerprint: local.fingerprint,
           signingPrivateKey: hex(local.signing_private_key_hex),
         };
+    const signerPublicKey = grantee.application
+      ? hex(appKey.public_key_hex)
+      : fromLocalRpDescriptorCbor(localDescriptor.descriptor).signingPublicKey;
 
     const gi = c.grant_request.inputs;
     const signedRequest = signGrantRequest(
@@ -363,8 +389,23 @@ test("act_as_grantee_signing.json: grantee bytes are identical for both grantee 
       c.grant_request.signature_input_cbor_hex,
       `${c.name}: signature input`,
     );
-    assert.equal(toHex(toSignedActAsGrantRequestCbor(signedRequest)), c.grant_request.signed_cbor_hex, `${c.name}: signed request`);
-    assert.equal(encodeSignedGrantRequestParam(signedRequest), c.grant_request.url_param, `${c.name}: url_param`);
+    // ML-DSA signing is hedged: the SDK signature differs from the vector's
+    // deterministic one. Compare everything but the signature bytes, and
+    // verify both signatures.
+    const vectorRequest = fromSignedActAsGrantRequestCbor(hex(c.grant_request.signed_cbor_hex));
+    assertSameSignedEnvelope(
+      `${c.name}: signed request`,
+      { bytes: signedRequest.request, proof: signedRequest.proof },
+      { bytes: vectorRequest.request, proof: vectorRequest.proof },
+      ACT_AS_GRANT_REQUEST_TAG,
+      signerPublicKey,
+    );
+    assert.equal(encodeSignedGrantRequestParam(vectorRequest), c.grant_request.url_param, `${c.name}: url_param`);
+    assert.equal(
+      encodeSignedGrantRequestParam(signedRequest),
+      Buffer.from(toSignedActAsGrantRequestCbor(signedRequest)).toString("base64url"),
+      `${c.name}: SDK url_param`,
+    );
 
     const ri = c.refresh_request.inputs;
     const signedRefresh = signRefreshRequest(
@@ -378,7 +419,14 @@ test("act_as_grantee_signing.json: grantee bytes are identical for both grantee 
       signer,
     );
     assert.equal(toHex(signedRefresh.request), c.refresh_request.request_cbor_hex, `${c.name}: refresh bytes`);
-    assert.equal(toHex(toSignedActAsRefreshRequestCbor(signedRefresh)), c.refresh_request.signed_cbor_hex, `${c.name}: signed refresh`);
+    const vectorRefresh = fromSignedActAsRefreshRequestCbor(hex(c.refresh_request.signed_cbor_hex));
+    assertSameSignedEnvelope(
+      `${c.name}: signed refresh`,
+      { bytes: signedRefresh.request, proof: signedRefresh.proof },
+      { bytes: vectorRefresh.request, proof: vectorRefresh.proof },
+      ACT_AS_REFRESH_REQUEST_TAG,
+      signerPublicKey,
+    );
 
     const pi = c.presentation.inputs;
     const grant = fromSignedActAsGrantCbor(hex(pi.grant_signed_cbor_hex));
@@ -392,7 +440,15 @@ test("act_as_grantee_signing.json: grantee bytes are identical for both grantee 
     );
     assert.equal(toHex(grantHash(grant.grant)), c.presentation.grant_hash_hex, `${c.name}: grant hash`);
     assert.equal(toHex(credential.presentation.presentation), c.presentation.presentation_cbor_hex, `${c.name}: presentation`);
-    assert.equal(toHex(toActAsCredentialCbor(credential)), c.presentation.credential_cbor_hex, `${c.name}: credential`);
+    const vectorCredential = fromActAsCredentialCbor(hex(c.presentation.credential_cbor_hex));
+    assert.equal(toHex(toSignedActAsGrantCbor(credential.grant)), toHex(toSignedActAsGrantCbor(vectorCredential.grant)));
+    assertSameSignedEnvelope(
+      `${c.name}: credential`,
+      { bytes: credential.presentation.presentation, proof: credential.presentation.proof },
+      { bytes: vectorCredential.presentation.presentation, proof: vectorCredential.presentation.proof },
+      ACT_AS_PRESENTATION_TAG,
+      signerPublicKey,
+    );
     names.push(c.name);
   }
   assert.deepEqual(names.sort(), ["application_grantee", "local_rp_grantee"]);

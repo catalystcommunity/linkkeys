@@ -25,7 +25,15 @@ public static class Fixtures
     private static string RegularRpConformanceDir([CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "..", "..", "..", "regular-rp", "conformance"));
 
+    /// <summary>The <c>crates/liblinkkeys/tests/data/</c> directory (NIST ACVP and X-Wing draft vectors).</summary>
+    private static string PqKnownAnswersDir([CallerFilePath] string thisFile = "") =>
+        Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(thisFile)!, "..", "..", "..", "..", "..", "..", "crates", "liblinkkeys", "tests", "data"));
+
     public static JsonElement Load(string name) => LoadFrom(ConformanceDir(), name);
+
+    /// <summary><c>pq_known_answers.json</c>: ML-DSA-65 ACVP keygen/sigver and X-Wing draft vectors.</summary>
+    public static JsonElement LoadPqKnownAnswers() => LoadFrom(PqKnownAnswersDir(), "pq_known_answers.json");
 
     public static JsonElement LoadRegularRp(string name) => LoadFrom(RegularRpConformanceDir(), name);
 

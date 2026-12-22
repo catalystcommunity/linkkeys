@@ -178,16 +178,13 @@ public final class Dns {
         if (encKey.keySignature() == null) {
             return false;
         }
-        if (!"ed25519".equals(signingKey.algorithm())) {
-            return false;
-        }
         // An expiry with a fraction of a second was never signed.
         if (encKey.expiresAt().getNano() != 0) {
             return false;
         }
         String recomputedFp = Crypto.fingerprint(encKey.publicKey());
         byte[] payload = keyVouchPayload(recomputedFp, encKey.expiresAt());
-        return Crypto.verifyEd25519(payload, encKey.keySignature(), signingKey.publicKey());
+        return Crypto.verifySignature(signingKey.algorithm(), payload, encKey.keySignature(), signingKey.publicKey());
     }
 
     /**

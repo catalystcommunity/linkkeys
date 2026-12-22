@@ -130,16 +130,24 @@ defmodule Csilgen.Generated.CheckResult do
 end
 
 defmodule Csilgen.Generated.KeyAlgorithm do
-  @type t :: :ed25519 | :x25519
+  @type t :: :ed25519 | :x25519 | :ml_dsa_65 | :x_wing
   def to_wire(:ed25519), do: "ed25519"
   def to_wire(:x25519), do: "x25519"
+  def to_wire(:ml_dsa_65), do: "ml_dsa_65"
+  def to_wire(:x_wing), do: "x_wing"
   def from_wire("ed25519"), do: :ed25519
   def from_wire("x25519"), do: :x25519
+  def from_wire("ml_dsa_65"), do: :ml_dsa_65
+  def from_wire("x_wing"), do: :x_wing
   def from_wire(value), do: raise(ArgumentError, "unknown KeyAlgorithm: #{inspect(value)}")
   def to_number(:ed25519), do: 1
   def to_number(:x25519), do: 2
+  def to_number(:ml_dsa_65), do: 3
+  def to_number(:x_wing), do: 4
   def from_number(1), do: :ed25519
   def from_number(2), do: :x25519
+  def from_number(3), do: :ml_dsa_65
+  def from_number(4), do: :x_wing
   def from_number(_), do: raise(ArgumentError, "unknown enum number")
 end
 
@@ -1389,18 +1397,20 @@ defmodule Csilgen.Generated.GetDomainKeysResponse do
   @moduledoc "Generated struct for the GetDomainKeysResponse type."
 
   @enforce_keys [:domain, :keys]
-  defstruct [:domain, :keys, :recent_revocations_available]
+  defstruct [:domain, :keys, :recent_revocations_available, :successions]
 
   @type t :: %__MODULE__{
           domain: String.t(),
           keys: [Csilgen.Generated.DomainPublicKey.t()],
-          recent_revocations_available: boolean() | nil
+          recent_revocations_available: boolean() | nil,
+          successions: [Csilgen.Generated.KeySuccession.t()] | nil
         }
 
   @wire_keys [
     domain: "domain",
     keys: "keys",
-    recent_revocations_available: "recent_revocations_available"
+    recent_revocations_available: "recent_revocations_available",
+    successions: "successions"
   ]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
@@ -1418,6 +1428,15 @@ defmodule Csilgen.Generated.GetDomainKeysResponse do
              Csilgen.Generated.DomainPublicKey.to_cbor_value(csil_e)
            end)}},
          {{:text, "domain"}, {:text, v.domain}},
+         if(is_nil(v.successions),
+           do: nil,
+           else:
+             {{:text, "successions"},
+              {:array,
+               Enum.map(v.successions, fn csil_e ->
+                 Csilgen.Generated.KeySuccession.to_cbor_value(csil_e)
+               end)}}
+         ),
          if(is_nil(v.recent_revocations_available),
            do: nil,
            else:
@@ -1444,10 +1463,357 @@ defmodule Csilgen.Generated.GetDomainKeysResponse do
             end)
         end,
       domain: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain"})),
+      successions:
+        case Map.get(csil_fields, {:text, "successions"}) do
+          nil ->
+            nil
+
+          csil_v ->
+            case csil_v do
+              {:array, csil_xs} ->
+                Enum.map(csil_xs, fn csil_e ->
+                  Csilgen.Generated.KeySuccession.from_cbor_value(csil_e)
+                end)
+            end
+        end,
       recent_revocations_available:
         case Map.get(csil_fields, {:text, "recent_revocations_available"}) do
           nil -> nil
           csil_v -> Csilgen.Generated.Cbor.to_bool(csil_v)
+        end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.KeySuccession do
+  @moduledoc "Generated struct for the KeySuccession type."
+
+  @enforce_keys [:domain, :new_fingerprint, :retired_fingerprint, :at, :signatures]
+  defstruct [:domain, :new_fingerprint, :retired_fingerprint, :at, :signatures]
+
+  @type t :: %__MODULE__{
+          domain: String.t(),
+          new_fingerprint: String.t(),
+          retired_fingerprint: String.t(),
+          at: DateTime.t(),
+          signatures: [Csilgen.Generated.KeySuccessionSignature.t()]
+        }
+
+  @wire_keys [
+    domain: "domain",
+    new_fingerprint: "new_fingerprint",
+    retired_fingerprint: "retired_fingerprint",
+    at: "at",
+    signatures: "signatures"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "at"}, Csilgen.Generated.Cbor.enc_timestamp(v.at)},
+         {{:text, "domain"}, {:text, v.domain}},
+         {{:text, "signatures"},
+          {:array,
+           Enum.map(v.signatures, fn csil_e ->
+             Csilgen.Generated.KeySuccessionSignature.to_cbor_value(csil_e)
+           end)}},
+         {{:text, "new_fingerprint"}, {:text, v.new_fingerprint}},
+         {{:text, "retired_fingerprint"}, {:text, v.retired_fingerprint}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      at: Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "at"})),
+      domain: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain"})),
+      signatures:
+        case Map.fetch!(csil_fields, {:text, "signatures"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e ->
+              Csilgen.Generated.KeySuccessionSignature.from_cbor_value(csil_e)
+            end)
+        end,
+      new_fingerprint:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "new_fingerprint"})),
+      retired_fingerprint:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "retired_fingerprint"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.KeySuccessionSignature do
+  @moduledoc "Generated struct for the KeySuccessionSignature type."
+
+  @enforce_keys [:signed_by_fingerprint, :signature]
+  defstruct [:signed_by_fingerprint, :signature]
+
+  @type t :: %__MODULE__{
+          signed_by_fingerprint: String.t(),
+          signature: binary()
+        }
+
+  @wire_keys [signed_by_fingerprint: "signed_by_fingerprint", signature: "signature"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "signature"}, {:bytes, v.signature}},
+         {{:text, "signed_by_fingerprint"}, {:text, v.signed_by_fingerprint}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      signature: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "signature"})),
+      signed_by_fingerprint:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signed_by_fingerprint"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.ChannelBindingRole do
+  @type t :: :server | :client
+  def to_wire(:server), do: "server"
+  def to_wire(:client), do: "client"
+  def from_wire("server"), do: :server
+  def from_wire("client"), do: :client
+  def from_wire(value), do: raise(ArgumentError, "unknown ChannelBindingRole: #{inspect(value)}")
+  def to_number(:server), do: 1
+  def to_number(:client), do: 2
+  def from_number(1), do: :server
+  def from_number(2), do: :client
+  def from_number(_), do: raise(ArgumentError, "unknown enum number")
+end
+
+defmodule Csilgen.Generated.ChannelBindingProof do
+  @moduledoc "Generated struct for the ChannelBindingProof type."
+
+  @enforce_keys [:domain, :role, :algorithm, :public_key, :signature]
+  defstruct [:domain, :role, :algorithm, :public_key, :signature]
+
+  @type t :: %__MODULE__{
+          domain: String.t(),
+          role: Csilgen.Generated.ChannelBindingRole.t(),
+          algorithm: Csilgen.Generated.KeyAlgorithm.t(),
+          public_key: binary(),
+          signature: binary()
+        }
+
+  @wire_keys [
+    domain: "domain",
+    role: "role",
+    algorithm: "algorithm",
+    public_key: "public_key",
+    signature: "signature"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "role"}, {:int, Csilgen.Generated.ChannelBindingRole.to_number(v.role)}},
+         {{:text, "domain"}, {:text, v.domain}},
+         {{:text, "algorithm"}, {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.algorithm)}},
+         {{:text, "signature"}, {:bytes, v.signature}},
+         {{:text, "public_key"}, {:bytes, v.public_key}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      role:
+        Csilgen.Generated.ChannelBindingRole.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "role"}))
+        ),
+      domain: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain"})),
+      algorithm:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "algorithm"}))
+        ),
+      signature: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "signature"})),
+      public_key: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "public_key"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.ChannelBindRequest do
+  @moduledoc "Generated struct for the ChannelBindRequest type."
+
+  defstruct [:client_proof]
+
+  @type t :: %__MODULE__{
+          client_proof: Csilgen.Generated.ChannelBindingProof.t() | nil
+        }
+
+  @wire_keys [client_proof: "client_proof"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         if(is_nil(v.client_proof),
+           do: nil,
+           else:
+             {{:text, "client_proof"},
+              Csilgen.Generated.ChannelBindingProof.to_cbor_value(v.client_proof)}
+         )
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      client_proof:
+        case Map.get(csil_fields, {:text, "client_proof"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.ChannelBindingProof.from_cbor_value(csil_v)
+        end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.ChannelBindResponse do
+  @moduledoc "Generated struct for the ChannelBindResponse type."
+
+  @enforce_keys [:server_proof]
+  defstruct [:server_proof, :client_domain]
+
+  @type t :: %__MODULE__{
+          server_proof: Csilgen.Generated.ChannelBindingProof.t(),
+          client_domain: String.t() | nil
+        }
+
+  @wire_keys [server_proof: "server_proof", client_domain: "client_domain"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "server_proof"},
+          Csilgen.Generated.ChannelBindingProof.to_cbor_value(v.server_proof)},
+         if(is_nil(v.client_domain),
+           do: nil,
+           else: {{:text, "client_domain"}, {:text, v.client_domain}}
+         )
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      server_proof:
+        Csilgen.Generated.ChannelBindingProof.from_cbor_value(
+          Map.fetch!(csil_fields, {:text, "server_proof"})
+        ),
+      client_domain:
+        case Map.get(csil_fields, {:text, "client_domain"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.to_text(csil_v)
         end
     }
   end
@@ -3887,18 +4253,20 @@ end
 defmodule Csilgen.Generated.EncryptedToken do
   @moduledoc "Generated struct for the EncryptedToken type."
 
-  @enforce_keys [:ephemeral_public_key, :ciphertext, :nonce]
-  defstruct [:ephemeral_public_key, :ciphertext, :nonce, :suite]
+  @enforce_keys [:kem, :kem_ciphertext, :ciphertext, :nonce]
+  defstruct [:kem, :kem_ciphertext, :ciphertext, :nonce, :suite]
 
   @type t :: %__MODULE__{
-          ephemeral_public_key: binary(),
+          kem: Csilgen.Generated.KeyAlgorithm.t(),
+          kem_ciphertext: binary(),
           ciphertext: binary(),
           nonce: binary(),
           suite: Csilgen.Generated.AeadSuite.t() | nil
         }
 
   @wire_keys [
-    ephemeral_public_key: "ephemeral_public_key",
+    kem: "kem",
+    kem_ciphertext: "kem_ciphertext",
     ciphertext: "ciphertext",
     nonce: "nonce",
     suite: "suite"
@@ -3913,13 +4281,14 @@ defmodule Csilgen.Generated.EncryptedToken do
     {:map,
      Enum.reject(
        [
+         {{:text, "kem"}, {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.kem)}},
          {{:text, "nonce"}, {:bytes, v.nonce}},
          if(is_nil(v.suite),
            do: nil,
            else: {{:text, "suite"}, {:int, Csilgen.Generated.AeadSuite.to_number(v.suite)}}
          ),
          {{:text, "ciphertext"}, {:bytes, v.ciphertext}},
-         {{:text, "ephemeral_public_key"}, {:bytes, v.ephemeral_public_key}}
+         {{:text, "kem_ciphertext"}, {:bytes, v.kem_ciphertext}}
        ],
        &is_nil/1
      )}
@@ -3933,6 +4302,10 @@ defmodule Csilgen.Generated.EncryptedToken do
     csil_fields = Map.new(csil_kvs)
 
     %__MODULE__{
+      kem:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "kem"}))
+        ),
       nonce: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "nonce"})),
       suite:
         case Map.get(csil_fields, {:text, "suite"}) do
@@ -3940,8 +4313,8 @@ defmodule Csilgen.Generated.EncryptedToken do
           csil_v -> Csilgen.Generated.AeadSuite.from_number(Csilgen.Generated.Cbor.to_int(csil_v))
         end,
       ciphertext: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "ciphertext"})),
-      ephemeral_public_key:
-        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "ephemeral_public_key"}))
+      kem_ciphertext:
+        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "kem_ciphertext"}))
     }
   end
 
@@ -12771,14 +13144,15 @@ end
 defmodule Csilgen.Generated.BrowserAuthorizationCompleteResponse do
   @moduledoc "Generated struct for the BrowserAuthorizationCompleteResponse type."
 
-  @enforce_keys [:redirect_url]
-  defstruct [:redirect_url]
+  @enforce_keys [:callback_url, :encrypted_token]
+  defstruct [:callback_url, :encrypted_token]
 
   @type t :: %__MODULE__{
-          redirect_url: String.t()
+          callback_url: String.t(),
+          encrypted_token: String.t()
         }
 
-  @wire_keys [redirect_url: "redirect_url"]
+  @wire_keys [callback_url: "callback_url", encrypted_token: "encrypted_token"]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -12789,7 +13163,8 @@ defmodule Csilgen.Generated.BrowserAuthorizationCompleteResponse do
     {:map,
      Enum.reject(
        [
-         {{:text, "redirect_url"}, {:text, v.redirect_url}}
+         {{:text, "callback_url"}, {:text, v.callback_url}},
+         {{:text, "encrypted_token"}, {:text, v.encrypted_token}}
        ],
        &is_nil/1
      )}
@@ -12803,8 +13178,10 @@ defmodule Csilgen.Generated.BrowserAuthorizationCompleteResponse do
     csil_fields = Map.new(csil_kvs)
 
     %__MODULE__{
-      redirect_url:
-        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "redirect_url"}))
+      callback_url:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "callback_url"})),
+      encrypted_token:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "encrypted_token"}))
     }
   end
 
@@ -13122,14 +13499,15 @@ end
 defmodule Csilgen.Generated.BrowserLocalRpCompleteResponse do
   @moduledoc "Generated struct for the BrowserLocalRpCompleteResponse type."
 
-  @enforce_keys [:redirect_url]
-  defstruct [:redirect_url]
+  @enforce_keys [:callback_url, :encrypted_token]
+  defstruct [:callback_url, :encrypted_token]
 
   @type t :: %__MODULE__{
-          redirect_url: String.t()
+          callback_url: String.t(),
+          encrypted_token: String.t()
         }
 
-  @wire_keys [redirect_url: "redirect_url"]
+  @wire_keys [callback_url: "callback_url", encrypted_token: "encrypted_token"]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -13140,7 +13518,8 @@ defmodule Csilgen.Generated.BrowserLocalRpCompleteResponse do
     {:map,
      Enum.reject(
        [
-         {{:text, "redirect_url"}, {:text, v.redirect_url}}
+         {{:text, "callback_url"}, {:text, v.callback_url}},
+         {{:text, "encrypted_token"}, {:text, v.encrypted_token}}
        ],
        &is_nil/1
      )}
@@ -13154,8 +13533,10 @@ defmodule Csilgen.Generated.BrowserLocalRpCompleteResponse do
     csil_fields = Map.new(csil_kvs)
 
     %__MODULE__{
-      redirect_url:
-        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "redirect_url"}))
+      callback_url:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "callback_url"})),
+      encrypted_token:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "encrypted_token"}))
     }
   end
 
@@ -14647,14 +15028,15 @@ end
 defmodule Csilgen.Generated.AuthorizeFinalizeResponse do
   @moduledoc "Generated struct for the AuthorizeFinalizeResponse type."
 
-  @enforce_keys [:redirect_url]
-  defstruct [:redirect_url]
+  @enforce_keys [:callback_url, :encrypted_token]
+  defstruct [:callback_url, :encrypted_token]
 
   @type t :: %__MODULE__{
-          redirect_url: String.t()
+          callback_url: String.t(),
+          encrypted_token: String.t()
         }
 
-  @wire_keys [redirect_url: "redirect_url"]
+  @wire_keys [callback_url: "callback_url", encrypted_token: "encrypted_token"]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
   def wire_keys, do: @wire_keys
@@ -14665,7 +15047,8 @@ defmodule Csilgen.Generated.AuthorizeFinalizeResponse do
     {:map,
      Enum.reject(
        [
-         {{:text, "redirect_url"}, {:text, v.redirect_url}}
+         {{:text, "callback_url"}, {:text, v.callback_url}},
+         {{:text, "encrypted_token"}, {:text, v.encrypted_token}}
        ],
        &is_nil/1
      )}
@@ -14679,8 +15062,10 @@ defmodule Csilgen.Generated.AuthorizeFinalizeResponse do
     csil_fields = Map.new(csil_kvs)
 
     %__MODULE__{
-      redirect_url:
-        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "redirect_url"}))
+      callback_url:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "callback_url"})),
+      encrypted_token:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "encrypted_token"}))
     }
   end
 
@@ -14808,7 +15193,9 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
 
   @enforce_keys [
     :app_name,
+    :signing_algorithm,
     :signing_public_key,
+    :encryption_algorithm,
     :encryption_public_key,
     :fingerprint,
     :supported_suites,
@@ -14818,7 +15205,9 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
   defstruct [
     :app_name,
     :local_domain_hint,
+    :signing_algorithm,
     :signing_public_key,
+    :encryption_algorithm,
     :encryption_public_key,
     :fingerprint,
     :supported_suites,
@@ -14829,7 +15218,9 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
   @type t :: %__MODULE__{
           app_name: String.t(),
           local_domain_hint: String.t() | nil,
+          signing_algorithm: Csilgen.Generated.KeyAlgorithm.t(),
           signing_public_key: binary(),
+          encryption_algorithm: Csilgen.Generated.KeyAlgorithm.t(),
           encryption_public_key: binary(),
           fingerprint: String.t(),
           supported_suites: [Csilgen.Generated.AeadSuite.t()],
@@ -14840,7 +15231,9 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
   @wire_keys [
     app_name: "app_name",
     local_domain_hint: "local_domain_hint",
+    signing_algorithm: "signing_algorithm",
     signing_public_key: "signing_public_key",
+    encryption_algorithm: "encryption_algorithm",
     encryption_public_key: "encryption_public_key",
     fingerprint: "fingerprint",
     supported_suites: "supported_suites",
@@ -14870,7 +15263,11 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
            do: nil,
            else: {{:text, "local_domain_hint"}, {:text, v.local_domain_hint}}
          ),
+         {{:text, "signing_algorithm"},
+          {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.signing_algorithm)}},
          {{:text, "signing_public_key"}, {:bytes, v.signing_public_key}},
+         {{:text, "encryption_algorithm"},
+          {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.encryption_algorithm)}},
          {{:text, "encryption_public_key"}, {:bytes, v.encryption_public_key}}
        ],
        &is_nil/1
@@ -14904,8 +15301,16 @@ defmodule Csilgen.Generated.LocalRpDescriptor do
           nil -> nil
           csil_v -> Csilgen.Generated.Cbor.to_text(csil_v)
         end,
+      signing_algorithm:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "signing_algorithm"}))
+        ),
       signing_public_key:
         Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "signing_public_key"})),
+      encryption_algorithm:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "encryption_algorithm"}))
+        ),
       encryption_public_key:
         Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "encryption_public_key"}))
     }
@@ -15173,7 +15578,8 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
     :nonce,
     :state,
     :suite,
-    :ephemeral_public_key,
+    :kem,
+    :kem_ciphertext,
     :aead_nonce,
     :issued_at,
     :expires_at
@@ -15183,7 +15589,8 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
     :nonce,
     :state,
     :suite,
-    :ephemeral_public_key,
+    :kem,
+    :kem_ciphertext,
     :aead_nonce,
     :issued_at,
     :expires_at
@@ -15194,7 +15601,8 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
           nonce: binary(),
           state: binary(),
           suite: Csilgen.Generated.AeadSuite.t(),
-          ephemeral_public_key: binary(),
+          kem: Csilgen.Generated.KeyAlgorithm.t(),
+          kem_ciphertext: binary(),
           aead_nonce: binary(),
           issued_at: DateTime.t(),
           expires_at: DateTime.t()
@@ -15205,7 +15613,8 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
     nonce: "nonce",
     state: "state",
     suite: "suite",
-    ephemeral_public_key: "ephemeral_public_key",
+    kem: "kem",
+    kem_ciphertext: "kem_ciphertext",
     aead_nonce: "aead_nonce",
     issued_at: "issued_at",
     expires_at: "expires_at"
@@ -15220,6 +15629,7 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
     {:map,
      Enum.reject(
        [
+         {{:text, "kem"}, {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.kem)}},
          {{:text, "nonce"}, {:bytes, v.nonce}},
          {{:text, "state"}, {:bytes, v.state}},
          {{:text, "suite"}, {:int, Csilgen.Generated.AeadSuite.to_number(v.suite)}},
@@ -15227,7 +15637,7 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
          {{:text, "aead_nonce"}, {:bytes, v.aead_nonce}},
          {{:text, "expires_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.expires_at)},
          {{:text, "fingerprint"}, {:text, v.fingerprint}},
-         {{:text, "ephemeral_public_key"}, {:bytes, v.ephemeral_public_key}}
+         {{:text, "kem_ciphertext"}, {:bytes, v.kem_ciphertext}}
        ],
        &is_nil/1
      )}
@@ -15241,6 +15651,10 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
     csil_fields = Map.new(csil_kvs)
 
     %__MODULE__{
+      kem:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "kem"}))
+        ),
       nonce: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "nonce"})),
       state: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "state"})),
       suite:
@@ -15254,8 +15668,8 @@ defmodule Csilgen.Generated.LocalRpCallbackHeader do
         Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "expires_at"})),
       fingerprint:
         Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "fingerprint"})),
-      ephemeral_public_key:
-        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "ephemeral_public_key"}))
+      kem_ciphertext:
+        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "kem_ciphertext"}))
     }
   end
 
@@ -15665,7 +16079,9 @@ defmodule Csilgen.Generated.AdminLocalRp do
 
   @enforce_keys [
     :fingerprint,
+    :signing_algorithm,
     :signing_public_key,
+    :encryption_algorithm,
     :encryption_public_key,
     :app_name,
     :status,
@@ -15674,7 +16090,9 @@ defmodule Csilgen.Generated.AdminLocalRp do
   ]
   defstruct [
     :fingerprint,
+    :signing_algorithm,
     :signing_public_key,
+    :encryption_algorithm,
     :encryption_public_key,
     :app_name,
     :local_domain_hint,
@@ -15688,7 +16106,9 @@ defmodule Csilgen.Generated.AdminLocalRp do
 
   @type t :: %__MODULE__{
           fingerprint: String.t(),
+          signing_algorithm: Csilgen.Generated.KeyAlgorithm.t(),
           signing_public_key: binary(),
+          encryption_algorithm: Csilgen.Generated.KeyAlgorithm.t(),
           encryption_public_key: binary(),
           app_name: String.t(),
           local_domain_hint: String.t() | nil,
@@ -15702,7 +16122,9 @@ defmodule Csilgen.Generated.AdminLocalRp do
 
   @wire_keys [
     fingerprint: "fingerprint",
+    signing_algorithm: "signing_algorithm",
     signing_public_key: "signing_public_key",
+    encryption_algorithm: "encryption_algorithm",
     encryption_public_key: "encryption_public_key",
     app_name: "app_name",
     local_domain_hint: "local_domain_hint",
@@ -15744,7 +16166,11 @@ defmodule Csilgen.Generated.AdminLocalRp do
            do: nil,
            else: {{:text, "local_domain_hint"}, {:text, v.local_domain_hint}}
          ),
+         {{:text, "signing_algorithm"},
+          {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.signing_algorithm)}},
          {{:text, "signing_public_key"}, {:bytes, v.signing_public_key}},
+         {{:text, "encryption_algorithm"},
+          {:int, Csilgen.Generated.KeyAlgorithm.to_number(v.encryption_algorithm)}},
          {{:text, "encryption_public_key"}, {:bytes, v.encryption_public_key}}
        ],
        &is_nil/1
@@ -15790,8 +16216,16 @@ defmodule Csilgen.Generated.AdminLocalRp do
           nil -> nil
           csil_v -> Csilgen.Generated.Cbor.to_text(csil_v)
         end,
+      signing_algorithm:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "signing_algorithm"}))
+        ),
       signing_public_key:
         Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "signing_public_key"})),
+      encryption_algorithm:
+        Csilgen.Generated.KeyAlgorithm.from_number(
+          Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "encryption_algorithm"}))
+        ),
       encryption_public_key:
         Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "encryption_public_key"}))
     }

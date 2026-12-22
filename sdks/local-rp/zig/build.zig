@@ -7,13 +7,14 @@ const std = @import("std");
 // `zig build test` runs:
 //   - in-source unit tests across every src/*.zig file (module-internal
 //     coverage: CBOR canonicalization, crypto primitive mappings, DNS TXT
-//     parsing, TLS SPKI pin-extraction against a real openssl-minted
-//     fixture, etc.)
+//     parsing, X-Wing/ML-DSA round trips, channel binding, etc.)
 //   - tests/conformance.zig: every vector in sdks/local-rp/conformance/,
 //     positive and negative cases
 //   - tests/flow.zig: end-to-end begin/complete against a fake IDP at the
-//     Transport seam (see README's "TLS evaluation outcome" for why this is
-//     plaintext-at-the-seam rather than real pinned TLS)
+//     SecureDial seam (plaintext stream with a fixed exporter), channel
+//     binding failures included
+//   - tests/tls.zig: the real OpenSSL TLS 1.3 dialer against a local
+//     OpenSSL server: exporter agreement, PQ key exchange, channel binding
 //   - tests/act_as.zig: act-as grantee vectors
 //     (sdks/regular-rp/conformance/act_as_grantee_signing.json), begin URL
 //     discovery, and refresh against a fake IDP at the same seam
@@ -26,7 +27,13 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
+    // System OpenSSL 3.5 or later: ML-DSA-65 (Zig 0.14.1's std.crypto has
+    // none) and the TLS 1.3 client with the RFC 8446 exporter that channel
+    // binding needs (std.crypto.tls.Client has no exporter). See src/ossl.zig.
+    mod.linkSystemLibrary("ssl", .{});
+    mod.linkSystemLibrary("crypto", .{});
 
     const test_step = b.step("test", "Run unit + conformance + flow tests");
 
@@ -49,6 +56,10 @@ pub fn build(b: *std.Build) void {
     // Act-as grantee vectors are shared with the regular-RP SDKs.
     const regular_rp_conformance_dir = b.pathResolve(&.{ b.build_root.path orelse ".", "..", "..", "regular-rp", "conformance" });
     options.addOption([]const u8, "regular_rp_conformance_dir", regular_rp_conformance_dir);
+    // ML-DSA-65 (NIST ACVP) and X-Wing (draft) known answers, shared with
+    // liblinkkeys: they prove the X-Wing construction built in crypto.zig.
+    const pq_known_answers = b.pathResolve(&.{ b.build_root.path orelse ".", "..", "..", "..", "crates", "liblinkkeys", "tests", "data", "pq_known_answers.json" });
+    options.addOption([]const u8, "pq_known_answers", pq_known_answers);
 
     // Out-of-module test binaries: each imports the module by name, exactly
     // as an app dependency would.
@@ -56,6 +67,7 @@ pub fn build(b: *std.Build) void {
         "tests/conformance.zig",
         "tests/flow.zig",
         "tests/act_as.zig",
+        "tests/tls.zig",
     }) |test_file| {
         const t_mod = b.createModule(.{
             .root_source_file = b.path(test_file),

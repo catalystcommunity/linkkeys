@@ -125,17 +125,26 @@ class Cbor {
   }
 
   static void putOptText(
-      List<CborMapEntry> entries, String key, String? value) {
+    List<CborMapEntry> entries,
+    String key,
+    String? value,
+  ) {
     if (value != null) entries.add(entry(key, vtext(value)));
   }
 
   static void putBytes(
-      List<CborMapEntry> entries, String key, List<int> value) {
+    List<CborMapEntry> entries,
+    String key,
+    List<int> value,
+  ) {
     entries.add(entry(key, vbytes(value)));
   }
 
   static void putOptBytes(
-      List<CborMapEntry> entries, String key, List<int>? value) {
+    List<CborMapEntry> entries,
+    String key,
+    List<int>? value,
+  ) {
     if (value != null) entries.add(entry(key, vbytes(value)));
   }
 
@@ -149,7 +158,10 @@ class Cbor {
   }
 
   static void putOptTime(
-      List<CborMapEntry> entries, String key, DateTime? value) {
+    List<CborMapEntry> entries,
+    String key,
+    DateTime? value,
+  ) {
     if (value != null) entries.add(entry(key, vtime(value)));
   }
 
@@ -276,7 +288,8 @@ class Cbor {
     final v = r.readValue();
     if (r.pos != data.length) {
       throw CborDecodeException(
-          'trailing bytes after CBOR item: ${data.length - r.pos} byte(s)');
+        'trailing bytes after CBOR item: ${data.length - r.pos} byte(s)',
+      );
     }
     return v;
   }
@@ -360,17 +373,21 @@ class Cbor {
     return out;
   }
 
-  static T requireEnum<T>(CborValue map, String key, String type,
-          T? Function(int) fromNumber) =>
-      asEnum(require(map, key), type, fromNumber);
+  static T requireEnum<T>(
+    CborValue map,
+    String key,
+    String type,
+    T? Function(int) fromNumber,
+  ) => asEnum(require(map, key), type, fromNumber);
 
   // -----------------------------------------------------------------
   // RFC 3339 text for the CSIL `timestamp` type
   // -----------------------------------------------------------------
 
-  static final RegExp _rfc3339 =
-      RegExp(r'^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(\.(\d+))?'
-          r'([Zz]|([+-])(\d{2}):(\d{2}))$');
+  static final RegExp _rfc3339 = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(\.(\d+))?'
+    r'([Zz]|([+-])(\d{2}):(\d{2}))$',
+  );
 
   /// Parse strict RFC 3339 text (with an explicit offset) into a UTC
   /// [DateTime]. Digits after the sixth fraction digit are dropped (Dart
@@ -419,9 +436,10 @@ class Cbor {
       throw ArgumentError('timestamp year outside 0000..9999: ${u.year}');
     }
     String pad(int n, int width) => n.toString().padLeft(width, '0');
-    final b = StringBuffer()
-      ..write('${pad(u.year, 4)}-${pad(u.month, 2)}-${pad(u.day, 2)}')
-      ..write('T${pad(u.hour, 2)}:${pad(u.minute, 2)}:${pad(u.second, 2)}');
+    final b =
+        StringBuffer()
+          ..write('${pad(u.year, 4)}-${pad(u.month, 2)}-${pad(u.day, 2)}')
+          ..write('T${pad(u.hour, 2)}:${pad(u.minute, 2)}:${pad(u.second, 2)}');
     final micros = u.millisecond * 1000 + u.microsecond;
     if (micros != 0) {
       if (micros % 1000 == 0) {
@@ -502,7 +520,8 @@ class _Reader {
         return v;
       default:
         throw CborDecodeException(
-            'unsupported CBOR additional info $ai (indefinite lengths are not allowed)');
+          'unsupported CBOR additional info $ai (indefinite lengths are not allowed)',
+        );
     }
   }
 

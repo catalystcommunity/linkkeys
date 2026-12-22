@@ -9,9 +9,13 @@
 //!
 //! ## Determinism
 //!
-//! All key material is FIXED test-only seeds. All timestamps are fixed
-//! RFC 3339 constants. Ed25519 signing is deterministic, so two runs give
-//! byte-identical output.
+//! All key material is FIXED test-only seeds: every signing key is ML-DSA-65
+//! and the agreement key is X-Wing, each derived from its 32-byte seed. All
+//! timestamps are fixed RFC 3339 constants. ML-DSA-65 signing is hedged in
+//! production; this generator must run with the `deterministic-signatures`
+//! feature, which makes it use the FIPS 204 deterministic variant (all-zero
+//! hedge), so two runs give byte-identical output. `main` refuses to run
+//! without that feature.
 //!
 //! A DOMAIN signing key that signs an application-key attestation is checked
 //! against wall-clock time by the Rust implementation, so domain keys here
@@ -21,11 +25,13 @@
 //! ## Usage
 //!
 //! ```sh
-//! cargo run -p liblinkkeys --example generate_application_session_vectors
-//! cargo run -p liblinkkeys --example generate_application_session_vectors -- /tmp/out
+//! cargo run -p liblinkkeys --features deterministic-signatures \
+//!     --example generate_application_session_vectors -- sdks/regular-rp/conformance/
 //! ```
+//!
+//! With no argument, output goes to `sdks/regular-rp/conformance/` relative to
+//! the repo root.
 
-use ed25519_dalek::SigningKey;
 use liblinkkeys::application_claims::{self as ac, ApplicationClaimSpec};
 use liblinkkeys::application_keys::{
     self as ak, ApplicationKeyRef, ApplicationSigner, InstanceRef,
@@ -47,7 +53,6 @@ use liblinkkeys::timestamp::{Rfc3339, SignedTime};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use time::{Duration, OffsetDateTime};
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
 
 // Fixed test-only key material. NEVER use these seeds for anything real.
 const HOME_DOMAIN: &str = "home.conformance.example";
@@ -106,16 +111,16 @@ fn hex(bytes: &[u8]) -> String {
 
 struct Fixture {
     key_id: &'static str,
-    public: [u8; 32],
-    private: [u8; 32],
+    public: Vec<u8>,
+    private: Vec<u8>,
 }
 
 fn fixture(key_id: &'static str, seed: [u8; 32]) -> Fixture {
-    let sk = SigningKey::from_bytes(&seed);
+    let (public, private) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
     Fixture {
         key_id,
-        public: *sk.verifying_key().as_bytes(),
-        private: sk.to_bytes(),
+        public,
+        private,
     }
 }
 
@@ -123,7 +128,7 @@ impl Fixture {
     fn app_signer(&self) -> ApplicationSigner<'_> {
         ApplicationSigner {
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private,
         }
     }
@@ -132,7 +137,7 @@ impl Fixture {
         ClaimSigner {
             domain,
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private,
         }
     }
@@ -141,7 +146,7 @@ impl Fixture {
         ApplicationKeyRef {
             key_id: self.key_id.into(),
             key_usage: KeyUsage::Sign,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: self.public.to_vec(),
             fingerprint: crypto::fingerprint(&self.public),
             created_at: t("2026-01-01T00:00:00Z"),
@@ -155,7 +160,7 @@ impl Fixture {
             key_id: self.key_id.into(),
             public_key: self.public.to_vec(),
             fingerprint: crypto::fingerprint(&self.public),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             created_at: t("2026-01-01T00:00:00Z"),
             expires_at: t(DOMAIN_KEY_FAR_EXPIRES),
@@ -236,6 +241,10 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 fn main() {
+    if !cfg!(feature = "deterministic-signatures") {
+        eprintln!("run with --features deterministic-signatures so the vectors are byte-stable");
+        std::process::exit(2);
+    }
     let dir = std::env::args()
         .nth(1)
         .map(PathBuf::from)
@@ -601,7 +610,7 @@ fn claims_request_vectors() -> Value {
             signature: ApplicationKeySignature {
                 signed_by_key_id: signer.key_id.into(),
                 signature: crypto::sign_with_algorithm(
-                    SigningAlgorithm::Ed25519,
+                    SigningAlgorithm::MlDsa65,
                     &envelope_signature_input(tag, &bytes),
                     &signer.private,
                 )
@@ -686,7 +695,7 @@ fn claims_request_vectors() -> Value {
     );
 
     json!({
-        "description": "An application instance signs CBOR([tag, CBOR(ApplicationClaimsRequest)]) with one Ed25519 signing key. The home domain verifies with that instance's keys (instance_keys, from its own records): the nonce is 16 to 64 bytes, requested_at is within skew_seconds of now, the key is a valid Ed25519 signing key at now, and the signature verifies.",
+        "description": "An application instance signs CBOR([tag, CBOR(ApplicationClaimsRequest)]) with one ML-DSA-65 signing key. The home domain verifies with that instance's keys (instance_keys, from its own records): the nonce is 16 to 64 bytes, requested_at is within skew_seconds of now, the key is a valid ML-DSA-65 signing key at now, and the signature verifies.",
         "skew_seconds": SKEW_SECONDS,
         "signer": key.json(),
         "instance_keys": keys.iter().map(key_ref_json).collect::<Vec<_>>(),
@@ -783,13 +792,12 @@ struct CallerKeys {
     stale: Fixture,
     expired: Fixture,
     stranger: Fixture,
-    agree_public: [u8; 32],
+    agree_public: Vec<u8>,
     domain: Fixture,
 }
 
 impl CallerKeys {
     fn new() -> Self {
-        let agree = X25519StaticSecret::from(KEY_AGREE_SEED);
         Self {
             a: fixture(KEY_A_ID, KEY_A_SEED),
             b: fixture(KEY_B_ID, KEY_B_SEED),
@@ -797,7 +805,7 @@ impl CallerKeys {
             stale: fixture(KEY_STALE_ID, KEY_STALE_SEED),
             expired: fixture(KEY_EXPIRED_ID, KEY_EXPIRED_SEED),
             stranger: fixture(KEY_A_ID, STRANGER_SEED),
-            agree_public: *X25519PublicKey::from(&agree).as_bytes(),
+            agree_public: crypto::kem_keypair_from_seed(&KEY_AGREE_SEED).0,
             domain: fixture(CALLER_DOMAIN_KEY_ID, CALLER_DOMAIN_KEY_SEED),
         }
     }
@@ -813,8 +821,8 @@ impl CallerKeys {
         let agree = ApplicationKeyRef {
             key_id: KEY_AGREE_ID.into(),
             key_usage: KeyUsage::Agree,
-            algorithm: KeyAlgorithm::X25519,
-            public_key: self.agree_public.to_vec(),
+            algorithm: KeyAlgorithm::XWing,
+            public_key: self.agree_public.clone(),
             fingerprint: crypto::fingerprint(&self.agree_public),
             created_at: t("2026-01-01T00:00:00Z"),
             expires_at: t("2027-01-01T00:00:00Z"),
@@ -881,7 +889,7 @@ fn raw_open(
         signature: ApplicationKeySignature {
             signed_by_key_id: key_id.into(),
             signature: crypto::sign_with_algorithm(
-                SigningAlgorithm::Ed25519,
+                SigningAlgorithm::MlDsa65,
                 &envelope_signature_input(tag, &bytes),
                 &signer.private,
             )
@@ -903,7 +911,7 @@ fn raw_call(
         signature: ApplicationKeySignature {
             signed_by_key_id: key_id.into(),
             signature: crypto::sign_with_algorithm(
-                SigningAlgorithm::Ed25519,
+                SigningAlgorithm::MlDsa65,
                 &envelope_signature_input(tag, &bytes),
                 &signer.private,
             )
@@ -1243,7 +1251,7 @@ fn session_vectors() -> Value {
     };
 
     json!({
-        "description": "Application sessions. The caller signs CBOR([tag, CBOR(ApplicationSessionOpen)]) and CBOR([tag, CBOR(ApplicationCall)]) with an Ed25519 application signing key. The audience builds the caller instance key set from caller_key_set with application_keys::verify_application_key_set at the case's now, then verifies. A valid session proves the origin of a call only.",
+        "description": "Application sessions. The caller signs CBOR([tag, CBOR(ApplicationSessionOpen)]) and CBOR([tag, CBOR(ApplicationCall)]) with an ML-DSA-65 application signing key. The audience builds the caller instance key set from caller_key_set with application_keys::verify_application_key_set at the case's now, then verifies. A valid session proves the origin of a call only.",
         "tags": {
             "session_open": asn::SESSION_OPEN_TAG,
             "call": asn::CALL_TAG,

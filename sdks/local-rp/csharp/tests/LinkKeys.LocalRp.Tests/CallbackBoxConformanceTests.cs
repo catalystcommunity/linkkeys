@@ -49,8 +49,50 @@ public class CallbackBoxConformanceTests
             Assert.Equal(c.Get("issued_at").AsTime(), opened.Header.IssuedAt);
             Assert.Equal(c.Get("expires_at").AsTime(), opened.Header.ExpiresAt);
 
+            Assert.Equal(c.Get("kem").AsString(), opened.Header.Kem);
+            Assert.Equal(Fixtures.Hex(c.Get("kem_ciphertext_hex").AsString()), opened.Header.KemCiphertext);
+
             var plaintext = Codec.EncodeSignedLocalRpCallbackPayload(opened.SignedPayload);
             Assert.Equal(Fixtures.Hex(c.Get("plaintext_cbor_hex").AsString()), plaintext);
+        }
+    }
+
+    [Fact]
+    public void KemStepMatchesThePublishedSharedSecret()
+    {
+        var d = Fixtures.Load("callback_box.json");
+        foreach (var c in d.Get("positive_cases").AsArray())
+        {
+            Assert.Equal(Cbor.KeyAlgorithm.Number("x_wing"), c.Get("kem_number").AsLong());
+            var ct = Fixtures.Hex(c.Get("kem_ciphertext_hex").AsString());
+            var decap = Crypto.Crypto.XWingDecapsulate(ct, Fixtures.Hex(c.Get("decrypt_private_key_hex").AsString()));
+            Assert.Equal(c.Get("kem_shared_secret_hex").AsString(), Hex.Encode(decap.SharedSecret));
+            Assert.Equal(c.Get("recipient_public_key_hex").AsString(), Hex.Encode(decap.RecipientPublicKey));
+            var aad = Fixtures.Hex(c.Get("aad_hex").AsString());
+            Assert.Equal(c.Get("kdf_context_hex").AsString() + c.Get("header_cbor_hex").AsString(), Hex.Encode(aad));
+        }
+    }
+
+    [Fact]
+    public void SealWithFixedRandomnessReproducesTheVectorBytes()
+    {
+        var d = Fixtures.Load("callback_box.json");
+        foreach (var c in d.Get("positive_cases").AsArray())
+        {
+            var signed = Codec.DecodeSignedLocalRpCallbackPayload(Fixtures.Hex(c.Get("plaintext_cbor_hex").AsString()));
+            var sealedBox = LocalRp.SealLocalRpCallbackWithRandomness(
+                signed,
+                AeadSuiteExtensions.Parse(c.Get("suite").AsString())!.Value,
+                Fixtures.Hex(c.Get("recipient_public_key_hex").AsString()),
+                c.Get("fingerprint").AsString(),
+                Fixtures.Hex(c.Get("nonce_hex").AsString()),
+                Fixtures.Hex(c.Get("state_hex").AsString()),
+                c.Get("issued_at").AsTime(),
+                c.Get("expires_at").AsTime(),
+                Fixtures.Hex(c.Get("kem_randomness_hex").AsString()),
+                Fixtures.Hex(c.Get("aead_nonce_hex").AsString()));
+            Assert.Equal(c.Get("header_cbor_hex").AsString(), Hex.Encode(sealedBox.Header));
+            Assert.Equal(c.Get("ciphertext_hex").AsString(), Hex.Encode(sealedBox.Ciphertext));
         }
     }
 
@@ -59,7 +101,7 @@ public class CallbackBoxConformanceTests
     {
         var d = Fixtures.Load("callback_box.json");
         var cases = d.Get("negative_cases").AsArray().ToList();
-        Assert.Equal(13, cases.Count);
+        Assert.Equal(17, cases.Count);
 
         foreach (var c in cases)
         {
@@ -70,7 +112,9 @@ public class CallbackBoxConformanceTests
 
             var encrypted = new LocalRpEncryptedCallback(headerBytes, ciphertext);
             var name = c.GetOrNull("name")?.AsString() ?? "<unnamed>";
-            Assert.ThrowsAny<Exception>(() => LocalRp.OpenLocalRpCallback(encrypted, decryptKey, allowed));
+            Assert.False(c.Get("expected_valid").AsBoolean(), name);
+            var e = Record.Exception(() => LocalRp.OpenLocalRpCallback(encrypted, decryptKey, allowed));
+            Assert.True(e is LocalRpError, $"{name}: expected LocalRpError, got {e?.GetType().Name ?? "success"}");
         }
     }
 }

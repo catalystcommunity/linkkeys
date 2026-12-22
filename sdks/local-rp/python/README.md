@@ -19,11 +19,13 @@ sdks/local-rp/python/
   pyproject.toml
   linkkeys_local_rp/
     __init__.py       # public API surface (re-exports)
-    identity.py        # generate_local_rp_identity + byte storage helpers
+    identity.py        # generate_local_rp_identity, load_local_rp_identity
+                        # (re-key of a classical identity), byte storage helpers
     begin.py           # begin_local_login
     act_as.py          # act-as grantee: begin_act_as, complete_act_as_callback,
                         # refresh_act_as_grant, present_act_as
-    browser.py         # _linkkeys_apis https= discovery + browser URL builder
+    browser.py         # _linkkeys_apis https= discovery, browser URL and form
+                        # POST builders, auto-submit page, callback token reader
     complete.py         # complete_local_login (the full verification chain)
     local_rp.py         # pure protocol helpers (envelope sign/verify, callback
                         # seal/open, timestamp/expiration checks) -- mirrors
@@ -33,14 +35,16 @@ sdks/local-rp/python/
     revocation.py         # sibling-signed key revocation certificate
                         # verification + application to the trusted key set
                         # -- mirrors crates/liblinkkeys/src/revocation.rs
-    crypto.py            # Ed25519/X25519/AEAD/HKDF/fingerprint wrappers over
-                        # the `cryptography` package
+    crypto.py            # ML-DSA-65, X-Wing (ML-KEM-768 + X25519), AEAD, HKDF,
+                        # fingerprint -- over the `cryptography` package
     dns.py                # _linkkeys/_linkkeys_apis TXT parsing, key pinning,
                         # the DnsResolver seam + SystemDnsResolver (dnspython)
-    tls.py                 # SPKI-fingerprint TLS pinning (the trust anchor for
-                        # every TCP peer this SDK talks to)
+    channel_binding.py    # TCP channel binding proofs (pure) -- mirrors
+                        # crates/liblinkkeys/src/channel_binding.rs
+    tls.py                 # TLS 1.3 over pyOpenSSL, with the TLS exporter
     transport.py            # the TCP dial seam + AddressPolicy
-    rpc.py                   # CSIL-RPC framing + fetch_domain_keys /
+    rpc.py                   # CSIL-RPC framing, the Handshake/bind step,
+                        # fetch_domain_keys /
                         # redeem_claim_ticket / refresh_act_as_grant
     encoding.py               # base64url-unpadded URL-parameter helpers
     timeutil.py                # UTC and signed-time (whole Unix seconds) helpers
@@ -52,6 +56,8 @@ sdks/local-rp/python/
     test_conformance_*.py    # one file per conformance vector JSON file
     test_flow.py               # fake-IDP end-to-end flow tests
     test_act_as.py             # act-as grantee vectors, begin, callback
+    test_identity.py           # identity bundle and re-key of a classical identity
+    test_pq_known_answers.py   # ML-DSA-65 and X-Wing known-answer tests
 ```
 
 ## Environment setup
@@ -59,8 +65,12 @@ sdks/local-rp/python/
 System Python 3.10+ is fine; there is no repo-wide Python toolchain
 precedent to follow beyond `csilgen/transports/python/` (a plain,
 dependency-free package tested via `python3 -m unittest discover`) — this
-SDK needs real third-party dependencies (`cryptography`, `dnspython`), so it
-adds a `pyproject.toml` and uses a venv, per this task's own instructions.
+SDK needs real third-party dependencies (`cryptography`, `pyOpenSSL`,
+`dnspython`), so it adds a `pyproject.toml` and uses a venv.
+
+The `cryptography` wheels bundle OpenSSL 3.5 or later, which has ML-DSA,
+ML-KEM, and the X25519MLKEM768 TLS group. If you build `cryptography` from
+source, link it to OpenSSL 3.5 or later.
 
 ```sh
 cd sdks/local-rp/python
@@ -68,6 +78,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
 ```
+
+If the venv is from an earlier release, run `pip install -e '.[dev]'` again.
+The post-quantum release adds `pyOpenSSL` and raises the `cryptography`
+minimum.
 
 ## Running the tests
 
@@ -118,11 +132,18 @@ fix the generator or file a request instead.
 
 ## Dependency justification (AGENTS.md: "every dependency is a liability")
 
-- **`cryptography`**: the Python standard library has no Ed25519, X25519,
-  AES-256-GCM, ChaCha20-Poly1305, or HKDF at all. `cryptography` is the de
-  facto standard, actively maintained, audited library that covers this
-  entire set (and raw key import/export) — there is no lighter alternative
-  that covers it. The design doc's own language matrix names it explicitly.
+- **`cryptography`** (`>=49,<52`): the Python standard library has no
+  ML-DSA, ML-KEM, X25519, AES-256-GCM, ChaCha20-Poly1305, or HKDF.
+  `cryptography` is the de facto standard, maintained, audited library that
+  covers this set. ML-DSA-65 and ML-KEM-768 need release 47 or later. It has
+  no X-Wing, so `crypto.py` builds X-Wing from ML-KEM-768, X25519, and
+  SHA3-256 (`hashlib`) as draft-connolly-cfrg-xwing-kem-06 specifies. The
+  X-Wing known-answer vectors prove it.
+- **`pyOpenSSL`** (`>=26.5,<27`): the TCP channel binding signs the TLS 1.3
+  exporter (RFC 8446 §7.5). The standard library `ssl` module has no
+  exporter API. `pyOpenSSL` has `Connection.export_keying_material`. The
+  PyCA (the `cryptography` team) maintains it, and it uses the same bundled
+  OpenSSL. This is decision D11 in `docs/post-quantum-migration.md`.
 - **`dnspython`**: the standard library's `socket` module cannot perform DNS
   TXT queries (only address resolution). `dnspython` is the de facto
   standard pure-Python DNS library and is explicitly sanctioned by the
@@ -130,10 +151,8 @@ fix the generator or file a request instead.
 - **`pytest`** (dev-only): this task's own instructions specify pytest as
   the test runner.
 
-Nothing else. TLS pinning uses only the standard library's `ssl` module
-(manual post-handshake verification — see `tls.py`); CBOR encode/decode
-reuses the generated `codec.py`'s hand-rolled canonical encoder (no CBOR
-library dependency at all).
+Nothing else. CBOR encode/decode reuses the generated `codec.py`'s
+hand-rolled canonical encoder (no CBOR library dependency at all).
 
 ## App developer responsibilities
 
@@ -153,30 +172,43 @@ database, or manages local user authorization:
   single-use itself — replay protection at the app boundary is your job.
 - **Sessions, local user records, authorization decisions**: entirely
   yours, using the verified facts `complete_local_login` returns.
-- **The redirect itself**: `begin_local_login` returns a URL; this package
-  never issues an HTTP redirect or opens a browser (a UX decision outside
-  its scope — see the design doc's "Browser-only Flow").
+- **The browser hand-off itself**: `begin_local_login` returns a form POST
+  and a URL. This package never sends a response or opens a browser (a UX
+  decision outside its scope — see the design doc's "Browser-only Flow").
+  Serve `render_auto_submit_page(redirect.form)`.
+- **The callback is a cross-site POST**: the IDP sends the browser with
+  `POST` to `callback_url`. The browser does not send `SameSite=Lax` or
+  `SameSite=Strict` cookies with this request. If your pending-login state
+  needs a cookie, set that cookie `SameSite=None; Secure`. Or keep the state
+  in a server-side store that does not need the cookie.
+- **The identity file on upgrade**: see "Re-key on upgrade" below.
 
 ### Quickstart
 
 ```python
 from datetime import datetime, timezone
 from linkkeys_local_rp import (
-    generate_local_rp_identity, begin_local_login, complete_local_login,
-    GenerateLocalRpIdentityConfig, BeginLocalLoginConfig,
-    local_rp_identity_to_bytes, local_rp_identity_from_bytes,
+    generate_local_rp_identity, load_local_rp_identity, begin_local_login,
+    complete_local_login, GenerateLocalRpIdentityConfig, BeginLocalLoginConfig,
+    local_rp_identity_to_bytes, render_auto_submit_page,
+    encrypted_token_from_callback,
 )
 
-# Once, at install/setup time -- persist the returned bytes with ordinary
-# application-secret care.
-identity = generate_local_rp_identity(
-    GenerateLocalRpIdentityConfig(app_name="My LAN Jukebox", now=datetime.now(timezone.utc))
-)
-stored_bytes = local_rp_identity_to_bytes(identity)
-# ... write stored_bytes to your app's secret/config store ...
+# At each start of the app: load the identity, or make one at first install.
+config = GenerateLocalRpIdentityConfig(app_name="My LAN Jukebox", now=datetime.now(timezone.utc))
+if stored_bytes is None:
+    identity = generate_local_rp_identity(config)
+    stored_bytes = local_rp_identity_to_bytes(identity)
+    # ... write stored_bytes to your app's secret/config store ...
+else:
+    loaded = load_local_rp_identity(stored_bytes, config)
+    identity = loaded.identity
+    if loaded.replaced_fingerprint is not None:
+        # A classical identity was re-keyed. Save the new bundle first,
+        # then delete the old one. See "Re-key on upgrade".
+        stored_bytes = local_rp_identity_to_bytes(identity)
 
-# Later, per login attempt:
-identity = local_rp_identity_from_bytes(stored_bytes)
+# Per login attempt:
 redirect, pending = begin_local_login(BeginLocalLoginConfig(
     key_material=identity,
     callback_url="http://jukebox.lan:8080/auth/callback",
@@ -184,18 +216,49 @@ redirect, pending = begin_local_login(BeginLocalLoginConfig(
     now=datetime.now(timezone.utc),
     # dns=my_dns_resolver,  # optional; defaults to SystemDnsResolver()
 ))
-# Persist pending.to_dict() (e.g. in a server-side session tied to the
-# browser), then redirect the user's browser to redirect.redirect_url.
+# Persist pending.to_dict() (e.g. in a server-side store), then answer the
+# browser with the auto-submit page. Serve it with Cache-Control: no-store.
+page = render_auto_submit_page(redirect.form)
 
-# On callback, your app's HTTP handler receives a request whose query
-# string carries `encrypted_token=<...>`. Pass the request's full URL and
-# that parameter's raw value to complete_local_login:
+# On callback, the IDP sends the browser with POST to callback_url. The form
+# body carries `encrypted_token`. Give the raw body and the request URL:
+encrypted_token = encrypted_token_from_callback(body=request_body, url=request_url)
 verified = complete_local_login(
-    identity, pending, encrypted_token, arrived_url, datetime.now(timezone.utc)
+    identity, pending, encrypted_token, request_url, datetime.now(timezone.utc)
 )
 # verified.user_id, verified.user_domain, verified.claims, ... -- session
 # creation, local user records, and authorization are all your app's job.
 ```
+
+## Re-key on upgrade
+
+Releases before the post-quantum release made classical identities: an
+Ed25519 signing key and an X25519 encryption key (bundle magic `LKI1`). The
+IDP does not accept these keys now. This SDK makes ML-DSA-65 + X-Wing
+identities (bundle magic `LKI2`).
+
+Call `load_local_rp_identity(stored_bytes, config)` at each start of the
+app. It does these steps:
+
+1. It reads a post-quantum bundle and returns it. `replaced_fingerprint` is
+   `None`.
+2. It does not change or delete a classical bundle. It makes a new
+   identity from `config` and returns it. `replaced_fingerprint` is the
+   fingerprint of the old identity.
+3. It raises `IdentityError` for a bundle that it cannot read. It never
+   replaces such a bundle, because the cause can be damage.
+
+When `replaced_fingerprint` is not `None`, do these steps in this sequence:
+
+1. Save the new bundle (`local_rp_identity_to_bytes(identity)`).
+2. Make sure that the save is complete.
+3. Delete the old bundle. Do not delete the old bundle before step 2.
+4. Tell the operator. At the next login, the IDP shows the new descriptor.
+   The operator must approve it again. The operator can revoke the old
+   fingerprint at the IDP.
+
+`local_rp_identity_from_bytes` raises `ClassicalIdentity` for a classical
+bundle. It does not re-key.
 
 ## Wire types
 
@@ -215,14 +278,14 @@ verified = complete_local_login(
 
 `begin_local_login` does one DNS TXT lookup of `_linkkeys_apis.<domain>`
 (the identity domain). The `https=` value of the first valid `v=lk1` record
-names the browser-facing host. The redirect URL uses that host. A path
-prefix in the `https=` value is kept. The identity domain stays in
+names the browser-facing host. The form POST and the redirect URL use that
+host. A path prefix in the `https=` value is kept. The identity domain stays in
 `pending.user_domain`. Verification binds to the identity domain, never to
 the discovered host.
 
 Pass `dns=` to inject a `DnsResolver`. Omit it to use `SystemDnsResolver()`.
 
-The lookup never fails the call. The redirect falls back to
+The lookup never fails the call. The hand-off falls back to
 `https://<domain>` when:
 
 - the DNS lookup fails,
@@ -234,6 +297,29 @@ The helpers are exported for regular-RP glue too:
 `resolve_browser_base(dns, identity_domain)` returns the base, and
 `build_browser_endpoint(base, route, signed_request)` builds the URL for
 `BROWSER_ROUTE_LOCAL_RP` or `BROWSER_ROUTE_AUTHORIZE`.
+
+## Form POST hand-offs
+
+A post-quantum signed request or sealed token is several KB of base64. Many
+proxies refuse a request line over 8 KB, and a URL goes into logs and
+browser history. Thus the browser carries these values in form bodies
+(`application/x-www-form-urlencoded`):
+
+- **Entry**: `redirect.form` is a `BrowserFormPost` (`action`, `fields`).
+  The fields are `signed_request` and, for a full login, `username`.
+  `render_auto_submit_page(form)` gives an HTML page that posts the form at
+  once. Without JavaScript, the person selects the Continue button. The page
+  escapes every value. Give your own localized text with `title`,
+  `message`, `continue_label`, and `lang`. Give `script_nonce` when your
+  Content Security Policy needs a nonce. `redirect.redirect_url` (GET) works
+  only for small requests.
+- **Return**: the IDP sends the browser with `POST` to `callback_url`,
+  exactly as signed, with the form field `encrypted_token`.
+  `encrypted_token_from_callback(body=..., url=...)` reads it. For one
+  release it also reads a GET callback (`?encrypted_token=`). Give the URL
+  that the request arrived at to `complete_local_login` as `arrived_url`.
+- `build_browser_form_post` and `resolve_browser_form_post` build the form
+  for regular-RP glue (`BROWSER_ROUTE_AUTHORIZE`).
 
 ## Act-as grants
 
@@ -256,15 +342,17 @@ carries the signed descriptor.
    scope_set=..., callback_url=..., now=...))`. Optional fields:
    `requested_lifetime_seconds`, `requested_renewal_window_seconds`, `dns`,
    and `request_window_seconds` (default 300, maximum 900). Keep the returned
-   `PendingActAs` (`to_dict()` / `from_dict()`). Send the browser to
-   `redirect.redirect_url`. Browser endpoint discovery and its fallback are
-   the same as for `begin_local_login`. The route is `/auth/act-as`.
+   `PendingActAs` (`to_dict()` / `from_dict()`). Send the browser with the
+   form POST `redirect.form` (`render_auto_submit_page`).
+   `redirect.redirect_url` is the same request as a GET URL. Browser
+   endpoint discovery and its fallback are the same as for
+   `begin_local_login`. The route is `/auth/act-as`.
 3. On the callback, call `complete_act_as_callback(pending, arrived_url)`.
    It compares the `nonce` in constant time and returns `act_as_grant_id`.
    Use `pending` one time only.
 4. Call `refresh_act_as_grant(key_material, pending.user_domain, grant_id,
    now)` to get the grant. It calls `ActAs/refresh-grant` over the same
-   pinned TCP path as claim-ticket redemption. It returns `grant` and
+   bound TCP path as claim-ticket redemption. It returns `grant` and
    `signed`. Call it again when less than half of the grant's life remains.
 5. For each call to the audience, call `present_act_as(grant, audience,
    request_digest, now, nonce, key_material)`. Send `credential_cbor` with
@@ -288,21 +376,25 @@ The SDK does not verify the grant. The audience verifies it.
   fingerprint and re-approval at every LinkKeys domain that should allow the
   app. There is no "same app, new key" continuity story in this protocol
   version.
-- **Network trust anchor**: domain public keys fetched over the network
-  (`linkkeys_local_rp.rpc`) are only ever trusted after DNS `fp=` pinning —
-  an unpinned/unauthenticated key can never reach the verification chain.
-  TLS pinning (`tls.py`) verifies the peer certificate's SPKI public-key
-  SHA-256 fingerprint against that pinned set — **not** WebPKI validity —
-  exactly mirroring `crates/linkkeys/src/tcp/tls.rs`. Every LinkKeys domain
-  TLS certificate is generated from an Ed25519 domain signing key (see
-  `crates/linkkeys-rpc-client/src/tls.rs::generate_domain_tls_cert`), so this
-  SDK only ever needs to accept Ed25519 leaf certificates; an unexpected key
-  type is rejected outright (`tls.UnsupportedCertificateKeyType`) rather than
-  silently trusted.
-- **No client TLS certificate**: this SDK never presents a client
-  certificate — public domain-key fetch and ticket redemption must not
-  require mutual TLS (the redemption request's own signature is the
-  possession proof instead).
+- **Algorithms**: ML-DSA-65 signatures (FIPS 204, hedged) and the X-Wing
+  hybrid KEM for the callback box. The SDK verifies an Ed25519 signature
+  only before 2027-01-21T00:00:00Z (`crypto.CLASSICAL_SUNSET_UNIX`), as
+  liblinkkeys does. It never makes one.
+- **Network trust anchor**: each TCP connection uses TLS 1.3. OpenSSL 3.5
+  and later offer the X25519MLKEM768 group first. The server certificate is
+  a throwaway certificate, and the SDK does not check it. Before the SDK
+  sends a request, the server must prove its domain (`rpc.bind_connection`):
+  the first frame is `Handshake/bind`, and the server signs the TLS exporter
+  (label `EXPORTER-linkkeys-binding`, no context) with a key whose
+  fingerprint is in the DNS `fp=` set. The SDK refuses a proof with the
+  wrong role, a key outside the set, a bad signature (for example, a proof
+  from another session that a relay forwards), or a client domain that it
+  did not prove. Then it closes the connection and sends no request
+  (`rpc.BindingRefused`). Domain public keys fetched over the network are
+  only ever trusted after DNS `fp=` pinning.
+- **No client proof**: this SDK never proves a domain on the connection
+  (`client_proof` is null). The redemption request's own signature is the
+  possession proof.
 - **Default DNS resolver**: the OS-configured system resolver via
   `dnspython`. LAN resolver spoofing is an accepted, documented tradeoff for
   this mode (the design doc's "Decided" section). Inject a hardened
@@ -322,35 +414,38 @@ The SDK does not verify the grant. The audience verifies it.
 
 - `tests/test_conformance_*.py` consume every file under
   `sdks/local-rp/conformance/` (`keys`, `envelopes`, `callback_box`,
-  `url_params`, `dns`, `tickets`, `expirations`, `revocations`), positive
-  and negative cases, exercising this SDK's own wrappers directly. The
-  revocation suite covers all nine certificate cases with their exact
-  counted-signer expectations, plus the application case proving
-  certificates are applied to the key set, not merely verified.
+  `url_params`, `dns`, `tickets`, `expirations`, `revocations`, `claims`,
+  `channel_binding`), positive and negative cases, exercising this SDK's own
+  wrappers directly.
+- The vector signatures are deterministic ML-DSA-65. This SDK signs in
+  hedged mode, so tests that sign verify the signature and compare all
+  other bytes. `cryptography` has no derandomized ML-KEM encapsulation, so
+  the callback box vectors test the decapsulating side. A seal-then-open
+  round trip tests the sealing side.
+- `tests/test_pq_known_answers.py` runs the ML-DSA-65 (NIST ACVP) and X-Wing
+  known-answer vectors from `crates/liblinkkeys/tests/data/pq_known_answers.json`.
 - `tests/test_flow.py` runs `complete_local_login`'s full verification chain
-  end-to-end against a real (but locally spun up) TLS+TCP+CSIL-RPC fake IDP,
-  with a fake `DnsResolver` injected (no real DNS/network touched) — a happy
-  path plus one test per verification-chain failure (wrong audience, wrong
-  issuer, nonce mismatch, expired callback, DNS pin mismatch, revoked
-  signing key, certificate-revoked signing key, tampered claim signature),
-  using the same fixed, publicly-known test key seeds as
-  `sdks/local-rp/conformance/keys.json`.
+  end-to-end against a real (but locally spun up) TLS 1.3 + channel binding
+  + CSIL-RPC fake IDP, with a fake `DnsResolver` injected (no real DNS or
+  network). It has a happy path (POST callback and legacy GET callback),
+  one test per verification-chain failure, and the channel binding
+  refusals (relayed proof, wrong role, key outside the DNS set, unproven
+  client domain, bind error, DNS pin mismatch). Each refusal test checks
+  that the fake IDP received no request after the bind.
+- `tests/test_identity.py` tests the `LKI2` bundle and the re-key of a
+  classical `LKI1` bundle.
 
-Test counts as of this writing: **31 passed** (22 conformance-vector
-tests spanning all eight vector files' positive/negative cases + 9 flow
-tests: happy path + 8 failure modes) — no skips, no xfails.
+Test count as of this writing: **139 passed**, no skips, no xfails.
 
 ## Wiring into `tools.sh`
 
-Per this task's instructions, `tools.sh` itself was not edited. The exact
-command to wire in as `test-local-rp-python`:
+`./tools.sh test-local-rp-python` runs:
 
 ```sh
-cd sdks/local-rp/python && source .venv/bin/activate && pytest
+cd sdks/local-rp/python && source .venv/bin/activate && python -m pytest -q
 ```
 
-(or, without assuming a pre-existing venv: `cd sdks/local-rp/python &&
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/pytest`).
+It needs the venv from "Environment setup".
 
 ## Revocation certificates
 

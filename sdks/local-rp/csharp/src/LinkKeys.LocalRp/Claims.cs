@@ -84,7 +84,7 @@ public static class Claims
             var payload = ClaimSignPayload(
                 spec.ClaimId, spec.ClaimType, spec.ClaimValue, spec.UserId, spec.SubjectDomain, signer.Domain,
                 spec.ExpiresAt, spec.AttestedAt);
-            var sig = Crypto.Crypto.SignEd25519(payload, signer.PrivateKeySeed);
+            var sig = Crypto.Crypto.SignMlDsa65(payload, signer.PrivateKeySeed);
             signatures.Add(new ClaimSignature(signer.Domain, signer.KeyId, sig));
         }
 
@@ -116,12 +116,17 @@ public static class Claims
             throw new ClaimError(ClaimError.ErrorKind.KeyExpired, key.KeyId);
         }
 
-        if (key.Algorithm != "ed25519")
+        bool ok;
+        try
+        {
+            ok = Crypto.Crypto.VerifyWithAlgorithm(key.Algorithm, payload, sig.Signature, key.PublicKey);
+        }
+        catch (Crypto.Crypto.UnsupportedAlgorithmException)
         {
             throw new ClaimError(ClaimError.ErrorKind.UnsupportedAlgorithm, key.Algorithm);
         }
 
-        if (!Crypto.Crypto.VerifyEd25519(payload, sig.Signature, key.PublicKey))
+        if (!ok)
         {
             throw new ClaimError(ClaimError.ErrorKind.SignatureInvalid, null);
         }

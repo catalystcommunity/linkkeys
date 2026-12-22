@@ -1,24 +1,25 @@
-/* Crypto primitives via OpenSSL libcrypto (EVP), per the design doc's C
- * row of the Language Crypto Matrix: OpenSSL, not libsodium, because
- * libsodium's AES-256-GCM is AES-NI-hardware-gated and therefore not
- * portable, and the protocol's baseline suite is aes-256-gcm.
+/* Crypto primitives via OpenSSL libcrypto (EVP). OpenSSL 3.5 or later is
+ * required: it is the first release with ML-DSA-65 (FIPS 204) and
+ * ML-KEM-768 (FIPS 203) in the default provider.
  *
- * API choices (report these back — see the task's "Report back" ask):
- * - Ed25519 / X25519: EVP_PKEY_new_raw_private_key/raw_public_key +
- *   EVP_DigestSign/EVP_DigestVerify with a NULL message digest (Ed25519 is
- *   PureEdDSA — one-shot, no prehash), and EVP_PKEY_derive for X25519 ECDH.
- * - HKDF-SHA256: EVP_PKEY_CTX with EVP_PKEY_HKDF (works unchanged across
- *   OpenSSL 1.1.1 and 3.x), default EXTRACT_AND_EXPAND mode, empty salt —
- *   matches `Hkdf::<Sha256>::new(None, ikm).expand(info, 32)` byte-for-byte
- *   (HMAC treats a 0-length key identically to a hash-length all-zero key,
- *   both zero-pad to the block size), verified against
- *   `callback_box.json`'s `kdf_context_hex`/ciphertexts in tests.
- * - AES-256-GCM / ChaCha20-Poly1305: EVP_{En,De}cryptInit_ex +
- *   EVP_CIPHER_CTX_ctrl for IV length and the 16-byte tag, dispatched
- *   through one `cipher_for(suite)` lookup shared by encrypt/decrypt —
- *   mirroring `liblinkkeys::crypto::aead_encrypt`/`aead_decrypt`'s single
- *   dispatch point. Ciphertext output is `ciphertext || 16-byte tag`
- *   (RustCrypto `Aead` trait convention, matching the conformance vectors).
+ * API choices:
+ * - ML-DSA-65: key from the 32-byte FIPS 204 seed (xi) through
+ *   EVP_PKEY_fromdata + OSSL_PKEY_PARAM_ML_DSA_SEED; sign/verify through
+ *   EVP_PKEY_sign_message_init / EVP_PKEY_verify_message_init (pure mode,
+ *   empty context, the OpenSSL defaults). Production signs in hedged mode
+ *   (OpenSSL default: fresh randomness). The deterministic variant
+ *   (OSSL_SIGNATURE_PARAM_DETERMINISTIC, rnd = 32 zero bytes) exists only so
+ *   tests can reproduce the conformance vectors byte for byte.
+ * - X-Wing (draft-connolly-cfrg-xwing-kem-06): OpenSSL has no X-Wing, so it
+ *   is built here from ML-KEM-768 (seed import via OSSL_PKEY_PARAM_ML_KEM_SEED,
+ *   derandomized encapsulation via OSSL_KEM_PARAM_IKME), X25519 and SHA3-256,
+ *   exactly per the draft. The draft's own test vectors prove it
+ *   (crates/liblinkkeys/tests/data/pq_known_answers.json, tests).
+ * - Ed25519: verify only, and only before LRP_CLASSICAL_SUNSET_UNIX (the
+ *   classical migration window; liblinkkeys::crypto::CLASSICAL_SUNSET_UNIX).
+ * - HKDF-SHA256: EVP_PKEY_HKDF, empty salt (== Hkdf::<Sha256>::new(None, ..)).
+ * - AES-256-GCM / ChaCha20-Poly1305: one `cipher_for(suite)` dispatch;
+ *   ciphertext output is `ciphertext || 16-byte tag`.
  */
 #ifndef LRP_INTERNAL_CRYPTO_H
 #define LRP_INTERNAL_CRYPTO_H
@@ -27,6 +28,15 @@
 #include <stdint.h>
 
 #include "linkkeys_local_rp.h"
+
+/* End of the classical migration window, 2027-01-21T00:00:00Z. From this
+ * instant no Ed25519 signature verifies. */
+#define LRP_CLASSICAL_SUNSET_UNIX 1800489600LL
+
+#define LRP_ML_DSA_65_SIGNATURE_LEN 3309
+#define LRP_X_WING_CIPHERTEXT_LEN 1120
+#define LRP_X_WING_SHARED_SECRET_LEN 32
+#define LRP_X_WING_ENCAPSULATION_RANDOMNESS_LEN 64
 
 /* --------------------------------------------------------------------- */
 /* Hashing / fingerprint / randomness                                    */
@@ -42,39 +52,77 @@ void lrp_fingerprint_hex(const uint8_t *public_key, size_t public_key_len,
 int lrp_rand_bytes(uint8_t *out, size_t len, lrp_error *err);
 
 /* --------------------------------------------------------------------- */
-/* Ed25519                                                                */
+/* ML-DSA-65 (signing)                                                    */
 /* --------------------------------------------------------------------- */
 
-int lrp_ed25519_generate(uint8_t seed_out[32], uint8_t pub_out[32], lrp_error *err);
-int lrp_ed25519_sign(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
-                      uint8_t sig_out[64], lrp_error *err);
+/* Derive the 1952-byte public key of a 32-byte seed. */
+int lrp_ml_dsa_65_public_from_seed(const uint8_t seed[32],
+                                    uint8_t pub_out[LRP_ML_DSA_65_PUBLIC_KEY_LEN],
+                                    lrp_error *err);
+/* New random seed and its public key. */
+int lrp_ml_dsa_65_generate(uint8_t seed_out[32], uint8_t pub_out[LRP_ML_DSA_65_PUBLIC_KEY_LEN],
+                            lrp_error *err);
+/* Hedged (randomized) signature, pure mode, empty context. */
+int lrp_ml_dsa_65_sign(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
+                        uint8_t sig_out[LRP_ML_DSA_65_SIGNATURE_LEN], lrp_error *err);
+/* Tests only, never in an app: make lrp_ml_dsa_65_sign use the deterministic
+ * variant, so tests can compare signed structures byte for byte with
+ * conformance vectors (the vector generators sign deterministically). Not
+ * in the public header. Off by default. */
+void lrp_test_set_deterministic_signing(int on);
+/* FIPS 204 deterministic variant (rnd = 32 zero bytes). Tests only. */
+int lrp_ml_dsa_65_sign_deterministic(const uint8_t seed[32], const uint8_t *msg, size_t msg_len,
+                                      uint8_t sig_out[LRP_ML_DSA_65_SIGNATURE_LEN],
+                                      lrp_error *err);
 /* Returns 0 if the signature verifies, -1 (with *err set) otherwise —
- * including a malformed public key or signature length, which must never
- * crash the caller. */
+ * including a malformed public key or signature length. `context` may be
+ * NULL (empty context, the protocol's only use); tests pass a context to
+ * run the NIST ACVP sigVer vectors. */
+int lrp_ml_dsa_65_verify(const uint8_t *pub, size_t pub_len, const uint8_t *msg, size_t msg_len,
+                          const uint8_t *sig, size_t sig_len, const uint8_t *context,
+                          size_t context_len, lrp_error *err);
+
+/* --------------------------------------------------------------------- */
+/* Ed25519 (verify only, before the classical sunset)                     */
+/* --------------------------------------------------------------------- */
+
 int lrp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t msg_len,
                         const uint8_t *sig, size_t sig_len, lrp_error *err);
 
-/* Resolve a wire algorithm string (only "ed25519" is registered — see
- * liblinkkeys::crypto::SigningAlgorithm) and verify. */
+/* Resolve a wire KeyAlgorithm label and verify at wall-clock now (like
+ * liblinkkeys::crypto::resolve_and_verify): "ml_dsa_65" always; "ed25519"
+ * only before LRP_CLASSICAL_SUNSET_UNIX; a KEM algorithm never. */
 int lrp_resolve_and_verify(const char *algorithm, const uint8_t *msg, size_t msg_len,
                             const uint8_t *sig, size_t sig_len, const uint8_t *pubkey,
                             size_t pubkey_len, lrp_error *err);
+/* Same, at an explicit instant `now_unix` (sunset tests). */
+int lrp_resolve_and_verify_at(const char *algorithm, const uint8_t *msg, size_t msg_len,
+                               const uint8_t *sig, size_t sig_len, const uint8_t *pubkey,
+                               size_t pubkey_len, int64_t now_unix, lrp_error *err);
 
 /* --------------------------------------------------------------------- */
-/* X25519                                                                 */
+/* X-Wing KEM (encryption)                                                */
 /* --------------------------------------------------------------------- */
 
-int lrp_x25519_generate(uint8_t priv_out[32], uint8_t pub_out[32], lrp_error *err);
-
-/* Derive the public key for a raw X25519 private scalar. Used only by
- * tests, which are not guaranteed a `recipient_public_key_hex` field on
- * every fixture case. */
-int lrp_x25519_derive_public(const uint8_t priv[32], uint8_t pub_out[32], lrp_error *err);
-
-/* ECDH, rejecting an all-zero (low-order/non-contributory) result
- * explicitly, per Wire Precision's "reject_low_order". */
-int lrp_x25519_ecdh(const uint8_t priv[32], const uint8_t peer_pub[32], uint8_t secret_out[32],
-                     lrp_error *err);
+/* Derive the 1216-byte encapsulation (public) key of a 32-byte seed. */
+int lrp_x_wing_public_from_seed(const uint8_t seed[32],
+                                 uint8_t pub_out[LRP_X_WING_PUBLIC_KEY_LEN], lrp_error *err);
+int lrp_x_wing_generate(uint8_t seed_out[32], uint8_t pub_out[LRP_X_WING_PUBLIC_KEY_LEN],
+                         lrp_error *err);
+/* Encapsulate with caller-supplied 64-byte randomness (the draft's eseed).
+ * The SDK itself only decapsulates; tests use this to seal callbacks. */
+int lrp_x_wing_encapsulate(const uint8_t *pub, size_t pub_len,
+                            const uint8_t eseed[LRP_X_WING_ENCAPSULATION_RANDOMNESS_LEN],
+                            uint8_t ct_out[LRP_X_WING_CIPHERTEXT_LEN],
+                            uint8_t ss_out[LRP_X_WING_SHARED_SECRET_LEN], lrp_error *err);
+/* Decapsulate. Rejects a ciphertext that is not 1120 bytes and a
+ * non-contributory X25519 part (an all-zero X25519 shared secret). Also
+ * returns the recipient public key of `seed` (bound into box KDFs);
+ * `pub_out` may be NULL. */
+int lrp_x_wing_decapsulate(const uint8_t seed[32], const uint8_t *ct, size_t ct_len,
+                            uint8_t ss_out[LRP_X_WING_SHARED_SECRET_LEN],
+                            uint8_t *pub_out /* LRP_X_WING_PUBLIC_KEY_LEN or NULL */,
+                            lrp_error *err);
 
 /* --------------------------------------------------------------------- */
 /* HKDF-SHA256                                                            */

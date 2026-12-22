@@ -38,18 +38,18 @@ struct AuthState {
 struct RpConfig {
     /// The RP server's TCP endpoint (`host:port`).
     tcp_addr: String,
-    /// DNS-published fingerprints pinning the RP server's TLS cert. The demo
-    /// holds no domain key, so it presents no client cert and authenticates with
-    /// the API key; it still pins the server cert so it only talks to its RP.
+    /// DNS-published fingerprints of the RP server's domain keys: the server
+    /// must prove one of them in the channel bind, so the demo only talks to
+    /// its RP. The demo holds no domain key, so it proves no domain of its own
+    /// and authenticates with the API key.
     fingerprints: Vec<String>,
     api_key: String,
-    domain: String,
     required_claims: Vec<String>,
 }
 
 /// Call an `Rp` helper op on the RP server over the CSIL-RPC TCP transport. The
-/// client is blocking, so it runs on a blocking thread; the demo presents no
-/// client cert and authenticates with its API key.
+/// client is blocking, so it runs on a blocking thread; the demo proves no
+/// domain and authenticates with its API key.
 async fn rp_call<Req, Resp>(
     rp: &RpConfig,
     op: &'static str,
@@ -64,7 +64,7 @@ async fn rp_call<Req, Resp>(
     let reply = tokio::task::spawn_blocking(move || {
         linkkeys_rpc_client::send_request_reply(
             &addr,
-            fingerprints,
+            &fingerprints,
             None,
             "Rp",
             op,
@@ -428,21 +428,6 @@ async fn resolve_api_base(domain: &str) -> String {
     }
 }
 
-fn simple_url_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => out.push(c),
-            _ => {
-                for b in c.to_string().as_bytes() {
-                    out.push_str(&format!("%{:02X}", b));
-                }
-            }
-        }
-    }
-    out
-}
-
 // The RP `Rp` service responses are the generated CSIL types
 // (`liblinkkeys::generated::types`): RpSignResponse, RpDecryptResponse,
 // RpVerifyResponse (carrying IdentityAssertion), and UserInfo. The demo decodes
@@ -512,7 +497,7 @@ async fn begin_linkkeys_redirect(
     username: Option<&str>,
     requested_claims: lk::ClaimRequest,
     flow_context: Option<lk::AuthFlowContext>,
-) -> Result<Redirect, RawHtml<String>> {
+) -> Result<RawHtml<String>, RawHtml<String>> {
     let api_base = resolve_api_base(domain).await;
     let nonce = uuid::Uuid::new_v4().to_string();
     let origin = get_own_origin();
@@ -541,23 +526,63 @@ async fn begin_linkkeys_redirect(
     };
     let state_json = serde_json::to_string(&auth_state).expect("AuthState serialization");
     let mut state_cookie = Cookie::new("auth_state", state_json);
-    state_cookie.set_same_site(SameSite::Lax);
+    // The IDP returns the browser with a cross-site form POST. A browser
+    // sends a Lax cookie on a cross-site GET navigation only, so this cookie
+    // must be SameSite=None (and Secure). The nonce in the cookie binds the
+    // callback to this browser.
+    state_cookie.set_same_site(SameSite::None);
     state_cookie.set_path("/");
     state_cookie.set_http_only(true);
     state_cookie.set_secure(true);
     cookies.add_private(state_cookie);
 
-    let redirect_url = format!(
-        "{}/auth/authorize?callback_url={}&nonce={}&username={}&relying_party={}&signed_request={}",
-        api_base,
-        simple_url_encode(&callback_url),
-        simple_url_encode(&nonce),
-        simple_url_encode(username.unwrap_or("")),
-        simple_url_encode(&rp_config.domain),
-        simple_url_encode(&sign_result.signed_request),
-    );
+    // The signed request is too large for a URL with post-quantum keys, so
+    // the browser takes it to the IDP in an auto-submitted form POST.
+    Ok(auto_post_page(
+        &format!("{}/auth/authorize", api_base),
+        &[
+            ("signed_request", sign_result.signed_request.as_str()),
+            ("username", username.unwrap_or("")),
+        ],
+    ))
+}
 
-    Ok(Redirect::found(redirect_url))
+/// A page that posts `fields` to `action` as soon as it loads. Without
+/// JavaScript, the person selects Continue.
+fn auto_post_page(action: &str, fields: &[(&str, &str)]) -> RawHtml<String> {
+    let inputs: String = fields
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                r#"<input type="hidden" name="{}" value="{}">"#,
+                html_escape(name),
+                html_escape(value)
+            )
+        })
+        .collect();
+    RawHtml(format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Demo App - Signing in</title>
+<style>{style}</style>
+</head>
+<body>
+<div class="narrow">
+  <form id="linkkeys-sign-in" method="POST" action="{action}">
+    {inputs}
+    <p>Sending you to your LinkKeys home domain.</p>
+    <button type="submit">Continue</button>
+  </form>
+</div>
+<script>document.getElementById("linkkeys-sign-in").submit();</script>
+</body>
+</html>"#,
+        style = PAGE_STYLE,
+        action = html_escape(action),
+        inputs = inputs,
+    ))
 }
 
 #[rocket::post("/login", data = "<form>")]
@@ -565,7 +590,7 @@ async fn login(
     cookies: &CookieJar<'_>,
     rp_config: &State<RpConfig>,
     form: rocket::form::Form<LoginForm>,
-) -> Result<Redirect, RawHtml<String>> {
+) -> Result<RawHtml<String>, RawHtml<String>> {
     let identity = match liblinkkeys::identity_input::parse_identity_input(&form.identity) {
         Ok(identity) => identity,
         Err(_) => {
@@ -592,7 +617,7 @@ async fn login(
 async fn request_age_checks(
     cookies: &CookieJar<'_>,
     rp_config: &State<RpConfig>,
-) -> Result<Redirect, RawHtml<String>> {
+) -> Result<RawHtml<String>, RawHtml<String>> {
     let session =
         get_session(cookies).ok_or_else(|| error_page("No active session found — log in first"))?;
     begin_linkkeys_redirect(
@@ -705,10 +730,35 @@ async fn attest_linkidspec_submit(
     )
 }
 
-#[rocket::get("/callback?<encrypted_token>")]
+#[derive(rocket::FromForm)]
+struct CallbackForm {
+    encrypted_token: String,
+}
+
+/// The IDP returns the browser here with a form POST: field
+/// `encrypted_token`, `application/x-www-form-urlencoded`.
+#[rocket::post("/callback", data = "<form>")]
 async fn callback(
     cookies: &CookieJar<'_>,
     rp_config: &State<RpConfig>,
+    form: rocket::form::Form<CallbackForm>,
+) -> Result<Redirect, RawHtml<String>> {
+    finish_login(cookies, rp_config, &form.encrypted_token).await
+}
+
+/// The query form of the callback, from an IDP of an older release.
+#[rocket::get("/callback?<encrypted_token>")]
+async fn callback_get(
+    cookies: &CookieJar<'_>,
+    rp_config: &State<RpConfig>,
+    encrypted_token: &str,
+) -> Result<Redirect, RawHtml<String>> {
+    finish_login(cookies, rp_config, encrypted_token).await
+}
+
+async fn finish_login(
+    cookies: &CookieJar<'_>,
+    rp_config: &RpConfig,
     encrypted_token: &str,
 ) -> Result<Redirect, RawHtml<String>> {
     // 1. Retrieve and clear auth state
@@ -862,11 +912,17 @@ async fn main() {
         ))
     };
 
+    // A sealed token with post-quantum signatures can be larger than the
+    // 8 KiB default form limit.
+    let body_limit = rocket::data::ByteUnit::Mebibyte(1);
     let config = Config {
         port,
         address: "0.0.0.0".parse().unwrap(),
         tls,
         secret_key: rocket::config::SecretKey::generate().expect("Failed to generate secret key"),
+        limits: rocket::data::Limits::default()
+            .limit("form", body_limit)
+            .limit("string", body_limit),
         ..Config::default()
     };
 
@@ -883,7 +939,6 @@ async fn main() {
             log::warn!("RP_API_KEY not set — RP service calls will fail");
             String::new()
         }),
-        domain: env::var("RP_DOMAIN").unwrap_or_else(|_| "localhost".to_string()),
         required_claims: parse_claim_list(
             &env::var("REQUIRED_CLAIMS").unwrap_or_else(|_| "display_name,handle".to_string()),
         ),
@@ -904,6 +959,7 @@ async fn main() {
                 attest_linkidspec_form,
                 attest_linkidspec_submit,
                 callback,
+                callback_get,
                 logout
             ],
         )

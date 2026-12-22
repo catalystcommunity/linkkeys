@@ -18,29 +18,29 @@ import community.catalyst.linkkeys.localrp.wire.Types.LocalRpDescriptor;
  * <p>This mode lets a locally-installed app (a LAN jukebox, a desktop tool,
  * a self-hosted service with no public DNS) use LinkKeys for login without
  * running its own DNS-pinned relying party. The app's identity is the
- * fingerprint of a locally-generated signing key (SSH-host-key style), not
- * a domain.
+ * fingerprint of a locally-generated ML-DSA-65 signing key (SSH-host-key
+ * style), not a domain.
  *
  * <h2>Quickstart</h2>
  *
  * <pre>{@code
- * // Once, at install/setup time -- persist the returned bytes with ordinary
- * // application-secret care.
- * var identity = Identity.generateLocalRpIdentity(
+ * // At each start: load the identity file, or make it. A classical identity
+ * // of an older release is replaced by a new PQ identity (re-key on upgrade).
+ * var loaded = Identity.loadOrCreateIdentityFile(
+ *     Path.of("/var/lib/jukebox/linkkeys-identity.bin"),
  *     new Identity.GenerateLocalRpIdentityConfig("My LAN Jukebox", Instant.now()));
- * byte[] storedBytes = Identity.localRpIdentityToBytes(identity);
+ * var identity = loaded.identity();
  *
- * // Later, per login attempt:
- * var reloaded = Identity.localRpIdentityFromBytes(storedBytes);
+ * // Per login attempt:
  * var begun = Begin.beginLocalLogin(new Begin.BeginLocalLoginConfig(
- *     reloaded, "http://jukebox.lan:8080/auth/callback", "example.com", Instant.now()));
- * // App: persist begun.pending() (e.g. in a server-side session), then
- * // redirect the browser to begun.redirect().redirectUrl().
+ *     identity, "https://jukebox.lan:8443/auth/callback", "alice@example.com", Instant.now()));
+ * // App: persist begun.pending() (e.g. in a server-side session), then send
+ * // the browser the page begun.form().autoSubmitHtml().
  *
- * // On callback (app's HTTP handler received `arrivedUrl` with an
- * // `encrypted_token=` query parameter):
- * var config = new Complete.CompleteLocalLoginConfig(
- *     reloaded, begun.pending(), encryptedToken, arrivedUrl, Instant.now());
+ * // On callback: the IDP posts the form field encrypted_token. formBody is
+ * // the application/x-www-form-urlencoded request body.
+ * var config = Complete.configFromFormPost(
+ *     identity, begun.pending(), formBody, "https://jukebox.lan:8443/auth/callback", Instant.now());
  * var verified = Complete.completeLocalLogin(config);
  * // `verified` carries user id/domain, claims, domain keys used, the local
  * // RP fingerprint, and expirations -- session creation, local user

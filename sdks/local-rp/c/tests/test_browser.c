@@ -255,6 +255,12 @@ static void test_begin_username_hint_on_discovered_url(void) {
     const char *tail = strstr(redirect.redirect_url.data, "&username=Alice%2Bwork");
     T_CHECK(tail != NULL && tail[strlen("&username=Alice%2Bwork")] == '\0',
             "browser: username hint is appended, encoded, at the end");
+    T_CHECK(redirect.form.action.data != NULL &&
+                strcmp(redirect.form.action.data, "https://login.example.test/linkkeys/auth/local-rp") ==
+                    0 &&
+                redirect.form.username.data != NULL &&
+                strcmp(redirect.form.username.data, "Alice+work") == 0,
+            "browser: POST form has the discovered action and the raw username field");
     lrp_login_redirect_free(&redirect);
     lrp_pending_login_free(&pending);
     lrp_identity_free(&id);
@@ -386,7 +392,54 @@ static void test_build_browser_endpoint(void) {
     lrp_str_free(&url);
 }
 
+/* D8: POST form page and callback form body. */
+static void test_form_post_helpers(void) {
+    lrp_error err = {0};
+    lrp_browser_form form = {0};
+    form.action.data = strdup("https://idp.example.test/auth/local-rp?x=\"<a>&");
+    form.signed_request.data = strdup("abc-_DEF");
+    form.username.data = strdup("o'neil\"<script>");
+    lrp_str page = {0};
+    T_CHECK(lrp_browser_form_html(&form, &page, &err) == 0, "form: page renders");
+    T_CHECK(page.data != NULL && strstr(page.data, "<script>document.forms[0].submit();</script>") &&
+                strstr(page.data, "action=\"https://idp.example.test/auth/local-rp?x=&quot;&lt;a&gt;&amp;\"") &&
+                strstr(page.data, "value=\"o&#39;neil&quot;&lt;script&gt;\"") &&
+                strstr(page.data, "value=\"abc-_DEF\"") && strstr(page.data, "o'neil") == NULL,
+            "form: values are HTML-escaped; only the submit script is a script");
+    T_CHECK(page.data != NULL && strstr(page.data, "<noscript><button type=\"submit\">Continue") != NULL,
+            "form: a no-JS Continue button is present");
+    lrp_str_free(&page);
+    lrp_browser_form_free(&form);
+
+    lrp_browser_form empty = {0};
+    lrp_error eerr = {0};
+    T_CHECK(lrp_browser_form_html(&empty, &page, &eerr) != 0 && eerr.code == LRP_ERR_INVALID_INPUT,
+            "form: a form without action is refused");
+
+    lrp_str tok = {0};
+    T_CHECK(lrp_callback_token_from_form("encrypted_token=abc_-123", &tok, &err) == 0 &&
+                strcmp(tok.data, "abc_-123") == 0,
+            "callback form: the single field is read");
+    lrp_str_free(&tok);
+    T_CHECK(lrp_callback_token_from_form("a=1&encrypted_token=x%2By+z&b=2", &tok, &err) == 0 &&
+                strcmp(tok.data, "x+y z") == 0,
+            "callback form: the value is form-decoded");
+    lrp_str_free(&tok);
+    lrp_error e1 = {0}, e2 = {0}, e3 = {0}, e4 = {0}, e5 = {0};
+    T_CHECK(lrp_callback_token_from_form("encrypted_token=a&encrypted_token=b", &tok, &e1) != 0,
+            "callback form: a repeated field is refused");
+    T_CHECK(lrp_callback_token_from_form("other=a", &tok, &e2) != 0,
+            "callback form: a missing field is refused");
+    T_CHECK(lrp_callback_token_from_form("encrypted_token=", &tok, &e3) != 0,
+            "callback form: an empty field is refused");
+    T_CHECK(lrp_callback_token_from_form("encrypted_token=ab%2", &tok, &e4) != 0,
+            "callback form: a truncated percent escape is refused");
+    T_CHECK(lrp_callback_token_from_form("xencrypted_token=a", &tok, &e5) != 0,
+            "callback form: a field name with a prefix does not match");
+}
+
 int run_browser_tests(void) {
+    test_form_post_helpers();
     test_begin_uses_discovered_https_host();
     test_begin_preserves_https_path_prefix();
     test_begin_tcp_only_falls_back();

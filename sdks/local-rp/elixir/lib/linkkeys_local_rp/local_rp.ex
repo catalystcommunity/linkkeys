@@ -29,6 +29,7 @@ defmodule LinkkeysLocalRp.LocalRp do
 
   alias LinkkeysLocalRp.Cbor
   alias LinkkeysLocalRp.Crypto
+  alias LinkkeysLocalRp.Pq
   alias LinkkeysLocalRp.Timeutil
   alias LinkkeysLocalRp.Types
 
@@ -206,7 +207,9 @@ defmodule LinkkeysLocalRp.LocalRp do
     %LocalRpDescriptor{
       app_name: app_name,
       local_domain_hint: local_domain_hint,
+      signing_algorithm: Crypto.algorithm_ml_dsa_65(),
       signing_public_key: signing_public_key,
+      encryption_algorithm: Crypto.algorithm_x_wing(),
       encryption_public_key: encryption_public_key,
       fingerprint: Crypto.fingerprint(signing_public_key),
       supported_suites: supported_suites,
@@ -218,7 +221,7 @@ defmodule LinkkeysLocalRp.LocalRp do
   def sign_local_rp_descriptor(%LocalRpDescriptor{} = descriptor, private_key) do
     descriptor_bytes = Types.local_rp_descriptor_to_cbor(descriptor)
     signature_input = envelope_signature_input(@ctx_descriptor, descriptor_bytes)
-    signature = Crypto.ed25519_sign(signature_input, private_key)
+    signature = Crypto.sign(signature_input, private_key)
     %SignedLocalRpDescriptor{descriptor: descriptor_bytes, signature: signature}
   end
 
@@ -251,7 +254,7 @@ defmodule LinkkeysLocalRp.LocalRp do
   def sign_local_rp_login_request(%LocalRpLoginRequest{} = request, private_key) do
     request_bytes = Types.local_rp_login_request_to_cbor(request)
     signature_input = envelope_signature_input(@ctx_login_request, request_bytes)
-    signature = Crypto.ed25519_sign(signature_input, private_key)
+    signature = Crypto.sign(signature_input, private_key)
     %SignedLocalRpLoginRequest{request: request_bytes, signature: signature}
   end
 
@@ -273,7 +276,7 @@ defmodule LinkkeysLocalRp.LocalRp do
       ) do
     request_bytes = Types.local_rp_ticket_redemption_request_to_cbor(request)
     signature_input = envelope_signature_input(@ctx_ticket_redemption, request_bytes)
-    signature = Crypto.ed25519_sign(signature_input, private_key)
+    signature = Crypto.sign(signature_input, private_key)
     %SignedLocalRpTicketRedemptionRequest{request: request_bytes, signature: signature}
   end
 
@@ -309,7 +312,7 @@ defmodule LinkkeysLocalRp.LocalRp do
   def sign_local_rp_callback_payload(%LocalRpCallbackPayload{} = payload, key_id, private_key) do
     payload_bytes = Types.local_rp_callback_payload_to_cbor(payload)
     signature_input = envelope_signature_input(@ctx_callback, payload_bytes)
-    signature = Crypto.ed25519_sign(signature_input, private_key)
+    signature = Crypto.sign(signature_input, private_key)
 
     %SignedLocalRpCallbackPayload{
       payload: payload_bytes,
@@ -355,7 +358,7 @@ defmodule LinkkeysLocalRp.LocalRp do
     with {:ok, key} <- find_key(domain_public_keys, signed.signing_key_id),
          :ok <- check_signing_key_valid(key, now),
          signature_input = envelope_signature_input(@ctx_callback, signed.payload),
-         :ok <- verify_sig(signature_input, signed.signature, key.public_key),
+         :ok <- verify_sig(key.algorithm, signature_input, signed.signature, key.public_key, now),
          {:ok, payload} <- safe_decode_payload(signed.payload),
          :ok <- check_timestamps(payload.issued_at, payload.expires_at, now, skew_seconds) do
       {:ok, payload}
@@ -375,8 +378,8 @@ defmodule LinkkeysLocalRp.LocalRp do
     end
   end
 
-  defp verify_sig(message, signature, public_key) do
-    if Crypto.ed25519_verify(message, signature, public_key),
+  defp verify_sig(algorithm, message, signature, public_key, now) do
+    if Crypto.verify(algorithm, message, signature, public_key, now),
       do: :ok,
       else: {:error, :signature_invalid}
   end
@@ -413,21 +416,24 @@ defmodule LinkkeysLocalRp.LocalRp do
   # Callback sealed box (Wire Precision: "Callback sealed box")
   # ---------------------------------------------------------------------
 
-  defp local_rp_callback_kdf(suite, ephemeral_public, recipient_public, shared_secret) do
-    context = @callback_box_tag <> suite <> ephemeral_public <> recipient_public
+  # KDF context = tag || suite_id || kem_id || kem_ciphertext ||
+  # recipient_public (liblinkkeys crypto::kem_box_kdf with the callback-box
+  # tag). HKDF-SHA256, no salt, 32-byte key. The context is also the AAD
+  # prefix.
+  defp local_rp_callback_kdf(suite, kem, kem_ciphertext, recipient_public, shared_secret) do
+    context = @callback_box_tag <> suite <> kem <> kem_ciphertext <> recipient_public
     key = Crypto.hkdf_sha256_expand(shared_secret, context, 32)
     {key, context}
   end
 
   @doc """
   Seal a `SignedLocalRpCallbackPayload` into a `LocalRpEncryptedCallback`
-  for `recipient_encryption_public_key`, under `suite`. IDP-side operation —
-  included here purely so this package's own tests can build a
-  self-contained fake IDP.
+  for the X-Wing key `recipient_encryption_public_key`, under `suite`.
+  IDP-side operation, included only so that the tests of this package can
+  build a self-contained fake IDP.
 
-  `opts[:ephemeral_private_key]` / `opts[:aead_nonce]` are
-  deterministic-testing hooks: production callers must leave both unset so
-  real OS randomness (`:crypto.strong_rand_bytes/1`) is used.
+  `opts[:aead_nonce]` is a deterministic-testing hook. The X-Wing
+  encapsulation always uses OS randomness.
   """
   def seal_local_rp_callback(
         %SignedLocalRpCallbackPayload{} = signed_payload,
@@ -440,46 +446,43 @@ defmodule LinkkeysLocalRp.LocalRp do
         expires_at,
         opts \\ []
       ) do
-    ephemeral_private = Keyword.get(opts, :ephemeral_private_key) || :crypto.strong_rand_bytes(32)
     aead_nonce = Keyword.get(opts, :aead_nonce) || :crypto.strong_rand_bytes(12)
+    kem = Crypto.algorithm_x_wing()
 
-    ephemeral_public = Crypto.x25519_public_from_private(ephemeral_private)
+    with {:ok, kem_ciphertext, shared_secret} <- Pq.x_wing_encapsulate(recipient_encryption_public_key) do
+      plaintext = Types.signed_local_rp_callback_payload_to_cbor(signed_payload)
 
-    case Crypto.x25519_dh(ephemeral_private, recipient_encryption_public_key) do
-      {:error, :low_order_key} ->
-        {:error, :low_order_key}
+      header = %LocalRpCallbackHeader{
+        fingerprint: fingerprint,
+        nonce: nonce,
+        state: state,
+        suite: suite,
+        kem: kem,
+        kem_ciphertext: kem_ciphertext,
+        aead_nonce: aead_nonce,
+        issued_at: issued_at,
+        expires_at: expires_at
+      }
 
-      {:ok, shared_secret} ->
-        plaintext = Types.signed_local_rp_callback_payload_to_cbor(signed_payload)
+      header_bytes = Types.local_rp_callback_header_to_cbor(header)
 
-        header = %LocalRpCallbackHeader{
-          fingerprint: fingerprint,
-          nonce: nonce,
-          state: state,
-          suite: suite,
-          ephemeral_public_key: ephemeral_public,
-          aead_nonce: aead_nonce,
-          issued_at: issued_at,
-          expires_at: expires_at
-        }
+      {aead_key, kdf_context} =
+        local_rp_callback_kdf(suite, kem, kem_ciphertext, recipient_encryption_public_key, shared_secret)
 
-        header_bytes = Types.local_rp_callback_header_to_cbor(header)
+      aad = kdf_context <> header_bytes
+      ciphertext = Crypto.aead_encrypt(suite, aead_key, aead_nonce, aad, plaintext)
 
-        {aead_key, kdf_context} =
-          local_rp_callback_kdf(suite, ephemeral_public, recipient_encryption_public_key, shared_secret)
-
-        aad = kdf_context <> header_bytes
-        ciphertext = Crypto.aead_encrypt(suite, aead_key, aead_nonce, aad, plaintext)
-
-        {:ok, %LocalRpEncryptedCallback{header: header_bytes, ciphertext: ciphertext}}
+      {:ok, %LocalRpEncryptedCallback{header: header_bytes, ciphertext: ciphertext}}
     end
   end
 
   @doc """
   Open a `LocalRpEncryptedCallback` with the local RP's encryption private
-  key. `allowed_suites` is the local RP's own supported-suite list (from
-  its descriptor): a header advertising a suite NOT in that list is
-  rejected even if it is otherwise a valid registry id.
+  key (the 32-byte X-Wing seed). `allowed_suites` is the local RP's own
+  supported-suite list (from its descriptor): a header advertising a suite
+  NOT in that list is rejected even if it is otherwise a valid registry id.
+  A KEM other than `x_wing`, or a KEM ciphertext that is not 1120 bytes, is
+  rejected before decapsulation.
 
   Returns `{:ok, header, signed_payload}` where `signed_payload` is still
   domain-signature-unverified — callers must still call
@@ -490,30 +493,23 @@ defmodule LinkkeysLocalRp.LocalRp do
   def open_local_rp_callback(%LocalRpEncryptedCallback{} = encrypted, recipient_encryption_private_key, allowed_suites) do
     with {:ok, header} <- safe_decode_header(encrypted.header),
          {:ok, suite} <- validate_suite(header.suite, allowed_suites),
-         :ok <- validate_lengths(header),
-         recipient_public = Crypto.x25519_public_from_private(recipient_encryption_private_key),
-         {:ok, shared_secret} <-
-           Crypto.x25519_dh(recipient_encryption_private_key, header.ephemeral_public_key) do
+         :ok <- validate_kem(header),
+         {:ok, shared_secret, recipient_public} <-
+           Pq.x_wing_decapsulate(header.kem_ciphertext, recipient_encryption_private_key) do
       {aead_key, kdf_context} =
-        local_rp_callback_kdf(suite, header.ephemeral_public_key, recipient_public, shared_secret)
+        local_rp_callback_kdf(suite, header.kem, header.kem_ciphertext, recipient_public, shared_secret)
 
       aad = kdf_context <> encrypted.header
 
       case Crypto.aead_decrypt(suite, aead_key, header.aead_nonce, aad, encrypted.ciphertext) do
-        {:ok, plaintext} ->
-          case safe_decode_signed_payload(plaintext) do
-            {:ok, signed_payload} -> {:ok, header, signed_payload}
-            error -> error
-          end
-
-        {:error, reason} ->
-          {:error, reason}
+        {:ok, plaintext} -> safe_decode_signed_payload(plaintext) |> with_header(header)
+        {:error, reason} -> {:error, reason}
       end
-    else
-      {:error, :low_order_key} -> {:error, :low_order_key}
-      {:error, reason} -> {:error, reason}
     end
   end
+
+  defp with_header({:ok, signed_payload}, header), do: {:ok, header, signed_payload}
+  defp with_header(error, _header), do: error
 
   defp safe_decode_header(bytes) do
     {:ok, Types.local_rp_callback_header_from_cbor(bytes)}
@@ -534,9 +530,10 @@ defmodule LinkkeysLocalRp.LocalRp do
     end
   end
 
-  defp validate_lengths(%LocalRpCallbackHeader{} = header) do
+  defp validate_kem(%LocalRpCallbackHeader{} = header) do
     cond do
-      byte_size(header.ephemeral_public_key) != 32 -> {:error, :invalid_key_length}
+      header.kem != Crypto.algorithm_x_wing() -> {:error, {:unsupported_kem, header.kem}}
+      byte_size(header.kem_ciphertext) != Pq.x_wing_ciphertext_len() -> {:error, :invalid_kem_ciphertext}
       byte_size(header.aead_nonce) != 12 -> {:error, :invalid_key_length}
       true -> :ok
     end

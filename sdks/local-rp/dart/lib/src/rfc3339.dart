@@ -29,7 +29,8 @@ class Rfc3339 {
   static DateTime wholeSeconds(DateTime instant) {
     final u = instant.toUtc();
     return u.subtract(
-        Duration(milliseconds: u.millisecond, microseconds: u.microsecond));
+      Duration(milliseconds: u.millisecond, microseconds: u.microsecond),
+    );
   }
 
   /// The signed form of [instant]: whole Unix seconds. Returns `null` when

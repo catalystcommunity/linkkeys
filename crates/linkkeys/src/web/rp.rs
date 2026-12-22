@@ -365,9 +365,13 @@ fn decrypt_token_plaintext(pool: &DbPool, encrypted_token: &str) -> Result<Vec<u
     let passphrase = env::var("DOMAIN_KEY_PASSPHRASE")
         .map_err(|_| core_internal("decrypt-token", "DOMAIN_KEY_PASSPHRASE not set"))?;
 
-    // Try each active ENCRYPTION key (key_usage == "encrypt"); its decrypted
-    // private is an X25519 secret used directly — no Ed25519→X25519 conversion.
-    for dk in domain_keys.iter().filter(|k| k.key_usage == "encrypt") {
+    // Try each active ENCRYPTION key (key_usage == "encrypt") of the KEM the
+    // token names; its decrypted private key is the KEM seed.
+    let wanted = encrypted_token.kem.as_str();
+    for dk in domain_keys
+        .iter()
+        .filter(|k| k.key_usage == "encrypt" && k.algorithm == wanted)
+    {
         let sk_bytes = match liblinkkeys::crypto::decrypt_private_key(
             &dk.private_key_encrypted,
             passphrase.as_bytes(),
@@ -375,15 +379,12 @@ fn decrypt_token_plaintext(pool: &DbPool, encrypted_token: &str) -> Result<Vec<u
             Ok(b) => b,
             Err(_) => continue,
         };
-        let x25519_private: zeroize::Zeroizing<[u8; 32]> = match sk_bytes.as_slice().try_into() {
-            Ok(k) => zeroize::Zeroizing::new(k),
-            Err(_) => continue,
-        };
         if let Ok(plaintext) = liblinkkeys::crypto::sealed_box_decrypt(
-            &encrypted_token.ephemeral_public_key,
+            &encrypted_token.kem,
+            &encrypted_token.kem_ciphertext,
             &encrypted_token.nonce,
             &encrypted_token.ciphertext,
-            &x25519_private,
+            &sk_bytes,
             &suite,
         ) {
             return Ok(plaintext.to_vec());
@@ -423,8 +424,9 @@ fn api_base_host(api_base: &str) -> Option<&str> {
 /// party's behalf. Shared by the web JSON route and the `Rp/userinfo-fetch` TCP
 /// op. On the single-instance self path it redeems locally with a proof-of-
 /// possession request; on the remote path it redeems over the server-to-server
-/// CSIL-RPC transport, where mutual TLS with our domain cert proves we are the
-/// assertion's audience (so the token alone suffices — no PoP signature).
+/// CSIL-RPC transport, where our client proof in the channel binding
+/// (`Handshake/bind`) proves we are the assertion's audience (so the token
+/// alone suffices — no PoP signature).
 pub(crate) async fn fetch_userinfo_core(
     pool: &DbPool,
     net: &crate::net::Net,
@@ -471,9 +473,9 @@ pub(crate) async fn fetch_userinfo_core(
     }
 
     // Remote IDP: redeem over the server-to-server CSIL-RPC transport
-    // (`Identity/get-user-info`). Mutual TLS with our domain cert proves we are
-    // the assertion's audience — the IDP binds the redemption to the FP-pinned
-    // mTLS client domain — so the token alone suffices over TCP; the explicit
+    // (`Identity/get-user-info`). Our client proof in the channel bind proves we
+    // are the assertion's audience — the IDP binds the redemption to the
+    // DNS-pinned client domain — so the token alone suffices over TCP; the explicit
     // proof-of-possession signature the HTTPS path carries is unnecessary here.
     let fingerprints = lookup_linkkeys_fingerprints(net, domain)
         .await
@@ -481,7 +483,7 @@ pub(crate) async fn fetch_userinfo_core(
     let (addr, hostname) = lookup_tcp_target(net, domain)
         .await
         .map_err(|e| core_upstream(&format!("userinfo-fetch: tcp target for {domain}"), e))?;
-    let client_cert = own_client_cert(pool);
+    let client_identity = own_client_identity(pool);
     let payload = liblinkkeys::generated::encode_get_user_info_request(
         &liblinkkeys::generated::types::GetUserInfoRequest {
             token: token.into_bytes(),
@@ -494,7 +496,7 @@ pub(crate) async fn fetch_userinfo_core(
             &addr,
             &hostname,
             fingerprints,
-            client_cert,
+            client_identity,
             "Identity",
             "get-user-info",
             payload,
@@ -695,21 +697,15 @@ async fn lookup_tcp_target(
     Ok((addr, hostname))
 }
 
-/// Load this domain's own TLS client certificate (DER cert, DER key) for mutual
-/// TLS on outbound server-to-server calls, or `None` when this process holds no
-/// usable domain key. When present, the peer can verify us back and bind the
-/// call to our domain (e.g. audience binding on `/userinfo`). Mirrors the TCP
-/// server's own-cert selection (first active domain key).
-fn own_client_cert(pool: &DbPool) -> Option<(Vec<u8>, Vec<u8>)> {
-    let passphrase = env::var("DOMAIN_KEY_PASSPHRASE").ok()?;
-    let domain_keys = pool.list_active_domain_keys().ok()?;
-    let dk = domain_keys.first()?;
-    let sk_bytes =
-        liblinkkeys::crypto::decrypt_private_key(&dk.private_key_encrypted, passphrase.as_bytes())
-            .ok()?;
-    let seed: zeroize::Zeroizing<[u8; 32]> =
-        zeroize::Zeroizing::new(sk_bytes.as_slice().try_into().ok()?);
-    crate::tcp::tls::generate_domain_tls_cert(&get_domain_name(), &seed).ok()
+/// This domain's identity for the channel bind of outbound server-to-server
+/// calls (its current active signing key; see
+/// `tcp::binding::own_domain_identity`), or `None` when this process holds
+/// no usable domain key. When present, the peer verifies it and binds the
+/// call to our domain (e.g. audience binding on `/userinfo`).
+fn own_client_identity(pool: &DbPool) -> Option<linkkeys_rpc_client::DomainIdentity> {
+    crate::tcp::binding::own_domain_identity(pool)
+        .map_err(|e| log::warn!("outbound call without a client identity: {e}"))
+        .ok()
 }
 
 /// Look up only the DNS-published fingerprint set for a domain (no key fetch).
@@ -770,47 +766,37 @@ pub async fn fetch_domain_keys(
 
     // Fingerprints (trust anchor) come from `_linkkeys`; the TCP endpoint
     // (transport) from `_linkkeys_apis`. Key integrity comes from the pin below,
-    // not the transport — but the pinned fingerprints also authenticate the TLS
-    // server cert, so we only ever speak to the real domain.
+    // not the transport — but the fingerprints also authenticate the server's
+    // channel binding, so we only ever speak to a holder of a listed key.
     let fingerprints = lookup_linkkeys_fingerprints(net, domain).await?;
+
+    let (addr, hostname) = lookup_tcp_target(net, domain).await?;
+    let fetched = fetch_domain_keys_response(net, domain, &addr, &hostname, &fingerprints).await;
 
     // SEC-01: enforce the TOFU pin before trusting any keys for this domain. A
     // first contact pins the set; a single-key rotation is accepted and re-pinned;
-    // a larger unexpected change fails closed (and is queued for admin review).
-    if !crate::services::pins::check_and_update_pin(pool, domain, &fingerprints).is_trusted() {
+    // a full replacement is accepted only along the signed succession chain that
+    // the domain served; anything else fails closed (and is queued for admin
+    // review). The pin check runs also when the fetch failed, so a mismatch is
+    // always queued.
+    let evidence = fetched.as_ref().ok().and_then(|r| {
+        r.successions
+            .as_deref()
+            .map(|successions| crate::services::pins::SuccessionEvidence {
+                keys: &r.keys,
+                successions,
+            })
+    });
+    if !crate::services::pins::check_and_update_pin_with(pool, domain, &fingerprints, evidence)
+        .is_trusted()
+    {
         return Err(format!(
             "refusing keys for {}: its pinned DNS fingerprint set changed unexpectedly; queued for admin review",
             domain
         )
         .into());
     }
-
-    let (addr, hostname) = lookup_tcp_target(net, domain).await?;
-
-    // get-domain-keys is a public read; no client cert needed (server-auth TLS).
-    let payload = liblinkkeys::generated::encode_empty_request(
-        &liblinkkeys::generated::types::EmptyRequest {},
-    )?;
-    let resp_bytes = net
-        .rpc
-        .call(
-            &addr,
-            &hostname,
-            fingerprints.clone(),
-            None,
-            "DomainKeys",
-            "get-domain-keys",
-            payload,
-            None,
-        )
-        .await?;
-    let resp =
-        liblinkkeys::generated::decode_get_domain_keys_response(&resp_bytes).map_err(|e| {
-            format!(
-                "decoding get-domain-keys response from {} failed: {}",
-                domain, e
-            )
-        })?;
+    let resp = fetched?;
 
     // Establish the trusted key set: signing keys pinned to the DNS fp= set,
     // and encryption keys trusted via a signing-key vouch (verify_key_vouch).
@@ -844,6 +830,58 @@ pub async fn fetch_domain_keys(
     }
 
     Ok(trusted)
+}
+
+/// Fetch `domain`'s `DomainKeys/get-domain-keys` response over TCP. The
+/// channel binding authenticates the server against `fingerprints` (fresh
+/// DNS); the caller still runs the pin check before it uses anything from the
+/// response.
+async fn fetch_domain_keys_response(
+    net: &crate::net::Net,
+    domain: &str,
+    addr: &str,
+    hostname: &str,
+    fingerprints: &[String],
+) -> Result<liblinkkeys::generated::types::GetDomainKeysResponse, String> {
+    let payload = liblinkkeys::generated::encode_empty_request(
+        &liblinkkeys::generated::types::EmptyRequest {},
+    )
+    .map_err(|e| e.to_string())?;
+    let bytes = net
+        .rpc
+        .call(
+            addr,
+            hostname,
+            fingerprints.to_vec(),
+            None,
+            "DomainKeys",
+            "get-domain-keys",
+            payload,
+            None,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    liblinkkeys::generated::decode_get_domain_keys_response(&bytes)
+        .map_err(|e| format!("decoding get-domain-keys response from {domain} failed: {e}"))
+}
+
+/// The key succession that `domain` serves, fetched for a pin recheck. `None`
+/// when the domain serves none or the fetch fails; the pin check then has no
+/// evidence and treats a full replacement as a mismatch.
+pub async fn fetch_succession_response(
+    net: &crate::net::Net,
+    domain: &str,
+    fingerprints: &[String],
+) -> Option<liblinkkeys::generated::types::GetDomainKeysResponse> {
+    let (addr, hostname) = lookup_tcp_target(net, domain).await.ok()?;
+    match fetch_domain_keys_response(net, domain, &addr, &hostname, fingerprints).await {
+        Ok(r) if r.successions.is_some() => Some(r),
+        Ok(_) => None,
+        Err(e) => {
+            log::warn!("pin recheck: fetching keys of {domain} failed: {e}");
+            None
+        }
+    }
 }
 
 /// Pull `domain`'s issued revocation certs (public read) and apply the verified

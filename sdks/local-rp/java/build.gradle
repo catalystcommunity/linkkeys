@@ -3,11 +3,21 @@
 // See dns-less-local-rp-design.md at the repo root and
 // sdks/local-rp/conformance/README.md before changing anything here.
 //
-// Zero runtime dependencies: every crypto primitive this SDK needs (Ed25519,
-// XDH/X25519, AES-256-GCM, ChaCha20-Poly1305, SHA-256, HMAC-SHA256 for the
-// hand-rolled HKDF, SecureRandom) is available via JCA/JCE on JDK 17 — see
-// the design doc's Language Crypto Matrix, "Java" row. The only test-scope
-// dependency is JUnit 5, run through Gradle's own JUnit Platform support.
+// Runtime dependencies (docs/post-quantum-migration.md, decision D11):
+//
+//   bcprov  BouncyCastle provider. JDK 17 has no ML-DSA and no ML-KEM. This
+//           SDK uses the BouncyCastle low-level API for ML-DSA-65 (FIPS 204)
+//           and ML-KEM-768 (FIPS 203), and builds X-Wing from ML-KEM-768,
+//           X25519 (JCA) and SHA3-256.
+//   bctls   BouncyCastle TLS. The JDK 17 JSSE has no TLS 1.3 exporter API
+//           and no X25519MLKEM768 group. The TCP channel binding needs both.
+//           The SDK uses the low-level TLS API (TlsClientProtocol), because
+//           the BouncyCastle JSSE layer gives the exporter only on JDK 25+.
+//
+// Ed25519, X25519, AES-256-GCM, ChaCha20-Poly1305, SHA-256 and HMAC-SHA256
+// come from JCA/JCE on JDK 17. Test-scope dependencies: JUnit 5, and (in the
+// testFixtures source set, with bctls) bcpkix to make the throwaway TLS
+// certificate of the fake IDP in the flow tests.
 //
 // This is a plain, git-usable Gradle project (no publishing configured) built
 // with the catalyst-tools JDK 17 + Gradle 8.10.2 bundle:
@@ -17,6 +27,9 @@
 
 plugins {
     id 'java-library'
+    // FakeIdp (a TLS 1.3 + channel binding + CSIL-RPC test server) is a
+    // test fixture, so the Kotlin SDK's flow tests use the same server.
+    id 'java-test-fixtures'
 }
 
 group = 'community.catalyst.linkkeys'
@@ -32,7 +45,16 @@ repositories {
     mavenCentral()
 }
 
+ext {
+    bouncyCastleVersion = '1.87'
+}
+
 dependencies {
+    api "org.bouncycastle:bcprov-jdk18on:${bouncyCastleVersion}"
+    implementation "org.bouncycastle:bctls-jdk18on:${bouncyCastleVersion}"
+
+    testFixturesImplementation "org.bouncycastle:bcpkix-jdk18on:${bouncyCastleVersion}"
+    testFixturesImplementation "org.bouncycastle:bctls-jdk18on:${bouncyCastleVersion}"
     testImplementation platform('org.junit:junit-bom:5.10.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -44,11 +66,13 @@ test {
         events "passed", "skipped", "failed"
         exceptionFormat "full"
     }
-    // The conformance vectors and cert-fixture generation shell out to the
-    // system `openssl` CLI (see CertFixtures) — never a runtime dependency,
-    // only a test-time convenience mirroring the TypeScript SDK's approach.
     systemProperty 'linkkeys.conformanceDir',
         layout.projectDirectory.dir('../conformance').asFile.absolutePath
+    // ML-DSA-65 and X-Wing known answers (NIST ACVP, draft test vectors).
+    systemProperty 'linkkeys.pqKnownAnswers',
+        layout.projectDirectory.file('../../../crates/liblinkkeys/tests/data/pq_known_answers.json').asFile.absolutePath
+    inputs.file(layout.projectDirectory.file('../../../crates/liblinkkeys/tests/data/pq_known_answers.json'))
+        .withPropertyName('pqKnownAnswers').withPathSensitivity(PathSensitivity.RELATIVE)
     // Act-as grantee vectors live with the regular-RP conformance set.
     systemProperty 'linkkeys.regularRpConformanceDir',
         layout.projectDirectory.dir('../../regular-rp/conformance').asFile.absolutePath

@@ -27,10 +27,12 @@
 module Cbor = Cbor
 module Hex = Hex
 module Timeutil = Timeutil
+module Pq = Pq
 module Crypto = Crypto
 module Types = Types
 module Dns = Dns
 module Transport = Transport
+module Channel_binding = Channel_binding
 module Tls_client = Tls_client
 module Rpc = Rpc
 module Url_params = Url_params
@@ -44,6 +46,10 @@ module Act_as = Act_as
 val generate_local_rp_identity : Identity.config -> (Identity.key_material, Error.t) result
 val local_rp_identity_to_bytes : Identity.key_material -> string
 val local_rp_identity_from_bytes : string -> (Identity.key_material, Error.t) result
+
+(* Load a stored bundle and re-key a classical one (D14). See
+   [Identity.load_local_rp_identity]. *)
+val load_local_rp_identity : string -> Identity.config -> (Identity.loaded_identity, Error.t) result
 val signing_key_to_bytes : string -> string
 val signing_key_from_bytes : string -> (string, Error.t) result
 val encryption_key_to_bytes : string -> string

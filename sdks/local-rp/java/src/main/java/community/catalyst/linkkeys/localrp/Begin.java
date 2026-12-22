@@ -66,7 +66,12 @@ public final class Begin {
         }
     }
 
-    /** The redirect URL the app should send the user's browser to. This SDK never performs the redirect itself. */
+    /**
+     * The GET redirect URL ({@code ?signed_request=...}). A PQ signed request
+     * is about 14 KB of base64url, which is too long for some browsers and
+     * proxies. Prefer {@link BeginResult#form()}. This SDK never performs the
+     * redirect itself.
+     */
     public record LocalLoginRedirect(String redirectUrl) {}
 
     /**
@@ -124,7 +129,13 @@ public final class Begin {
         }
     }
 
-    public record BeginResult(LocalLoginRedirect redirect, PendingLogin pending) {}
+    /**
+     * What {@link #beginLocalLogin} returns. {@code form} is the preferred
+     * way to start the login: a form POST to {@code /auth/local-rp} with the
+     * fields {@code signed_request} and, for a full login, {@code username}.
+     * {@code redirect} is the same request as a GET URL.
+     */
+    public record BeginResult(LocalLoginRedirect redirect, Browser.FormPost form, PendingLogin pending) {}
 
     static void validateCallbackScheme(String url) {
         if (!(url.startsWith("http://") || url.startsWith("https://"))) {
@@ -215,13 +226,20 @@ public final class Begin {
         // stays the identity domain -- verification is bound to it, never to
         // the discovered service host.
         DnsResolver dns = config.dns != null ? config.dns : LinkKeysLocalRp.defaultDnsResolver();
-        String redirectUrl = Browser.resolveBrowserEndpoint(dns, identity.domain(), Browser.BROWSER_ROUTE_LOCAL_RP, encoded);
+        String browserBase = Browser.resolveBrowserBaseOrFallback(dns, identity.domain());
+        String redirectUrl = Browser.buildBrowserEndpoint(browserBase, Browser.BROWSER_ROUTE_LOCAL_RP, encoded);
+        List<Browser.FormField> fields = new ArrayList<>();
+        fields.add(new Browser.FormField("signed_request", encoded));
         if (identity.username() != null) {
             redirectUrl = Browser.appendQueryParam(redirectUrl, "username", identity.username());
+            fields.add(new Browser.FormField("username", identity.username()));
         }
+        Browser.FormPost form = new Browser.FormPost(
+                Browser.buildBrowserRoute(browserBase, Browser.BROWSER_ROUTE_LOCAL_RP), fields);
 
         return new BeginResult(
                 new LocalLoginRedirect(redirectUrl),
+                form,
                 new PendingLogin(nonce, state, identity.domain(), config.callbackUrl, requiredClaims));
     }
 }

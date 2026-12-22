@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace LinkKeys\LocalRp;
 
+use Csilgen\Generated\ChannelBindingRole;
+use Csilgen\Generated\ChannelBindRequest;
 use Csilgen\Generated\DomainPublicKey;
 use Csilgen\Generated\EmptyRequest;
 use Csilgen\Generated\GetRevocationsRequest;
@@ -13,11 +15,12 @@ use Csilgen\Generated\SignedActAsRefreshRequest;
 use Csilgen\Generated\SignedLocalRpTicketRedemptionRequest;
 
 /**
- * CSIL-RPC over the injected {@see Transport}, TLS-pinned to a domain's DNS
+ * CSIL-RPC over the injected {@see Transport}, bound to a domain's DNS
  * `fp=` records — this SDK's only network surface (design doc, "Required
  * Network Access"): domain public keys, revocations, and claim-ticket
- * redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same way
- * `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+ * redemption. On each TCP connection the server proves its domain with the
+ * channel binding (docs/post-quantum-migration.md §2.1), as on the S2S
+ * path; see {@see self::openBoundChannel}.
  *
  * This class hand-builds the CSIL-RPC envelope
  * (`~/repos/catalystcommunity/csilgen/docs/csil-rpc-transport.md` §1.1/1.2:
@@ -48,43 +51,17 @@ final class Rpc
     private const CSIL_RPC_VERSION = 1;
     private const TAG_ENCODED_CBOR = 24;
 
-    /** @param resource $stream */
-    private static function sendFrame($stream, string $data): void
+    private static function sendFrame(Channel $channel, string $data): void
     {
-        $len = strlen($data);
-        $header = pack('N', $len);
-        self::writeAll($stream, $header . $data);
+        $channel->write(pack('N', strlen($data)) . $data);
     }
 
-    /** @param resource $stream */
-    private static function writeAll($stream, string $data): void
-    {
-        $total = strlen($data);
-        $written = 0;
-        while ($written < $total) {
-            $n = fwrite($stream, substr($data, $written));
-            if ($n === false || $n === 0) {
-                $meta = stream_get_meta_data($stream);
-                if (!empty($meta['timed_out'])) {
-                    throw new RpcTransportError('write timed out');
-                }
-                throw new RpcTransportError('connection closed while writing');
-            }
-            $written += $n;
-        }
-    }
-
-    /** @param resource $stream */
-    private static function readExact($stream, int $n): string
+    private static function readExact(Channel $channel, int $n): string
     {
         $buf = '';
         while (strlen($buf) < $n) {
-            $chunk = fread($stream, $n - strlen($buf));
-            if ($chunk === false || $chunk === '') {
-                $meta = stream_get_meta_data($stream);
-                if (!empty($meta['timed_out'])) {
-                    throw new RpcTransportError('read timed out');
-                }
+            $chunk = $channel->read($n - strlen($buf));
+            if ($chunk === '') {
                 throw new RpcProtocolError('connection closed before expected bytes were received');
             }
             $buf .= $chunk;
@@ -92,15 +69,24 @@ final class Rpc
         return $buf;
     }
 
-    /** @param resource $stream */
-    private static function recvFrame($stream): string
+    private static function recvFrame(Channel $channel): string
     {
-        $lenBytes = self::readExact($stream, 4);
-        $len = unpack('N', $lenBytes)[1];
+        $len = unpack('N', self::readExact($channel, 4))[1];
         if ($len > self::MAX_FRAME_SIZE) {
             throw new RpcProtocolError("peer frame too large ({$len} bytes, max " . self::MAX_FRAME_SIZE . ')');
         }
-        return self::readExact($stream, $len);
+        return self::readExact($channel, $len);
+    }
+
+    /** One request and its reply on an open channel. A non-zero status throws {@see RpcServerError}. */
+    private static function exchange(Channel $channel, string $service, string $op, string $payload): string
+    {
+        self::sendFrame($channel, self::encodeRequest($service, $op, $payload));
+        $resp = self::decodeResponse(self::recvFrame($channel));
+        if ($resp['status'] !== 0) {
+            throw new RpcServerError($resp['status'], $resp['error'] ?? 'unknown error');
+        }
+        return $resp['payload'];
     }
 
     private static function encodeRequest(string $service, string $op, string $payload): string
@@ -184,49 +170,61 @@ final class Rpc
     }
 
     /**
-     * Open a TLS connection to `$endpoint`, pinned to its fingerprints, over
-     * a raw stream obtained from `$transport`. If `$transport` implements
-     * {@see OpaqueTransport}, the real TLS-pinning wrap step
-     * ({@see Tls::dialTlsPinned}) is skipped and `$transport`'s raw stream
-     * is returned as-is — see that interface's docblock for why this exists
-     * and why it is safe (no runtime-settable, process-global pin-bypass
-     * switch: opting out of pinning requires supplying and injecting an
-     * entire `Transport` implementation, a much larger and more visible
-     * commitment than flipping a static property).
-     *
-     * @return resource
+     * Open a channel to `$endpoint` and bind it (docs/post-quantum-migration.md
+     * §2.1): TLS 1.3 handshake over a stream from `$transport` (skipped for
+     * an {@see OpaqueTransport}), then the first frame `Handshake/bind` with
+     * no client proof, then {@see ChannelBinding::verifyProof} of the server
+     * proof against `$endpoint->fingerprints` and this session's exporter.
+     * On any failure the channel is closed and no request is sent.
      */
-    private static function dialTls(Transport $transport, DomainEndpoint $endpoint)
+    public static function openBoundChannel(Transport $transport, DomainEndpoint $endpoint, ?\DateTimeImmutable $now = null): Channel
     {
-        $raw = $transport->dial($endpoint->tcpAddr);
-        if ($transport instanceof OpaqueTransport) {
-            return $raw;
+        if (empty($endpoint->fingerprints)) {
+            throw new ChannelBindingError('no pinned fingerprints for the server');
         }
-        $hostname = Tls::extractHostname($endpoint->tcpAddr);
+        $raw = $transport->dial($endpoint->tcpAddr);
         try {
-            return Tls::dialTlsPinned($raw, $hostname, $endpoint->fingerprints);
+            $channel = $transport instanceof OpaqueTransport
+                ? new OpaqueChannel($raw, $transport->exporter())
+                : TlsSession::connect($raw, TlsSession::extractHostname($endpoint->tcpAddr));
         } catch (\Throwable $e) {
-            fclose($raw);
+            if (is_resource($raw)) {
+                fclose($raw);
+            }
             throw $e;
         }
+        try {
+            $exporter = $channel->exporter();
+            $reply = self::exchange(
+                $channel,
+                ChannelBinding::BIND_SERVICE,
+                ChannelBinding::BIND_OP,
+                ChannelBinding::encodeBindRequest(new ChannelBindRequest(['client_proof' => null]))
+            );
+            $response = ChannelBinding::decodeBindResponse($reply);
+            ChannelBinding::verifyProof($response->serverProof, ChannelBindingRole::SERVER, null, $exporter, $endpoint->fingerprints, $now);
+            if ($response->clientDomain !== null) {
+                throw new ChannelBindingError("the server confirmed client domain {$response->clientDomain} that this client did not prove");
+            }
+        } catch (\Throwable $e) {
+            $channel->close();
+            if ($e instanceof CborException) {
+                throw new ChannelBindingError('bind response: ' . $e->getMessage(), 0, $e);
+            }
+            throw $e;
+        }
+        return $channel;
     }
 
-    /** Send one CSIL-RPC request over a fresh TLS connection and return the decoded success payload. */
+    /** Send one CSIL-RPC request over a fresh bound connection and return the decoded success payload. */
     private static function call(Transport $transport, DomainEndpoint $endpoint, string $service, string $op, string $payload): string
     {
-        $stream = self::dialTls($transport, $endpoint);
+        $channel = self::openBoundChannel($transport, $endpoint);
         try {
-            self::sendFrame($stream, self::encodeRequest($service, $op, $payload));
-            $respBytes = self::recvFrame($stream);
+            return self::exchange($channel, $service, $op, $payload);
         } finally {
-            fclose($stream);
+            $channel->close();
         }
-
-        $resp = self::decodeResponse($respBytes);
-        if ($resp['status'] !== 0) {
-            throw new RpcServerError($resp['status'], $resp['error'] ?? 'unknown error');
-        }
-        return $resp['payload'];
     }
 
     // -------------------------------------------------------------------
@@ -235,7 +233,7 @@ final class Rpc
 
     /**
      * Fetch `$domain`'s currently-trusted public keys:
-     * `DomainKeys/get-domain-keys` over TCP CSIL-RPC, pinned to the domain's
+     * `DomainKeys/get-domain-keys` over TCP CSIL-RPC, bound to the domain's
      * DNS `fp=` set, with signing keys pinned directly and encryption keys
      * trusted only via a pinned signing key's vouch ({@see Dns::trustKeys}).
      * ALWAYS also fetches `DomainKeys/get-revocations` for the same domain —
@@ -293,7 +291,7 @@ final class Rpc
 
     /**
      * Redeem a claim ticket with `$domain`'s IDP:
-     * `LocalRp/redeem-claim-ticket` over TCP CSIL-RPC, pinned via the
+     * `LocalRp/redeem-claim-ticket` over TCP CSIL-RPC, bound via the
      * domain's DNS `fp=` set. Unauthenticated at the transport layer (no
      * client cert) — the redemption request itself is signed with the local
      * RP's signing key, which is the possession proof the server checks.
@@ -308,8 +306,8 @@ final class Rpc
 
     /**
      * Fetch or renew an act-as grant at `$domain` (the user's home domain):
-     * `ActAs/refresh-grant` over TCP CSIL-RPC, pinned via the domain's DNS
-     * `fp=` set — the same discovery and pinned path as
+     * `ActAs/refresh-grant` over TCP CSIL-RPC, bound to the domain's DNS
+     * `fp=` set — the same discovery and bound path as
      * {@see self::redeemClaimTicket}. The signed refresh request is the
      * grantee's possession proof.
      */

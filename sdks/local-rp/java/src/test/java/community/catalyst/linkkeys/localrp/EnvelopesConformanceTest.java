@@ -26,7 +26,7 @@ class EnvelopesConformanceTest {
         byte[] computedSigInput = LocalRp.envelopeSignatureInput(context, payload);
         assertArrayEquals(expectedSigInput, computedSigInput, "signature_input_cbor_hex mismatch");
 
-        boolean valid = Crypto.verifyEd25519(computedSigInput, signature, verifyKey);
+        boolean valid = Crypto.verifyMlDsa65(computedSigInput, signature, verifyKey);
         assertEquals(expectValid, valid, "verify result mismatch");
     }
 
@@ -49,6 +49,21 @@ class EnvelopesConformanceTest {
         for (JsonValue c : cases) {
             assertFalse(c.get("expected_valid").asBoolean());
             checkCase(c, false);
+        }
+    }
+
+    /** The vectors use the FIPS 204 deterministic variant: the SDK's deterministic signer reproduces them exactly. */
+    @Test
+    void deterministicSignerReproducesTheVectorSignatures() {
+        JsonValue keys = Fixtures.load("keys.json");
+        byte[] localRpSeed = Fixtures.hex(keys.get("local_rp").get("signing").get("seed_hex").asString());
+        byte[] domainSeed = Fixtures.hex(keys.get("domain_signing_key").get("seed_hex").asString());
+        for (JsonValue c : Fixtures.load("envelopes.json").get("cases").asArray()) {
+            byte[] seed = "callback_payload".equals(c.get("structure").asString()) ? domainSeed : localRpSeed;
+            byte[] input = Fixtures.hex(c.get("signature_input_cbor_hex").asString());
+            assertEquals(
+                    c.get("signature_hex").asString(),
+                    community.catalyst.linkkeys.localrp.crypto.Hex.encode(Crypto.signMlDsa65Deterministic(input, seed)));
         }
     }
 

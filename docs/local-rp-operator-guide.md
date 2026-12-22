@@ -87,7 +87,7 @@ part of the `Admin` service — see the admin guide.
   a redemption request is attacker-chosen, so metering before proof-of-
   possession would let anyone who can reach the TCP port spam a *victim*
   app's fingerprint and exhaust its bucket. An unverified request costs the
-  server one indexed lookup plus one Ed25519 verify and never touches the
+  server one indexed lookup plus one ML-DSA-65 verify and never touches the
   limiter.
 - **Domain-key and revocation fetch** use the public-read rate limit for
   each source address (`PUBLIC_READ_*` settings; see

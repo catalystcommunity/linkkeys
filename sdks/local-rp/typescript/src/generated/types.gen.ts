@@ -46,11 +46,15 @@ export interface CheckResult {
 export const KeyAlgorithm = {
   ED25519: "ed25519",
   X25519: "x25519",
+  ML_DSA_65: "ml_dsa_65",
+  X_WING: "x_wing",
 } as const;
 export type KeyAlgorithm = (typeof KeyAlgorithm)[keyof typeof KeyAlgorithm];
 export const KeyAlgorithmNumbers = makeEnumNumbers<KeyAlgorithm>([
   [KeyAlgorithm.ED25519, 1n],
   [KeyAlgorithm.X25519, 2n],
+  [KeyAlgorithm.ML_DSA_65, 3n],
+  [KeyAlgorithm.X_WING, 4n],
 ]);
 
 export const KeyUsage = {
@@ -492,6 +496,47 @@ export interface GetDomainKeysResponse {
   domain: string;
   keys: DomainPublicKey[];
   recentRevocationsAvailable?: boolean;
+  successions?: KeySuccession[];
+}
+
+export interface KeySuccession {
+  domain: string;
+  newFingerprint: string;
+  retiredFingerprint: string;
+  at: Date;
+  signatures: KeySuccessionSignature[];
+}
+
+export interface KeySuccessionSignature {
+  signedByFingerprint: string;
+  signature: Uint8Array;
+}
+
+export const ChannelBindingRole = {
+  SERVER: "server",
+  CLIENT: "client",
+} as const;
+export type ChannelBindingRole = (typeof ChannelBindingRole)[keyof typeof ChannelBindingRole];
+export const ChannelBindingRoleNumbers = makeEnumNumbers<ChannelBindingRole>([
+  [ChannelBindingRole.SERVER, 1n],
+  [ChannelBindingRole.CLIENT, 2n],
+]);
+
+export interface ChannelBindingProof {
+  domain: string;
+  role: ChannelBindingRole;
+  algorithm: KeyAlgorithm;
+  publicKey: Uint8Array;
+  signature: Uint8Array;
+}
+
+export interface ChannelBindRequest {
+  clientProof?: ChannelBindingProof;
+}
+
+export interface ChannelBindResponse {
+  serverProof: ChannelBindingProof;
+  clientDomain?: string;
 }
 
 export interface GetRevocationsRequest {
@@ -724,7 +769,8 @@ export interface SignedAuthRequest {
 }
 
 export interface EncryptedToken {
-  ephemeralPublicKey: Uint8Array;
+  kem: KeyAlgorithm;
+  kemCiphertext: Uint8Array;
   ciphertext: Uint8Array;
   nonce: Uint8Array;
   suite?: AeadSuite;
@@ -1516,7 +1562,8 @@ export interface BrowserAuthorizationCompleteRequest {
 }
 
 export interface BrowserAuthorizationCompleteResponse {
-  redirectUrl: string;
+  callbackUrl: string;
+  encryptedToken: string;
 }
 
 export interface BrowserLocalRpInspectRequest {
@@ -1545,7 +1592,8 @@ export interface BrowserLocalRpCompleteRequest {
 }
 
 export interface BrowserLocalRpCompleteResponse {
-  redirectUrl: string;
+  callbackUrl: string;
+  encryptedToken: string;
 }
 
 export interface UiTheme {
@@ -1699,7 +1747,8 @@ export interface AuthorizeFinalizeRequest {
 }
 
 export interface AuthorizeFinalizeResponse {
-  redirectUrl: string;
+  callbackUrl: string;
+  encryptedToken: string;
 }
 
 export const ApiErrorCode = {
@@ -1736,7 +1785,9 @@ export interface ApiError {
 export interface LocalRpDescriptor {
   appName: string;
   localDomainHint?: string;
+  signingAlgorithm: KeyAlgorithm;
   signingPublicKey: Uint8Array;
+  encryptionAlgorithm: KeyAlgorithm;
   encryptionPublicKey: Uint8Array;
   fingerprint: string;
   supportedSuites: AeadSuite[];
@@ -1772,7 +1823,8 @@ export interface LocalRpCallbackHeader {
   nonce: Uint8Array;
   state: Uint8Array;
   suite: AeadSuite;
-  ephemeralPublicKey: Uint8Array;
+  kem: KeyAlgorithm;
+  kemCiphertext: Uint8Array;
   aeadNonce: Uint8Array;
   issuedAt: Date;
   expiresAt: Date;
@@ -1821,7 +1873,9 @@ export interface LocalRpTicketRedemptionResponse {
 
 export interface AdminLocalRp {
   fingerprint: string;
+  signingAlgorithm: KeyAlgorithm;
   signingPublicKey: Uint8Array;
+  encryptionAlgorithm: KeyAlgorithm;
   encryptionPublicKey: Uint8Array;
   appName: string;
   localDomainHint?: string;
@@ -2820,24 +2874,9 @@ export function validateGetApplicationUsageRequest(value: GetApplicationUsageReq
   return errors;
 }
 
-export function validateLocalRpDescriptor(value: LocalRpDescriptor): string[] {
-  const errors: string[] = [];
-  if (value.signingPublicKey.length !== 32) errors.push("signingPublicKey: length must equal 32");
-  if (value.encryptionPublicKey.length !== 32) errors.push("encryptionPublicKey: length must equal 32");
-  return errors;
-}
-
 export function validateLocalRpCallbackHeader(value: LocalRpCallbackHeader): string[] {
   const errors: string[] = [];
-  if (value.ephemeralPublicKey.length !== 32) errors.push("ephemeralPublicKey: length must equal 32");
   if (value.aeadNonce.length !== 12) errors.push("aeadNonce: length must equal 12");
-  return errors;
-}
-
-export function validateAdminLocalRp(value: AdminLocalRp): string[] {
-  const errors: string[] = [];
-  if (value.signingPublicKey.length !== 32) errors.push("signingPublicKey: length must equal 32");
-  if (value.encryptionPublicKey.length !== 32) errors.push("encryptionPublicKey: length must equal 32");
   return errors;
 }
 

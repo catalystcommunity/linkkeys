@@ -16,42 +16,49 @@
 //! All key material is FIXED test-only seeds (hardcoded below, never used in
 //! production). All timestamps are fixed RFC3339 constants. The one wire
 //! construction with real randomness in production -- the sealed
-//! challenge's ephemeral X25519 key and AEAD nonce -- is generated here via
+//! challenge's X-Wing encapsulation randomness and AEAD nonce -- is generated
+//! here via
 //! [`liblinkkeys::application_keys::seal_challenge_with_randomness`], which
 //! takes those values as explicit parameters instead of sourcing them from
 //! the OS RNG (the same pattern `local_rp::seal_local_rp_callback_with_randomness`
 //! uses for the local-RP callback box; that pattern is why this generator
 //! added the function rather than reimplementing the sealed box by hand).
-//! Ed25519 signing needs no such treatment: EdDSA signing is fully
-//! deterministic by construction.
+//! ML-DSA-65 signing is hedged in production (fresh randomness in every
+//! signature). This generator must run with the `deterministic-signatures`
+//! feature, which selects the FIPS 204 deterministic variant (all-zero hedge)
+//! so every signature is byte-stable. `main` refuses to run without it. Only
+//! the vector generators use that feature.
 //!
 //! Running this generator twice must produce byte-identical output.
 //!
 //! ## Usage
 //!
 //! ```sh
-//! cargo run -p liblinkkeys --example generate_application_key_vectors
+//! cargo run -p liblinkkeys --features deterministic-signatures \
+//!     --example generate_application_key_vectors -- sdks/regular-rp/conformance/
 //! # or, to write elsewhere:
-//! cargo run -p liblinkkeys --example generate_application_key_vectors -- /tmp/out
+//! cargo run -p liblinkkeys --features deterministic-signatures \
+//!     --example generate_application_key_vectors -- /tmp/out
 //! ```
 //!
 //! With no argument, output goes to `sdks/regular-rp/conformance/` relative
 //! to the repo root (resolved via `CARGO_MANIFEST_DIR`, not the process's
 //! current directory).
 
-use ed25519_dalek::SigningKey;
 use liblinkkeys::application_keys::{
     self as ak, ApplicationKeyError, ApplicationKeyRef, ApplicationSigner, InstanceRef,
 };
 use liblinkkeys::claims::ClaimSigner;
 use liblinkkeys::crypto::{self, SigningAlgorithm};
-use liblinkkeys::generated::{self, types::DomainPublicKey};
+use liblinkkeys::generated::{
+    self,
+    types::{DomainPublicKey, KeyAlgorithm},
+};
 use liblinkkeys::local_rp::DEFAULT_CLOCK_SKEW_SECONDS;
 use liblinkkeys::timestamp::{Rfc3339 as _, SignedTime};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use time::{Duration, OffsetDateTime};
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
 
 // ---------------------------------------------------------------------
 // Fixed test-only key material. NEVER use these seeds for anything real.
@@ -68,9 +75,12 @@ const DOMAIN_SIGNING_KEY_ID: &str = "domain-key-1";
 const KEY_A_SEED: [u8; 32] = [0x01; 32];
 const KEY_B_SEED: [u8; 32] = [0x02; 32];
 const KEY_C_SEED: [u8; 32] = [0x03; 32]; // third sibling, used by revocation vectors
-const KEY_AGREE_SEED: [u8; 32] = [0x04; 32]; // an existing, already-enrolled X25519 key
+const KEY_AGREE_SEED: [u8; 32] = [0x04; 32]; // an existing, already-enrolled X-Wing key
 const NEW_SIGN_SEED: [u8; 32] = [0x05; 32]; // the new signing key being added
 const IMPOSTOR_SEED: [u8; 32] = [0x07; 32];
+// A classical (Ed25519) new key, used only by the negative case that proves a
+// NEW key is always ML-DSA-65.
+const CLASSICAL_NEW_SEED: [u8; 32] = [0x06; 32];
 
 const KEY_A_ID: &str = "app-key-a";
 const KEY_B_ID: &str = "app-key-b";
@@ -79,12 +89,12 @@ const KEY_AGREE_ID: &str = "app-key-agree";
 const NEW_SIGN_ID: &str = "app-key-new";
 const IMPOSTOR_ID: &str = "impostor-key";
 
-// Sealed-challenge fixtures: the recipient X25519 key the challenge is
-// correctly sealed to, and a second, unrelated X25519 key used only for the
+// Sealed-challenge fixtures: the recipient X-Wing key the challenge is
+// correctly sealed to, and a second, unrelated X-Wing key used only for the
 // "wrong key" negative case.
 const CHALLENGE_RECIPIENT_SEED: [u8; 32] = [0x08; 32];
 const CHALLENGE_WRONG_RECIPIENT_SEED: [u8; 32] = [0x09; 32];
-const CHALLENGE_EPHEMERAL_SEED: [u8; 32] = [0x0a; 32];
+const CHALLENGE_KEM_RANDOMNESS: [u8; 64] = [0x0a; 64];
 const CHALLENGE_AEAD_NONCE: [u8; 12] = [0x0b; 12];
 const CHALLENGE_NONCE: [u8; 32] = [0xa1; 32];
 
@@ -108,31 +118,31 @@ fn rfc3339(dt: OffsetDateTime) -> String {
     dt.to_rfc3339()
 }
 
-struct Ed25519Fixture {
+/// An ML-DSA-65 signing key. The private key is the 32-byte seed.
+struct SignFixture {
     key_id: &'static str,
     seed: [u8; 32],
-    public_key: [u8; 32],
-    private_key: [u8; 32],
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
     fingerprint: String,
 }
 
-fn ed25519_fixture(key_id: &'static str, seed: [u8; 32]) -> Ed25519Fixture {
-    let sk = SigningKey::from_bytes(&seed);
-    let pk = sk.verifying_key();
-    Ed25519Fixture {
+fn sign_fixture(key_id: &'static str, seed: [u8; 32]) -> SignFixture {
+    let (public_key, private_key) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
+    SignFixture {
         key_id,
         seed,
-        public_key: *pk.as_bytes(),
-        private_key: sk.to_bytes(),
-        fingerprint: crypto::fingerprint(pk.as_bytes()),
+        fingerprint: crypto::fingerprint(&public_key),
+        public_key,
+        private_key,
     }
 }
 
-impl Ed25519Fixture {
+impl SignFixture {
     fn signer(&self) -> ApplicationSigner<'_> {
         ApplicationSigner {
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private_key,
         }
     }
@@ -141,7 +151,7 @@ impl Ed25519Fixture {
         ClaimSigner {
             domain,
             key_id: self.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &self.private_key,
         }
     }
@@ -152,8 +162,8 @@ impl Ed25519Fixture {
         ApplicationKeyRef {
             key_id: self.key_id.to_string(),
             key_usage: ak::KEY_USAGE_SIGN,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
-            public_key: self.public_key.to_vec(),
+            algorithm: KeyAlgorithm::MlDsa65,
+            public_key: self.public_key.clone(),
             fingerprint: self.fingerprint.clone(),
             created_at: base_instant(),
             expires_at: base_instant() + Duration::days(365),
@@ -166,33 +176,33 @@ impl Ed25519Fixture {
     }
 }
 
-struct X25519Fixture {
+/// An X-Wing KEM key. The private key is the 32-byte seed.
+struct KemFixture {
     key_id: &'static str,
     seed: [u8; 32],
-    public_key: [u8; 32],
-    private_key: [u8; 32],
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
     fingerprint: String,
 }
 
-fn x25519_fixture(key_id: &'static str, seed: [u8; 32]) -> X25519Fixture {
-    let sk = X25519StaticSecret::from(seed);
-    let pk = X25519PublicKey::from(&sk);
-    X25519Fixture {
+fn kem_fixture(key_id: &'static str, seed: [u8; 32]) -> KemFixture {
+    let (public_key, private_key) = crypto::kem_keypair_from_seed(&seed);
+    KemFixture {
         key_id,
         seed,
-        public_key: *pk.as_bytes(),
-        private_key: seed,
-        fingerprint: crypto::fingerprint(pk.as_bytes()),
+        fingerprint: crypto::fingerprint(&public_key),
+        public_key,
+        private_key,
     }
 }
 
-impl X25519Fixture {
+impl KemFixture {
     fn key_ref(&self) -> ApplicationKeyRef {
         ApplicationKeyRef {
             key_id: self.key_id.to_string(),
             key_usage: ak::KEY_USAGE_AGREE,
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::X25519,
-            public_key: self.public_key.to_vec(),
+            algorithm: KeyAlgorithm::XWing,
+            public_key: self.public_key.clone(),
             fingerprint: self.fingerprint.clone(),
             created_at: base_instant(),
             expires_at: base_instant() + Duration::days(365),
@@ -241,6 +251,10 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 fn main() {
+    if !cfg!(feature = "deterministic-signatures") {
+        eprintln!("run with --features deterministic-signatures so the vectors are byte-stable");
+        std::process::exit(2);
+    }
     let out_dir: PathBuf = match std::env::args().nth(1) {
         Some(arg) => PathBuf::from(arg),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdks/regular-rp/conformance"),
@@ -278,8 +292,8 @@ fn main() {
 // ---------------------------------------------------------------------
 
 fn attestation_vectors() -> Value {
-    let domain_key = ed25519_fixture(DOMAIN_SIGNING_KEY_ID, DOMAIN_SIGNING_SEED);
-    let app_key = ed25519_fixture(KEY_A_ID, KEY_A_SEED);
+    let domain_key = sign_fixture(DOMAIN_SIGNING_KEY_ID, DOMAIN_SIGNING_SEED);
+    let app_key = sign_fixture(KEY_A_ID, KEY_A_SEED);
 
     let attested_at = base_instant();
     let mut key_ref = app_key.key_ref();
@@ -298,9 +312,9 @@ fn attestation_vectors() -> Value {
 
     let domain_public_key = DomainPublicKey {
         key_id: domain_key.key_id.to_string(),
-        public_key: domain_key.public_key.to_vec(),
+        public_key: domain_key.public_key.clone(),
         fingerprint: domain_key.fingerprint.clone(),
-        algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
         created_at: base_instant(),
         expires_at: liblinkkeys::timestamp::parse_rfc3339(DOMAIN_KEY_FAR_EXPIRES).unwrap(),
@@ -346,7 +360,7 @@ fn attestation_vectors() -> Value {
         let wrong_tag_input =
             liblinkkeys::local_rp::envelope_signature_input(ak::ADDITION_TAG, &attestation_bytes);
         let wrong_tag_sig = crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &wrong_tag_input,
             &domain_key.private_key,
         )
@@ -461,10 +475,10 @@ fn attestation_vectors() -> Value {
 // ---------------------------------------------------------------------
 
 fn addition_vectors() -> Value {
-    let a = ed25519_fixture(KEY_A_ID, KEY_A_SEED);
-    let b = ed25519_fixture(KEY_B_ID, KEY_B_SEED);
-    let new_key = ed25519_fixture(NEW_SIGN_ID, NEW_SIGN_SEED);
-    let impostor = ed25519_fixture(IMPOSTOR_ID, IMPOSTOR_SEED);
+    let a = sign_fixture(KEY_A_ID, KEY_A_SEED);
+    let b = sign_fixture(KEY_B_ID, KEY_B_SEED);
+    let new_key = sign_fixture(NEW_SIGN_ID, NEW_SIGN_SEED);
+    let impostor = sign_fixture(IMPOSTOR_ID, IMPOSTOR_SEED);
 
     let existing_keys = vec![a.key_ref(), b.key_ref()];
     let existing_keys_json = vec![a.key_ref_json(), b.key_ref_json()];
@@ -480,8 +494,8 @@ fn addition_vectors() -> Value {
         instance_id: INSTANCE_ID.to_string(),
         key_id: new_key.key_id.to_string(),
         key_usage: ak::KEY_USAGE_SIGN,
-        algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
-        public_key: new_key.public_key.to_vec(),
+        algorithm: KeyAlgorithm::MlDsa65,
+        public_key: new_key.public_key.clone(),
         fingerprint: new_key.fingerprint.clone(),
         requested_key_lifetime_seconds: 31_536_000,
         challenge_id: "addition-challenge-1".to_string(),
@@ -609,7 +623,7 @@ fn addition_vectors() -> Value {
     {
         let mut replayed = signed.clone();
         let quorum_style = crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &addition_signature_input,
             &new_key.private_key,
         )
@@ -628,6 +642,39 @@ fn addition_vectors() -> Value {
         }));
     }
 
+    // A classical (Ed25519) new key. Refused at every instant: a new key is
+    // always the current algorithm, so this never depends on the sunset.
+    {
+        let (classical_pk, classical_sk) =
+            crypto::keypair_from_seed(SigningAlgorithm::Ed25519, &CLASSICAL_NEW_SEED);
+        let mut classical_addition = addition.clone();
+        classical_addition.algorithm = KeyAlgorithm::Ed25519;
+        classical_addition.fingerprint = crypto::fingerprint(&classical_pk);
+        classical_addition.public_key = classical_pk;
+        let classical_signer = ApplicationSigner {
+            key_id: NEW_SIGN_ID,
+            algorithm: SigningAlgorithm::Ed25519,
+            private_key_bytes: &classical_sk,
+        };
+        let classical = ak::sign_addition(
+            &classical_addition,
+            &[a.signer(), b.signer()],
+            Some(&classical_signer),
+        )
+        .unwrap();
+        assert!(matches!(
+            ak::verify_addition(&classical, &existing_keys, &instance(), now, SKEW_SECONDS),
+            Err(ApplicationKeyError::UsageMismatch { .. })
+        ));
+        negative_cases.push(json!({
+            "name": "classical_new_key_refused",
+            "description": "A valid two-signature quorum adds an Ed25519 signing key (seed 0x06 repeated) with a valid Ed25519 possession proof. A NEW key must always be ml_dsa_65, so this is refused before and after the classical sunset.",
+            "existing_keys": existing_keys_json,
+            "signed": signed_json(&classical),
+            "expected_valid": false,
+        }));
+    }
+
     json!({
         "note": "ApplicationKeyAddition: a two-signing-key quorum authorizes adding a new application key, which separately proves possession of its own private key. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL. Never reuse any key here for anything real.",
         "quorum_tag": ak::ADDITION_TAG,
@@ -638,7 +685,7 @@ fn addition_vectors() -> Value {
         "new_key": {
             "key_id": new_key.key_id,
             "key_usage": "sign",
-            "algorithm": "ed25519",
+            "algorithm": KeyAlgorithm::MlDsa65.as_str(),
             "seed_hex": hex(&new_key.seed),
             "private_key_hex": hex(&new_key.private_key),
             "public_key_hex": hex(&new_key.public_key),
@@ -672,8 +719,8 @@ fn addition_vectors() -> Value {
 // ---------------------------------------------------------------------
 
 fn renewal_vectors() -> Value {
-    let a = ed25519_fixture(KEY_A_ID, KEY_A_SEED);
-    let agree = x25519_fixture(KEY_AGREE_ID, KEY_AGREE_SEED);
+    let a = sign_fixture(KEY_A_ID, KEY_A_SEED);
+    let agree = kem_fixture(KEY_AGREE_ID, KEY_AGREE_SEED);
 
     let requested_at = base_instant();
     let expires_at = requested_at + Duration::minutes(5);
@@ -709,9 +756,9 @@ fn renewal_vectors() -> Value {
 
     let mut cases = Vec::new();
 
-    // Ed25519 self-renewal: the target key proves possession by signing for
+    // ML-DSA-65 self-renewal: the target key proves possession by signing for
     // itself; no sibling quorum is needed or used.
-    let ed_renewal = renewal_for(a.key_id, "renewal-challenge-ed25519");
+    let ed_renewal = renewal_for(a.key_id, "renewal-challenge-ml-dsa-65");
     let ed_bytes = generated::encode_application_key_renewal(&ed_renewal).unwrap();
     let ed_signature_input = ak::renewal_signature_input(&ed_bytes);
     let ed_possession_input = ak::possession_signature_input(&ed_bytes);
@@ -724,10 +771,10 @@ fn renewal_vectors() -> Value {
         now,
         SKEW_SECONDS,
     )
-    .expect("ed25519 self-renewal must verify");
+    .expect("ML-DSA-65 self-renewal must verify");
     cases.push(json!({
-        "name": "ed25519_self_renewal",
-        "description": "app-key-a (Ed25519, can sign) renews its own attestation by signing possession_signature_input(renewal_bytes) directly. No sibling quorum is used.",
+        "name": "ml_dsa_65_self_renewal",
+        "description": "app-key-a (ML-DSA-65, can sign) renews its own attestation by signing possession_signature_input(renewal_bytes) directly. No sibling quorum is used.",
         "target": key_ref_json(&a.key_ref()),
         "sibling_keys": Vec::<Value>::new(),
         "renewal_cbor_hex": hex(&ed_bytes),
@@ -739,9 +786,9 @@ fn renewal_vectors() -> Value {
         "expected_valid": true,
     }));
 
-    // X25519 sibling-signed renewal: the target cannot sign for itself, so a
+    // X-Wing sibling-signed renewal: the target cannot sign for itself, so a
     // sibling signing key vouches for it (RENEWAL_QUORUM = 1).
-    let x_renewal = renewal_for(agree.key_id, "renewal-challenge-x25519");
+    let x_renewal = renewal_for(agree.key_id, "renewal-challenge-x-wing");
     let x_bytes = generated::encode_application_key_renewal(&x_renewal).unwrap();
     let x_signature_input = ak::renewal_signature_input(&x_bytes);
     let x_possession_input = ak::possession_signature_input(&x_bytes);
@@ -755,10 +802,10 @@ fn renewal_vectors() -> Value {
         now,
         SKEW_SECONDS,
     )
-    .expect("x25519 sibling-signed renewal must verify");
+    .expect("X-Wing sibling-signed renewal must verify");
     cases.push(json!({
-        "name": "x25519_sibling_renewal",
-        "description": "app-key-agree (X25519, cannot sign) is renewed on a sibling signature from app-key-a, meeting RENEWAL_QUORUM = 1. No possession_proof is present.",
+        "name": "x_wing_sibling_renewal",
+        "description": "app-key-agree (X-Wing, cannot sign) is renewed on a sibling signature from app-key-a, meeting RENEWAL_QUORUM = 1. No possession_proof is present.",
         "target": key_ref_json(&agree.key_ref()),
         "sibling_keys": [a.key_ref_json()],
         "renewal_cbor_hex": hex(&x_bytes),
@@ -787,7 +834,7 @@ fn renewal_vectors() -> Value {
     );
     let negative_cases = vec![json!({
         "name": "no_possession_proof",
-        "description": "app-key-a's renewal request carries neither a possession_proof nor any sibling signature. An Ed25519 target's renewal MUST carry current proof of possession.",
+        "description": "app-key-a's renewal request carries neither a possession_proof nor any sibling signature. An ML-DSA-65 target's renewal MUST carry current proof of possession.",
         "target": key_ref_json(&a.key_ref()),
         "sibling_keys": Vec::<Value>::new(),
         "renewal_cbor_hex": hex(&unsigned_bytes),
@@ -798,7 +845,7 @@ fn renewal_vectors() -> Value {
     })];
 
     json!({
-        "note": "ApplicationKeyRenewal: renews the attestation of an EXISTING key without creating a new one. An Ed25519 target proves current possession by signing for itself; an X25519 target cannot sign, so a sibling signing key vouches for it instead (RENEWAL_QUORUM = 1). ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL. Never reuse any key here for anything real.",
+        "note": "ApplicationKeyRenewal: renews the attestation of an EXISTING key without creating a new one. An ML-DSA-65 target proves current possession by signing for itself; an X-Wing target cannot sign, so a sibling signing key vouches for it instead (RENEWAL_QUORUM = 1). ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL. Never reuse any key here for anything real.",
         "renewal_tag": ak::RENEWAL_TAG,
         "possession_tag": ak::POSSESSION_TAG,
         "renewal_quorum": ak::RENEWAL_QUORUM,
@@ -813,7 +860,7 @@ fn renewal_vectors() -> Value {
             },
             "app_key_agree": {
                 "key_id": agree.key_id,
-                "algorithm": "x25519",
+                "algorithm": KeyAlgorithm::XWing.as_str(),
                 "seed_hex": hex(&agree.seed),
                 "private_key_hex": hex(&agree.private_key),
                 "public_key_hex": hex(&agree.public_key),
@@ -830,9 +877,9 @@ fn renewal_vectors() -> Value {
 // ---------------------------------------------------------------------
 
 fn revocation_vectors() -> Value {
-    let a = ed25519_fixture(KEY_A_ID, KEY_A_SEED);
-    let b = ed25519_fixture(KEY_B_ID, KEY_B_SEED);
-    let c = ed25519_fixture(KEY_C_ID, KEY_C_SEED);
+    let a = sign_fixture(KEY_A_ID, KEY_A_SEED);
+    let b = sign_fixture(KEY_B_ID, KEY_B_SEED);
+    let c = sign_fixture(KEY_C_ID, KEY_C_SEED);
     let target = c; // the key being revoked
 
     let keys = vec![a.key_ref(), b.key_ref(), target.key_ref()];
@@ -970,17 +1017,46 @@ fn revocation_vectors() -> Value {
 // ---------------------------------------------------------------------
 
 fn sealed_challenge_vectors() -> Value {
-    let recipient = x25519_fixture("challenge-recipient", CHALLENGE_RECIPIENT_SEED);
-    let wrong_recipient =
-        x25519_fixture("challenge-wrong-recipient", CHALLENGE_WRONG_RECIPIENT_SEED);
+    let recipient = kem_fixture("challenge-recipient", CHALLENGE_RECIPIENT_SEED);
+    let wrong_recipient = kem_fixture("challenge-wrong-recipient", CHALLENGE_WRONG_RECIPIENT_SEED);
 
     let sealed = ak::seal_challenge_with_randomness(
         &CHALLENGE_NONCE,
+        &KeyAlgorithm::XWing,
         &recipient.public_key,
-        &CHALLENGE_EPHEMERAL_SEED,
+        &CHALLENGE_KEM_RANDOMNESS,
         &CHALLENGE_AEAD_NONCE,
     )
     .unwrap();
+
+    // Decode the five-element array so the vector can publish each field and
+    // build the KEM-ciphertext negative cases.
+    let (suite_number, kem_number, kem_ciphertext, aead_nonce, ciphertext): (
+        i64,
+        i64,
+        serde_bytes::ByteBuf,
+        serde_bytes::ByteBuf,
+        serde_bytes::ByteBuf,
+    ) = ciborium::de::from_reader(sealed.as_slice()).unwrap();
+    assert_eq!(suite_number, ak::CHALLENGE_SEAL_SUITE.to_number());
+    assert_eq!(kem_number, KeyAlgorithm::XWing.to_number());
+    assert_eq!(aead_nonce.as_slice(), &CHALLENGE_AEAD_NONCE[..]);
+    let reencode = |kem: i64, kem_ct: &[u8]| -> Vec<u8> {
+        let mut out = Vec::new();
+        ciborium::ser::into_writer(
+            &(
+                suite_number,
+                kem,
+                serde_bytes::Bytes::new(kem_ct),
+                serde_bytes::Bytes::new(&aead_nonce),
+                serde_bytes::Bytes::new(&ciphertext),
+            ),
+            &mut out,
+        )
+        .unwrap();
+        out
+    };
+    assert_eq!(reencode(kem_number, &kem_ciphertext), sealed);
 
     // Generator sanity: the real implementation must open it with the right
     // key and refuse it with the wrong one.
@@ -990,26 +1066,61 @@ fn sealed_challenge_vectors() -> Value {
 
     let mut corrupted_sealed = sealed.clone();
     *corrupted_sealed.last_mut().unwrap() ^= 0xff;
-    assert!(
-        ak::open_challenge(&corrupted_sealed, &recipient.private_key).is_err(),
-        "a corrupted sealed challenge must not open"
-    );
+
+    let mut flipped_kem_ct = kem_ciphertext.to_vec();
+    flipped_kem_ct[0] ^= 0x01;
+    let kem_ct_flipped = reencode(kem_number, &flipped_kem_ct);
+    let kem_ct_short = reencode(kem_number, &kem_ciphertext[..kem_ciphertext.len() - 1]);
+    let kem_ct_classical_len = reencode(kem_number, &kem_ciphertext[..32]);
+    let kem_not_a_kem = reencode(KeyAlgorithm::MlDsa65.to_number(), &kem_ciphertext);
+    let kem_classical = reencode(KeyAlgorithm::X25519.to_number(), &kem_ciphertext);
+    let kem_unknown = reencode(99, &kem_ciphertext);
+    for bad in [
+        &corrupted_sealed,
+        &kem_ct_flipped,
+        &kem_ct_short,
+        &kem_ct_classical_len,
+        &kem_not_a_kem,
+        &kem_classical,
+        &kem_unknown,
+    ] {
+        assert!(
+            ak::open_challenge(bad, &recipient.private_key).is_err(),
+            "a tampered sealed challenge must not open"
+        );
+    }
+
+    let negative = |name: &str, description: &str, bytes: &[u8]| -> Value {
+        json!({
+            "name": name,
+            "description": description,
+            "sealed_cbor_hex": hex(bytes),
+            "recipient_private_key_hex": hex(&recipient.private_key),
+            "expected_valid": false,
+        })
+    };
 
     json!({
-        "note": "seal_challenge: the home domain's proof-of-possession exchange for an X25519 (key-agreement) key, which cannot sign for itself. `sealed_cbor_hex` is CBOR([suite: int (the AeadSuite number, `suite_number`), ephemeral_public_key: bstr, aead_nonce: bstr, ciphertext: bstr]) -- a FOUR-element array. Production code draws the ephemeral X25519 key and AEAD nonce from the OS RNG (seal_challenge); this vector was produced with the deterministic seam seal_challenge_with_randomness so the ciphertext is byte-stable across regeneration. ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL. Never reuse any key here for anything real.",
+        "note": "seal_challenge: the home domain's proof-of-possession exchange for an X-Wing (key-agreement) key, which cannot sign for itself. `sealed_cbor_hex` is CBOR([suite: int (the AeadSuite number, `suite_number`), kem: int (the KeyAlgorithm number, `kem_number`), kem_ciphertext: bstr, aead_nonce: bstr, ciphertext: bstr]) -- a FIVE-element array. Production code draws the X-Wing encapsulation randomness and the AEAD nonce from the OS RNG (seal_challenge); this vector was produced with the deterministic seam seal_challenge_with_randomness so the ciphertext is byte-stable across regeneration. `kem_randomness_hex` is the 64-byte X-Wing encapsulation seed (eseed). ALL KEYS IN THIS FILE ARE FIXED, PUBLICLY-KNOWN TEST-ONLY MATERIAL. Never reuse any key here for anything real.",
         "suite": ak::CHALLENGE_SEAL_SUITE.as_str(),
         "suite_number": ak::CHALLENGE_SEAL_SUITE.to_number(),
+        "kem": KeyAlgorithm::XWing.as_str(),
+        "kem_number": KeyAlgorithm::XWing.to_number(),
         "nonce_hex": hex(&CHALLENGE_NONCE),
-        "ephemeral_private_key_hex": hex(&CHALLENGE_EPHEMERAL_SEED),
+        "kem_randomness_hex": hex(&CHALLENGE_KEM_RANDOMNESS),
         "aead_nonce_hex": hex(&CHALLENGE_AEAD_NONCE),
+        "kem_ciphertext_hex": hex(&kem_ciphertext),
+        "ciphertext_hex": hex(&ciphertext),
         "recipient": {
             "key_id": recipient.key_id,
+            "algorithm": KeyAlgorithm::XWing.as_str(),
             "seed_hex": hex(&recipient.seed),
             "private_key_hex": hex(&recipient.private_key),
             "public_key_hex": hex(&recipient.public_key),
         },
         "wrong_recipient": {
             "key_id": wrong_recipient.key_id,
+            "algorithm": KeyAlgorithm::XWing.as_str(),
             "seed_hex": hex(&wrong_recipient.seed),
             "private_key_hex": hex(&wrong_recipient.private_key),
             "public_key_hex": hex(&wrong_recipient.public_key),
@@ -1026,17 +1137,45 @@ fn sealed_challenge_vectors() -> Value {
         "negative_cases": [
             {
                 "name": "refused_by_wrong_key",
-                "description": "The same sealed challenge opened with a DIFFERENT, real X25519 private key than the one it was sealed to.",
+                "description": "The same sealed challenge opened with a DIFFERENT, real X-Wing private key than the one it was sealed to.",
                 "recipient_private_key_hex": hex(&wrong_recipient.private_key),
                 "expected_valid": false,
             },
-            {
-                "name": "refused_when_corrupted",
-                "description": "The sealed challenge bytes with the last byte flipped (part of the AEAD ciphertext/tag), opened with the CORRECT key.",
-                "sealed_cbor_hex": hex(&corrupted_sealed),
-                "recipient_private_key_hex": hex(&recipient.private_key),
-                "expected_valid": false,
-            },
+            negative(
+                "refused_when_corrupted",
+                "The sealed challenge bytes with the last byte flipped (part of the AEAD ciphertext/tag), opened with the CORRECT key.",
+                &corrupted_sealed,
+            ),
+            negative(
+                "refused_when_kem_ciphertext_flipped",
+                "The first bit of kem_ciphertext flipped. Decapsulation gives a different shared secret, so the AEAD open fails.",
+                &kem_ct_flipped,
+            ),
+            negative(
+                "refused_when_kem_ciphertext_short",
+                "kem_ciphertext with its last byte removed (1119 bytes, not 1120). Refused before decapsulation.",
+                &kem_ct_short,
+            ),
+            negative(
+                "refused_when_kem_ciphertext_is_classical_length",
+                "kem_ciphertext cut to 32 bytes, the length of a classical X25519 ephemeral key. Refused before decapsulation.",
+                &kem_ct_classical_len,
+            ),
+            negative(
+                "refused_when_kem_is_a_signing_algorithm",
+                "The kem element replaced with the ml_dsa_65 KeyAlgorithm number. A signing algorithm is not a KEM.",
+                &kem_not_a_kem,
+            ),
+            negative(
+                "refused_when_kem_is_classical",
+                "The kem element replaced with the x25519 KeyAlgorithm number. The classical sealed box no longer exists.",
+                &kem_classical,
+            ),
+            negative(
+                "refused_when_kem_is_unknown",
+                "The kem element replaced with 99, a number outside the KeyAlgorithm registry.",
+                &kem_unknown,
+            ),
         ],
     })
 }

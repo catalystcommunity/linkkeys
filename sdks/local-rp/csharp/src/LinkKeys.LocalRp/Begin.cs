@@ -46,8 +46,17 @@ public static class Begin
         TimeSpan? RequestLifetime = null,
         IDnsResolver? Dns = null);
 
-    /// <summary>The redirect URL the app should send the user's browser to. This SDK never performs the redirect itself.</summary>
-    public sealed record LocalLoginRedirect(string RedirectUrl);
+    /// <summary>
+    /// Where the app sends the user's browser. This SDK never sends the browser itself.
+    ///
+    /// <para><see cref="Form"/> is the normal path: an auto-submitted form POST to
+    /// <c>/auth/local-rp</c> (use <see cref="Browser.BrowserForm.AutoSubmitHtml"/>). A
+    /// signed request with ML-DSA-65 signatures is about 13 KB, which is too large for
+    /// many proxies and browsers as a URL. <see cref="RedirectUrl"/> is the same request
+    /// as a GET URL. The IDP still accepts it, but use it only when you know that the
+    /// path to the IDP accepts long URLs.</para>
+    /// </summary>
+    public sealed record LocalLoginRedirect(string RedirectUrl, Browser.BrowserForm Form);
 
     /// <summary>
     /// The state <see cref="BeginLocalLogin"/> returns for the app to persist (e.g. in a
@@ -136,17 +145,19 @@ public static class Begin
 
         var encoded = UrlEncoding.SignedLocalRpLoginRequestToUrlParam(signed);
 
-        // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>" --
-        // mirrors the existing GET /auth/authorize?signed_request=... shape. The host
+        // Begin route: POST /auth/local-rp with form fields signed_request and username
+        // (D8). GET /auth/local-rp?signed_request=<...> still works. The host
         // comes from `_linkkeys_apis.<UserDomain>` discovery (with a fallback to the
         // identity domain itself); PendingLogin.UserDomain stays the identity domain --
         // verification is bound to it, never to the discovered service host.
         var dns = config.Dns ?? LinkKeysLocalRp.DefaultDnsResolver();
-        var redirectUrl = Browser.ResolveBrowserEndpoint(dns, identity.Domain, Browser.BrowserRouteLocalRp, encoded);
+        var browserBase = Browser.ResolveBrowserBaseOrFallback(dns, identity.Domain);
+        var form = Browser.BuildBrowserForm(browserBase, Browser.BrowserRouteLocalRp, encoded, identity.Username);
+        var redirectUrl = Browser.BuildBrowserEndpoint(browserBase, Browser.BrowserRouteLocalRp, encoded);
         if (identity.Username is not null) redirectUrl = Browser.AppendQueryParam(redirectUrl, "username", identity.Username);
 
         return new BeginResult(
-            new LocalLoginRedirect(redirectUrl),
+            new LocalLoginRedirect(redirectUrl, form),
             new PendingLogin(nonce, state, identity.Domain, config.CallbackUrl, requiredClaims));
     }
 }

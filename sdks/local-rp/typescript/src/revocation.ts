@@ -4,7 +4,7 @@
 // revocation certificate targets.
 
 import { encodeCborTuple, text } from "./cborTuple.ts";
-import { verifyEd25519 } from "./crypto.ts";
+import { isSigningAlgorithm, verifySignature } from "./crypto.ts";
 import type { DomainPublicKey, RevocationCertificate } from "./generated/types.gen.ts";
 import { isValidDate, signedTime } from "./timestamp.ts";
 
@@ -60,7 +60,8 @@ function signingKeyValidity(key: DomainPublicKey, now: Date): "valid" | "revoked
  * 2. For the rest, recompute the payload using the signature's **wire**
  *    `domain` field (the `domain` parameter only filters — this is what
  *    stops a signature minted for another domain from being re-labeled) and
- *    verify the Ed25519 signature with the signer's public key.
+ *    verify the signature with the signer's public key and algorithm
+ *    (ML-DSA-65; Ed25519 only before the classical sunset).
  * 3. Distinctness is by signer key id.
  */
 export function countRevocationCertificateSigners(
@@ -83,7 +84,7 @@ export function countRevocationCertificateSigners(
     if (!key) continue;
     if (key.keyUsage !== "sign") continue;
     if (signingKeyValidity(key, now) !== "valid") continue;
-    if (key.algorithm !== "ed25519") continue;
+    if (!isSigningAlgorithm(key.algorithm)) continue;
 
     // Recompute from the signature's WIRE domain field (which the filter
     // above has already required to equal `domain`).
@@ -93,7 +94,7 @@ export function countRevocationCertificateSigners(
       cert.revokedAt,
       sig.domain,
     );
-    if (verifyEd25519(payload, sig.signature, key.publicKey)) {
+    if (verifySignature(key.algorithm, payload, sig.signature, key.publicKey)) {
       validSigners.add(sig.signedByKeyId);
     }
   }

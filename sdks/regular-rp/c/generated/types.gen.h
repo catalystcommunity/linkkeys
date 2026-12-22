@@ -17,12 +17,16 @@ typedef struct CsilBytes {
 typedef enum KeyAlgorithm {
     KEY_ALGORITHM_ED25519,
     KEY_ALGORITHM_X25519,
+    KEY_ALGORITHM_ML_DSA_65,
+    KEY_ALGORITHM_X_WING,
 } KeyAlgorithm;
 
 static inline const char *csil_KeyAlgorithm_label(KeyAlgorithm value) {
     switch (value) {
     case KEY_ALGORITHM_ED25519: return "ed25519";
     case KEY_ALGORITHM_X25519: return "x25519";
+    case KEY_ALGORITHM_ML_DSA_65: return "ml_dsa_65";
+    case KEY_ALGORITHM_X_WING: return "x_wing";
     default: return (const char *)0;
     }
 }
@@ -31,6 +35,8 @@ static inline bool csil_KeyAlgorithm_to_number(KeyAlgorithm value, int64_t *out)
     switch (value) {
     case KEY_ALGORITHM_ED25519: *out = 1; return true;
     case KEY_ALGORITHM_X25519: *out = 2; return true;
+    case KEY_ALGORITHM_ML_DSA_65: *out = 3; return true;
+    case KEY_ALGORITHM_X_WING: *out = 4; return true;
     default: return false;
     }
 }
@@ -39,6 +45,8 @@ static inline bool csil_KeyAlgorithm_from_number(int64_t number, KeyAlgorithm *o
     switch (number) {
     case 1: *out = KEY_ALGORITHM_ED25519; return true;
     case 2: *out = KEY_ALGORITHM_X25519; return true;
+    case 3: *out = KEY_ALGORITHM_ML_DSA_65; return true;
+    case 4: *out = KEY_ALGORITHM_X_WING; return true;
     default: return false;
     }
 }
@@ -1099,6 +1107,36 @@ static inline bool csil_AuthenticationMethod_from_number(int64_t number, Authent
     }
 }
 
+/* ChannelBindingRole is an enumeration. */
+typedef enum ChannelBindingRole {
+    CHANNEL_BINDING_ROLE_SERVER,
+    CHANNEL_BINDING_ROLE_CLIENT,
+} ChannelBindingRole;
+
+static inline const char *csil_ChannelBindingRole_label(ChannelBindingRole value) {
+    switch (value) {
+    case CHANNEL_BINDING_ROLE_SERVER: return "server";
+    case CHANNEL_BINDING_ROLE_CLIENT: return "client";
+    default: return (const char *)0;
+    }
+}
+
+static inline bool csil_ChannelBindingRole_to_number(ChannelBindingRole value, int64_t *out) {
+    switch (value) {
+    case CHANNEL_BINDING_ROLE_SERVER: *out = 1; return true;
+    case CHANNEL_BINDING_ROLE_CLIENT: *out = 2; return true;
+    default: return false;
+    }
+}
+
+static inline bool csil_ChannelBindingRole_from_number(int64_t number, ChannelBindingRole *out) {
+    switch (number) {
+    case 1: *out = CHANNEL_BINDING_ROLE_SERVER; return true;
+    case 2: *out = CHANNEL_BINDING_ROLE_CLIENT; return true;
+    default: return false;
+    }
+}
+
 /* VerifyingParty is an enumeration. */
 typedef enum VerifyingParty {
     VERIFYING_PARTY_HOME_DOMAIN,
@@ -1261,6 +1299,11 @@ typedef struct GuestbookListResponse GuestbookListResponse;
 typedef struct EmptyRequest EmptyRequest;
 typedef struct DomainPublicKey DomainPublicKey;
 typedef struct GetDomainKeysResponse GetDomainKeysResponse;
+typedef struct KeySuccession KeySuccession;
+typedef struct KeySuccessionSignature KeySuccessionSignature;
+typedef struct ChannelBindingProof ChannelBindingProof;
+typedef struct ChannelBindRequest ChannelBindRequest;
+typedef struct ChannelBindResponse ChannelBindResponse;
 typedef struct GetRevocationsRequest GetRevocationsRequest;
 typedef struct GetRevocationsResponse GetRevocationsResponse;
 typedef struct RecheckPinsRequest RecheckPinsRequest;
@@ -1747,7 +1790,45 @@ typedef struct GetDomainKeysResponse {
     DomainPublicKey *keys;
     size_t keys_count;
     bool *recent_revocations_available;
+    KeySuccession *successions;
+    size_t successions_count;
 } GetDomainKeysResponse;
+
+/* KeySuccession is a structured data type. */
+typedef struct KeySuccession {
+    char *domain;
+    char *new_fingerprint;
+    char *retired_fingerprint;
+    CsilTimestamp at;
+    KeySuccessionSignature *signatures;
+    size_t signatures_count;
+} KeySuccession;
+
+/* KeySuccessionSignature is a structured data type. */
+typedef struct KeySuccessionSignature {
+    char *signed_by_fingerprint;
+    CsilBytes signature;
+} KeySuccessionSignature;
+
+/* ChannelBindingProof is a structured data type. */
+typedef struct ChannelBindingProof {
+    char *domain;
+    ChannelBindingRole role;
+    KeyAlgorithm algorithm;
+    CsilBytes public_key;
+    CsilBytes signature;
+} ChannelBindingProof;
+
+/* ChannelBindRequest is a structured data type. */
+typedef struct ChannelBindRequest {
+    ChannelBindingProof *client_proof;
+} ChannelBindRequest;
+
+/* ChannelBindResponse is a structured data type. */
+typedef struct ChannelBindResponse {
+    ChannelBindingProof server_proof;
+    char *client_domain;
+} ChannelBindResponse;
 
 /* GetRevocationsRequest is a structured data type. */
 typedef struct GetRevocationsRequest {
@@ -1987,7 +2068,8 @@ typedef struct SignedAuthRequest {
 
 /* EncryptedToken is a structured data type. */
 typedef struct EncryptedToken {
-    CsilBytes ephemeral_public_key;
+    KeyAlgorithm kem;
+    CsilBytes kem_ciphertext;
     CsilBytes ciphertext;
     CsilBytes nonce;
     AeadSuite *suite;
@@ -2958,7 +3040,8 @@ typedef struct BrowserAuthorizationCompleteRequest {
 
 /* BrowserAuthorizationCompleteResponse is a structured data type. */
 typedef struct BrowserAuthorizationCompleteResponse {
-    char *redirect_url;
+    char *callback_url;
+    char *encrypted_token;
 } BrowserAuthorizationCompleteResponse;
 
 /* BrowserLocalRpInspectRequest is a structured data type. */
@@ -2996,7 +3079,8 @@ typedef struct BrowserLocalRpCompleteRequest {
 
 /* BrowserLocalRpCompleteResponse is a structured data type. */
 typedef struct BrowserLocalRpCompleteResponse {
-    char *redirect_url;
+    char *callback_url;
+    char *encrypted_token;
 } BrowserLocalRpCompleteResponse;
 
 /* UiTheme is a structured data type. */
@@ -3151,7 +3235,8 @@ typedef struct AuthorizeFinalizeRequest {
 
 /* AuthorizeFinalizeResponse is a structured data type. */
 typedef struct AuthorizeFinalizeResponse {
-    char *redirect_url;
+    char *callback_url;
+    char *encrypted_token;
 } AuthorizeFinalizeResponse;
 
 /* ApiError is a structured data type. */
@@ -3164,7 +3249,9 @@ typedef struct ApiError {
 typedef struct LocalRpDescriptor {
     char *app_name;
     char *local_domain_hint;
+    KeyAlgorithm signing_algorithm;
     CsilBytes signing_public_key;
+    KeyAlgorithm encryption_algorithm;
     CsilBytes encryption_public_key;
     char *fingerprint;
     AeadSuite *supported_suites;
@@ -3207,7 +3294,8 @@ typedef struct LocalRpCallbackHeader {
     CsilBytes nonce;
     CsilBytes state;
     AeadSuite suite;
-    CsilBytes ephemeral_public_key;
+    KeyAlgorithm kem;
+    CsilBytes kem_ciphertext;
     CsilBytes aead_nonce;
     CsilTimestamp issued_at;
     CsilTimestamp expires_at;
@@ -3264,7 +3352,9 @@ typedef struct LocalRpTicketRedemptionResponse {
 /* AdminLocalRp is a structured data type. */
 typedef struct AdminLocalRp {
     char *fingerprint;
+    KeyAlgorithm signing_algorithm;
     CsilBytes signing_public_key;
+    KeyAlgorithm encryption_algorithm;
     CsilBytes encryption_public_key;
     char *app_name;
     char *local_domain_hint;

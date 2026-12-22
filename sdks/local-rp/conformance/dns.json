@@ -58,24 +58,24 @@
     "valid_cases": [
       {
         "expected_fingerprints": [
-          "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e"
+          "83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0"
         ],
-        "txt": "v=lk1 fp=34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e"
+        "txt": "v=lk1 fp=83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0"
       },
       {
         "expected_fingerprints": [
-          "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e",
-          "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          "83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0",
+          "663f26006bbbbd9243cf4881dd06a740d22487719c2f371c3bbeef6e86b7a5e8"
         ],
-        "txt": "v=lk1 fp=34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e fp=b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+        "txt": "v=lk1 fp=83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0 fp=663f26006bbbbd9243cf4881dd06a740d22487719c2f371c3bbeef6e86b7a5e8"
       },
       {
         "expected_fingerprints": [
-          "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e",
-          "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+          "83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0",
+          "663f26006bbbbd9243cf4881dd06a740d22487719c2f371c3bbeef6e86b7a5e8",
           "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
         ],
-        "txt": "v=lk1 fp=34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e fp=b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709 fp=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "txt": "v=lk1 fp=83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0 fp=663f26006bbbbd9243cf4881dd06a740d22487719c2f371c3bbeef6e86b7a5e8 fp=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       }
     ]
   },

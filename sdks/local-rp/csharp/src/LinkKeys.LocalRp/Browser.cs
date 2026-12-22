@@ -184,19 +184,80 @@ public static class Browser
     /// The fallback preserves the pre-discovery behavior, so a domain that serves its
     /// browser routes at the apex keeps working without a <c>_linkkeys_apis</c> record.
     /// </summary>
-    internal static string ResolveBrowserEndpoint(IDnsResolver dns, string identityDomain, string route, string signedRequest)
+    internal static string ResolveBrowserEndpoint(IDnsResolver dns, string identityDomain, string route, string signedRequest) =>
+        BuildBrowserEndpoint(ResolveBrowserBaseOrFallback(dns, identityDomain), route, signedRequest);
+
+    /// <summary><see cref="ResolveBrowserBase"/>, or <c>https://&lt;identityDomain&gt;</c> when discovery fails.</summary>
+    internal static string ResolveBrowserBaseOrFallback(IDnsResolver dns, string identityDomain)
     {
-        string browserBase;
         try
         {
-            browserBase = ResolveBrowserBase(dns, identityDomain);
+            return ResolveBrowserBase(dns, identityDomain);
         }
         catch (SdkException)
         {
-            browserBase = $"https://{identityDomain}";
+            return $"https://{identityDomain}";
+        }
+    }
+
+    /// <summary>
+    /// A browser form POST to a LinkKeys route (D8). The app sends the browser an
+    /// auto-submitting form: <c>POST</c> <see cref="Action"/>,
+    /// <c>application/x-www-form-urlencoded</c>, with <see cref="Fields"/> in order. A
+    /// signed request with ML-DSA-65 signatures is too large for a URL, so the form is the
+    /// normal path. <see cref="AutoSubmitHtml"/> gives a ready page.
+    /// </summary>
+    /// <param name="Action">The absolute https URL of the route, with no query.</param>
+    /// <param name="Fields">The form fields: <c>signed_request</c>, then <c>username</c> if the user typed one.</param>
+    public sealed record BrowserForm(string Action, IReadOnlyList<KeyValuePair<string, string>> Fields)
+    {
+        /// <summary>
+        /// A complete HTML page that posts this form when it loads. Without JavaScript,
+        /// the user clicks the Continue button. Every value is HTML-escaped.
+        /// </summary>
+        public string AutoSubmitHtml()
+        {
+            static string Esc(string v) => System.Net.WebUtility.HtmlEncode(v);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Continue to sign in</title></head>\n");
+            sb.Append("<body onload=\"document.forms[0].submit()\">\n");
+            sb.Append("<form method=\"post\" action=\"").Append(Esc(Action))
+                .Append("\" enctype=\"application/x-www-form-urlencoded\">\n");
+            foreach (var (name, value) in Fields)
+            {
+                sb.Append("<input type=\"hidden\" name=\"").Append(Esc(name)).Append("\" value=\"").Append(Esc(value)).Append("\">\n");
+            }
+
+            sb.Append("<noscript><p>JavaScript is off. Click Continue to sign in.</p></noscript>\n");
+            sb.Append("<button type=\"submit\">Continue</button>\n</form>\n</body></html>\n");
+            return sb.ToString();
         }
 
-        return BuildBrowserEndpoint(browserBase, route, signedRequest);
+        /// <summary>The <c>application/x-www-form-urlencoded</c> body of this form.</summary>
+        public string EncodedBody() =>
+            string.Join("&", Fields.Select(f => Uri.EscapeDataString(f.Key) + "=" + Uri.EscapeDataString(f.Value)));
+    }
+
+    /// <summary>
+    /// Build the form POST for <paramref name="route"/> under <paramref name="browserBase"/>.
+    /// The same base and route checks as <see cref="BuildBrowserEndpoint"/> apply.
+    /// </summary>
+    public static BrowserForm BuildBrowserForm(string browserBase, string route, string signedRequest, string? username = null)
+    {
+        var baseUri = ValidateBrowserBase(browserBase);
+        if (!route.StartsWith('/'))
+        {
+            throw new SdkException(SdkException.ErrorKind.InvalidInput, "route must start with /");
+        }
+
+        var builder = new UriBuilder(baseUri) { Path = baseUri.AbsolutePath.TrimEnd('/') + route, Query = "", Fragment = "" };
+        var fields = new List<KeyValuePair<string, string>> { new("signed_request", signedRequest) };
+        if (username is not null)
+        {
+            fields.Add(new("username", username));
+        }
+
+        return new BrowserForm(builder.Uri.AbsoluteUri, fields);
     }
 
     /// <summary>Append one <c>name=value</c> query parameter to an already-built browser URL.</summary>

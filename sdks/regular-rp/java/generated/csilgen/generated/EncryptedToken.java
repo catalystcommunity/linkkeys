@@ -6,7 +6,8 @@ import java.util.Arrays;
 import java.util.Objects;
 
 public record EncryptedToken(
-    byte[] ephemeralPublicKey /* wire: "ephemeral_public_key" */,
+    KeyAlgorithm kem /* wire: "kem" */,
+    byte[] kemCiphertext /* wire: "kem_ciphertext" */,
     byte[] ciphertext /* wire: "ciphertext" */,
     byte[] nonce /* wire: "nonce" */,
     AeadSuite suite /* wire: "suite" */
@@ -16,7 +17,8 @@ public record EncryptedToken(
         if (this == obj) return true;
         if (!(obj instanceof EncryptedToken o)) return false;
         return true
-            && Arrays.equals(ephemeralPublicKey, o.ephemeralPublicKey)
+            && Objects.equals(kem, o.kem)
+            && Arrays.equals(kemCiphertext, o.kemCiphertext)
             && Arrays.equals(ciphertext, o.ciphertext)
             && Arrays.equals(nonce, o.nonce)
             && Objects.equals(suite, o.suite)
@@ -24,10 +26,10 @@ public record EncryptedToken(
     }
     @Override
     public int hashCode() {
-        return Objects.hash(Arrays.hashCode(ephemeralPublicKey), Arrays.hashCode(ciphertext), Arrays.hashCode(nonce), suite);
+        return Objects.hash(kem, Arrays.hashCode(kemCiphertext), Arrays.hashCode(ciphertext), Arrays.hashCode(nonce), suite);
     }
     @Override
     public String toString() {
-        return "EncryptedToken[" + "ephemeralPublicKey=" + Arrays.toString(ephemeralPublicKey) + ", " + "ciphertext=" + Arrays.toString(ciphertext) + ", " + "nonce=" + Arrays.toString(nonce) + ", " + "suite=" + suite + "]";
+        return "EncryptedToken[" + "kem=" + kem + ", " + "kemCiphertext=" + Arrays.toString(kemCiphertext) + ", " + "ciphertext=" + Arrays.toString(ciphertext) + ", " + "nonce=" + Arrays.toString(nonce) + ", " + "suite=" + suite + "]";
     }
 }

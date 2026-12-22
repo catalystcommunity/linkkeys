@@ -1,118 +1,44 @@
-(* Client-side TLS pinning: verify a peer's certificate by its SPKI public
-   key fingerprint against a DNS-published [fp=] set -- no CA chain,
-   matching the trust model [crates/linkkeys/src/tcp/tls.rs] uses for every
-   LinkKeys TCP peer.
+(* Client TLS for the LinkKeys TCP port (docs/post-quantum-migration.md
+   section 2.1).
 
-   TLS evaluation outcome (design doc/task instructions: "evaluate the
-   [tls] (ocaml-tls) + tls-unix packages -- check whether ocaml-tls
-   supports Ed25519 server certificates and exposes the peer certificate
-   for the MANDATORY manual SPKI pin check"):
+   The server certificate carries NO trust. Each LinkKeys server makes a
+   throwaway self-signed certificate (ECDSA P-256) at startup, and no party
+   pins it. The server proves its domain after the handshake with a channel
+   binding proof over the TLS 1.3 exporter ([Channel_binding], [Rpc]).
 
-   - [x509] (0.16.5) DOES support Ed25519 certificates directly:
-     [X509.Public_key.t] has an [`ED25519 of Mirage_crypto_ec.Ed25519.pub]
-     constructor, and [X509.Certificate.public_key] exposes it. This is a
-     real, first-class case, not a fallback path.
-   - [tls] (0.17.5) exposes exactly the hook this needs:
-     [Tls.Config.client ~authenticator ...] takes an
-     [X509.Authenticator.t = ?ip:_ -> host:_ -> Certificate.t list ->
-     Validation.r], which is invoked WITH the peer's certificate chain
-     during the handshake itself. This is a cleaner fit than the Ruby
-     reference's approach (which has to set
-     [OpenSSL::SSL::VERIFY_NONE] and perform the pin check manually,
-     post-handshake, because Ruby's OpenSSL binding cannot express
-     "verify only by SPKI pin"): here, the pin check IS the authenticator,
-     enforced natively as part of the standard verification flow, and a
-     mismatch fails the handshake before a single application byte is
-     exchanged.
-   - IMPORTANT gotcha found during the evaluation: [X509.Public_key.fingerprint]
-     (and the ready-made [X509.Authenticator.server_key_fingerprint]) hash
-     the ASN.1-encoded SubjectPublicKeyInfo DER structure
-     ([Mirage_crypto.Hash.digest hash (Asn.pub_info_to_cstruct pub)] --
-     confirmed by reading [x509]'s own [public_key.ml]), which is NOT the
-     LinkKeys fingerprint convention (sha256 of the raw 32-byte Ed25519
-     public key only, matching DNS [fp=] records and
-     [crates/linkkeys/src/tcp/tls.rs]). Using the ready-made fingerprint
-     authenticator would silently pin against the wrong hash. This module
-     therefore extracts the raw Ed25519 public key via
-     [X509.Certificate.public_key] -> [`ED25519 pub] ->
-     [Mirage_crypto_ec.Ed25519.pub_to_cstruct] and computes the SDK's own
-     [Crypto.fingerprint] over exactly those 32 bytes, matching every other
-     fingerprint computation in this SDK and in [liblinkkeys] itself.
-   - Remaining gap: the standalone [tls] package is a PURE state machine
-     ([Tls.Engine]) with no bundled blocking I/O driver -- only
-     Lwt/Async/Eio/Miou driver packages exist ([tls-lwt], [tls-async],
-     [tls-eio], [tls-miou-unix]). Pulling in an entire async runtime
-     (e.g. Lwt) purely to get TLS I/O, when every other module in this SDK
-     is deliberately synchronous/blocking (matching the Go/Ruby/C#
-     siblings' style and this project's "every dependency is a liability"
-     rule), was judged not worth it for one I/O driver. Instead, this
-     module hand-drives [Tls.Engine] directly over a blocking
-     [Unix.file_descr] (the handshake loop and application-data
-     read/write below) -- roughly 90 lines, entirely on top of the pure
-     engine, no additional dependency beyond [tls]/[x509] themselves. This
-     is real, working TLS 1.2/1.3 client code (Ed25519 leaf certs and all),
-     not a stub -- but it has never been exercised against a live LinkKeys
-     server in this environment (none is reachable here), so treat the
-     handshake loop as reviewed-but-field-untested. What IS tested
-     directly, and included in [dune runtest]: the pin-extraction logic
-     (this module's [leaf_fingerprint]/[pin_authenticator]) against a real
-     openssl-CLI-minted Ed25519 certificate fixture's DER bytes -- see
-     [test/test_tls_pin.ml]. Flow tests exercise the rest of the SDK
-     (everything above the TLS byte-stream) through the injected
-     [Transport]/[Dns] seams with a fake in-memory transport, per the
-     conformance suite's own pattern of testing protocol logic
-     independently of live network I/O. *)
+   So this module:
+   - speaks TLS 1.3 only (TLS 1.2 has no RFC 8446 exporter);
+   - offers the X25519 group. ocaml-tls 0.17 has no X25519MLKEM768, so the
+     hybrid post-quantum group is not available here. The binding signature
+     (ML-DSA-65) still makes the server authentication post-quantum;
+   - accepts any server certificate ([accept_any_certificate]), but the
+     ocaml-tls engine still verifies the server's CertificateVerify
+     signature with the public key of the leaf certificate that the server
+     sent: the handshake itself is not disabled. A server that does not hold
+     the private key of its certificate fails the handshake;
+   - reads the exporter value with [Tls.Engine.export_key_material] and no
+     context. For TLS 1.3, ocaml-tls computes
+     HKDF-Expand-Label(Derive-Secret(exporter_master_secret, label, ""),
+     "exporter", Hash(""), 32), the same value as rustls with [None].
+
+   [tls] (ocaml-tls) is a pure state machine with no blocking I/O driver.
+   This module drives [Tls.Engine] directly over a blocking
+   [Unix.file_descr], so the SDK needs no async runtime. *)
 
 exception Error of string
-exception Pin_mismatch of string
-exception Unsupported_certificate_key_type of string
 
 let extract_hostname (host_port : string) : string =
   match String.rindex_opt host_port ':' with
   | None -> host_port
   | Some idx -> if idx = 0 then host_port else String.sub host_port 0 idx
 
-(* Extract the SPKI raw Ed25519 public-key bytes from a certificate and
-   return their SHA-256 hex fingerprint -- the same value
-   [crates/linkkeys/src/tcp/tls.rs] computes from
-   [spki.subject_public_key.data]. See the module docs above for why this
-   does NOT use [X509.Public_key.fingerprint]. *)
-let leaf_fingerprint (cert : X509.Certificate.t) : string =
-  match X509.Certificate.public_key cert with
-  | `ED25519 pub -> Crypto.fingerprint (Cstruct.to_string (Mirage_crypto_ec.Ed25519.pub_to_cstruct pub))
-  | _ -> raise (Unsupported_certificate_key_type "expected an Ed25519 certificate public key")
-
-let leaf_fingerprint_of_der (der_bytes : string) : string =
-  match X509.Certificate.decode_der (Cstruct.of_string der_bytes) with
-  | Error (`Msg msg) -> raise (Error (Printf.sprintf "peer certificate could not be parsed: %s" msg))
-  | Ok cert -> leaf_fingerprint cert
-
-(* Build an [X509.Authenticator.t] that accepts a certificate chain iff its
-   leaf certificate's SPKI Ed25519 fingerprint is a member of
-   [expected_fingerprints] (case-insensitive) and the certificate is
-   currently within its validity period at [now]. No chain-of-trust /
-   hostname check is performed -- the pin IS the trust anchor, exactly
-   matching [crates/linkkeys/src/tcp/tls.rs]'s model (WebPKI validity of
-   the cert is not the anchor; the pin is). *)
-let pin_authenticator (expected_fingerprints : string list) (now : float) : X509.Authenticator.t =
-  let expected_lower = List.map String.lowercase_ascii expected_fingerprints in
-  fun ?ip:_ ~host:_ certs ->
-    match certs with
-    | [] -> Error `EmptyCertificateChain
-    | leaf :: _ -> (
-      let not_before, not_after = X509.Certificate.validity leaf in
-      match Ptime.of_float_s now with
-      | None -> Error `InvalidChain
-      | Some t ->
-        if Ptime.is_earlier t ~than:not_before || Ptime.is_later t ~than:not_after then
-          Error (`LeafCertificateExpired (leaf, Some t))
-        else begin
-          match X509.Certificate.public_key leaf with
-          | `ED25519 pub ->
-            let fp = Crypto.fingerprint (Cstruct.to_string (Mirage_crypto_ec.Ed25519.pub_to_cstruct pub)) in
-            if List.mem (String.lowercase_ascii fp) expected_lower then Ok (Some ([ leaf ], leaf)) else Error `InvalidChain
-          | _ -> Error `InvalidChain
-        end)
+(* Accept every certificate chain. [Ok None] means "no trust anchor": the
+   engine still keeps the first certificate as the peer certificate and
+   verifies the handshake signature against its key
+   ([Handshake_common.validate_chain] and [answer_certificate_verify] in
+   ocaml-tls). An empty chain is refused. *)
+let accept_any_certificate : X509.Authenticator.t =
+ fun ?ip:_ ~host:_ certs -> match certs with [] -> Error `EmptyCertificateChain | _ :: _ -> Ok None
 
 (* ------------------------------------------------------------------ *)
 (* Blocking TLS byte-stream over a raw Unix socket                     *)
@@ -126,14 +52,18 @@ let raw_write (fd : Unix.file_descr) (data : Cstruct.t) : unit =
     let n = Bytes.length s in
     let off = ref 0 in
     while !off < n do
-      let written = Unix.write fd s !off (n - !off) in
+      let written =
+        try Unix.write fd s !off (n - !off) with Unix.Unix_error (e, _, _) -> raise (Error ("socket write: " ^ Unix.error_message e))
+      in
       off := !off + written
     done
   end
 
 let raw_read (fd : Unix.file_descr) : Cstruct.t =
   let buf = Bytes.create 65536 in
-  let n = Unix.read fd buf 0 (Bytes.length buf) in
+  let n =
+    try Unix.read fd buf 0 (Bytes.length buf) with Unix.Unix_error (e, _, _) -> raise (Error ("socket read: " ^ Unix.error_message e))
+  in
   if n = 0 then raise (Error "connection closed by peer during TLS handshake")
   else Cstruct.of_bytes ~len:n buf
 
@@ -161,21 +91,36 @@ let handshake (fd : Unix.file_descr) (config : Tls.Config.client) : Tls.Engine.s
   in
   loop state
 
-(* Connect a TLS client session over [fd] (already-connected raw TCP
-   socket, per the injected [Transport]), pinned to [expected_fingerprints],
-   presenting no client certificate (public domain-key/revocation fetch and
-   ticket redemption must not require mutual TLS -- design doc, "Required
-   Network Access"). Raises on any handshake or pin failure. *)
-let connect ~(server_hostname : string) ~(expected_fingerprints : string list) ~(now : float) (fd : Unix.file_descr) : t =
+(* The client config: TLS 1.3 only, X25519, any certificate (see the
+   module docs for why that is safe). *)
+let client_config ?peer_name () : Tls.Config.client =
+  Tls.Config.client ~authenticator:accept_any_certificate ?peer_name ~version:(`TLS_1_3, `TLS_1_3) ~groups:[ `X25519 ] ()
+
+(* Connect a TLS 1.3 client session over [fd] (an already-connected raw TCP
+   socket, per the injected [Transport]), with no client certificate.
+   Raises [Error] on any handshake failure. The caller must bind the
+   session ([Rpc]) before it sends a request. *)
+let connect ~(server_hostname : string) (fd : Unix.file_descr) : t =
+  (* The TLS engine draws its randoms and key shares from the default
+     Mirage RNG: seed it first (a process can reach this before any other
+     SDK call has used randomness). *)
+  Crypto.ensure_rng ();
   let peer_name : [ `host ] Domain_name.t option =
     match Domain_name.of_string server_hostname with
     | Error _ -> None
     | Ok raw -> ( match Domain_name.host raw with Ok h -> Some h | Error _ -> None)
   in
-  let authenticator = pin_authenticator expected_fingerprints now in
-  let config = Tls.Config.client ~authenticator ?peer_name () in
-  let state = handshake fd config in
+  let state = handshake fd (client_config ?peer_name ()) in
   { fd; state; inbuf = "" }
+
+(* The 32-byte exporter value of an established TLS 1.3 session: label
+   [Channel_binding.exporter_label], no context (not an empty one). *)
+let exporter (t : t) : string =
+  match Tls.Engine.epoch t.state with
+  | Error () -> raise (Error "TLS session has no established epoch")
+  | Ok epoch ->
+    if epoch.protocol_version <> `TLS_1_3 then raise (Error "TLS session is not TLS 1.3");
+    Cstruct.to_string (Tls.Engine.export_key_material epoch Channel_binding.exporter_label Channel_binding.exporter_len)
 
 (* Write [data] as one or more TLS application-data records. *)
 let write (t : t) (data : string) : unit =
