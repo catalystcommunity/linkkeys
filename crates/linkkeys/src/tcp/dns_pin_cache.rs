@@ -1,38 +1,27 @@
 // LINKKEYS-TRUST-CRITICAL: a change to this file needs a trust approval. See docs/trust-change-control.md.
-//! Bounded, TTL'd cache of DNS-published `_linkkeys` fingerprint sets,
-//! fronting the mTLS client-certificate verifier so a per-handshake lookup is
-//! a plain in-memory read rather than network I/O on the async connection
-//! task's own thread (design requirement:
-//! "identified server-to-server operations need bounded and CACHED DNS pin
-//! resolution").
+//! Bounded, TTL'd cache of DNS-published `_linkkeys` fingerprint sets of
+//! CLIENT domains, fronting the channel bind (`tcp::binding`) so that a
+//! client proof is usually checked against an in-memory pin set rather than
+//! a DNS round trip per connection (design requirement: "identified
+//! server-to-server operations need bounded and CACHED DNS pin resolution").
 //!
-//! `rustls`'s `ClientCertVerifier::verify_client_cert` is a synchronous
-//! callback invoked from inside the async TLS handshake future
-//! (`tokio_rustls::TlsAcceptor::accept`), on whichever worker thread happens
-//! to be polling that connection's task at the time. Blocking that thread on
-//! a real DNS round trip inside the callback stalls every other task
-//! scheduled on the same worker — unacceptable on an async connection model.
-//!
-//! `verify_client_cert` first consults this cache (a plain mutex lock, no
-//! I/O):
+//! A bind first consults this cache (a plain mutex lock, no I/O):
 //!
 //! - Hit (positive or negative): answered immediately, no I/O.
 //! - Miss: a small, separate, configurable semaphore
-//!   (`FingerprintClientCertVerifier`'s `sync_fallback`, NOT this cache's
-//!   `max_concurrent_refreshes`) gates a BOUNDED synchronous fallback —
-//!   `dns::resolve_fingerprints_via`'s ambient-runtime-aware `block_in_place`
-//!   path — so a domain LinkKeys hasn't seen recently still gets a correct
-//!   answer on its first attempt, not a guaranteed-fail-once. Only when that
-//!   small semaphore is exhausted (a flood of distinct unknown domains) does
-//!   the callback fall back to failing THIS attempt closed and firing a
-//!   background `tokio::spawn` refresh for next time.
+//!   (`BindingContext::dns_lookups`, NOT this cache's
+//!   `max_concurrent_refreshes`) bounds how many binds may wait on a DNS
+//!   lookup at once, so a domain LinkKeys hasn't seen recently still gets a
+//!   correct answer on its first attempt. Only when that semaphore is
+//!   exhausted (a flood of distinct unknown domains) does the bind fail THIS
+//!   attempt closed and fire a background `tokio::spawn` refresh for next
+//!   time.
 //!
 //! ## Why this cache must be bounded (security review, 2026-08-29)
 //!
-//! The cache key is the domain string read from a CLIENT-PRESENTED X.509
-//! certificate's SAN/CN (`extract_domain_from_cert`), read BEFORE any trust
-//! decision — a self-signed cert with an arbitrary SAN costs an attacker
-//! nothing. Every distinct claimed domain that gets past handshake admission
+//! The cache key is the domain string read from a CLIENT-PRESENTED channel
+//! binding proof's `domain` field, read BEFORE any trust decision — a proof
+//! that names an arbitrary domain costs an attacker nothing. Every distinct claimed domain that gets past handshake admission
 //! would otherwise grow this map forever AND fire a real outbound DNS lookup
 //! per domain, forever. Both are bounded here:
 //!
@@ -395,9 +384,10 @@ impl DnsPinCache {
     }
 }
 
-/// The one process-wide mTLS DNS pin cache, shared by:
+/// The one process-wide inbound DNS pin cache (the name is from the time of
+/// mTLS; it now serves the channel binding), shared by:
 ///
-/// - `tcp::tls::FingerprintClientCertVerifier` (production path, via
+/// - `tcp::binding::BindingContext::production` (the bind path, via
 ///   `tcp::build_tls_config`) — reads it during every inbound handshake.
 /// - `tcp::TcpServer::new`, which seeds it from the persisted TOFU pin table
 ///   (`domain_key_pins`, `DbPool::list_domain_pins`) at startup, so "the
@@ -412,9 +402,9 @@ impl DnsPinCache {
 /// bridging "the outbound pin table already trusts this domain" and "a
 /// verifier callback deep inside rustls needs a synchronous answer" — only
 /// makes sense as one shared, process-wide view. Tests that need an isolated
-/// cache (e.g. `tls_mtls_e2e_test.rs`) construct their own local
+/// cache (e.g. `tcp_channel_binding_e2e_test.rs`) construct their own local
 /// `DnsPinCache` directly and pass it into
-/// `FingerprintClientCertVerifier::new` instead of using this static.
+/// `BindingContext` instead of using this static.
 pub static MTLS_DNS_PIN_CACHE: LazyLock<Arc<DnsPinCache>> = LazyLock::new(|| {
     let config = DnsPinCacheConfig::from_env().unwrap_or_else(|error| {
         panic!("invalid mTLS DNS pin cache configuration: {error}");

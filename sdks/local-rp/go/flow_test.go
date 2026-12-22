@@ -21,16 +21,13 @@ package localrp_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,59 +91,28 @@ func (f *fakeDNSResolver) TxtLookup(name string) ([]string, error) {
 }
 
 // ---------------------------------------------------------------------
-// Fake IDP: a real TCP+TLS(fp-pinned)+CSIL-RPC server for exactly N requests
+// Fake IDP: a real TCP+TLS+channel-binding+CSIL-RPC server for exactly N requests
 // ---------------------------------------------------------------------
-
-// generateDomainTLSCert builds a self-signed TLS certificate whose subject
-// key IS the Ed25519 key derived from seed, so its SPKI fingerprint is
-// exactly what a test's DNS answer pins to (crypto/x509 exposes an Ed25519
-// SPKI's raw public key bytes directly via Certificate.PublicKey, matching
-// what crates/linkkeys/src/tcp/tls.rs / this package's certFingerprint
-// compute).
-func generateDomainTLSCert(domain string, seed [32]byte) (tls.Certificate, error) {
-	priv := ed25519.NewKeyFromSeed(seed[:])
-	pub := priv.Public().(ed25519.PublicKey)
-
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: domain},
-		DNSNames:              []string{domain},
-		NotBefore:             time.Now().Add(-1 * time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-	}
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, pub, priv)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	return tls.Certificate{Certificate: [][]byte{certDER}, PrivateKey: priv}, nil
-}
 
 const fakeIDPMaxFrame = 1024 * 1024
 
 // spawnFakeIDP spawns a background goroutine that accepts expectedRequests
-// TLS connections on a fresh loopback port, presenting a certificate
-// derived from domainSeed (so its SPKI fingerprint is whatever the test's
-// DNS answer pins to), and answers each with
+// TLS connections on a fresh loopback port, presenting a throwaway
+// certificate, proves the domain in the channel bind with the ML-DSA-65 key
+// of domainSeed (so the test's DNS answer pins that key), and answers each
+// with
 // dispatch(service, op, payload). drop, when non-nil, is consulted after
 // decoding each request: if it returns true, the connection is closed
 // WITHOUT sending any response — a deterministic, non-racy way to simulate a
 // hostile IDP that accepts a connection then drops it mid-conversation
 // (distinct from simply under-provisioning expectedRequests, which races the
 // listener's own close against the client's next dial). Returns the bound
-// address. Any connection that never completes its TLS handshake (the "bad
-// pin" test) simply causes that iteration to error out and move on — never
-// a hang, since the loop only ever waits on Accept, not on a specific peer
-// completing a handshake.
+// address. A client that refuses the bind (the "bad pin" test) closes the
+// connection, so that iteration errors out and moves on — never a hang,
+// since the loop only ever waits on Accept, not on a specific peer.
 func spawnFakeIDP(t *testing.T, domainSeed [32]byte, expectedRequests int, drop func(service, op string) bool, dispatch func(service, op string, payload []byte) rpctransport.RpcResponse) string {
 	t.Helper()
-	cert, err := generateDomainTLSCert(userDomainFlowTest, domainSeed)
-	if err != nil {
-		t.Fatalf("generate fake IDP TLS cert: %v", err)
-	}
-	serverConfig := &tls.Config{Certificates: []tls.Certificate{cert}}
+	serverConfig := throwawayServerTLSConfig(t, userDomainFlowTest)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -166,6 +132,12 @@ func spawnFakeIDP(t *testing.T, domainSeed [32]byte, expectedRequests int, drop 
 
 				carrier, err := rpctransport.NewStreamCarrierWithMaxFrame(tlsConn, fakeIDPMaxFrame)
 				if err != nil {
+					return
+				}
+				if err := tlsConn.Handshake(); err != nil {
+					return
+				}
+				if answerBind(tlsConn, carrier, userDomainFlowTest, domainSeed, bindGood) != nil {
 					return
 				}
 				frame, err := carrier.RecvFrame()
@@ -198,16 +170,8 @@ func spawnFakeIDP(t *testing.T, domainSeed [32]byte, expectedRequests int, drop 
 
 func fixedKeyMaterial(t *testing.T, now time.Time) *localrp.LocalRpKeyMaterial {
 	t.Helper()
-	signingPriv := ed25519.NewKeyFromSeed(localRPSigningSeed[:])
-	var signingPub [32]byte
-	copy(signingPub[:], signingPriv.Public().(ed25519.PublicKey))
-
-	x25519Priv, err := ecdh.X25519().NewPrivateKey(localRPEncryptionPrivate[:])
-	if err != nil {
-		t.Fatalf("x25519 private key: %v", err)
-	}
-	var encPub [32]byte
-	copy(encPub[:], x25519Priv.PublicKey().Bytes())
+	signingPub := localrp.MLDSA65PublicKeyFromSeed(localRPSigningSeed)
+	encPub := localrp.XWingPublicKeyFromSeed(localRPEncryptionPrivate)
 
 	createdAt := now.Add(-24 * time.Hour).UTC()
 	expiresAt := now.Add(3650 * 24 * time.Hour).UTC()
@@ -234,13 +198,12 @@ func fixedKeyMaterial(t *testing.T, now time.Time) *localrp.LocalRpKeyMaterial {
 // scenario's `now`) since signingKeyValidity always checks against
 // time.Now(), never an injected time.
 func domainSigningKeyWithSeed(seed [32]byte, keyID string) api.DomainPublicKey {
-	priv := ed25519.NewKeyFromSeed(seed[:])
-	pub := priv.Public().(ed25519.PublicKey)
+	pub := localrp.MLDSA65PublicKeyFromSeed(seed)
 	return api.DomainPublicKey{
 		KeyId:       keyID,
-		PublicKey:   []byte(pub),
-		Fingerprint: localrp.Fingerprint([]byte(pub)),
-		Algorithm:   api.KeyAlgorithmEd25519,
+		PublicKey:   pub,
+		Fingerprint: localrp.Fingerprint(pub),
+		Algorithm:   api.KeyAlgorithmMlDsa65,
 		KeyUsage:    api.KeyUsageSign,
 		CreatedAt:   time.Now().Add(-30 * 24 * time.Hour).UTC(),
 		ExpiresAt:   time.Now().Add(365 * 24 * time.Hour).UTC(),
@@ -278,7 +241,10 @@ type scenario struct {
 	// simulating a hostile IDP that cuts the connection mid-conversation.
 	dropOp                 func(service, op string) bool
 	dnsFingerprintOverride *string
-	expectedRequests       int
+	// getCallback delivers the callback as a GET with ?encrypted_token= (the
+	// form before D8) in place of the form POST.
+	getCallback      bool
+	expectedRequests int
 }
 
 func defaultScenario() scenario {
@@ -336,8 +302,23 @@ func runScenario(t *testing.T, sc scenario) (*localrp.VerifiedLocalLogin, error)
 	if err != nil {
 		t.Fatalf("seal callback: %v", err)
 	}
-	encryptedToken := must[string](t)(localrp.LocalRpEncryptedCallbackToURLParam(encrypted))
-	arrivedURL := fmt.Sprintf("%s?encrypted_token=%s", callbackURLFlowTest, encryptedToken)
+	token := must[string](t)(localrp.LocalRpEncryptedCallbackToURLParam(encrypted))
+	// The IDP posts the token as a form field to the callback URL exactly as
+	// signed (D8). The older GET form puts it in the query string. Both go
+	// through EncryptedTokenFromRequest, as an app handler would.
+	var callbackRequest *http.Request
+	arrivedURL := callbackURLFlowTest
+	if sc.getCallback {
+		arrivedURL = fmt.Sprintf("%s?encrypted_token=%s", callbackURLFlowTest, token)
+		callbackRequest = httptest.NewRequest(http.MethodGet, arrivedURL, nil)
+	} else {
+		callbackRequest = httptest.NewRequest(http.MethodPost, callbackURLFlowTest, strings.NewReader("encrypted_token="+token))
+		callbackRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	encryptedToken, err := localrp.EncryptedTokenFromRequest(callbackRequest)
+	if err != nil {
+		t.Fatalf("read callback token: %v", err)
+	}
 
 	claim, err := localrp.SignClaim(localrp.ClaimSpec{
 		ClaimID:       "claim-1",
@@ -483,6 +464,14 @@ func expectClaimErrorKind(t *testing.T, err error, kind localrp.ClaimErrorKind) 
 // call now costs (FIX B: get-domain-keys + get-revocations, always both).
 const requestsForOneKeyFetch = 2
 
+func TestGetCallbackWithQueryTokenStillVerifies(t *testing.T) {
+	sc := defaultScenario()
+	sc.getCallback = true
+	if _, err := runScenario(t, sc); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+}
+
 func TestWrongAudienceFingerprintIsRejected(t *testing.T) {
 	sc := defaultScenario()
 	sc.mutatePayload = func(p *api.LocalRpCallbackPayload) {
@@ -530,11 +519,12 @@ func TestDNSFingerprintPinMismatchIsRejected(t *testing.T) {
 	bad := repeatChar('c', 64)
 	sc.dnsFingerprintOverride = &bad
 	sc.expectedRequests = 1
-	// Fails during the TLS handshake (the fake IDP's real cert fingerprint
-	// no longer matches the pinned set) or, if it somehow connects, during
-	// TrustKeys — either way it must never reach a verified result.
-	if _, err := runScenario(t, sc); err == nil {
-		t.Fatal("expected an error for a DNS fingerprint pin mismatch")
+	// The server's channel-binding proof is signed by a key that is not in
+	// the DNS set, so the SDK refuses the connection before any request.
+	_, err := runScenario(t, sc)
+	var tlsErr *localrp.TLSError
+	if !errors.As(err, &tlsErr) {
+		t.Fatalf("expected *localrp.TLSError for a DNS fingerprint pin mismatch, got %T: %v", err, err)
 	}
 }
 
@@ -702,9 +692,7 @@ func TestRevocationsConnectionDropFailsClosed(t *testing.T) {
 // key can never authorize its own revocation; RevocationQuorum is 2).
 
 func TestCertificateRevokedSigningKeyIsRejected(t *testing.T) {
-	targetPriv := ed25519.NewKeyFromSeed(domainSigningSeedFlowTest[:])
-	targetPub := targetPriv.Public().(ed25519.PublicKey)
-	targetFingerprint := localrp.Fingerprint([]byte(targetPub))
+	targetFingerprint := localrp.Fingerprint(localrp.MLDSA65PublicKeyFromSeed(domainSigningSeedFlowTest))
 
 	siblingB := domainSigningKeyWithSeed(domainSigningSeedSiblingB, domainKeyIDSiblingBFlowTest)
 	siblingC := domainSigningKeyWithSeed(domainSigningSeedSiblingC, domainKeyIDSiblingCFlowTest)

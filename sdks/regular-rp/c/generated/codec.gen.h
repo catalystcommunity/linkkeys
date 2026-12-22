@@ -1096,6 +1096,18 @@ static inline int csilc_enc_DomainPublicKey(csilc_buf *b, const DomainPublicKey 
 static inline int csilc_dec_DomainPublicKey(const csilc_value *m, CsilCodecArena *a, DomainPublicKey *out);
 static inline int csilc_enc_GetDomainKeysResponse(csilc_buf *b, const GetDomainKeysResponse *v);
 static inline int csilc_dec_GetDomainKeysResponse(const csilc_value *m, CsilCodecArena *a, GetDomainKeysResponse *out);
+static inline int csilc_enc_KeySuccession(csilc_buf *b, const KeySuccession *v);
+static inline int csilc_dec_KeySuccession(const csilc_value *m, CsilCodecArena *a, KeySuccession *out);
+static inline int csilc_enc_KeySuccessionSignature(csilc_buf *b, const KeySuccessionSignature *v);
+static inline int csilc_dec_KeySuccessionSignature(const csilc_value *m, CsilCodecArena *a, KeySuccessionSignature *out);
+static inline int csilc_enc_ChannelBindingRole(csilc_buf *b, const ChannelBindingRole *v);
+static inline int csilc_dec_ChannelBindingRole(const csilc_value *src, CsilCodecArena *a, ChannelBindingRole *out);
+static inline int csilc_enc_ChannelBindingProof(csilc_buf *b, const ChannelBindingProof *v);
+static inline int csilc_dec_ChannelBindingProof(const csilc_value *m, CsilCodecArena *a, ChannelBindingProof *out);
+static inline int csilc_enc_ChannelBindRequest(csilc_buf *b, const ChannelBindRequest *v);
+static inline int csilc_dec_ChannelBindRequest(const csilc_value *m, CsilCodecArena *a, ChannelBindRequest *out);
+static inline int csilc_enc_ChannelBindResponse(csilc_buf *b, const ChannelBindResponse *v);
+static inline int csilc_dec_ChannelBindResponse(const csilc_value *m, CsilCodecArena *a, ChannelBindResponse *out);
 static inline int csilc_enc_GetRevocationsRequest(csilc_buf *b, const GetRevocationsRequest *v);
 static inline int csilc_dec_GetRevocationsRequest(const csilc_value *m, CsilCodecArena *a, GetRevocationsRequest *out);
 static inline int csilc_enc_GetRevocationsResponse(csilc_buf *b, const GetRevocationsResponse *v);
@@ -2631,6 +2643,7 @@ static inline int csilc_dec_DomainPublicKey(const csilc_value *m, CsilCodecArena
 /* csilc_enc_GetDomainKeysResponse writes GetDomainKeysResponse as a canonical CBOR map. */
 static inline int csilc_enc_GetDomainKeysResponse(csilc_buf *b, const GetDomainKeysResponse *v) {
     size_t csilc_n = 2;
+    if (v->successions_count) csilc_n++;
     if (v->recent_revocations_available) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "keys", 4)) return -1;
@@ -2640,6 +2653,13 @@ static inline int csilc_enc_GetDomainKeysResponse(csilc_buf *b, const GetDomainK
     }
     if (csilc_w_text(b, "domain", 6)) return -1;
     if (csilc_w_text(b, (v->domain), (v->domain) ? strlen(v->domain) : 0)) return -1;
+    if (v->successions_count) {
+        if (csilc_w_text(b, "successions", 11)) return -1;
+        if (csilc_w_array_head(b, v->successions_count)) return -1;
+        for (size_t csilc_i = 0; csilc_i < v->successions_count; csilc_i++) {
+            if (csilc_enc_KeySuccession(b, &(v->successions[csilc_i]))) return -1;
+        }
+    }
     if (v->recent_revocations_available) {
         if (csilc_w_text(b, "recent_revocations_available", 28)) return -1;
         if (csilc_w_bool(b, ((*v->recent_revocations_available)))) return -1;
@@ -2665,6 +2685,17 @@ static inline int csilc_dec_GetDomainKeysResponse(const csilc_value *m, CsilCode
     }
     csilc_f = csilc_map_get(m, "domain");
     if (!csilc_get_text(csilc_f, &(out->domain))) return -1;
+    csilc_f = csilc_map_get(m, "successions");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->successions_count = csilc_f->as.array.count;
+    out->successions = NULL;
+    if (out->successions_count) {
+        out->successions = (KeySuccession *)csilc_arena_alloc(a, out->successions_count * sizeof(KeySuccession));
+        if (!out->successions) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->successions_count; csilc_i++) {
+            if (csilc_dec_KeySuccession(&csilc_f->as.array.items[csilc_i], a, &(out->successions[csilc_i]))) return -1;
+        }
+    }
     csilc_f = csilc_map_get(m, "recent_revocations_available");
     out->recent_revocations_available = NULL;
     if (csilc_f) {
@@ -2673,6 +2704,176 @@ static inline int csilc_dec_GetDomainKeysResponse(const csilc_value *m, CsilCode
         if (!csilc_as_bool(csilc_f, &((*csilc_p)))) return -1;
         out->recent_revocations_available = csilc_p;
     }
+    return 0;
+}
+
+/* csilc_enc_KeySuccession writes KeySuccession as a canonical CBOR map. */
+static inline int csilc_enc_KeySuccession(csilc_buf *b, const KeySuccession *v) {
+    size_t csilc_n = 5;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "at", 2)) return -1;
+    if (csilc_w_timestamp(b, (v->at).rfc3339)) return -1;
+    if (csilc_w_text(b, "domain", 6)) return -1;
+    if (csilc_w_text(b, (v->domain), (v->domain) ? strlen(v->domain) : 0)) return -1;
+    if (csilc_w_text(b, "signatures", 10)) return -1;
+    if (csilc_w_array_head(b, v->signatures_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->signatures_count; csilc_i++) {
+        if (csilc_enc_KeySuccessionSignature(b, &(v->signatures[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "new_fingerprint", 15)) return -1;
+    if (csilc_w_text(b, (v->new_fingerprint), (v->new_fingerprint) ? strlen(v->new_fingerprint) : 0)) return -1;
+    if (csilc_w_text(b, "retired_fingerprint", 19)) return -1;
+    if (csilc_w_text(b, (v->retired_fingerprint), (v->retired_fingerprint) ? strlen(v->retired_fingerprint) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_KeySuccession reads KeySuccession from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_KeySuccession(const csilc_value *m, CsilCodecArena *a, KeySuccession *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->at).rfc3339, &(out->at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "domain");
+    if (!csilc_get_text(csilc_f, &(out->domain))) return -1;
+    csilc_f = csilc_map_get(m, "signatures");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->signatures_count = csilc_f->as.array.count;
+    out->signatures = NULL;
+    if (out->signatures_count) {
+        out->signatures = (KeySuccessionSignature *)csilc_arena_alloc(a, out->signatures_count * sizeof(KeySuccessionSignature));
+        if (!out->signatures) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->signatures_count; csilc_i++) {
+            if (csilc_dec_KeySuccessionSignature(&csilc_f->as.array.items[csilc_i], a, &(out->signatures[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "new_fingerprint");
+    if (!csilc_get_text(csilc_f, &(out->new_fingerprint))) return -1;
+    csilc_f = csilc_map_get(m, "retired_fingerprint");
+    if (!csilc_get_text(csilc_f, &(out->retired_fingerprint))) return -1;
+    return 0;
+}
+
+/* csilc_enc_KeySuccessionSignature writes KeySuccessionSignature as a canonical CBOR map. */
+static inline int csilc_enc_KeySuccessionSignature(csilc_buf *b, const KeySuccessionSignature *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_w_bytes(b, (v->signature).data, (v->signature).len)) return -1;
+    if (csilc_w_text(b, "signed_by_fingerprint", 21)) return -1;
+    if (csilc_w_text(b, (v->signed_by_fingerprint), (v->signed_by_fingerprint) ? strlen(v->signed_by_fingerprint) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_KeySuccessionSignature reads KeySuccessionSignature from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_KeySuccessionSignature(const csilc_value *m, CsilCodecArena *a, KeySuccessionSignature *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (!csilc_get_bytes(csilc_f, &(out->signature).data, &(out->signature).len)) return -1;
+    csilc_f = csilc_map_get(m, "signed_by_fingerprint");
+    if (!csilc_get_text(csilc_f, &(out->signed_by_fingerprint))) return -1;
+    return 0;
+}
+
+static inline int csilc_enc_ChannelBindingRole(csilc_buf *b, const ChannelBindingRole *v) {
+    int64_t number;
+    return csil_ChannelBindingRole_to_number(*v, &number) ? csilc_w_int(b, number) : -1;
+}
+
+static inline int csilc_dec_ChannelBindingRole(const csilc_value *src, CsilCodecArena *a, ChannelBindingRole *out) {
+    (void)a;
+    int64_t number;
+    return csilc_as_i64(src, &number) && csil_ChannelBindingRole_from_number(number, out) ? 0 : -1;
+}
+
+/* csilc_enc_ChannelBindingProof writes ChannelBindingProof as a canonical CBOR map. */
+static inline int csilc_enc_ChannelBindingProof(csilc_buf *b, const ChannelBindingProof *v) {
+    size_t csilc_n = 5;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "role", 4)) return -1;
+    if (csilc_enc_ChannelBindingRole(b, &(v->role))) return -1;
+    if (csilc_w_text(b, "domain", 6)) return -1;
+    if (csilc_w_text(b, (v->domain), (v->domain) ? strlen(v->domain) : 0)) return -1;
+    if (csilc_w_text(b, "algorithm", 9)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->algorithm))) return -1;
+    if (csilc_w_text(b, "signature", 9)) return -1;
+    if (csilc_w_bytes(b, (v->signature).data, (v->signature).len)) return -1;
+    if (csilc_w_text(b, "public_key", 10)) return -1;
+    if (csilc_w_bytes(b, (v->public_key).data, (v->public_key).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_ChannelBindingProof reads ChannelBindingProof from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ChannelBindingProof(const csilc_value *m, CsilCodecArena *a, ChannelBindingProof *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "role");
+    if (csilc_dec_ChannelBindingRole(csilc_f, a, &(out->role))) return -1;
+    csilc_f = csilc_map_get(m, "domain");
+    if (!csilc_get_text(csilc_f, &(out->domain))) return -1;
+    csilc_f = csilc_map_get(m, "algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->algorithm))) return -1;
+    csilc_f = csilc_map_get(m, "signature");
+    if (!csilc_get_bytes(csilc_f, &(out->signature).data, &(out->signature).len)) return -1;
+    csilc_f = csilc_map_get(m, "public_key");
+    if (!csilc_get_bytes(csilc_f, &(out->public_key).data, &(out->public_key).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_ChannelBindRequest writes ChannelBindRequest as a canonical CBOR map. */
+static inline int csilc_enc_ChannelBindRequest(csilc_buf *b, const ChannelBindRequest *v) {
+    size_t csilc_n = 0;
+    if (v->client_proof) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->client_proof) {
+        if (csilc_w_text(b, "client_proof", 12)) return -1;
+        if (csilc_enc_ChannelBindingProof(b, &((*v->client_proof)))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ChannelBindRequest reads ChannelBindRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ChannelBindRequest(const csilc_value *m, CsilCodecArena *a, ChannelBindRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "client_proof");
+    out->client_proof = NULL;
+    if (csilc_f) {
+        ChannelBindingProof *csilc_p = (ChannelBindingProof *)csilc_arena_alloc(a, sizeof(ChannelBindingProof));
+        if (!csilc_p) return -1;
+        if (csilc_dec_ChannelBindingProof(csilc_f, a, &((*csilc_p)))) return -1;
+        out->client_proof = csilc_p;
+    }
+    return 0;
+}
+
+/* csilc_enc_ChannelBindResponse writes ChannelBindResponse as a canonical CBOR map. */
+static inline int csilc_enc_ChannelBindResponse(csilc_buf *b, const ChannelBindResponse *v) {
+    size_t csilc_n = 1;
+    if (v->client_domain) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "server_proof", 12)) return -1;
+    if (csilc_enc_ChannelBindingProof(b, &(v->server_proof))) return -1;
+    if (v->client_domain) {
+        if (csilc_w_text(b, "client_domain", 13)) return -1;
+        if (csilc_w_text(b, (v->client_domain), (v->client_domain) ? strlen(v->client_domain) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_ChannelBindResponse reads ChannelBindResponse from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_ChannelBindResponse(const csilc_value *m, CsilCodecArena *a, ChannelBindResponse *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "server_proof");
+    if (csilc_dec_ChannelBindingProof(csilc_f, a, &(out->server_proof))) return -1;
+    csilc_f = csilc_map_get(m, "client_domain");
+    out->client_domain = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
     return 0;
 }
 
@@ -4011,9 +4212,11 @@ static inline int csilc_dec_SignedAuthRequest(const csilc_value *m, CsilCodecAre
 
 /* csilc_enc_EncryptedToken writes EncryptedToken as a canonical CBOR map. */
 static inline int csilc_enc_EncryptedToken(csilc_buf *b, const EncryptedToken *v) {
-    size_t csilc_n = 3;
+    size_t csilc_n = 4;
     if (v->suite) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "kem", 3)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->kem))) return -1;
     if (csilc_w_text(b, "nonce", 5)) return -1;
     if (csilc_w_bytes(b, (v->nonce).data, (v->nonce).len)) return -1;
     if (v->suite) {
@@ -4022,8 +4225,8 @@ static inline int csilc_enc_EncryptedToken(csilc_buf *b, const EncryptedToken *v
     }
     if (csilc_w_text(b, "ciphertext", 10)) return -1;
     if (csilc_w_bytes(b, (v->ciphertext).data, (v->ciphertext).len)) return -1;
-    if (csilc_w_text(b, "ephemeral_public_key", 20)) return -1;
-    if (csilc_w_bytes(b, (v->ephemeral_public_key).data, (v->ephemeral_public_key).len)) return -1;
+    if (csilc_w_text(b, "kem_ciphertext", 14)) return -1;
+    if (csilc_w_bytes(b, (v->kem_ciphertext).data, (v->kem_ciphertext).len)) return -1;
     return 0;
 }
 
@@ -4032,6 +4235,8 @@ static inline int csilc_dec_EncryptedToken(const csilc_value *m, CsilCodecArena 
     (void)a;
     const csilc_value *csilc_f;
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "kem");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->kem))) return -1;
     csilc_f = csilc_map_get(m, "nonce");
     if (!csilc_get_bytes(csilc_f, &(out->nonce).data, &(out->nonce).len)) return -1;
     csilc_f = csilc_map_get(m, "suite");
@@ -4044,8 +4249,8 @@ static inline int csilc_dec_EncryptedToken(const csilc_value *m, CsilCodecArena 
     }
     csilc_f = csilc_map_get(m, "ciphertext");
     if (!csilc_get_bytes(csilc_f, &(out->ciphertext).data, &(out->ciphertext).len)) return -1;
-    csilc_f = csilc_map_get(m, "ephemeral_public_key");
-    if (!csilc_get_bytes(csilc_f, &(out->ephemeral_public_key).data, &(out->ephemeral_public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "kem_ciphertext");
+    if (!csilc_get_bytes(csilc_f, &(out->kem_ciphertext).data, &(out->kem_ciphertext).len)) return -1;
     return 0;
 }
 
@@ -8319,10 +8524,12 @@ static inline int csilc_dec_BrowserAuthorizationCompleteRequest(const csilc_valu
 
 /* csilc_enc_BrowserAuthorizationCompleteResponse writes BrowserAuthorizationCompleteResponse as a canonical CBOR map. */
 static inline int csilc_enc_BrowserAuthorizationCompleteResponse(csilc_buf *b, const BrowserAuthorizationCompleteResponse *v) {
-    size_t csilc_n = 1;
+    size_t csilc_n = 2;
     if (csilc_w_map_head(b, csilc_n)) return -1;
-    if (csilc_w_text(b, "redirect_url", 12)) return -1;
-    if (csilc_w_text(b, (v->redirect_url), (v->redirect_url) ? strlen(v->redirect_url) : 0)) return -1;
+    if (csilc_w_text(b, "callback_url", 12)) return -1;
+    if (csilc_w_text(b, (v->callback_url), (v->callback_url) ? strlen(v->callback_url) : 0)) return -1;
+    if (csilc_w_text(b, "encrypted_token", 15)) return -1;
+    if (csilc_w_text(b, (v->encrypted_token), (v->encrypted_token) ? strlen(v->encrypted_token) : 0)) return -1;
     return 0;
 }
 
@@ -8331,8 +8538,10 @@ static inline int csilc_dec_BrowserAuthorizationCompleteResponse(const csilc_val
     (void)a;
     const csilc_value *csilc_f;
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
-    csilc_f = csilc_map_get(m, "redirect_url");
-    if (!csilc_get_text(csilc_f, &(out->redirect_url))) return -1;
+    csilc_f = csilc_map_get(m, "callback_url");
+    if (!csilc_get_text(csilc_f, &(out->callback_url))) return -1;
+    csilc_f = csilc_map_get(m, "encrypted_token");
+    if (!csilc_get_text(csilc_f, &(out->encrypted_token))) return -1;
     return 0;
 }
 
@@ -8549,10 +8758,12 @@ static inline int csilc_dec_BrowserLocalRpCompleteRequest(const csilc_value *m, 
 
 /* csilc_enc_BrowserLocalRpCompleteResponse writes BrowserLocalRpCompleteResponse as a canonical CBOR map. */
 static inline int csilc_enc_BrowserLocalRpCompleteResponse(csilc_buf *b, const BrowserLocalRpCompleteResponse *v) {
-    size_t csilc_n = 1;
+    size_t csilc_n = 2;
     if (csilc_w_map_head(b, csilc_n)) return -1;
-    if (csilc_w_text(b, "redirect_url", 12)) return -1;
-    if (csilc_w_text(b, (v->redirect_url), (v->redirect_url) ? strlen(v->redirect_url) : 0)) return -1;
+    if (csilc_w_text(b, "callback_url", 12)) return -1;
+    if (csilc_w_text(b, (v->callback_url), (v->callback_url) ? strlen(v->callback_url) : 0)) return -1;
+    if (csilc_w_text(b, "encrypted_token", 15)) return -1;
+    if (csilc_w_text(b, (v->encrypted_token), (v->encrypted_token) ? strlen(v->encrypted_token) : 0)) return -1;
     return 0;
 }
 
@@ -8561,8 +8772,10 @@ static inline int csilc_dec_BrowserLocalRpCompleteResponse(const csilc_value *m,
     (void)a;
     const csilc_value *csilc_f;
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
-    csilc_f = csilc_map_get(m, "redirect_url");
-    if (!csilc_get_text(csilc_f, &(out->redirect_url))) return -1;
+    csilc_f = csilc_map_get(m, "callback_url");
+    if (!csilc_get_text(csilc_f, &(out->callback_url))) return -1;
+    csilc_f = csilc_map_get(m, "encrypted_token");
+    if (!csilc_get_text(csilc_f, &(out->encrypted_token))) return -1;
     return 0;
 }
 
@@ -9353,10 +9566,12 @@ static inline int csilc_dec_AuthorizeFinalizeRequest(const csilc_value *m, CsilC
 
 /* csilc_enc_AuthorizeFinalizeResponse writes AuthorizeFinalizeResponse as a canonical CBOR map. */
 static inline int csilc_enc_AuthorizeFinalizeResponse(csilc_buf *b, const AuthorizeFinalizeResponse *v) {
-    size_t csilc_n = 1;
+    size_t csilc_n = 2;
     if (csilc_w_map_head(b, csilc_n)) return -1;
-    if (csilc_w_text(b, "redirect_url", 12)) return -1;
-    if (csilc_w_text(b, (v->redirect_url), (v->redirect_url) ? strlen(v->redirect_url) : 0)) return -1;
+    if (csilc_w_text(b, "callback_url", 12)) return -1;
+    if (csilc_w_text(b, (v->callback_url), (v->callback_url) ? strlen(v->callback_url) : 0)) return -1;
+    if (csilc_w_text(b, "encrypted_token", 15)) return -1;
+    if (csilc_w_text(b, (v->encrypted_token), (v->encrypted_token) ? strlen(v->encrypted_token) : 0)) return -1;
     return 0;
 }
 
@@ -9365,8 +9580,10 @@ static inline int csilc_dec_AuthorizeFinalizeResponse(const csilc_value *m, Csil
     (void)a;
     const csilc_value *csilc_f;
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
-    csilc_f = csilc_map_get(m, "redirect_url");
-    if (!csilc_get_text(csilc_f, &(out->redirect_url))) return -1;
+    csilc_f = csilc_map_get(m, "callback_url");
+    if (!csilc_get_text(csilc_f, &(out->callback_url))) return -1;
+    csilc_f = csilc_map_get(m, "encrypted_token");
+    if (!csilc_get_text(csilc_f, &(out->encrypted_token))) return -1;
     return 0;
 }
 
@@ -9406,7 +9623,7 @@ static inline int csilc_dec_ApiError(const csilc_value *m, CsilCodecArena *a, Ap
 
 /* csilc_enc_LocalRpDescriptor writes LocalRpDescriptor as a canonical CBOR map. */
 static inline int csilc_enc_LocalRpDescriptor(csilc_buf *b, const LocalRpDescriptor *v) {
-    size_t csilc_n = 7;
+    size_t csilc_n = 9;
     if (v->local_domain_hint) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "app_name", 8)) return -1;
@@ -9426,8 +9643,12 @@ static inline int csilc_enc_LocalRpDescriptor(csilc_buf *b, const LocalRpDescrip
         if (csilc_w_text(b, "local_domain_hint", 17)) return -1;
         if (csilc_w_text(b, (v->local_domain_hint), (v->local_domain_hint) ? strlen(v->local_domain_hint) : 0)) return -1;
     }
+    if (csilc_w_text(b, "signing_algorithm", 17)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->signing_algorithm))) return -1;
     if (csilc_w_text(b, "signing_public_key", 18)) return -1;
     if (csilc_w_bytes(b, (v->signing_public_key).data, (v->signing_public_key).len)) return -1;
+    if (csilc_w_text(b, "encryption_algorithm", 20)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->encryption_algorithm))) return -1;
     if (csilc_w_text(b, "encryption_public_key", 21)) return -1;
     if (csilc_w_bytes(b, (v->encryption_public_key).data, (v->encryption_public_key).len)) return -1;
     return 0;
@@ -9459,8 +9680,12 @@ static inline int csilc_dec_LocalRpDescriptor(const csilc_value *m, CsilCodecAre
     }
     csilc_f = csilc_map_get(m, "local_domain_hint");
     out->local_domain_hint = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    csilc_f = csilc_map_get(m, "signing_algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->signing_algorithm))) return -1;
     csilc_f = csilc_map_get(m, "signing_public_key");
     if (!csilc_get_bytes(csilc_f, &(out->signing_public_key).data, &(out->signing_public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "encryption_algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->encryption_algorithm))) return -1;
     csilc_f = csilc_map_get(m, "encryption_public_key");
     if (!csilc_get_bytes(csilc_f, &(out->encryption_public_key).data, &(out->encryption_public_key).len)) return -1;
     return 0;
@@ -9611,8 +9836,10 @@ static inline int csilc_dec_SignedLocalRpLoginRequest(const csilc_value *m, Csil
 
 /* csilc_enc_LocalRpCallbackHeader writes LocalRpCallbackHeader as a canonical CBOR map. */
 static inline int csilc_enc_LocalRpCallbackHeader(csilc_buf *b, const LocalRpCallbackHeader *v) {
-    size_t csilc_n = 8;
+    size_t csilc_n = 9;
     if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "kem", 3)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->kem))) return -1;
     if (csilc_w_text(b, "nonce", 5)) return -1;
     if (csilc_w_bytes(b, (v->nonce).data, (v->nonce).len)) return -1;
     if (csilc_w_text(b, "state", 5)) return -1;
@@ -9627,8 +9854,8 @@ static inline int csilc_enc_LocalRpCallbackHeader(csilc_buf *b, const LocalRpCal
     if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
     if (csilc_w_text(b, "fingerprint", 11)) return -1;
     if (csilc_w_text(b, (v->fingerprint), (v->fingerprint) ? strlen(v->fingerprint) : 0)) return -1;
-    if (csilc_w_text(b, "ephemeral_public_key", 20)) return -1;
-    if (csilc_w_bytes(b, (v->ephemeral_public_key).data, (v->ephemeral_public_key).len)) return -1;
+    if (csilc_w_text(b, "kem_ciphertext", 14)) return -1;
+    if (csilc_w_bytes(b, (v->kem_ciphertext).data, (v->kem_ciphertext).len)) return -1;
     return 0;
 }
 
@@ -9637,6 +9864,8 @@ static inline int csilc_dec_LocalRpCallbackHeader(const csilc_value *m, CsilCode
     (void)a;
     const csilc_value *csilc_f;
     if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "kem");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->kem))) return -1;
     csilc_f = csilc_map_get(m, "nonce");
     if (!csilc_get_bytes(csilc_f, &(out->nonce).data, &(out->nonce).len)) return -1;
     csilc_f = csilc_map_get(m, "state");
@@ -9651,8 +9880,8 @@ static inline int csilc_dec_LocalRpCallbackHeader(const csilc_value *m, CsilCode
     if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
     csilc_f = csilc_map_get(m, "fingerprint");
     if (!csilc_get_text(csilc_f, &(out->fingerprint))) return -1;
-    csilc_f = csilc_map_get(m, "ephemeral_public_key");
-    if (!csilc_get_bytes(csilc_f, &(out->ephemeral_public_key).data, &(out->ephemeral_public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "kem_ciphertext");
+    if (!csilc_get_bytes(csilc_f, &(out->kem_ciphertext).data, &(out->kem_ciphertext).len)) return -1;
     return 0;
 }
 
@@ -9852,7 +10081,7 @@ static inline int csilc_dec_LocalRpTicketRedemptionResponse(const csilc_value *m
 
 /* csilc_enc_AdminLocalRp writes AdminLocalRp as a canonical CBOR map. */
 static inline int csilc_enc_AdminLocalRp(csilc_buf *b, const AdminLocalRp *v) {
-    size_t csilc_n = 7;
+    size_t csilc_n = 9;
     if (v->expires_at) csilc_n++;
     if (v->admin_notes) csilc_n++;
     if (v->last_seen_at) csilc_n++;
@@ -9884,8 +10113,12 @@ static inline int csilc_enc_AdminLocalRp(csilc_buf *b, const AdminLocalRp *v) {
         if (csilc_w_text(b, "local_domain_hint", 17)) return -1;
         if (csilc_w_text(b, (v->local_domain_hint), (v->local_domain_hint) ? strlen(v->local_domain_hint) : 0)) return -1;
     }
+    if (csilc_w_text(b, "signing_algorithm", 17)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->signing_algorithm))) return -1;
     if (csilc_w_text(b, "signing_public_key", 18)) return -1;
     if (csilc_w_bytes(b, (v->signing_public_key).data, (v->signing_public_key).len)) return -1;
+    if (csilc_w_text(b, "encryption_algorithm", 20)) return -1;
+    if (csilc_enc_KeyAlgorithm(b, &(v->encryption_algorithm))) return -1;
     if (csilc_w_text(b, "encryption_public_key", 21)) return -1;
     if (csilc_w_bytes(b, (v->encryption_public_key).data, (v->encryption_public_key).len)) return -1;
     return 0;
@@ -9926,8 +10159,12 @@ static inline int csilc_dec_AdminLocalRp(const csilc_value *m, CsilCodecArena *a
     }
     csilc_f = csilc_map_get(m, "local_domain_hint");
     out->local_domain_hint = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
+    csilc_f = csilc_map_get(m, "signing_algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->signing_algorithm))) return -1;
     csilc_f = csilc_map_get(m, "signing_public_key");
     if (!csilc_get_bytes(csilc_f, &(out->signing_public_key).data, &(out->signing_public_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "encryption_algorithm");
+    if (csilc_dec_KeyAlgorithm(csilc_f, a, &(out->encryption_algorithm))) return -1;
     csilc_f = csilc_map_get(m, "encryption_public_key");
     if (!csilc_get_bytes(csilc_f, &(out->encryption_public_key).data, &(out->encryption_public_key).len)) return -1;
     return 0;
@@ -16617,6 +16854,144 @@ static inline int csil_decode_GetDomainKeysResponse(const uint8_t *in, size_t le
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_GetDomainKeysResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a KeySuccession to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_KeySuccession(const KeySuccession *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_KeySuccession(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a KeySuccession. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_KeySuccession(const uint8_t *in, size_t len, KeySuccession *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_KeySuccession(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a KeySuccessionSignature to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_KeySuccessionSignature(const KeySuccessionSignature *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_KeySuccessionSignature(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a KeySuccessionSignature. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_KeySuccessionSignature(const uint8_t *in, size_t len, KeySuccessionSignature *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_KeySuccessionSignature(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ChannelBindingRole to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ChannelBindingRole(const ChannelBindingRole *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ChannelBindingRole(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ChannelBindingRole. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ChannelBindingRole(const uint8_t *in, size_t len, ChannelBindingRole *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ChannelBindingRole(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ChannelBindingProof to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ChannelBindingProof(const ChannelBindingProof *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ChannelBindingProof(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ChannelBindingProof. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ChannelBindingProof(const uint8_t *in, size_t len, ChannelBindingProof *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ChannelBindingProof(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ChannelBindRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ChannelBindRequest(const ChannelBindRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ChannelBindRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ChannelBindRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ChannelBindRequest(const uint8_t *in, size_t len, ChannelBindRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ChannelBindRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a ChannelBindResponse to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_ChannelBindResponse(const ChannelBindResponse *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_ChannelBindResponse(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a ChannelBindResponse. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_ChannelBindResponse(const uint8_t *in, size_t len, ChannelBindResponse *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_ChannelBindResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }

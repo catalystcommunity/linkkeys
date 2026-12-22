@@ -103,8 +103,18 @@ pub enum Commands {
 
 #[derive(Subcommand)]
 pub enum DomainCommands {
-    /// Initialize domain keys (generates 3 Ed25519 keypairs with staggered expiration)
+    /// Initialize domain keys (generates 3 ML-DSA-65 signing keys with staggered
+    /// expiration and an X-Wing encryption key)
     Init,
+    /// Show the post-quantum migration state and the `_linkkeys` DNS record to
+    /// publish. `serve` starts and finishes the migration by itself; this is a
+    /// diagnostic.
+    PqStatus {
+        /// Switch to the pending keys now, without waiting for the server to
+        /// see the new DNS record. Use only after the DNS record is changed.
+        #[arg(long)]
+        advance: bool,
+    },
     /// Check DNS TXT records for this domain — shows expected vs actual state
     DnsCheck,
     /// List this domain's keys with their ids, usage, fingerprint, and status

@@ -69,7 +69,9 @@ defmodule LinkkeysLocalRp.Types do
     @moduledoc "CSIL `LocalRpDescriptor` — the unsigned local-RP descriptor payload."
     defstruct [
       :app_name,
+      :signing_algorithm,
       :signing_public_key,
+      :encryption_algorithm,
       :encryption_public_key,
       :fingerprint,
       :supported_suites,
@@ -110,7 +112,8 @@ defmodule LinkkeysLocalRp.Types do
       :nonce,
       :state,
       :suite,
-      :ephemeral_public_key,
+      :kem,
+      :kem_ciphertext,
       :aead_nonce,
       :issued_at,
       :expires_at
@@ -155,6 +158,21 @@ defmodule LinkkeysLocalRp.Types do
   defmodule LocalRpTicketRedemptionResponse do
     @moduledoc "CSIL `LocalRpTicketRedemptionResponse` — claims returned by a ticket redemption."
     defstruct [:user_id, :user_domain, :claims, :ticket_expires_at]
+  end
+
+  defmodule ChannelBindingProof do
+    @moduledoc "CSIL `ChannelBindingProof` — a domain's signature over the TLS exporter of one connection. `role` is `\"server\"` or `\"client\"`."
+    defstruct [:domain, :role, :algorithm, :public_key, :signature]
+  end
+
+  defmodule ChannelBindRequest do
+    @moduledoc "CSIL `ChannelBindRequest`. An SDK speaks for no domain, so `client_proof` is always nil here."
+    defstruct client_proof: nil
+  end
+
+  defmodule ChannelBindResponse do
+    @moduledoc "CSIL `ChannelBindResponse`."
+    defstruct [:server_proof, client_domain: nil]
   end
 
   defmodule EmptyRequest do
@@ -287,7 +305,7 @@ defmodule LinkkeysLocalRp.Types do
   # integer on the wire. In memory this SDK keeps the registry text ids
   # (the AEAD suite text id is also bound into the callback-box KDF
   # context). A number outside the registry fails the decode.
-  @key_algorithms [{"ed25519", 1}, {"x25519", 2}]
+  @key_algorithms [{"ed25519", 1}, {"x25519", 2}, {"ml_dsa_65", 3}, {"x_wing", 4}]
   @key_usages [{"sign", 1}, {"encrypt", 2}, {"agree", 3}]
   @aead_suites [{"aes-256-gcm", 1}, {"chacha20-poly1305", 2}]
 
@@ -438,15 +456,11 @@ defmodule LinkkeysLocalRp.Types do
   # -- LocalRpDescriptor --------------------------------------------------
 
   def local_rp_descriptor_to_tree(%LocalRpDescriptor{} = v) do
-    if byte_size(v.signing_public_key) != 32,
-      do: raise(ArgumentError, "signing_public_key must be 32 bytes")
-
-    if byte_size(v.encryption_public_key) != 32,
-      do: raise(ArgumentError, "encryption_public_key must be 32 bytes")
-
     %{
       "app_name" => v.app_name,
+      "signing_algorithm" => enum_to_wire(@key_algorithms, "KeyAlgorithm", v.signing_algorithm),
       "signing_public_key" => Cbor.bytes(v.signing_public_key),
+      "encryption_algorithm" => enum_to_wire(@key_algorithms, "KeyAlgorithm", v.encryption_algorithm),
       "encryption_public_key" => Cbor.bytes(v.encryption_public_key),
       "fingerprint" => v.fingerprint,
       "supported_suites" => Enum.map(v.supported_suites, &aead_suite_number/1),
@@ -462,7 +476,9 @@ defmodule LinkkeysLocalRp.Types do
   def local_rp_descriptor_from_tree(tree) do
     %LocalRpDescriptor{
       app_name: get(tree, "app_name"),
+      signing_algorithm: enum_from_wire!(@key_algorithms, "KeyAlgorithm", get(tree, "signing_algorithm")),
       signing_public_key: Cbor.bytes!(get(tree, "signing_public_key")),
+      encryption_algorithm: enum_from_wire!(@key_algorithms, "KeyAlgorithm", get(tree, "encryption_algorithm")),
       encryption_public_key: Cbor.bytes!(get(tree, "encryption_public_key")),
       fingerprint: get(tree, "fingerprint"),
       supported_suites: Enum.map(get(tree, "supported_suites"), &aead_suite_from_number!/1),
@@ -549,9 +565,6 @@ defmodule LinkkeysLocalRp.Types do
   # -- LocalRpCallbackHeader ------------------------------------------------
 
   def local_rp_callback_header_to_tree(%LocalRpCallbackHeader{} = v) do
-    if byte_size(v.ephemeral_public_key) != 32,
-      do: raise(ArgumentError, "ephemeral_public_key must be 32 bytes")
-
     if byte_size(v.aead_nonce) != 12, do: raise(ArgumentError, "aead_nonce must be 12 bytes")
 
     %{
@@ -559,7 +572,8 @@ defmodule LinkkeysLocalRp.Types do
       "nonce" => Cbor.bytes(v.nonce),
       "state" => Cbor.bytes(v.state),
       "suite" => aead_suite_number(v.suite),
-      "ephemeral_public_key" => Cbor.bytes(v.ephemeral_public_key),
+      "kem" => enum_to_wire(@key_algorithms, "KeyAlgorithm", v.kem),
+      "kem_ciphertext" => Cbor.bytes(v.kem_ciphertext),
       "aead_nonce" => Cbor.bytes(v.aead_nonce),
       "issued_at" => ts(v.issued_at),
       "expires_at" => ts(v.expires_at)
@@ -575,7 +589,8 @@ defmodule LinkkeysLocalRp.Types do
       nonce: Cbor.bytes!(get(tree, "nonce")),
       state: Cbor.bytes!(get(tree, "state")),
       suite: aead_suite_from_number!(get(tree, "suite")),
-      ephemeral_public_key: Cbor.bytes!(get(tree, "ephemeral_public_key")),
+      kem: enum_from_wire!(@key_algorithms, "KeyAlgorithm", get(tree, "kem")),
+      kem_ciphertext: Cbor.bytes!(get(tree, "kem_ciphertext")),
       aead_nonce: Cbor.bytes!(get(tree, "aead_nonce")),
       issued_at: get_ts(tree, "issued_at"),
       expires_at: get_ts(tree, "expires_at")
@@ -758,6 +773,54 @@ defmodule LinkkeysLocalRp.Types do
 
   def get_domain_keys_response_from_cbor(data),
     do: get_domain_keys_response_from_tree(Cbor.decode(data))
+
+  # -- Channel binding (Handshake/bind) ---------------------------------------
+
+  @binding_roles [{"server", 1}, {"client", 2}]
+
+  @doc "The `ChannelBindingRole` wire number for a role text id (`\"server\"` is 1, `\"client\"` is 2)."
+  def channel_binding_role_number(id), do: enum_to_wire(@binding_roles, "ChannelBindingRole", id)
+
+  def channel_binding_proof_to_tree(%ChannelBindingProof{} = v) do
+    %{
+      "domain" => v.domain,
+      "role" => enum_to_wire(@binding_roles, "ChannelBindingRole", v.role),
+      "algorithm" => enum_to_wire(@key_algorithms, "KeyAlgorithm", v.algorithm),
+      "public_key" => Cbor.bytes(v.public_key),
+      "signature" => Cbor.bytes(v.signature)
+    }
+  end
+
+  def channel_binding_proof_from_tree(tree) do
+    %ChannelBindingProof{
+      domain: get(tree, "domain"),
+      role: enum_from_wire!(@binding_roles, "ChannelBindingRole", get(tree, "role")),
+      algorithm: enum_from_wire!(@key_algorithms, "KeyAlgorithm", get(tree, "algorithm")),
+      public_key: Cbor.bytes!(get(tree, "public_key")),
+      signature: Cbor.bytes!(get(tree, "signature"))
+    }
+  end
+
+  def channel_bind_request_to_cbor(%ChannelBindRequest{} = v) do
+    %{}
+    |> put_opt("client_proof", if(v.client_proof, do: channel_binding_proof_to_tree(v.client_proof)))
+    |> Cbor.encode()
+  end
+
+  def channel_bind_response_to_cbor(%ChannelBindResponse{} = v) do
+    %{"server_proof" => channel_binding_proof_to_tree(v.server_proof)}
+    |> put_opt("client_domain", v.client_domain)
+    |> Cbor.encode()
+  end
+
+  def channel_bind_response_from_cbor(data) do
+    tree = Cbor.decode(data)
+
+    %ChannelBindResponse{
+      server_proof: channel_binding_proof_from_tree(get(tree, "server_proof")),
+      client_domain: get_opt(tree, "client_domain")
+    }
+  end
 
   # -- GetRevocationsRequest --------------------------------------------------
 

@@ -6,10 +6,10 @@ namespace LinkKeys\LocalRp;
 
 /**
  * The TCP dial seam. Deliberately narrow: this interface only *connects a
- * byte stream* to `host:port`. TLS (certificate-pin verification against
- * DNS `fp=` records) is layered on top in {@see Tls}, not here, so a test
- * double can swap out "how do I open a socket" without also faking a TLS
- * handshake.
+ * byte stream* to `host:port`. TLS ({@see TlsSession}) and the channel
+ * binding against DNS `fp=` records ({@see ChannelBinding}) are layered on
+ * top in {@see Rpc}, not here, so a test double can swap out "how do I open
+ * a socket" without also faking a TLS handshake.
  *
  * Per the design doc's Wire Precision ("SDK endpoint discovery and
  * pinning"): the Rust `linkkeys-rpc-client` refuses non-public peer
@@ -27,26 +27,20 @@ interface Transport
 }
 
 /**
- * A marker for a {@see Transport} whose `dial()` already returns a
- * stream this SDK should treat as fully secured — {@see Rpc}'s TLS-pinning
- * wrap step is skipped for it entirely.
+ * A {@see Transport} whose `dial()` returns a plain, non-TLS stream: an
+ * in-process test double (see `tests/fixtures/FakeRpc.php`). {@see Rpc}
+ * skips the TLS handshake for it, but NOT the channel binding: the server
+ * proof must still verify over `exporter()` with a DNS-pinned key before
+ * any request goes out.
  *
- * This exists SOLELY so an in-process test double (an entirely fake,
- * non-TLS stream — see `tests/fixtures/FakeRpc.php`'s `FakeTransport`) can
- * exercise `Rpc`'s real CSIL-RPC framing end-to-end without a real TLS
- * handshake, without shipping a runtime-settable, process-global "disable
- * TLS pinning" switch in `src/` (a prior revision had exactly that: a
- * `public static` property any code could flip, silently affecting every
- * concurrent call in the process and easy to forget to reset). Choosing to
- * skip pinning now requires writing and explicitly injecting a whole
- * `Transport` implementation that opts into this interface — a
- * type-checked, call-site-visible decision, not a hidden global.
- *
- * No `Transport` implementation intended for production use should ever
- * implement this interface.
+ * This is an interface, not a process-global switch, so skipping TLS needs
+ * a whole `Transport` implementation that a caller injects on purpose. No
+ * production `Transport` implements it.
  */
 interface OpaqueTransport extends Transport
 {
+    /** The 32-byte value that stands in for the TLS exporter on this transport. */
+    public function exporter(): string;
 }
 
 final class AddressPolicy

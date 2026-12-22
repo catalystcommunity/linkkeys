@@ -69,6 +69,10 @@ const (
 	// ErrCrypto: a low-level cryptographic operation failed (bad key
 	// length, unsupported algorithm, AEAD failure, ...).
 	ErrCrypto ApplicationKeyErrorKind = "crypto"
+	// ErrClassicalSunset: an instance still holds classical keys after
+	// ClassicalSunsetUnix. Its classical quorum can no longer authorize
+	// post-quantum keys, so it needs a new registration.
+	ErrClassicalSunset ApplicationKeyErrorKind = "classical_sunset"
 )
 
 // ApplicationKeyError is an application-key protocol verification or
@@ -104,7 +108,7 @@ type TransportError struct{ Detail string }
 
 func (e *TransportError) Error() string { return "transport error: " + e.Detail }
 
-// TLSError: TLS handshake or certificate fingerprint pinning failed.
+// TLSError: the TLS 1.3 handshake or the TLS exporter failed.
 type TLSError struct{ Detail string }
 
 func (e *TLSError) Error() string { return "TLS error: " + e.Detail }

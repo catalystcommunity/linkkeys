@@ -26,6 +26,7 @@ import type {
 } from "../generated/types.gen.ts";
 import { buildBrowserUrl, resolveBrowserBase } from "./browserDiscovery.ts";
 import { verifyClaim } from "./claims.ts";
+import { ENCRYPTED_TOKEN_FIELD, STATE_PARAM, type BrowserFormPost } from "./formPost.ts";
 import { SystemDnsResolver, type DnsResolver } from "./dns.ts";
 import { parseIdentityInput } from "./identityInput.ts";
 import type { PendingLogin, PendingLoginStore } from "./pending.ts";
@@ -108,12 +109,23 @@ export interface BeginLoginInput {
 }
 
 export interface BeginLoginResult {
+  /**
+   * The form POST to `/auth/authorize` (fields `signed_request` and, when the
+   * identity has one, `username`). Use this: a post-quantum signed request
+   * is several KB, and a URL can be too long for a proxy. Send it with
+   * `renderAutoSubmitPage`, or give it to the browser helper
+   * (`startLinkKeysLogin`).
+   */
+  form: BrowserFormPost;
+  /** The GET URL with the same request. Use it only for small requests. */
   redirectUrl: string;
   state: string;
 }
 
 export interface CompleteLoginInput {
+  /** The `lk_state` query value of the callback URL. `readLoginCallback` reads it. */
   state: string;
+  /** The `encrypted_token` form field of the POST callback (or the GET query value). `readLoginCallback` reads it. */
   encryptedToken: string;
   /** The same application session value that was used in beginLogin. */
   sessionBinding: string;
@@ -146,10 +158,10 @@ function callbackForState(raw: string, state: string): URL {
   if (url.protocol !== "https:" || !url.hostname) {
     throw new LoginError("invalid-callback", "callbackUrl must be an HTTPS URL");
   }
-  if (url.username || url.password || url.hash || url.searchParams.has("lk_state") || url.searchParams.has("encrypted_token")) {
+  if (url.username || url.password || url.hash || url.searchParams.has(STATE_PARAM) || url.searchParams.has(ENCRYPTED_TOKEN_FIELD)) {
     throw new LoginError("invalid-callback", "callbackUrl contains a reserved or unsafe URL component");
   }
-  url.searchParams.set("lk_state", state);
+  url.searchParams.set(STATE_PARAM, state);
   return url;
 }
 
@@ -271,13 +283,18 @@ export class RegularRpClient {
     };
     await this.pendingStore.save(pending);
 
-    const redirect = buildBrowserUrl(apiBase, "/auth/authorize");
+    const action = buildBrowserUrl(apiBase, "/auth/authorize");
+    const fields: Record<string, string> = { signed_request: signed.signedRequest };
+    if (identity.username !== undefined) fields.username = identity.username;
+    const form: BrowserFormPost = { action: action.href, method: "POST", fields };
+
+    const redirect = new URL(action.href);
     redirect.searchParams.set("callback_url", callbackUrl.href);
     redirect.searchParams.set("nonce", nonce);
     if (identity.username !== undefined) redirect.searchParams.set("username", identity.username);
     redirect.searchParams.set("relying_party", this.rpDomain);
     redirect.searchParams.set("signed_request", signed.signedRequest);
-    return { redirectUrl: redirect.href, state };
+    return { form, redirectUrl: redirect.href, state };
   }
 
   async completeLogin(input: CompleteLoginInput): Promise<CompleteLoginResult> {

@@ -11,7 +11,10 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
+#include <arpa/inet.h>
+
 #include "cbor.h"
+#include "channel_binding.h"
 #include "crypto.h"
 #include "error.h"
 #include "local_rp.h"
@@ -163,22 +166,8 @@ static BIO_METHOD *bio_conn_method(void) {
 }
 
 /* --------------------------------------------------------------------- */
-/* TLS connect + DNS fp= pin verification                                */
+/* TLS connect + channel binding                                          */
 /* --------------------------------------------------------------------- */
-
-static int cert_fingerprint(X509 *cert, char out_fp[LRP_FINGERPRINT_HEX_LEN + 1], lrp_error *err) {
-    EVP_PKEY *pkey = X509_get0_pubkey(cert);
-    if (pkey == NULL || EVP_PKEY_id(pkey) != EVP_PKEY_ED25519) {
-        return lrp_fail(err, LRP_ERR_TLS, "peer certificate is not an Ed25519 key");
-    }
-    uint8_t raw[32];
-    size_t raw_len = sizeof(raw);
-    if (EVP_PKEY_get_raw_public_key(pkey, raw, &raw_len) != 1 || raw_len != 32) {
-        return lrp_fail(err, LRP_ERR_TLS, "failed to extract Ed25519 SPKI bytes");
-    }
-    lrp_fingerprint_hex(raw, 32, out_fp);
-    return 0;
-}
 
 typedef struct lrp_tls_conn {
     SSL_CTX *ssl_ctx;
@@ -196,14 +185,87 @@ static void lrp_tls_close(lrp_tls_conn *t) {
     if (t->raw.close != NULL) t->raw.close(&t->raw);
 }
 
-/* Dial `endpoint.tcp_addr` via `transport`, complete a TLS handshake with
- * WebPKI chain validation disabled (SSL_VERIFY_NONE — the pin IS the trust
- * anchor here, not a CA chain), then MANDATORILY verify the peer
- * certificate's Ed25519 SPKI fingerprint is a member of
- * `endpoint->fingerprints`. */
-static int tls_connect_pinned(lrp_transport *transport, const lrp_domain_endpoint *endpoint,
-                               lrp_tls_conn *out, lrp_error *err) {
+/* SNI: the host part of host[:port] (a bracketed IPv6 literal or a bare
+ * IP address gets no SNI, per RFC 6066). */
+static void set_sni(SSL *ssl, const char *host_port) {
+    if (host_port == NULL || host_port[0] == '[') return;
+    char host[256];
+    const char *colon = strrchr(host_port, ':');
+    size_t n = colon != NULL ? (size_t)(colon - host_port) : strlen(host_port);
+    if (n == 0 || n >= sizeof(host)) return;
+    memcpy(host, host_port, n);
+    host[n] = '\0';
+    unsigned char ipbuf[16];
+    if (inet_pton(AF_INET, host, ipbuf) == 1 || inet_pton(AF_INET6, host, ipbuf) == 1) return;
+    SSL_set_tlsext_host_name(ssl, host);
+}
+
+static int send_frame(SSL *ssl, const uint8_t *data, size_t len, lrp_error *err);
+static int read_frame(SSL *ssl, lrp_bytes *out, lrp_error *err);
+static int encode_rpc_request(const char *service, const char *op, const uint8_t *payload,
+                              size_t payload_len, lrp_bytes *out, lrp_error *err);
+typedef struct {
+    int64_t status;
+    lrp_str variant;
+    lrp_str error_msg;
+    lrp_bytes payload;
+} rpc_response;
+static void rpc_response_free(rpc_response *r);
+static int decode_rpc_response(const uint8_t *data, size_t len, rpc_response *out, lrp_error *err);
+
+/* One request/response exchange on an open connection. A non-zero status
+ * becomes LRP_ERR_SERVER. */
+static int exchange(SSL *ssl, const char *service, const char *op, const uint8_t *payload,
+                    size_t payload_len, lrp_bytes *out_payload, lrp_error *err) {
+    lrp_bytes req = {0};
+    int rc = encode_rpc_request(service, op, payload, payload_len, &req, err);
+    if (rc == 0) rc = send_frame(ssl, req.data, req.len, err);
+    lrp_bytes_free(&req);
+    if (rc != 0) return -1;
+
+    lrp_bytes resp_bytes = {0};
+    if (read_frame(ssl, &resp_bytes, err) != 0) return -1;
+    rpc_response resp;
+    rc = decode_rpc_response(resp_bytes.data, resp_bytes.len, &resp, err);
+    lrp_bytes_free(&resp_bytes);
+    if (rc != 0) return -1;
+
+    if (resp.status != 0) {
+        if (err != NULL) {
+            err->code = LRP_ERR_SERVER;
+            snprintf(err->message, sizeof(err->message), "server error (%lld): %s",
+                     (long long)resp.status,
+                     resp.error_msg.data != NULL ? resp.error_msg.data : "unknown error");
+        }
+        rpc_response_free(&resp);
+        return -1;
+    }
+    *out_payload = resp.payload;
+    resp.payload.data = NULL;
+    resp.payload.len = 0;
+    rpc_response_free(&resp);
+    return 0;
+}
+
+/* Dial `endpoint.tcp_addr` via `transport`, complete a TLS 1.3 handshake
+ * (X25519MLKEM768 offered first, X25519 as fallback), then bind the
+ * channel: export 32 bytes (label EXPORTER-linkkeys-binding, NO context),
+ * send Handshake/bind as the first frame, and verify the server's proof
+ * against `endpoint->fingerprints`. Only after this succeeds may a request
+ * go on the stream; on any failure the connection is closed and nothing
+ * else is sent.
+ *
+ * The certificate is a throwaway: chain validation is off
+ * (SSL_VERIFY_NONE), but OpenSSL still checks the CertificateVerify
+ * handshake signature against the certificate key, so the handshake itself
+ * stays authenticated to whoever holds that key. Trust comes from the
+ * binding proof only. */
+static int tls_connect_bound(lrp_transport *transport, const lrp_domain_endpoint *endpoint,
+                             lrp_tls_conn *out, lrp_error *err) {
     memset(out, 0, sizeof(*out));
+    if (endpoint->fingerprints_count == 0) {
+        return lrp_fail(err, LRP_ERR_TLS, "no pinned fingerprints for the server");
+    }
     if (transport->dial(transport, endpoint->tcp_addr, &out->raw, err) != 0) return -1;
 
     out->ssl_ctx = SSL_CTX_new(TLS_client_method());
@@ -211,8 +273,12 @@ static int tls_connect_pinned(lrp_transport *transport, const lrp_domain_endpoin
         lrp_fail(err, LRP_ERR_TLS, "SSL_CTX_new failed");
         goto fail;
     }
-    SSL_CTX_set_min_proto_version(out->ssl_ctx, TLS1_2_VERSION);
-    /* WebPKI validity is not the anchor; the manual pin check below is. */
+    if (SSL_CTX_set_min_proto_version(out->ssl_ctx, TLS1_3_VERSION) != 1 ||
+        SSL_CTX_set_max_proto_version(out->ssl_ctx, TLS1_3_VERSION) != 1 ||
+        SSL_CTX_set1_groups_list(out->ssl_ctx, "X25519MLKEM768:X25519") != 1) {
+        lrp_fail(err, LRP_ERR_TLS, "TLS 1.3 / key exchange group setup failed");
+        goto fail;
+    }
     SSL_CTX_set_verify(out->ssl_ctx, SSL_VERIFY_NONE, NULL);
 
     out->ssl = SSL_new(out->ssl_ctx);
@@ -220,6 +286,7 @@ static int tls_connect_pinned(lrp_transport *transport, const lrp_domain_endpoin
         lrp_fail(err, LRP_ERR_TLS, "SSL_new failed");
         goto fail;
     }
+    set_sni(out->ssl, endpoint->tcp_addr);
     BIO *bio = BIO_new(bio_conn_method());
     if (bio == NULL) {
         lrp_fail(err, LRP_ERR_TLS, "BIO_new failed");
@@ -233,28 +300,29 @@ static int tls_connect_pinned(lrp_transport *transport, const lrp_domain_endpoin
         goto fail;
     }
 
-    X509 *cert = SSL_get1_peer_certificate(out->ssl);
-    if (cert == NULL) {
-        lrp_fail(err, LRP_ERR_TLS, "no peer certificate presented");
+    uint8_t exporter[LRP_EXPORTER_LEN];
+    if (SSL_export_keying_material(out->ssl, exporter, sizeof(exporter), LRP_EXPORTER_LABEL,
+                                   strlen(LRP_EXPORTER_LABEL), NULL, 0, 0) != 1) {
+        lrp_fail(err, LRP_ERR_TLS, "TLS exporter failed");
         goto fail;
     }
-    char fp[LRP_FINGERPRINT_HEX_LEN + 1];
-    int frc = cert_fingerprint(cert, fp, err);
-    X509_free(cert);
-    if (frc != 0) goto fail;
 
-    int matched = 0;
-    for (size_t i = 0; i < endpoint->fingerprints_count; i++) {
-        if (strcasecmp(fp, endpoint->fingerprints[i]) == 0) {
-            matched = 1;
-            break;
-        }
-    }
-    if (!matched) {
-        lrp_fail(err, LRP_ERR_TLS,
-                 "certificate fingerprint does not match any pinned fingerprint for this domain");
-        goto fail;
-    }
+    lrp_bytes bind_req = {0};
+    if (lrp_encode_bind_request(&bind_req, err) != 0) goto fail;
+    lrp_bytes bind_payload = {0};
+    int rc = exchange(out->ssl, LRP_BIND_SERVICE, LRP_BIND_OP, bind_req.data, bind_req.len,
+                      &bind_payload, err);
+    lrp_bytes_free(&bind_req);
+    if (rc != 0) goto fail;
+    lrp_w_bind_response bind_resp = {0};
+    rc = lrp_decode_bind_response(bind_payload.data, bind_payload.len, &bind_resp, err);
+    lrp_bytes_free(&bind_payload);
+    if (rc != 0) goto fail;
+    rc = lrp_verify_bind_response(&bind_resp, exporter, (const char *const *)endpoint->fingerprints,
+                                  endpoint->fingerprints_count, err);
+    lrp_w_bind_response_free(&bind_resp);
+    OPENSSL_cleanse(exporter, sizeof(exporter));
+    if (rc != 0) goto fail;
     return 0;
 
 fail:
@@ -347,13 +415,6 @@ static int encode_rpc_request(const char *service, const char *op, const uint8_t
     return 0;
 }
 
-typedef struct {
-    int64_t status;
-    lrp_str variant;
-    lrp_str error_msg;
-    lrp_bytes payload;
-} rpc_response;
-
 static void rpc_response_free(rpc_response *r) {
     lrp_str_free(&r->variant);
     lrp_str_free(&r->error_msg);
@@ -398,45 +459,10 @@ int lrp_rpc_call(lrp_transport *transport, const lrp_domain_endpoint *endpoint, 
                   const char *op, const uint8_t *payload, size_t payload_len, lrp_bytes *out_payload,
                   lrp_error *err) {
     lrp_tls_conn conn;
-    if (tls_connect_pinned(transport, endpoint, &conn, err) != 0) return -1;
-
-    lrp_bytes req = {0};
-    int rc = encode_rpc_request(service, op, payload, payload_len, &req, err);
-    if (rc == 0) rc = send_frame(conn.ssl, req.data, req.len, err);
-    lrp_bytes_free(&req);
-    if (rc != 0) {
-        lrp_tls_close(&conn);
-        return -1;
-    }
-
-    lrp_bytes resp_bytes = {0};
-    if (read_frame(conn.ssl, &resp_bytes, err) != 0) {
-        lrp_tls_close(&conn);
-        return -1;
-    }
+    if (tls_connect_bound(transport, endpoint, &conn, err) != 0) return -1;
+    int rc = exchange(conn.ssl, service, op, payload, payload_len, out_payload, err);
     lrp_tls_close(&conn);
-
-    rpc_response resp;
-    rc = decode_rpc_response(resp_bytes.data, resp_bytes.len, &resp, err);
-    lrp_bytes_free(&resp_bytes);
-    if (rc != 0) return -1;
-
-    if (resp.status != 0) {
-        if (err != NULL) {
-            err->code = LRP_ERR_SERVER;
-            snprintf(err->message, sizeof(err->message), "server error (%lld): %s",
-                     (long long)resp.status,
-                     resp.error_msg.data != NULL ? resp.error_msg.data : "unknown error");
-        }
-        rpc_response_free(&resp);
-        return -1;
-    }
-
-    *out_payload = resp.payload;
-    resp.payload.data = NULL;
-    resp.payload.len = 0;
-    rpc_response_free(&resp);
-    return 0;
+    return rc;
 }
 
 /* --------------------------------------------------------------------- */

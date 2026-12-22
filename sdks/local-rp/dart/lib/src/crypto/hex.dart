@@ -37,6 +37,7 @@ class Hex {
     if (codeUnit >= 0x61 && codeUnit <= 0x66) return codeUnit - 0x61 + 10;
     if (codeUnit >= 0x41 && codeUnit <= 0x46) return codeUnit - 0x41 + 10;
     throw FormatException(
-        'invalid hex digit: ${String.fromCharCode(codeUnit)}');
+      'invalid hex digit: ${String.fromCharCode(codeUnit)}',
+    );
   }
 }

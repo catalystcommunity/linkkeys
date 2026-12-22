@@ -893,6 +893,9 @@ def _encode_get_domain_keys_response_value(v: "GetDomainKeysResponse") -> Dict[A
     csil_m: Dict[Any, Any] = {}
     csil_m["keys"] = [_encode_domain_public_key_value(csil_e) for csil_e in v.keys]
     csil_m["domain"] = v.domain
+    csil_x = v.successions
+    if csil_x is not None:
+        csil_m["successions"] = [_encode_key_succession_value(csil_e) for csil_e in csil_x]
     csil_x = v.recent_revocations_available
     if csil_x is not None:
         csil_m["recent_revocations_available"] = csil_x
@@ -904,6 +907,7 @@ def _decode_get_domain_keys_response_value(tree: Any) -> "GetDomainKeysResponse"
         domain=_csil_expect_text(tree["domain"]),
         keys=[_decode_domain_public_key_value(csil_e) for csil_e in _csil_expect_array(tree["keys"])],
         recent_revocations_available=(None if tree.get("recent_revocations_available") is None else _csil_expect_bool(tree["recent_revocations_available"])),
+        successions=(None if tree.get("successions") is None else [_decode_key_succession_value(csil_e) for csil_e in _csil_expect_array(tree["successions"])]),
     )
 
 
@@ -917,6 +921,145 @@ def _get_domain_keys_response_from_cbor(data: bytes) -> "GetDomainKeysResponse":
 
 GetDomainKeysResponse.to_cbor = _get_domain_keys_response_to_cbor
 GetDomainKeysResponse.from_cbor = staticmethod(_get_domain_keys_response_from_cbor)
+
+def _encode_key_succession_value(v: "KeySuccession") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["at"] = CborTag(0, _csil_ts_to_text(v.at))
+    csil_m["domain"] = v.domain
+    csil_m["signatures"] = [_encode_key_succession_signature_value(csil_e) for csil_e in v.signatures]
+    csil_m["new_fingerprint"] = v.new_fingerprint
+    csil_m["retired_fingerprint"] = v.retired_fingerprint
+    return csil_m
+
+def _decode_key_succession_value(tree: Any) -> "KeySuccession":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return KeySuccession(
+        domain=_csil_expect_text(tree["domain"]),
+        new_fingerprint=_csil_expect_text(tree["new_fingerprint"]),
+        retired_fingerprint=_csil_expect_text(tree["retired_fingerprint"]),
+        at=_csil_ts_from_tree(tree["at"]),
+        signatures=[_decode_key_succession_signature_value(csil_e) for csil_e in _csil_expect_array(tree["signatures"])],
+    )
+
+
+def _key_succession_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_key_succession_value(self))
+
+
+def _key_succession_from_cbor(data: bytes) -> "KeySuccession":
+    return _decode_key_succession_value(cbor_decode(data))
+
+
+KeySuccession.to_cbor = _key_succession_to_cbor
+KeySuccession.from_cbor = staticmethod(_key_succession_from_cbor)
+
+def _encode_key_succession_signature_value(v: "KeySuccessionSignature") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["signature"] = v.signature
+    csil_m["signed_by_fingerprint"] = v.signed_by_fingerprint
+    return csil_m
+
+def _decode_key_succession_signature_value(tree: Any) -> "KeySuccessionSignature":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return KeySuccessionSignature(
+        signed_by_fingerprint=_csil_expect_text(tree["signed_by_fingerprint"]),
+        signature=_csil_expect_bytes(tree["signature"]),
+    )
+
+
+def _key_succession_signature_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_key_succession_signature_value(self))
+
+
+def _key_succession_signature_from_cbor(data: bytes) -> "KeySuccessionSignature":
+    return _decode_key_succession_signature_value(cbor_decode(data))
+
+
+KeySuccessionSignature.to_cbor = _key_succession_signature_to_cbor
+KeySuccessionSignature.from_cbor = staticmethod(_key_succession_signature_from_cbor)
+
+def _encode_channel_binding_proof_value(v: "ChannelBindingProof") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["role"] = _encode_channel_binding_role_value(v.role)
+    csil_m["domain"] = v.domain
+    csil_m["algorithm"] = _encode_key_algorithm_value(v.algorithm)
+    csil_m["signature"] = v.signature
+    csil_m["public_key"] = v.public_key
+    return csil_m
+
+def _decode_channel_binding_proof_value(tree: Any) -> "ChannelBindingProof":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ChannelBindingProof(
+        domain=_csil_expect_text(tree["domain"]),
+        role=_decode_channel_binding_role_value(tree["role"]),
+        algorithm=_decode_key_algorithm_value(tree["algorithm"]),
+        public_key=_csil_expect_bytes(tree["public_key"]),
+        signature=_csil_expect_bytes(tree["signature"]),
+    )
+
+
+def _channel_binding_proof_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_channel_binding_proof_value(self))
+
+
+def _channel_binding_proof_from_cbor(data: bytes) -> "ChannelBindingProof":
+    return _decode_channel_binding_proof_value(cbor_decode(data))
+
+
+ChannelBindingProof.to_cbor = _channel_binding_proof_to_cbor
+ChannelBindingProof.from_cbor = staticmethod(_channel_binding_proof_from_cbor)
+
+def _encode_channel_bind_request_value(v: "ChannelBindRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.client_proof
+    if csil_x is not None:
+        csil_m["client_proof"] = _encode_channel_binding_proof_value(csil_x)
+    return csil_m
+
+def _decode_channel_bind_request_value(tree: Any) -> "ChannelBindRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ChannelBindRequest(
+        client_proof=(None if tree.get("client_proof") is None else _decode_channel_binding_proof_value(tree["client_proof"])),
+    )
+
+
+def _channel_bind_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_channel_bind_request_value(self))
+
+
+def _channel_bind_request_from_cbor(data: bytes) -> "ChannelBindRequest":
+    return _decode_channel_bind_request_value(cbor_decode(data))
+
+
+ChannelBindRequest.to_cbor = _channel_bind_request_to_cbor
+ChannelBindRequest.from_cbor = staticmethod(_channel_bind_request_from_cbor)
+
+def _encode_channel_bind_response_value(v: "ChannelBindResponse") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["server_proof"] = _encode_channel_binding_proof_value(v.server_proof)
+    csil_x = v.client_domain
+    if csil_x is not None:
+        csil_m["client_domain"] = csil_x
+    return csil_m
+
+def _decode_channel_bind_response_value(tree: Any) -> "ChannelBindResponse":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return ChannelBindResponse(
+        server_proof=_decode_channel_binding_proof_value(tree["server_proof"]),
+        client_domain=(None if tree.get("client_domain") is None else _csil_expect_text(tree["client_domain"])),
+    )
+
+
+def _channel_bind_response_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_channel_bind_response_value(self))
+
+
+def _channel_bind_response_from_cbor(data: bytes) -> "ChannelBindResponse":
+    return _decode_channel_bind_response_value(cbor_decode(data))
+
+
+ChannelBindResponse.to_cbor = _channel_bind_response_to_cbor
+ChannelBindResponse.from_cbor = staticmethod(_channel_bind_response_from_cbor)
 
 def _encode_get_revocations_request_value(v: "GetRevocationsRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
@@ -1899,18 +2042,20 @@ SignedAuthRequest.from_cbor = staticmethod(_signed_auth_request_from_cbor)
 
 def _encode_encrypted_token_value(v: "EncryptedToken") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
+    csil_m["kem"] = _encode_key_algorithm_value(v.kem)
     csil_m["nonce"] = v.nonce
     csil_x = v.suite
     if csil_x is not None:
         csil_m["suite"] = _encode_aead_suite_value(csil_x)
     csil_m["ciphertext"] = v.ciphertext
-    csil_m["ephemeral_public_key"] = v.ephemeral_public_key
+    csil_m["kem_ciphertext"] = v.kem_ciphertext
     return csil_m
 
 def _decode_encrypted_token_value(tree: Any) -> "EncryptedToken":
     tree = _CsilMap(_csil_expect_map(tree))
     return EncryptedToken(
-        ephemeral_public_key=_csil_expect_bytes(tree["ephemeral_public_key"]),
+        kem=_decode_key_algorithm_value(tree["kem"]),
+        kem_ciphertext=_csil_expect_bytes(tree["kem_ciphertext"]),
         ciphertext=_csil_expect_bytes(tree["ciphertext"]),
         nonce=_csil_expect_bytes(tree["nonce"]),
         suite=(None if tree.get("suite") is None else _decode_aead_suite_value(tree["suite"])),
@@ -5802,13 +5947,15 @@ BrowserAuthorizationCompleteRequest.from_cbor = staticmethod(_browser_authorizat
 
 def _encode_browser_authorization_complete_response_value(v: "BrowserAuthorizationCompleteResponse") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
-    csil_m["redirect_url"] = v.redirect_url
+    csil_m["callback_url"] = v.callback_url
+    csil_m["encrypted_token"] = v.encrypted_token
     return csil_m
 
 def _decode_browser_authorization_complete_response_value(tree: Any) -> "BrowserAuthorizationCompleteResponse":
     tree = _CsilMap(_csil_expect_map(tree))
     return BrowserAuthorizationCompleteResponse(
-        redirect_url=_csil_expect_text(tree["redirect_url"]),
+        callback_url=_csil_expect_text(tree["callback_url"]),
+        encrypted_token=_csil_expect_text(tree["encrypted_token"]),
     )
 
 
@@ -5932,13 +6079,15 @@ BrowserLocalRpCompleteRequest.from_cbor = staticmethod(_browser_local_rp_complet
 
 def _encode_browser_local_rp_complete_response_value(v: "BrowserLocalRpCompleteResponse") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
-    csil_m["redirect_url"] = v.redirect_url
+    csil_m["callback_url"] = v.callback_url
+    csil_m["encrypted_token"] = v.encrypted_token
     return csil_m
 
 def _decode_browser_local_rp_complete_response_value(tree: Any) -> "BrowserLocalRpCompleteResponse":
     tree = _CsilMap(_csil_expect_map(tree))
     return BrowserLocalRpCompleteResponse(
-        redirect_url=_csil_expect_text(tree["redirect_url"]),
+        callback_url=_csil_expect_text(tree["callback_url"]),
+        encrypted_token=_csil_expect_text(tree["encrypted_token"]),
     )
 
 
@@ -6556,13 +6705,15 @@ AuthorizeFinalizeRequest.from_cbor = staticmethod(_authorize_finalize_request_fr
 
 def _encode_authorize_finalize_response_value(v: "AuthorizeFinalizeResponse") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
-    csil_m["redirect_url"] = v.redirect_url
+    csil_m["callback_url"] = v.callback_url
+    csil_m["encrypted_token"] = v.encrypted_token
     return csil_m
 
 def _decode_authorize_finalize_response_value(tree: Any) -> "AuthorizeFinalizeResponse":
     tree = _CsilMap(_csil_expect_map(tree))
     return AuthorizeFinalizeResponse(
-        redirect_url=_csil_expect_text(tree["redirect_url"]),
+        callback_url=_csil_expect_text(tree["callback_url"]),
+        encrypted_token=_csil_expect_text(tree["encrypted_token"]),
     )
 
 
@@ -6612,7 +6763,9 @@ def _encode_local_rp_descriptor_value(v: "LocalRpDescriptor") -> Dict[Any, Any]:
     csil_x = v.local_domain_hint
     if csil_x is not None:
         csil_m["local_domain_hint"] = csil_x
+    csil_m["signing_algorithm"] = _encode_key_algorithm_value(v.signing_algorithm)
     csil_m["signing_public_key"] = v.signing_public_key
+    csil_m["encryption_algorithm"] = _encode_key_algorithm_value(v.encryption_algorithm)
     csil_m["encryption_public_key"] = v.encryption_public_key
     return csil_m
 
@@ -6621,7 +6774,9 @@ def _decode_local_rp_descriptor_value(tree: Any) -> "LocalRpDescriptor":
     return LocalRpDescriptor(
         app_name=_csil_expect_text(tree["app_name"]),
         local_domain_hint=(None if tree.get("local_domain_hint") is None else _csil_expect_text(tree["local_domain_hint"])),
+        signing_algorithm=_decode_key_algorithm_value(tree["signing_algorithm"]),
         signing_public_key=_csil_expect_bytes(tree["signing_public_key"]),
+        encryption_algorithm=_decode_key_algorithm_value(tree["encryption_algorithm"]),
         encryption_public_key=_csil_expect_bytes(tree["encryption_public_key"]),
         fingerprint=_csil_expect_text(tree["fingerprint"]),
         supported_suites=[_decode_aead_suite_value(csil_e) for csil_e in _csil_expect_array(tree["supported_suites"])],
@@ -6738,6 +6893,7 @@ SignedLocalRpLoginRequest.from_cbor = staticmethod(_signed_local_rp_login_reques
 
 def _encode_local_rp_callback_header_value(v: "LocalRpCallbackHeader") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
+    csil_m["kem"] = _encode_key_algorithm_value(v.kem)
     csil_m["nonce"] = v.nonce
     csil_m["state"] = v.state
     csil_m["suite"] = _encode_aead_suite_value(v.suite)
@@ -6745,7 +6901,7 @@ def _encode_local_rp_callback_header_value(v: "LocalRpCallbackHeader") -> Dict[A
     csil_m["aead_nonce"] = v.aead_nonce
     csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
     csil_m["fingerprint"] = v.fingerprint
-    csil_m["ephemeral_public_key"] = v.ephemeral_public_key
+    csil_m["kem_ciphertext"] = v.kem_ciphertext
     return csil_m
 
 def _decode_local_rp_callback_header_value(tree: Any) -> "LocalRpCallbackHeader":
@@ -6755,7 +6911,8 @@ def _decode_local_rp_callback_header_value(tree: Any) -> "LocalRpCallbackHeader"
         nonce=_csil_expect_bytes(tree["nonce"]),
         state=_csil_expect_bytes(tree["state"]),
         suite=_decode_aead_suite_value(tree["suite"]),
-        ephemeral_public_key=_csil_expect_bytes(tree["ephemeral_public_key"]),
+        kem=_decode_key_algorithm_value(tree["kem"]),
+        kem_ciphertext=_csil_expect_bytes(tree["kem_ciphertext"]),
         aead_nonce=_csil_expect_bytes(tree["aead_nonce"]),
         issued_at=_csil_ts_from_tree(tree["issued_at"]),
         expires_at=_csil_ts_from_tree(tree["expires_at"]),
@@ -6964,7 +7121,9 @@ def _encode_admin_local_rp_value(v: "AdminLocalRp") -> Dict[Any, Any]:
     csil_x = v.local_domain_hint
     if csil_x is not None:
         csil_m["local_domain_hint"] = csil_x
+    csil_m["signing_algorithm"] = _encode_key_algorithm_value(v.signing_algorithm)
     csil_m["signing_public_key"] = v.signing_public_key
+    csil_m["encryption_algorithm"] = _encode_key_algorithm_value(v.encryption_algorithm)
     csil_m["encryption_public_key"] = v.encryption_public_key
     return csil_m
 
@@ -6972,7 +7131,9 @@ def _decode_admin_local_rp_value(tree: Any) -> "AdminLocalRp":
     tree = _CsilMap(_csil_expect_map(tree))
     return AdminLocalRp(
         fingerprint=_csil_expect_text(tree["fingerprint"]),
+        signing_algorithm=_decode_key_algorithm_value(tree["signing_algorithm"]),
         signing_public_key=_csil_expect_bytes(tree["signing_public_key"]),
+        encryption_algorithm=_decode_key_algorithm_value(tree["encryption_algorithm"]),
         encryption_public_key=_csil_expect_bytes(tree["encryption_public_key"]),
         app_name=_csil_expect_text(tree["app_name"]),
         local_domain_hint=(None if tree.get("local_domain_hint") is None else _csil_expect_text(tree["local_domain_hint"])),
@@ -11824,6 +11985,17 @@ def _encode_authentication_method_value(value):
 def _decode_authentication_method_value(value):
     try:
         return AuthenticationMethod.from_number(_csil_expect_int(value))
+    except ValueError as exc:
+        raise CsilDecodeError(str(exc)) from exc
+
+
+def _encode_channel_binding_role_value(value):
+    return ChannelBindingRole(value).wire_number
+
+
+def _decode_channel_binding_role_value(value):
+    try:
+        return ChannelBindingRole.from_number(_csil_expect_int(value))
     except ValueError as exc:
         raise CsilDecodeError(str(exc)) from exc
 

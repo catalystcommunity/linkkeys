@@ -24,19 +24,50 @@ class TestConformanceCallbackBox < Minitest::Test
 
   def test_negative_cases
     callback_box_vector['negative_cases'].each do |c|
-      assert_raises(StandardError, c['name']) { open_case(c) }
+      assert_raises(LinkkeysLocalRp::LocalRp::Error, c['name']) { open_case(c) }
+    end
+  end
+
+  def test_kem_decapsulation_matches_shared_secret
+    callback_box_vector['positive_cases'].each do |c|
+      assert_equal 'x_wing', c['kem']
+      shared_secret, recipient_public = LinkkeysLocalRp::Crypto.kem_decapsulate(
+        'x_wing', ConformanceHelper.hex(c['kem_ciphertext_hex']), ConformanceHelper.hex(c['decrypt_private_key_hex'])
+      )
+      assert_equal c['kem_shared_secret_hex'], shared_secret.unpack1('H*')
+      assert_equal c['recipient_public_key_hex'], recipient_public.unpack1('H*')
+      header = LinkkeysLocalRp::Types::LocalRpCallbackHeader.from_cbor(ConformanceHelper.hex(c['header_cbor_hex']))
+      assert_equal c['kem_ciphertext_hex'], header.kem_ciphertext.unpack1('H*')
+      assert_equal c['header_cbor_hex'], header.to_cbor.unpack1('H*')
     end
   end
 
   def test_kdf_context_matches
     callback_box_vector['positive_cases'].each do |c|
-      suite = c['suite']
-      ephemeral_public = ConformanceHelper.hex(c['ephemeral_public_key_hex'])
-      recipient_public = ConformanceHelper.hex(c['recipient_public_key_hex'])
-      tag = 'linkkeys-local-rp-callback-box-v1alpha'.b
-      expected_context = tag + suite.b + ephemeral_public + recipient_public
-      assert_equal c['kdf_context_hex'], expected_context.unpack1('H*')
-      assert_equal c['aad_hex'], (expected_context + ConformanceHelper.hex(c['header_cbor_hex'])).unpack1('H*')
+      key, context = LinkkeysLocalRp::Crypto.kem_box_kdf(
+        LinkkeysLocalRp::LocalRp::LOCAL_RP_CALLBACK_BOX_TAG, c['suite'], c['kem'],
+        ConformanceHelper.hex(c['kem_ciphertext_hex']), ConformanceHelper.hex(c['recipient_public_key_hex']),
+        ConformanceHelper.hex(c['kem_shared_secret_hex'])
+      )
+      assert_equal 32, key.bytesize
+      assert_equal c['kdf_context_hex'], context.unpack1('H*')
+      assert_equal c['aad_hex'], (context + ConformanceHelper.hex(c['header_cbor_hex'])).unpack1('H*')
     end
+  end
+
+  # A box this SDK seals (as the fake IDP does) opens again.
+  def test_seal_then_open_round_trips
+    c = callback_box_vector['positive_cases'].first
+    keys = keys_vector['local_rp']['encryption']
+    signed = LinkkeysLocalRp::Types::SignedLocalRpCallbackPayload.from_cbor(ConformanceHelper.hex(c['plaintext_cbor_hex']))
+    header = LinkkeysLocalRp::Types::LocalRpCallbackHeader.from_cbor(ConformanceHelper.hex(c['header_cbor_hex']))
+    sealed = LinkkeysLocalRp::LocalRp.seal_local_rp_callback(
+      signed, 'aes-256-gcm', ConformanceHelper.hex(keys['public_key_hex']), header.fingerprint,
+      header.nonce, header.state, header.issued_at, header.expires_at
+    )
+    _h, opened = LinkkeysLocalRp::LocalRp.open_local_rp_callback(
+      sealed, ConformanceHelper.hex(keys['private_key_hex']), ['aes-256-gcm']
+    )
+    assert_equal c['plaintext_cbor_hex'], opened.to_cbor.unpack1('H*')
   end
 end

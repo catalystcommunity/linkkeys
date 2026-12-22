@@ -45,7 +45,7 @@ type CallerSession struct {
 //     audience from the challenge alone: a party in the middle can relay a
 //     challenge from another audience to you.
 //   - caller and instanceID are your own application and instance.
-//   - signer is one of the instance's attested Ed25519 signing keys.
+//   - signer is one of the instance's attested signing keys (ML-DSA-65).
 //   - lifetime is the session life that you ask for. The audience can give
 //     less. Call Accept with its answer.
 //   - claims are the application claims that you give to this audience.

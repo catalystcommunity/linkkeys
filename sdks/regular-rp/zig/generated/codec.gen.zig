@@ -1266,6 +1266,7 @@ fn dec_DomainPublicKey(alloc: std.mem.Allocator, m: Value, out: *types.DomainPub
 
 fn enc_GetDomainKeysResponse(out: *std.ArrayList(u8), v: *const types.GetDomainKeysResponse) CodecError!void {
     var csil_n: usize = 2;
+    if (v.successions != null) csil_n += 1;
     if (v.recent_revocations_available != null) csil_n += 1;
     try w_map_head(out, csil_n);
     try w_text(out, "keys");
@@ -1275,6 +1276,13 @@ fn enc_GetDomainKeysResponse(out: *std.ArrayList(u8), v: *const types.GetDomainK
     }
     try w_text(out, "domain");
     try w_text(out, v.domain);
+    if (v.successions) |csil_arr| {
+        try w_text(out, "successions");
+        try w_array_head(out, csil_arr.len);
+        for (csil_arr) |csil_it| {
+            try enc_KeySuccession(out, &(csil_it));
+        }
+    }
     if (v.recent_revocations_available) |csil_x| {
         try w_text(out, "recent_revocations_available");
         try w_bool(out, csil_x);
@@ -1296,10 +1304,188 @@ fn dec_GetDomainKeysResponse(alloc: std.mem.Allocator, m: Value, out: *types.Get
         out.domain = try as_text(csil_fv);
     }
     {
+        if (mget(m, "successions")) |csil_fv| {
+            if (csil_fv != .array) return error.WrongType;
+            const csil_tmp = try alloc.alloc(types.KeySuccession, csil_fv.array.len);
+            for (csil_fv.array, 0..) |csil_it, csil_i| {
+                try dec_KeySuccession(alloc, csil_it, &(csil_tmp[csil_i]));
+            }
+            out.successions = csil_tmp;
+        } else {
+            out.successions = null;
+        }
+    }
+    {
         if (mget(m, "recent_revocations_available")) |csil_fv| {
             out.recent_revocations_available = try as_bool(csil_fv);
         } else {
             out.recent_revocations_available = null;
+        }
+    }
+}
+
+fn enc_KeySuccession(out: *std.ArrayList(u8), v: *const types.KeySuccession) CodecError!void {
+    try w_map_head(out, 5);
+    try w_text(out, "at");
+    try csil_w_timestamp(out, (v.at).rfc3339);
+    try w_text(out, "domain");
+    try w_text(out, v.domain);
+    try w_text(out, "signatures");
+    try w_array_head(out, v.signatures.len);
+    for (v.signatures) |csil_it| {
+        try enc_KeySuccessionSignature(out, &(csil_it));
+    }
+    try w_text(out, "new_fingerprint");
+    try w_text(out, v.new_fingerprint);
+    try w_text(out, "retired_fingerprint");
+    try w_text(out, v.retired_fingerprint);
+}
+
+fn dec_KeySuccession(alloc: std.mem.Allocator, m: Value, out: *types.KeySuccession) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain");
+        out.domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signatures");
+        if (csil_fv != .array) return error.WrongType;
+        out.signatures = try alloc.alloc(types.KeySuccessionSignature, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_KeySuccessionSignature(alloc, csil_it, &(out.signatures[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "new_fingerprint");
+        out.new_fingerprint = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "retired_fingerprint");
+        out.retired_fingerprint = try as_text(csil_fv);
+    }
+}
+
+fn enc_KeySuccessionSignature(out: *std.ArrayList(u8), v: *const types.KeySuccessionSignature) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "signature");
+    try w_bytes(out, v.signature);
+    try w_text(out, "signed_by_fingerprint");
+    try w_text(out, v.signed_by_fingerprint);
+}
+
+fn dec_KeySuccessionSignature(alloc: std.mem.Allocator, m: Value, out: *types.KeySuccessionSignature) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        out.signature = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signed_by_fingerprint");
+        out.signed_by_fingerprint = try as_text(csil_fv);
+    }
+}
+
+fn enc_ChannelBindingRole(out: *std.ArrayList(u8), v: *const types.ChannelBindingRole) CodecError!void {
+    try w_int(out, @intFromEnum(v.*));
+}
+
+fn dec_ChannelBindingRole(alloc: std.mem.Allocator, src: Value, out: *types.ChannelBindingRole) CodecError!void {
+    _ = alloc;
+    out.* = std.meta.intToEnum(types.ChannelBindingRole, try as_i64(src)) catch return error.WrongType;
+}
+
+fn enc_ChannelBindingProof(out: *std.ArrayList(u8), v: *const types.ChannelBindingProof) CodecError!void {
+    try w_map_head(out, 5);
+    try w_text(out, "role");
+    try enc_ChannelBindingRole(out, &(v.role));
+    try w_text(out, "domain");
+    try w_text(out, v.domain);
+    try w_text(out, "algorithm");
+    try enc_KeyAlgorithm(out, &(v.algorithm));
+    try w_text(out, "signature");
+    try w_bytes(out, v.signature);
+    try w_text(out, "public_key");
+    try w_bytes(out, v.public_key);
+}
+
+fn dec_ChannelBindingProof(alloc: std.mem.Allocator, m: Value, out: *types.ChannelBindingProof) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "role");
+        try dec_ChannelBindingRole(alloc, csil_fv, &(out.role));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain");
+        out.domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.algorithm));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        out.signature = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "public_key");
+        out.public_key = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_ChannelBindRequest(out: *std.ArrayList(u8), v: *const types.ChannelBindRequest) CodecError!void {
+    var csil_n: usize = 0;
+    if (v.client_proof != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.client_proof) |csil_x| {
+        try w_text(out, "client_proof");
+        try enc_ChannelBindingProof(out, &(csil_x));
+    }
+}
+
+fn dec_ChannelBindRequest(alloc: std.mem.Allocator, m: Value, out: *types.ChannelBindRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "client_proof")) |csil_fv| {
+            var csil_tmp: types.ChannelBindingProof = undefined;
+            try dec_ChannelBindingProof(alloc, csil_fv, &(csil_tmp));
+            out.client_proof = csil_tmp;
+        } else {
+            out.client_proof = null;
+        }
+    }
+}
+
+fn enc_ChannelBindResponse(out: *std.ArrayList(u8), v: *const types.ChannelBindResponse) CodecError!void {
+    var csil_n: usize = 1;
+    if (v.client_domain != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "server_proof");
+    try enc_ChannelBindingProof(out, &(v.server_proof));
+    if (v.client_domain) |csil_x| {
+        try w_text(out, "client_domain");
+        try w_text(out, csil_x);
+    }
+}
+
+fn dec_ChannelBindResponse(alloc: std.mem.Allocator, m: Value, out: *types.ChannelBindResponse) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "server_proof");
+        try dec_ChannelBindingProof(alloc, csil_fv, &(out.server_proof));
+    }
+    {
+        if (mget(m, "client_domain")) |csil_fv| {
+            out.client_domain = try as_text(csil_fv);
+        } else {
+            out.client_domain = null;
         }
     }
 }
@@ -2649,9 +2835,11 @@ fn dec_SignedAuthRequest(alloc: std.mem.Allocator, m: Value, out: *types.SignedA
 }
 
 fn enc_EncryptedToken(out: *std.ArrayList(u8), v: *const types.EncryptedToken) CodecError!void {
-    var csil_n: usize = 3;
+    var csil_n: usize = 4;
     if (v.suite != null) csil_n += 1;
     try w_map_head(out, csil_n);
+    try w_text(out, "kem");
+    try enc_KeyAlgorithm(out, &(v.kem));
     try w_text(out, "nonce");
     try w_bytes(out, v.nonce);
     if (v.suite) |csil_x| {
@@ -2660,12 +2848,16 @@ fn enc_EncryptedToken(out: *std.ArrayList(u8), v: *const types.EncryptedToken) C
     }
     try w_text(out, "ciphertext");
     try w_bytes(out, v.ciphertext);
-    try w_text(out, "ephemeral_public_key");
-    try w_bytes(out, v.ephemeral_public_key);
+    try w_text(out, "kem_ciphertext");
+    try w_bytes(out, v.kem_ciphertext);
 }
 
 fn dec_EncryptedToken(alloc: std.mem.Allocator, m: Value, out: *types.EncryptedToken) CodecError!void {
     if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "kem");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.kem));
+    }
     {
         const csil_fv = try csil_required_field(m, "nonce");
         out.nonce = try as_bytes(csil_fv);
@@ -2684,8 +2876,8 @@ fn dec_EncryptedToken(alloc: std.mem.Allocator, m: Value, out: *types.EncryptedT
         out.ciphertext = try as_bytes(csil_fv);
     }
     {
-        const csil_fv = try csil_required_field(m, "ephemeral_public_key");
-        out.ephemeral_public_key = try as_bytes(csil_fv);
+        const csil_fv = try csil_required_field(m, "kem_ciphertext");
+        out.kem_ciphertext = try as_bytes(csil_fv);
     }
 }
 
@@ -6636,17 +6828,23 @@ fn dec_BrowserAuthorizationCompleteRequest(alloc: std.mem.Allocator, m: Value, o
 }
 
 fn enc_BrowserAuthorizationCompleteResponse(out: *std.ArrayList(u8), v: *const types.BrowserAuthorizationCompleteResponse) CodecError!void {
-    try w_map_head(out, 1);
-    try w_text(out, "redirect_url");
-    try w_text(out, v.redirect_url);
+    try w_map_head(out, 2);
+    try w_text(out, "callback_url");
+    try w_text(out, v.callback_url);
+    try w_text(out, "encrypted_token");
+    try w_text(out, v.encrypted_token);
 }
 
 fn dec_BrowserAuthorizationCompleteResponse(alloc: std.mem.Allocator, m: Value, out: *types.BrowserAuthorizationCompleteResponse) CodecError!void {
     _ = alloc;
     if (m != .map) return error.WrongType;
     {
-        const csil_fv = try csil_required_field(m, "redirect_url");
-        out.redirect_url = try as_text(csil_fv);
+        const csil_fv = try csil_required_field(m, "callback_url");
+        out.callback_url = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "encrypted_token");
+        out.encrypted_token = try as_text(csil_fv);
     }
 }
 
@@ -6851,17 +7049,23 @@ fn dec_BrowserLocalRpCompleteRequest(alloc: std.mem.Allocator, m: Value, out: *t
 }
 
 fn enc_BrowserLocalRpCompleteResponse(out: *std.ArrayList(u8), v: *const types.BrowserLocalRpCompleteResponse) CodecError!void {
-    try w_map_head(out, 1);
-    try w_text(out, "redirect_url");
-    try w_text(out, v.redirect_url);
+    try w_map_head(out, 2);
+    try w_text(out, "callback_url");
+    try w_text(out, v.callback_url);
+    try w_text(out, "encrypted_token");
+    try w_text(out, v.encrypted_token);
 }
 
 fn dec_BrowserLocalRpCompleteResponse(alloc: std.mem.Allocator, m: Value, out: *types.BrowserLocalRpCompleteResponse) CodecError!void {
     _ = alloc;
     if (m != .map) return error.WrongType;
     {
-        const csil_fv = try csil_required_field(m, "redirect_url");
-        out.redirect_url = try as_text(csil_fv);
+        const csil_fv = try csil_required_field(m, "callback_url");
+        out.callback_url = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "encrypted_token");
+        out.encrypted_token = try as_text(csil_fv);
     }
 }
 
@@ -7618,17 +7822,23 @@ fn dec_AuthorizeFinalizeRequest(alloc: std.mem.Allocator, m: Value, out: *types.
 }
 
 fn enc_AuthorizeFinalizeResponse(out: *std.ArrayList(u8), v: *const types.AuthorizeFinalizeResponse) CodecError!void {
-    try w_map_head(out, 1);
-    try w_text(out, "redirect_url");
-    try w_text(out, v.redirect_url);
+    try w_map_head(out, 2);
+    try w_text(out, "callback_url");
+    try w_text(out, v.callback_url);
+    try w_text(out, "encrypted_token");
+    try w_text(out, v.encrypted_token);
 }
 
 fn dec_AuthorizeFinalizeResponse(alloc: std.mem.Allocator, m: Value, out: *types.AuthorizeFinalizeResponse) CodecError!void {
     _ = alloc;
     if (m != .map) return error.WrongType;
     {
-        const csil_fv = try csil_required_field(m, "redirect_url");
-        out.redirect_url = try as_text(csil_fv);
+        const csil_fv = try csil_required_field(m, "callback_url");
+        out.callback_url = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "encrypted_token");
+        out.encrypted_token = try as_text(csil_fv);
     }
 }
 
@@ -7662,7 +7872,7 @@ fn dec_ApiError(alloc: std.mem.Allocator, m: Value, out: *types.ApiError) CodecE
 }
 
 fn enc_LocalRpDescriptor(out: *std.ArrayList(u8), v: *const types.LocalRpDescriptor) CodecError!void {
-    var csil_n: usize = 7;
+    var csil_n: usize = 9;
     if (v.local_domain_hint != null) csil_n += 1;
     try w_map_head(out, csil_n);
     try w_text(out, "app_name");
@@ -7682,8 +7892,12 @@ fn enc_LocalRpDescriptor(out: *std.ArrayList(u8), v: *const types.LocalRpDescrip
         try w_text(out, "local_domain_hint");
         try w_text(out, csil_x);
     }
+    try w_text(out, "signing_algorithm");
+    try enc_KeyAlgorithm(out, &(v.signing_algorithm));
     try w_text(out, "signing_public_key");
     try w_bytes(out, v.signing_public_key);
+    try w_text(out, "encryption_algorithm");
+    try enc_KeyAlgorithm(out, &(v.encryption_algorithm));
     try w_text(out, "encryption_public_key");
     try w_bytes(out, v.encryption_public_key);
 }
@@ -7728,8 +7942,16 @@ fn dec_LocalRpDescriptor(alloc: std.mem.Allocator, m: Value, out: *types.LocalRp
         }
     }
     {
+        const csil_fv = try csil_required_field(m, "signing_algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.signing_algorithm));
+    }
+    {
         const csil_fv = try csil_required_field(m, "signing_public_key");
         out.signing_public_key = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "encryption_algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.encryption_algorithm));
     }
     {
         const csil_fv = try csil_required_field(m, "encryption_public_key");
@@ -7885,7 +8107,9 @@ fn dec_SignedLocalRpLoginRequest(alloc: std.mem.Allocator, m: Value, out: *types
 }
 
 fn enc_LocalRpCallbackHeader(out: *std.ArrayList(u8), v: *const types.LocalRpCallbackHeader) CodecError!void {
-    try w_map_head(out, 8);
+    try w_map_head(out, 9);
+    try w_text(out, "kem");
+    try enc_KeyAlgorithm(out, &(v.kem));
     try w_text(out, "nonce");
     try w_bytes(out, v.nonce);
     try w_text(out, "state");
@@ -7900,12 +8124,16 @@ fn enc_LocalRpCallbackHeader(out: *std.ArrayList(u8), v: *const types.LocalRpCal
     try csil_w_timestamp(out, (v.expires_at).rfc3339);
     try w_text(out, "fingerprint");
     try w_text(out, v.fingerprint);
-    try w_text(out, "ephemeral_public_key");
-    try w_bytes(out, v.ephemeral_public_key);
+    try w_text(out, "kem_ciphertext");
+    try w_bytes(out, v.kem_ciphertext);
 }
 
 fn dec_LocalRpCallbackHeader(alloc: std.mem.Allocator, m: Value, out: *types.LocalRpCallbackHeader) CodecError!void {
     if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "kem");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.kem));
+    }
     {
         const csil_fv = try csil_required_field(m, "nonce");
         out.nonce = try as_bytes(csil_fv);
@@ -7941,8 +8169,8 @@ fn dec_LocalRpCallbackHeader(alloc: std.mem.Allocator, m: Value, out: *types.Loc
         out.fingerprint = try as_text(csil_fv);
     }
     {
-        const csil_fv = try csil_required_field(m, "ephemeral_public_key");
-        out.ephemeral_public_key = try as_bytes(csil_fv);
+        const csil_fv = try csil_required_field(m, "kem_ciphertext");
+        out.kem_ciphertext = try as_bytes(csil_fv);
     }
 }
 
@@ -8155,7 +8383,7 @@ fn dec_LocalRpTicketRedemptionResponse(alloc: std.mem.Allocator, m: Value, out: 
 }
 
 fn enc_AdminLocalRp(out: *std.ArrayList(u8), v: *const types.AdminLocalRp) CodecError!void {
-    var csil_n: usize = 7;
+    var csil_n: usize = 9;
     if (v.expires_at != null) csil_n += 1;
     if (v.admin_notes != null) csil_n += 1;
     if (v.last_seen_at != null) csil_n += 1;
@@ -8187,8 +8415,12 @@ fn enc_AdminLocalRp(out: *std.ArrayList(u8), v: *const types.AdminLocalRp) Codec
         try w_text(out, "local_domain_hint");
         try w_text(out, csil_x);
     }
+    try w_text(out, "signing_algorithm");
+    try enc_KeyAlgorithm(out, &(v.signing_algorithm));
     try w_text(out, "signing_public_key");
     try w_bytes(out, v.signing_public_key);
+    try w_text(out, "encryption_algorithm");
+    try enc_KeyAlgorithm(out, &(v.encryption_algorithm));
     try w_text(out, "encryption_public_key");
     try w_bytes(out, v.encryption_public_key);
 }
@@ -8256,8 +8488,16 @@ fn dec_AdminLocalRp(alloc: std.mem.Allocator, m: Value, out: *types.AdminLocalRp
         }
     }
     {
+        const csil_fv = try csil_required_field(m, "signing_algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.signing_algorithm));
+    }
+    {
         const csil_fv = try csil_required_field(m, "signing_public_key");
         out.signing_public_key = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "encryption_algorithm");
+        try dec_KeyAlgorithm(alloc, csil_fv, &(out.encryption_algorithm));
     }
     {
         const csil_fv = try csil_required_field(m, "encryption_public_key");
@@ -14489,6 +14729,102 @@ pub fn encode_GetDomainKeysResponse(alloc: std.mem.Allocator, v: *const types.Ge
 pub fn decode_GetDomainKeysResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.GetDomainKeysResponse) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_GetDomainKeysResponse(alloc, root, out);
+}
+
+/// Encode a KeySuccession to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_KeySuccession(alloc: std.mem.Allocator, v: *const types.KeySuccession) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_KeySuccession(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a KeySuccession. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_KeySuccession(alloc: std.mem.Allocator, bytes: []const u8, out: *types.KeySuccession) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_KeySuccession(alloc, root, out);
+}
+
+/// Encode a KeySuccessionSignature to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_KeySuccessionSignature(alloc: std.mem.Allocator, v: *const types.KeySuccessionSignature) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_KeySuccessionSignature(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a KeySuccessionSignature. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_KeySuccessionSignature(alloc: std.mem.Allocator, bytes: []const u8, out: *types.KeySuccessionSignature) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_KeySuccessionSignature(alloc, root, out);
+}
+
+/// Encode a ChannelBindingRole to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ChannelBindingRole(alloc: std.mem.Allocator, v: *const types.ChannelBindingRole) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ChannelBindingRole(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ChannelBindingRole. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ChannelBindingRole(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ChannelBindingRole) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ChannelBindingRole(alloc, root, out);
+}
+
+/// Encode a ChannelBindingProof to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ChannelBindingProof(alloc: std.mem.Allocator, v: *const types.ChannelBindingProof) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ChannelBindingProof(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ChannelBindingProof. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ChannelBindingProof(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ChannelBindingProof) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ChannelBindingProof(alloc, root, out);
+}
+
+/// Encode a ChannelBindRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ChannelBindRequest(alloc: std.mem.Allocator, v: *const types.ChannelBindRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ChannelBindRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ChannelBindRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ChannelBindRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ChannelBindRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ChannelBindRequest(alloc, root, out);
+}
+
+/// Encode a ChannelBindResponse to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_ChannelBindResponse(alloc: std.mem.Allocator, v: *const types.ChannelBindResponse) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_ChannelBindResponse(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a ChannelBindResponse. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_ChannelBindResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.ChannelBindResponse) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_ChannelBindResponse(alloc, root, out);
 }
 
 /// Encode a GetRevocationsRequest to CBOR. The returned slice is owned by the caller

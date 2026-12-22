@@ -45,8 +45,8 @@ fn issuer_signed_claim_at(
     value: &[u8],
     attested_at: time::OffsetDateTime,
 ) -> (liblinkkeys::generated::types::Claim, PeerKey) {
-    let (vk, sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let pk_bytes = vk.as_bytes().to_vec();
+    let (pk_bytes, sk) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::crypto::SigningAlgorithm::MlDsa65);
     let key_id = format!("issuer-key-{}", uuid::Uuid::now_v7());
     let claim_id = uuid::Uuid::now_v7().to_string();
 
@@ -63,8 +63,8 @@ fn issuer_signed_claim_at(
         &[liblinkkeys::claims::ClaimSigner {
             domain: ISSUER,
             key_id: &key_id,
-            algorithm: liblinkkeys::crypto::SigningAlgorithm::Ed25519,
-            private_key_bytes: &sk.to_bytes(),
+            algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+            private_key_bytes: &sk,
         }],
     )
     .expect("sign issuer claim");
@@ -73,7 +73,7 @@ fn issuer_signed_claim_at(
         domain: ISSUER.to_string(),
         key_id,
         public_key: pk_bytes.clone(),
-        algorithm: "ed25519".to_string(),
+        algorithm: "ml_dsa_65".to_string(),
         fingerprint: liblinkkeys::crypto::fingerprint(&pk_bytes),
         key_usage: "sign".to_string(),
         expires_at: liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365),
@@ -116,7 +116,7 @@ fn signed_request(
         &[liblinkkeys::claims::ClaimSigner {
             domain: OUR_DOMAIN,
             key_id: &key.id,
-            algorithm: liblinkkeys::crypto::SigningAlgorithm::Ed25519,
+            algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
             private_key_bytes: &private_key,
         }],
     )

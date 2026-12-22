@@ -30,6 +30,8 @@ public enum KeyAlgorithm : long
 {
     Ed25519 = 1,
     X25519 = 2,
+    MlDsa65 = 3,
+    XWing = 4,
 }
 
 public static class KeyAlgorithmNumbers
@@ -47,6 +49,8 @@ public sealed class KeyAlgorithmJsonConverter : System.Text.Json.Serialization.J
     {
         "ed25519" => KeyAlgorithm.Ed25519,
         "x25519" => KeyAlgorithm.X25519,
+        "ml_dsa_65" => KeyAlgorithm.MlDsa65,
+        "x_wing" => KeyAlgorithm.XWing,
         _ => throw new System.Text.Json.JsonException("unknown KeyAlgorithm label"),
     };
 
@@ -54,6 +58,8 @@ public sealed class KeyAlgorithmJsonConverter : System.Text.Json.Serialization.J
     {
         KeyAlgorithm.Ed25519 => "ed25519",
         KeyAlgorithm.X25519 => "x25519",
+        KeyAlgorithm.MlDsa65 => "ml_dsa_65",
+        KeyAlgorithm.XWing => "x_wing",
         _ => throw new System.Text.Json.JsonException("unknown KeyAlgorithm value"),
     });
 }
@@ -1265,6 +1271,91 @@ public sealed record GetDomainKeysResponse
     public required System.Collections.Generic.List<DomainPublicKey> Keys { get; init; }
     // CBOR key: recent_revocations_available
     public bool? RecentRevocationsAvailable { get; init; }
+    // CBOR key: successions
+    public System.Collections.Generic.List<KeySuccession>? Successions { get; init; }
+}
+
+public sealed record KeySuccession
+{
+    // CBOR key: domain
+    public required string Domain { get; init; }
+    // CBOR key: new_fingerprint
+    public required string NewFingerprint { get; init; }
+    // CBOR key: retired_fingerprint
+    public required string RetiredFingerprint { get; init; }
+    // CBOR key: at
+    public required System.DateTimeOffset At { get; init; }
+    // CBOR key: signatures
+    public required System.Collections.Generic.List<KeySuccessionSignature> Signatures { get; init; }
+}
+
+public sealed record KeySuccessionSignature
+{
+    // CBOR key: signed_by_fingerprint
+    public required string SignedByFingerprint { get; init; }
+    // CBOR key: signature
+    public required byte[] Signature { get; init; }
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(ChannelBindingRoleJsonConverter))]
+public enum ChannelBindingRole : long
+{
+    Server = 1,
+    Client = 2,
+}
+
+public static class ChannelBindingRoleNumbers
+{
+    public static long ToNumber(this ChannelBindingRole value) => (long)value;
+
+    public static ChannelBindingRole FromNumber(long number) => System.Enum.IsDefined(typeof(ChannelBindingRole), number)
+        ? (ChannelBindingRole)number
+        : throw new System.ArgumentOutOfRangeException(nameof(number));
+}
+
+public sealed class ChannelBindingRoleJsonConverter : System.Text.Json.Serialization.JsonConverter<ChannelBindingRole>
+{
+    public override ChannelBindingRole Read(ref System.Text.Json.Utf8JsonReader reader, System.Type type, System.Text.Json.JsonSerializerOptions options) => reader.GetString() switch
+    {
+        "server" => ChannelBindingRole.Server,
+        "client" => ChannelBindingRole.Client,
+        _ => throw new System.Text.Json.JsonException("unknown ChannelBindingRole label"),
+    };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, ChannelBindingRole value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value switch
+    {
+        ChannelBindingRole.Server => "server",
+        ChannelBindingRole.Client => "client",
+        _ => throw new System.Text.Json.JsonException("unknown ChannelBindingRole value"),
+    });
+}
+
+public sealed record ChannelBindingProof
+{
+    // CBOR key: domain
+    public required string Domain { get; init; }
+    // CBOR key: role
+    public required ChannelBindingRole Role { get; init; }
+    // CBOR key: algorithm
+    public required KeyAlgorithm Algorithm { get; init; }
+    // CBOR key: public_key
+    public required byte[] PublicKey { get; init; }
+    // CBOR key: signature
+    public required byte[] Signature { get; init; }
+}
+
+public sealed record ChannelBindRequest
+{
+    // CBOR key: client_proof
+    public ChannelBindingProof? ClientProof { get; init; }
+}
+
+public sealed record ChannelBindResponse
+{
+    // CBOR key: server_proof
+    public required ChannelBindingProof ServerProof { get; init; }
+    // CBOR key: client_domain
+    public string? ClientDomain { get; init; }
 }
 
 public sealed record GetRevocationsRequest
@@ -1675,8 +1766,10 @@ public sealed record SignedAuthRequest
 
 public sealed record EncryptedToken
 {
-    // CBOR key: ephemeral_public_key
-    public required byte[] EphemeralPublicKey { get; init; }
+    // CBOR key: kem
+    public required KeyAlgorithm Kem { get; init; }
+    // CBOR key: kem_ciphertext
+    public required byte[] KemCiphertext { get; init; }
     // CBOR key: ciphertext
     public required byte[] Ciphertext { get; init; }
     // CBOR key: nonce
@@ -2963,8 +3056,10 @@ public sealed record BrowserAuthorizationCompleteRequest
 
 public sealed record BrowserAuthorizationCompleteResponse
 {
-    // CBOR key: redirect_url
-    public required string RedirectUrl { get; init; }
+    // CBOR key: callback_url
+    public required string CallbackUrl { get; init; }
+    // CBOR key: encrypted_token
+    public required string EncryptedToken { get; init; }
 }
 
 public sealed record BrowserLocalRpInspectRequest
@@ -3013,8 +3108,10 @@ public sealed record BrowserLocalRpCompleteRequest
 
 public sealed record BrowserLocalRpCompleteResponse
 {
-    // CBOR key: redirect_url
-    public required string RedirectUrl { get; init; }
+    // CBOR key: callback_url
+    public required string CallbackUrl { get; init; }
+    // CBOR key: encrypted_token
+    public required string EncryptedToken { get; init; }
 }
 
 public sealed record UiTheme
@@ -3283,8 +3380,10 @@ public sealed record AuthorizeFinalizeRequest
 
 public sealed record AuthorizeFinalizeResponse
 {
-    // CBOR key: redirect_url
-    public required string RedirectUrl { get; init; }
+    // CBOR key: callback_url
+    public required string CallbackUrl { get; init; }
+    // CBOR key: encrypted_token
+    public required string EncryptedToken { get; init; }
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(ApiErrorCodeJsonConverter))]
@@ -3358,8 +3457,12 @@ public sealed record LocalRpDescriptor
     public required string AppName { get; init; }
     // CBOR key: local_domain_hint
     public string? LocalDomainHint { get; init; }
+    // CBOR key: signing_algorithm
+    public required KeyAlgorithm SigningAlgorithm { get; init; }
     // CBOR key: signing_public_key
     public required byte[] SigningPublicKey { get; init; }
+    // CBOR key: encryption_algorithm
+    public required KeyAlgorithm EncryptionAlgorithm { get; init; }
     // CBOR key: encryption_public_key
     public required byte[] EncryptionPublicKey { get; init; }
     // CBOR key: fingerprint
@@ -3370,19 +3473,6 @@ public sealed record LocalRpDescriptor
     public required System.DateTimeOffset CreatedAt { get; init; }
     // CBOR key: expires_at
     public required System.DateTimeOffset ExpiresAt { get; init; }
-
-    /// <summary>Throws System.ArgumentException when a field violates a CSIL constraint.</summary>
-    public void Validate()
-    {
-        if (SigningPublicKey.Length != 32)
-        {
-            throw new System.ArgumentException("field 'SigningPublicKey' must have exactly 32 elements");
-        }
-        if (EncryptionPublicKey.Length != 32)
-        {
-            throw new System.ArgumentException("field 'EncryptionPublicKey' must have exactly 32 elements");
-        }
-    }
 }
 
 public sealed record SignedLocalRpDescriptor
@@ -3435,8 +3525,10 @@ public sealed record LocalRpCallbackHeader
     public required byte[] State { get; init; }
     // CBOR key: suite
     public required AeadSuite Suite { get; init; }
-    // CBOR key: ephemeral_public_key
-    public required byte[] EphemeralPublicKey { get; init; }
+    // CBOR key: kem
+    public required KeyAlgorithm Kem { get; init; }
+    // CBOR key: kem_ciphertext
+    public required byte[] KemCiphertext { get; init; }
     // CBOR key: aead_nonce
     public required byte[] AeadNonce { get; init; }
     // CBOR key: issued_at
@@ -3447,10 +3539,6 @@ public sealed record LocalRpCallbackHeader
     /// <summary>Throws System.ArgumentException when a field violates a CSIL constraint.</summary>
     public void Validate()
     {
-        if (EphemeralPublicKey.Length != 32)
-        {
-            throw new System.ArgumentException("field 'EphemeralPublicKey' must have exactly 32 elements");
-        }
         if (AeadNonce.Length != 12)
         {
             throw new System.ArgumentException("field 'AeadNonce' must have exactly 12 elements");
@@ -3532,8 +3620,12 @@ public sealed record AdminLocalRp
 {
     // CBOR key: fingerprint
     public required string Fingerprint { get; init; }
+    // CBOR key: signing_algorithm
+    public required KeyAlgorithm SigningAlgorithm { get; init; }
     // CBOR key: signing_public_key
     public required byte[] SigningPublicKey { get; init; }
+    // CBOR key: encryption_algorithm
+    public required KeyAlgorithm EncryptionAlgorithm { get; init; }
     // CBOR key: encryption_public_key
     public required byte[] EncryptionPublicKey { get; init; }
     // CBOR key: app_name
@@ -3552,19 +3644,6 @@ public sealed record AdminLocalRp
     public System.DateTimeOffset? LastSeenAt { get; init; }
     // CBOR key: admin_notes
     public string? AdminNotes { get; init; }
-
-    /// <summary>Throws System.ArgumentException when a field violates a CSIL constraint.</summary>
-    public void Validate()
-    {
-        if (SigningPublicKey.Length != 32)
-        {
-            throw new System.ArgumentException("field 'SigningPublicKey' must have exactly 32 elements");
-        }
-        if (EncryptionPublicKey.Length != 32)
-        {
-            throw new System.ArgumentException("field 'EncryptionPublicKey' must have exactly 32 elements");
-        }
-    }
 }
 
 public sealed record ListLocalRpsRequest

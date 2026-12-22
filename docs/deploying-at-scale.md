@@ -15,8 +15,11 @@ terminates the request. This breaks the LinkKeys protocol connection. Do not
 put an L7 ingress in front of the TCP protocol port.
 
 Use a Layer-4 (L4), TLS-passthrough path instead. The server does its own
-mutual TLS on this port. It authenticates both ends against DNS-published key
-fingerprints. A passthrough path must forward the raw TLS bytes without
+TLS 1.3 on this port. After the handshake, each side that speaks for a domain
+signs the TLS exporter value of the session with a domain key
+(`Handshake/bind`), and the peer checks that key against the DNS-published
+key fingerprints. A path that terminates TLS changes the exporter value, so
+the binding fails. A passthrough path must forward the raw TLS bytes without
 decrypting them.
 
 [Deploy a relying party](DEPLOYING-RP.md) describes the Gateway API

@@ -33,22 +33,29 @@ class StdTransport implements Transport {
       addrs = await InternetAddress.lookup(host);
     } on SocketException catch (e) {
       throw SdkException(
-          SdkExceptionKind.transport, '$hostPort: resolve failed: ${e.message}',
-          cause: e);
+        SdkExceptionKind.transport,
+        '$hostPort: resolve failed: ${e.message}',
+        cause: e,
+      );
     }
 
     Object? lastError;
     for (final addr in addrs) {
       if (policy == AddressPolicy.publicOnly && _isNonPublic(addr)) {
-        lastError = SdkException(SdkExceptionKind.transport,
-            '${addr.address}: refusing non-public address under AddressPolicy.publicOnly');
+        lastError = SdkException(
+          SdkExceptionKind.transport,
+          '${addr.address}: refusing non-public address under AddressPolicy.publicOnly',
+        );
         continue;
       }
       try {
         return await Socket.connect(addr, port, timeout: connectTimeout);
       } catch (e) {
-        lastError =
-            SdkException(SdkExceptionKind.transport, '$hostPort: $e', cause: e);
+        lastError = SdkException(
+          SdkExceptionKind.transport,
+          '$hostPort: $e',
+          cause: e,
+        );
       }
     }
     if (lastError != null) {
@@ -56,7 +63,9 @@ class StdTransport implements Transport {
       throw lastError;
     }
     throw SdkException(
-        SdkExceptionKind.transport, '$hostPort: no address resolved');
+      SdkExceptionKind.transport,
+      '$hostPort: no address resolved',
+    );
   }
 
   /// True for loopback/private/link-local/CGNAT/documentation/unspecified

@@ -35,14 +35,13 @@ struct SubjectDomain {
 }
 
 fn subject_domain() -> SubjectDomain {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
+    let (public_key, sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let fingerprint = crypto::fingerprint(&public_key);
     let key = DomainPublicKey {
         key_id: "subject-1".to_string(),
         public_key,
         fingerprint: fingerprint.clone(),
-        algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
         key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
         created_at: liblinkkeys::timestamp::now_whole_milliseconds(),
         expires_at: liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365),
@@ -52,11 +51,12 @@ fn subject_domain() -> SubjectDomain {
     };
     SubjectDomain {
         key_id: "subject-1".to_string(),
-        signing_key: sk.to_bytes().to_vec(),
+        signing_key: sk.clone(),
         net_keys: liblinkkeys::generated::encode_get_domain_keys_response(&GetDomainKeysResponse {
             domain: SUBJECT.to_string(),
             keys: vec![key],
             recent_revocations_available: None,
+            successions: None,
         })
         .unwrap(),
         fingerprint,
@@ -112,7 +112,7 @@ fn signing_request(subject: &SubjectDomain, issuer: &str, types: &[&str]) -> Str
         &[ClaimSigner {
             domain: SUBJECT,
             key_id: &subject.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &subject.signing_key,
         }],
     )

@@ -69,6 +69,10 @@ DEFAULT_CLOCK_SKEW_SECONDS = 300
 
 _LOCAL_RP_CALLBACK_BOX_TAG = b"linkkeys-local-rp-callback-box-v1alpha"
 
+# The one signing algorithm of a local RP identity key
+# (`liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM`).
+LOCAL_RP_SIGNING_ALGORITHM = crypto.SigningAlgorithm.ML_DSA_65
+
 
 # ---------------------------------------------------------------------
 # Errors
@@ -308,11 +312,15 @@ def build_local_rp_descriptor(
     expires_at: datetime,
 ) -> LocalRpDescriptor:
     """`fingerprint` is always derived from `signing_public_key` — callers
-    cannot set it directly, so it can never drift from the key it names."""
+    cannot set it directly, so it can never drift from the key it names.
+    The descriptor always names ML-DSA-65 and X-Wing: the IDP refuses other
+    algorithms."""
     return LocalRpDescriptor(
         app_name=app_name,
         local_domain_hint=local_domain_hint,
+        signing_algorithm=LOCAL_RP_SIGNING_ALGORITHM.key_algorithm(),
         signing_public_key=signing_public_key,
+        encryption_algorithm=crypto.CURRENT_KEM_ALGORITHM,
         encryption_public_key=encryption_public_key,
         fingerprint=crypto.fingerprint(signing_public_key),
         supported_suites=list(supported_suites),
@@ -324,7 +332,7 @@ def build_local_rp_descriptor(
 def sign_local_rp_descriptor(descriptor: LocalRpDescriptor, private_key_bytes: bytes) -> SignedLocalRpDescriptor:
     descriptor_bytes = descriptor.to_cbor()
     signature_input = envelope_signature_input(CTX_LOCAL_RP_DESCRIPTOR, descriptor_bytes)
-    signature = crypto.sign_with_algorithm(crypto.SigningAlgorithm.ED25519, signature_input, private_key_bytes)
+    signature = crypto.sign_with_algorithm(LOCAL_RP_SIGNING_ALGORITHM, signature_input, private_key_bytes)
     return SignedLocalRpDescriptor(descriptor=descriptor_bytes, signature=signature)
 
 
@@ -360,7 +368,7 @@ def sign_local_rp_login_request(
 ) -> SignedLocalRpLoginRequest:
     request_bytes = request.to_cbor()
     signature_input = envelope_signature_input(CTX_LOCAL_RP_LOGIN_REQUEST, request_bytes)
-    signature = crypto.sign_with_algorithm(crypto.SigningAlgorithm.ED25519, signature_input, private_key_bytes)
+    signature = crypto.sign_with_algorithm(LOCAL_RP_SIGNING_ALGORITHM, signature_input, private_key_bytes)
     return SignedLocalRpLoginRequest(request=request_bytes, signature=signature)
 
 
@@ -380,7 +388,7 @@ def sign_local_rp_ticket_redemption_request(
 ) -> SignedLocalRpTicketRedemptionRequest:
     request_bytes = request.to_cbor()
     signature_input = envelope_signature_input(CTX_LOCAL_RP_TICKET_REDEMPTION, request_bytes)
-    signature = crypto.sign_with_algorithm(crypto.SigningAlgorithm.ED25519, signature_input, private_key_bytes)
+    signature = crypto.sign_with_algorithm(LOCAL_RP_SIGNING_ALGORITHM, signature_input, private_key_bytes)
     return SignedLocalRpTicketRedemptionRequest(request=request_bytes, signature=signature)
 
 
@@ -492,18 +500,6 @@ def check_callback_header_matches_payload(header: LocalRpCallbackHeader, payload
 # ---------------------------------------------------------------------
 
 
-def _local_rp_callback_kdf(
-    suite: crypto.AeadSuite, ephemeral_public: bytes, recipient_public: bytes, shared_secret: bytes
-) -> Tuple[bytes, bytes]:
-    """Derive the AEAD key and construct the KDF `info`/AAD-prefix context:
-    `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`,
-    raw concatenation. Returns `(aead_key, context)`."""
-    suite_id = crypto.aead_suite_kdf_label(suite).encode("utf-8")
-    context = _LOCAL_RP_CALLBACK_BOX_TAG + suite_id + ephemeral_public + recipient_public
-    key = crypto.hkdf_sha256_expand(shared_secret, context, 32)
-    return key, context
-
-
 def seal_local_rp_callback(
     signed_payload: SignedLocalRpCallbackPayload,
     suite: crypto.AeadSuite,
@@ -514,46 +510,36 @@ def seal_local_rp_callback(
     issued_at: datetime,
     expires_at: datetime,
     *,
-    ephemeral_private_key: Optional[bytes] = None,
     aead_nonce: Optional[bytes] = None,
 ) -> LocalRpEncryptedCallback:
     """Seal a `SignedLocalRpCallbackPayload` into a `LocalRpEncryptedCallback`
-    for `recipient_encryption_public_key`, under `suite`. IDP-side operation
-    — included here purely so this package's own tests can build a
-    self-contained fake IDP (see module docs).
+    for the X-Wing key `recipient_encryption_public_key`, under `suite`.
+    IDP-side operation — included here purely so this package's own tests
+    can build a self-contained fake IDP (see module docs).
 
-    `ephemeral_private_key` / `aead_nonce` are deterministic-testing hooks
-    (mirroring `seal_local_rp_callback_with_randomness` in the Rust
-    reference): production callers must leave both `None` so real OS
-    randomness is used.
-    """
-    ephemeral_private = ephemeral_private_key if ephemeral_private_key is not None else os.urandom(32)
+    `aead_nonce` is a testing hook: production callers leave it `None` so
+    OS randomness is used. The KEM always uses OS randomness."""
     nonce_bytes = aead_nonce if aead_nonce is not None else os.urandom(12)
-
-    ephemeral_public = crypto.x25519_public_from_private(ephemeral_private)
-    shared_secret = crypto.x25519_diffie_hellman(ephemeral_private, recipient_encryption_public_key)
-    crypto.reject_low_order(shared_secret)
-
-    plaintext = signed_payload.to_cbor()
+    kem = crypto.CURRENT_KEM_ALGORITHM
+    kem_ciphertext, shared_secret = crypto.kem_encapsulate(kem, recipient_encryption_public_key)
 
     header = LocalRpCallbackHeader(
         fingerprint=fingerprint,
         nonce=nonce,
         state=state,
         suite=suite,
-        ephemeral_public_key=ephemeral_public,
+        kem=kem,
+        kem_ciphertext=kem_ciphertext,
         aead_nonce=nonce_bytes,
         issued_at=issued_at,
         expires_at=expires_at,
     )
     header_bytes = header.to_cbor()
 
-    aead_key, kdf_context = _local_rp_callback_kdf(
-        suite, ephemeral_public, recipient_encryption_public_key, shared_secret
+    aead_key, kdf_context = crypto.kem_box_kdf(
+        _LOCAL_RP_CALLBACK_BOX_TAG, suite, kem, kem_ciphertext, recipient_encryption_public_key, shared_secret
     )
-    aad = kdf_context + header_bytes
-    ciphertext = crypto.aead_encrypt(suite, aead_key, nonce_bytes, aad, plaintext)
-
+    ciphertext = crypto.aead_encrypt(suite, aead_key, nonce_bytes, kdf_context + header_bytes, signed_payload.to_cbor())
     return LocalRpEncryptedCallback(header=header_bytes, ciphertext=ciphertext)
 
 
@@ -563,10 +549,12 @@ def open_local_rp_callback(
     allowed_suites: List[crypto.AeadSuite],
 ) -> Tuple[LocalRpCallbackHeader, SignedLocalRpCallbackPayload]:
     """Open a `LocalRpEncryptedCallback` with the local RP's encryption
-    private key. `allowed_suites` is the local RP's own supported-suite list
-    (from its descriptor): a header advertising a suite NOT in that list is
-    rejected even if it is otherwise a valid registry id (Wire Precision:
-    "The SDK must decrypt only with a suite listed in its own descriptor").
+    private key (the 32-byte X-Wing seed). `allowed_suites` is the local
+    RP's own supported-suite list (from its descriptor): a header advertising
+    a suite NOT in that list is rejected even if it is otherwise a valid
+    registry id (Wire Precision: "The SDK must decrypt only with a suite
+    listed in its own descriptor"). A KEM other than `x_wing`, or a KEM
+    ciphertext that is not 1120 bytes, is rejected before decapsulation.
 
     Returns the decoded header and the still-domain-signature-unverified
     payload envelope — callers must still call
@@ -586,17 +574,18 @@ def open_local_rp_callback(
     if suite not in allowed_suites:
         raise SuiteNotAdvertised(str(suite))
 
-    if len(header.ephemeral_public_key) != 32:
-        raise InvalidKeyLength("ephemeral_public_key must be 32 bytes")
     if len(header.aead_nonce) != 12:
         raise InvalidKeyLength("aead_nonce must be 12 bytes")
 
-    recipient_public = crypto.x25519_public_from_private(recipient_encryption_private_key)
-    shared_secret = crypto.x25519_diffie_hellman(recipient_encryption_private_key, header.ephemeral_public_key)
-    crypto.reject_low_order(shared_secret)
+    try:
+        shared_secret, recipient_public = crypto.kem_decapsulate(
+            header.kem, header.kem_ciphertext, recipient_encryption_private_key
+        )
+    except crypto.CryptoError as e:
+        raise DecodeFailed(f"callback KEM: {e}") from e
 
-    aead_key, kdf_context = _local_rp_callback_kdf(
-        suite, header.ephemeral_public_key, recipient_public, shared_secret
+    aead_key, kdf_context = crypto.kem_box_kdf(
+        _LOCAL_RP_CALLBACK_BOX_TAG, suite, header.kem, header.kem_ciphertext, recipient_public, shared_secret
     )
     aad = kdf_context + encrypted.header
 

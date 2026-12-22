@@ -78,8 +78,8 @@ fn keys_fingerprints_and_keypairs_are_internally_consistent() {
     let signing_fp = d["local_rp"]["signing"]["fingerprint_hex"]
         .as_str()
         .unwrap();
-    let sk = ed25519_dalek::SigningKey::from_bytes(&signing_seed);
-    assert_eq!(sk.verifying_key().as_bytes().to_vec(), signing_pub);
+    let sk = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &signing_seed).0;
+    assert_eq!(sk, signing_pub);
     assert_eq!(crypto::fingerprint(&signing_pub), signing_fp);
 
     let domain_seed: [u8; 32] = hex_decode(d["domain_signing_key"]["seed_hex"].as_str().unwrap())
@@ -87,8 +87,8 @@ fn keys_fingerprints_and_keypairs_are_internally_consistent() {
         .unwrap();
     let domain_pub = hex_decode(d["domain_signing_key"]["public_key_hex"].as_str().unwrap());
     let domain_fp = d["domain_signing_key"]["fingerprint_hex"].as_str().unwrap();
-    let domain_sk = ed25519_dalek::SigningKey::from_bytes(&domain_seed);
-    assert_eq!(domain_sk.verifying_key().as_bytes().to_vec(), domain_pub);
+    let domain_sk = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &domain_seed).0;
+    assert_eq!(domain_sk, domain_pub);
     assert_eq!(crypto::fingerprint(&domain_pub), domain_fp);
 
     for (obj_path, priv_field) in [
@@ -97,12 +97,14 @@ fn keys_fingerprints_and_keypairs_are_internally_consistent() {
     ] {
         let private = hex_decode(obj_path[priv_field].as_str().unwrap());
         let public = hex_decode(obj_path["public_key_hex"].as_str().unwrap());
+        assert_eq!(
+            obj_path["algorithm"].as_str().unwrap(),
+            KeyAlgorithm::XWing.as_str()
+        );
         assert_eq!(private.len(), 32);
-        assert_eq!(public.len(), 32);
+        assert_eq!(public.len(), crypto::X_WING_PUBLIC_KEY_LEN);
         let priv_arr: [u8; 32] = private.try_into().unwrap();
-        let derived_public =
-            x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(priv_arr));
-        assert_eq!(derived_public.as_bytes().to_vec(), public);
+        assert_eq!(crypto::kem_keypair_from_seed(&priv_arr).0, public);
     }
 }
 
@@ -127,7 +129,7 @@ fn check_envelope_case(case: &Value) {
     );
 
     let result = crypto::verify_with_algorithm(
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &computed_sig_input,
         &signature,
         &verify_key,
@@ -271,9 +273,51 @@ fn callback_box_positive_cases_open_and_match() {
         // aad == kdf_context || header_cbor_bytes, exactly per Wire Precision.
         let kdf_context = hex_decode(case["kdf_context_hex"].as_str().unwrap());
         let aad = hex_decode(case["aad_hex"].as_str().unwrap());
-        let mut expected_aad = kdf_context;
+        let mut expected_aad = kdf_context.clone();
         expected_aad.extend_from_slice(&header_bytes);
         assert_eq!(aad, expected_aad);
+
+        // The KEM fields of the header match the published values, and the
+        // KDF context is tag || suite_id || kem_id || kem_ciphertext ||
+        // recipient_public.
+        let recipient_public = hex_decode(case["recipient_public_key_hex"].as_str().unwrap());
+        let kem_ciphertext = hex_decode(case["kem_ciphertext_hex"].as_str().unwrap());
+        assert_eq!(header.kem, KeyAlgorithm::XWing);
+        assert_eq!(case["kem"].as_str().unwrap(), header.kem.as_str());
+        assert_eq!(case["kem_number"].as_i64().unwrap(), header.kem.to_number());
+        assert_eq!(header.kem_ciphertext, kem_ciphertext);
+        assert_eq!(kem_ciphertext.len(), crypto::X_WING_CIPHERTEXT_LEN);
+        let mut expected_context = b"linkkeys-local-rp-callback-box-v1alpha".to_vec();
+        expected_context.extend_from_slice(header.suite.kdf_label().as_bytes());
+        expected_context.extend_from_slice(header.kem.as_str().as_bytes());
+        expected_context.extend_from_slice(&kem_ciphertext);
+        expected_context.extend_from_slice(&recipient_public);
+        assert_eq!(kdf_context, expected_context);
+
+        // Re-sealing with the published KEM randomness and AEAD nonce gives
+        // the same bytes: the vector is reproducible, not just openable.
+        let kem_randomness: [u8; 64] = hex_decode(case["kem_randomness_hex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let aead_nonce: [u8; 12] = hex_decode(case["aead_nonce_hex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        assert_eq!(header.aead_nonce, aead_nonce.to_vec());
+        let resealed = local_rp::seal_local_rp_callback_with_randomness(
+            &signed_payload,
+            &header.suite,
+            &header.kem,
+            &recipient_public,
+            &header.fingerprint,
+            header.nonce.clone(),
+            header.state.clone(),
+            header.issued_at,
+            header.expires_at,
+            &kem_randomness,
+            &aead_nonce,
+        )
+        .unwrap();
+        assert_eq!(resealed, encrypted, "re-seal of {:?}", case["suite"]);
     }
 }
 
@@ -281,7 +325,7 @@ fn callback_box_positive_cases_open_and_match() {
 fn callback_box_negative_cases_fail() {
     let d = load("callback_box.json");
     let cases = d["negative_cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 13);
+    assert_eq!(cases.len(), 17);
 
     for case in cases {
         let header_bytes = hex_decode(case["header_cbor_hex"].as_str().unwrap());
@@ -556,13 +600,8 @@ fn revocations_domain_keys_are_internally_consistent() {
             .try_into()
             .unwrap();
         let public = hex_decode(k["public_key_hex"].as_str().unwrap());
-        let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
-        assert_eq!(
-            sk.verifying_key().as_bytes().to_vec(),
-            public,
-            "key {}",
-            k["key_id"]
-        );
+        let derived = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed).0;
+        assert_eq!(derived, public, "key {}", k["key_id"]);
         assert_eq!(
             crypto::fingerprint(&public),
             k["fingerprint_hex"].as_str().unwrap(),
@@ -782,8 +821,8 @@ fn claims_signer_keys_are_internally_consistent() {
             .try_into()
             .unwrap();
         let public = hex_decode(k["public_key_hex"].as_str().unwrap());
-        let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
-        assert_eq!(sk.verifying_key().as_bytes().to_vec(), public);
+        let sk = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed).0;
+        assert_eq!(sk, public);
         assert_eq!(
             crypto::fingerprint(&public),
             k["fingerprint_hex"].as_str().unwrap()

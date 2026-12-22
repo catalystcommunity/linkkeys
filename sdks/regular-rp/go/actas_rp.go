@@ -13,7 +13,7 @@ import (
 // The network half of act-as grants. Like CachedResolver, an application
 // talks only to its OWN RP (API-key authenticated, typically through
 // PinnedRpcTransport). The RP forwards each call to the user's home domain
-// over pinned TCP:
+// over channel-bound TCP:
 //
 //   - Rp/act-as-refresh-grant fetches a new grant, or renews a current one,
 //     for the grantee (RefreshGrant).
@@ -23,7 +23,7 @@ import (
 //     returns them.
 //
 // The browser step of a grant request does not go through the RP. The
-// grantee sends the user's browser to the home domain (GrantRequestURL).
+// grantee sends the user's browser to the home domain (GrantRequestForm).
 
 // RefreshedGrant is the result of RefreshGrant.
 type RefreshedGrant struct {
@@ -145,10 +145,49 @@ func ResolveGrantRevocations(ctx context.Context, transport api.Transport, subje
 // base64 padding. browserBase is the home domain's browser base URL, for
 // example "https://home.example". A path prefix in browserBase is kept.
 //
+// A signed request with ML-DSA-65 signatures is several kilobytes, which can
+// be too long for a URL. Prefer GrantRequestForm, which sends the same value
+// in a form POST.
+//
 // This SDK has no browser-endpoint discovery, so the caller supplies
 // browserBase. browserBase must use https, except for a loopback host, which
 // may use http for local tests.
 func GrantRequestURL(browserBase string, signed api.SignedActAsGrantRequest) (string, error) {
+	form, err := GrantRequestForm(browserBase, signed)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(form.Action)
+	if err != nil {
+		return "", &ProtocolError{Detail: err.Error()}
+	}
+	u.RawQuery = form.Fields.Encode()
+	return u.String(), nil
+}
+
+// GrantRequestForm builds the browser form POST of a grant request: target
+// <browserBase>/auth/act-as, field signed_request =
+// base64url(CBOR(signed)) with no padding. Render it with BrowserForm.HTML.
+// The rules for browserBase are the same as for GrantRequestURL.
+func GrantRequestForm(browserBase string, signed api.SignedActAsGrantRequest) (BrowserForm, error) {
+	signedBytes, err := api.EncodeSignedActAsGrantRequest(signed)
+	if err != nil {
+		return BrowserForm{}, encodeFailed("SignedActAsGrantRequest", err)
+	}
+	action, err := browserEndpoint(browserBase, "/auth/act-as")
+	if err != nil {
+		return BrowserForm{}, err
+	}
+	return BrowserForm{
+		Action: action,
+		Fields: url.Values{"signed_request": {base64.RawURLEncoding.EncodeToString(signedBytes)}},
+	}, nil
+}
+
+// browserEndpoint joins an IDP browser base URL and an endpoint path. The
+// base must be an absolute https URL with a host and no credentials, query,
+// or fragment. A loopback host may use http.
+func browserEndpoint(browserBase, path string) (string, error) {
 	u, err := url.Parse(browserBase)
 	if err != nil {
 		return "", &ProtocolError{Detail: "browser base is not a URL: " + err.Error()}
@@ -165,15 +204,8 @@ func GrantRequestURL(browserBase string, signed api.SignedActAsGrantRequest) (st
 	default:
 		return "", &ProtocolError{Detail: "browser base must use https"}
 	}
-	signedBytes, err := api.EncodeSignedActAsGrantRequest(signed)
-	if err != nil {
-		return "", encodeFailed("SignedActAsGrantRequest", err)
-	}
-	u.Path = strings.TrimSuffix(u.Path, "/") + "/auth/act-as"
+	u.Path = strings.TrimSuffix(u.Path, "/") + path
 	u.RawPath = ""
-	u.RawQuery = url.Values{
-		"signed_request": {base64.RawURLEncoding.EncodeToString(signedBytes)},
-	}.Encode()
 	return u.String(), nil
 }
 

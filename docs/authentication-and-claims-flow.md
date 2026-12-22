@@ -68,10 +68,10 @@ flowchart LR
     User <--> Browser
     Browser <-->|HTTPS application pages and callback| App
     Browser <-->|HTTPS login and consent| IDP
-    App -->|TCP CSIL-RPC with API key and pinned TLS| RP
-    App -->|Pinned TCP key and revocation fetch| Issuer
+    App -->|TCP CSIL-RPC with API key and channel binding| RP
+    App -->|TCP key and revocation fetch, DNS-pinned keys| Issuer
     App -.->|IDP discovery and claim anchors| DNS
-    RP <-->|TCP CSIL-RPC with mutual authentication| IDP
+    RP <-->|TCP CSIL-RPC with channel binding of both domains| IDP
     RP -.->|TXT lookup| DNS
     IDP -.->|TXT lookup| DNS
     Issuer -->|Signed claim deposit| IDP
@@ -139,8 +139,8 @@ The application must use an API key that has the `api_access` relation.
 | Step | Caller | Operation | Result |
 | --- | --- | --- | --- |
 | Begin | Application to RP server | `Rp/sign-request` | A URL-encoded `SignedAuthRequest` |
-| Authorize | Browser to IDP | `GET /auth/authorize?signed_request=...` | IDP login and consent flow |
-| Callback | IDP through browser to application | `GET <callback>?encrypted_token=...` | An encrypted signed assertion |
+| Authorize | Browser to IDP | `POST /auth/authorize` form with `signed_request` | IDP login and consent flow |
+| Callback | IDP through browser to application | `POST <callback>` form with `encrypted_token` | An encrypted signed assertion |
 | Open | Application to RP server | `Rp/decrypt-token` | A `SignedIdentityAssertion` |
 | Verify | Application to RP server | `Rp/verify-assertion` | A verified `IdentityAssertion` |
 | Claims | Application to RP server | `Rp/userinfo-fetch` | A `UserInfo` record with approved claims |
@@ -160,6 +160,51 @@ provides these application operations:
 The SDK includes the pinned TCP CSIL-RPC transport. Keep the RP API key in the
 backend. Other language directories contain generated bindings only. A binding
 is not a complete application SDK.
+
+## Browser transfers in form bodies
+
+Post-quantum signed requests and sealed tokens are 5 KB to 15 KB. Many proxies
+refuse a request line or a response header that is longer than 8 KB. A URL
+also goes into proxy logs and browser history. Thus the browser carries these
+values in form POST bodies, not in URLs.
+
+The entry step:
+
+1. The application sends an HTML page with a form to the browser. The form
+   uses `method="post"` and the action `https://<IDP>/auth/authorize`.
+2. The form has the field `signed_request`. It can also have the field
+   `username` (a login hint). The encoding is
+   `application/x-www-form-urlencoded`.
+3. The page submits the form when it loads. Add a "Continue" button for a
+   browser without JavaScript.
+4. The IDP checks the request. It sends its web UI page with the signed
+   request in the page body. The UI changes the address to
+   `/app/authorize`. The signed request does not go into a URL.
+
+`/auth/act-as` and `/auth/local-rp` accept the same POST form. The IDP still
+accepts the old `GET` form of the three entry routes. Use `GET` only for
+small requests.
+
+The callback step:
+
+1. The IDP UI posts the result to `/auth/return` on its own origin. The IDP
+   refuses a post to `/auth/return` from a different origin.
+2. The IDP sends a page that posts the form to the callback URL. The URL is
+   the `callback_url` of the signed request, with no change.
+3. The form has one field, `encrypted_token`. The encoding is
+   `application/x-www-form-urlencoded`.
+4. The application callback must accept `POST`. It must read
+   `encrypted_token` from the form body.
+
+The callback `POST` is a cross-site navigation. A browser does not send a
+`SameSite=Lax` or `SameSite=Strict` cookie with it. Set the pending-login
+cookie with `SameSite=None; Secure`, or keep the pending state in a store
+that does not need a cookie. The nonce in the pending state binds the
+callback to the browser.
+
+An application with its own consent UI calls `/rp/authorize/finalize`. The
+response gives `callback_url` and `encrypted_token`. The consent UI must post
+`encrypted_token` to `callback_url` in a form.
 
 ## First web login with consent
 
@@ -181,9 +226,9 @@ sequenceDiagram
     SDK->>RP: Rp/sign-request
     RP-->>SDK: signed_request
     SDK->>SDK: Store nonce, state, domain, session binding, and expiry
-    SDK-->>App: IDP redirect URL
-    App-->>Browser: Redirect to IDP /auth/authorize
-    Browser->>IDP: Send signed_request and optional username hint
+    SDK-->>App: IDP form target and fields
+    App-->>Browser: Auto-submitted form to IDP /auth/authorize
+    Browser->>IDP: POST signed_request and optional username hint
     IDP->>DNS: Resolve RP anchors and endpoints
     IDP->>RP: Fetch RP public keys
     RP-->>IDP: Signing and vouched encryption keys
@@ -201,8 +246,8 @@ sequenceDiagram
     Browser->>IDP: Complete authorization
     IDP->>IDP: Apply policy and record consent grant
     IDP->>IDP: Sign assertion and encrypt it for RP
-    IDP-->>Browser: Redirect to application callback
-    Browser->>App: lk_state and encrypted_token
+    IDP-->>Browser: Auto-submitted form to application callback
+    Browser->>App: POST encrypted_token to the callback URL with lk_state
     App->>SDK: completeLogin
     SDK->>SDK: Atomically take pending login state
     SDK->>SDK: Check the application session binding
@@ -265,8 +310,8 @@ sequenceDiagram
     User->>App: Start LinkKeys login
     App->>RP: Rp/sign-request
     RP-->>App: signed_request
-    App-->>Browser: Redirect to IDP
-    Browser->>IDP: Send signed_request
+    App-->>Browser: Auto-submitted form to IDP
+    Browser->>IDP: POST signed_request
 
     alt No valid IDP session
         IDP-->>Browser: Request authentication
@@ -283,8 +328,8 @@ sequenceDiagram
         Browser->>IDP: Complete authorization
     end
 
-    IDP-->>Browser: Redirect with encrypted_token
-    Browser->>App: Application callback
+    IDP-->>Browser: Auto-submitted form with encrypted_token
+    Browser->>App: POST application callback
     App->>RP: Decrypt, verify, and fetch UserInfo
     RP-->>App: Verified identity and signed claims
     App->>App: Verify claim signatures
@@ -313,14 +358,14 @@ sequenceDiagram
     User->>App: Select a feature that needs more claims
     App->>RP: Rp/sign-request with flow claims_update
     RP-->>App: signed_request
-    App-->>Browser: Redirect to IDP
-    Browser->>IDP: Send signed claims-update request
+    App-->>Browser: Auto-submitted form to IDP
+    Browser->>IDP: POST signed claims-update request
     IDP-->>Browser: Show prior choices and new claims
     User->>Browser: Approve, decline, or cancel
     Browser->>IDP: Complete authorization
     IDP->>IDP: Replace the standing grant for this RP application
-    IDP-->>Browser: Redirect with encrypted_token
-    Browser->>App: Application callback
+    IDP-->>Browser: Auto-submitted form with encrypted_token
+    Browser->>App: POST application callback
     App->>RP: Decrypt, verify, and fetch current claims
     RP-->>App: Updated UserInfo
     App->>App: Replace or refresh cached claims
@@ -356,8 +401,8 @@ sequenceDiagram
     User->>Browser: Authenticate and approve claims
     Browser->>IDP: Complete authorization
     IDP->>IDP: Create claim ticket
-    IDP-->>Browser: Signed and encrypted callback
-    Browser->>App: encrypted_token
+    IDP-->>Browser: Auto-submitted form with the encrypted callback
+    Browser->>App: POST encrypted_token
     App->>App: Consume PendingLogin
     App->>SDK: complete_local_login
     SDK->>DNS: Resolve IDP anchors and TCP endpoint

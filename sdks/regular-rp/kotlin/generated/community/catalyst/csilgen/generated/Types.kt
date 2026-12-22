@@ -20,7 +20,9 @@ data class CheckResult(
 
 enum class KeyAlgorithm(val label: String, val wireNumber: Long) {
     Ed25519("ed25519", 1L),
-    X25519("x25519", 2L);
+    X25519("x25519", 2L),
+    MlDsa65("ml_dsa_65", 3L),
+    XWing("x_wing", 4L);
 
     companion object {
         private val byNumber = values().associateBy { it.wireNumber }
@@ -479,7 +481,94 @@ data class GetDomainKeysResponse(
     val domain: String,
     val keys: List<DomainPublicKey>,
     // wire key: recent_revocations_available
-    val recentRevocationsAvailable: Boolean? = null
+    val recentRevocationsAvailable: Boolean? = null,
+    val successions: List<KeySuccession>? = null
+)
+
+/** KeySuccession record. */
+data class KeySuccession(
+    val domain: String,
+    // wire key: new_fingerprint
+    val newFingerprint: String,
+    // wire key: retired_fingerprint
+    val retiredFingerprint: String,
+    val at: java.time.Instant,
+    val signatures: List<KeySuccessionSignature>
+)
+
+/** KeySuccessionSignature record. */
+data class KeySuccessionSignature(
+    // wire key: signed_by_fingerprint
+    val signedByFingerprint: String,
+    val signature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is KeySuccessionSignature) return false
+        if (signedByFingerprint != other.signedByFingerprint) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = signedByFingerprint.hashCode()
+        result = 31 * result + signature.contentHashCode()
+        return result
+    }
+}
+
+enum class ChannelBindingRole(val label: String, val wireNumber: Long) {
+    Server("server", 1L),
+    Client("client", 2L);
+
+    companion object {
+        private val byNumber = values().associateBy { it.wireNumber }
+        fun fromNumber(number: Long): ChannelBindingRole? = byNumber[number]
+    }
+}
+
+/** ChannelBindingProof record. */
+data class ChannelBindingProof(
+    val domain: String,
+    val role: ChannelBindingRole,
+    val algorithm: KeyAlgorithm,
+    // wire key: public_key
+    val publicKey: ByteArray,
+    val signature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChannelBindingProof) return false
+        if (domain != other.domain) return false
+        if (role != other.role) return false
+        if (algorithm != other.algorithm) return false
+        if (!publicKey.contentEquals(other.publicKey)) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = domain.hashCode()
+        result = 31 * result + role.hashCode()
+        result = 31 * result + algorithm.hashCode()
+        result = 31 * result + publicKey.contentHashCode()
+        result = 31 * result + signature.contentHashCode()
+        return result
+    }
+}
+
+/** ChannelBindRequest record. */
+data class ChannelBindRequest(
+    // wire key: client_proof
+    val clientProof: ChannelBindingProof? = null
+)
+
+/** ChannelBindResponse record. */
+data class ChannelBindResponse(
+    // wire key: server_proof
+    val serverProof: ChannelBindingProof,
+    // wire key: client_domain
+    val clientDomain: String? = null
 )
 
 /** GetRevocationsRequest record. */
@@ -1034,8 +1123,9 @@ data class SignedAuthRequest(
 
 /** EncryptedToken record. */
 data class EncryptedToken(
-    // wire key: ephemeral_public_key
-    val ephemeralPublicKey: ByteArray,
+    val kem: KeyAlgorithm,
+    // wire key: kem_ciphertext
+    val kemCiphertext: ByteArray,
     val ciphertext: ByteArray,
     val nonce: ByteArray,
     val suite: AeadSuite? = null
@@ -1043,7 +1133,8 @@ data class EncryptedToken(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is EncryptedToken) return false
-        if (!ephemeralPublicKey.contentEquals(other.ephemeralPublicKey)) return false
+        if (kem != other.kem) return false
+        if (!kemCiphertext.contentEquals(other.kemCiphertext)) return false
         if (!ciphertext.contentEquals(other.ciphertext)) return false
         if (!nonce.contentEquals(other.nonce)) return false
         if (suite != other.suite) return false
@@ -1051,7 +1142,8 @@ data class EncryptedToken(
     }
 
     override fun hashCode(): Int {
-        var result = ephemeralPublicKey.contentHashCode()
+        var result = kem.hashCode()
+        result = 31 * result + kemCiphertext.contentHashCode()
         result = 31 * result + ciphertext.contentHashCode()
         result = 31 * result + nonce.contentHashCode()
         result = 31 * result + suite.hashCode()
@@ -2241,8 +2333,10 @@ data class BrowserAuthorizationCompleteRequest(
 
 /** BrowserAuthorizationCompleteResponse record. */
 data class BrowserAuthorizationCompleteResponse(
-    // wire key: redirect_url
-    val redirectUrl: String
+    // wire key: callback_url
+    val callbackUrl: String,
+    // wire key: encrypted_token
+    val encryptedToken: String
 )
 
 /** BrowserLocalRpInspectRequest record. */
@@ -2288,8 +2382,10 @@ data class BrowserLocalRpCompleteRequest(
 
 /** BrowserLocalRpCompleteResponse record. */
 data class BrowserLocalRpCompleteResponse(
-    // wire key: redirect_url
-    val redirectUrl: String
+    // wire key: callback_url
+    val callbackUrl: String,
+    // wire key: encrypted_token
+    val encryptedToken: String
 )
 
 /** UiTheme record. */
@@ -2516,8 +2612,10 @@ data class AuthorizeFinalizeRequest(
 
 /** AuthorizeFinalizeResponse record. */
 data class AuthorizeFinalizeResponse(
-    // wire key: redirect_url
-    val redirectUrl: String
+    // wire key: callback_url
+    val callbackUrl: String,
+    // wire key: encrypted_token
+    val encryptedToken: String
 )
 
 enum class ApiErrorCode(val label: String, val wireNumber: Long) {
@@ -2550,8 +2648,12 @@ data class LocalRpDescriptor(
     val appName: String,
     // wire key: local_domain_hint
     val localDomainHint: String? = null,
+    // wire key: signing_algorithm
+    val signingAlgorithm: KeyAlgorithm,
     // wire key: signing_public_key
     val signingPublicKey: ByteArray,
+    // wire key: encryption_algorithm
+    val encryptionAlgorithm: KeyAlgorithm,
     // wire key: encryption_public_key
     val encryptionPublicKey: ByteArray,
     val fingerprint: String,
@@ -2567,7 +2669,9 @@ data class LocalRpDescriptor(
         if (other !is LocalRpDescriptor) return false
         if (appName != other.appName) return false
         if (localDomainHint != other.localDomainHint) return false
+        if (signingAlgorithm != other.signingAlgorithm) return false
         if (!signingPublicKey.contentEquals(other.signingPublicKey)) return false
+        if (encryptionAlgorithm != other.encryptionAlgorithm) return false
         if (!encryptionPublicKey.contentEquals(other.encryptionPublicKey)) return false
         if (fingerprint != other.fingerprint) return false
         if (supportedSuites != other.supportedSuites) return false
@@ -2579,7 +2683,9 @@ data class LocalRpDescriptor(
     override fun hashCode(): Int {
         var result = appName.hashCode()
         result = 31 * result + localDomainHint.hashCode()
+        result = 31 * result + signingAlgorithm.hashCode()
         result = 31 * result + signingPublicKey.contentHashCode()
+        result = 31 * result + encryptionAlgorithm.hashCode()
         result = 31 * result + encryptionPublicKey.contentHashCode()
         result = 31 * result + fingerprint.hashCode()
         result = 31 * result + supportedSuites.hashCode()
@@ -2686,8 +2792,9 @@ data class LocalRpCallbackHeader(
     val nonce: ByteArray,
     val state: ByteArray,
     val suite: AeadSuite,
-    // wire key: ephemeral_public_key
-    val ephemeralPublicKey: ByteArray,
+    val kem: KeyAlgorithm,
+    // wire key: kem_ciphertext
+    val kemCiphertext: ByteArray,
     // wire key: aead_nonce
     val aeadNonce: ByteArray,
     // wire key: issued_at
@@ -2702,7 +2809,8 @@ data class LocalRpCallbackHeader(
         if (!nonce.contentEquals(other.nonce)) return false
         if (!state.contentEquals(other.state)) return false
         if (suite != other.suite) return false
-        if (!ephemeralPublicKey.contentEquals(other.ephemeralPublicKey)) return false
+        if (kem != other.kem) return false
+        if (!kemCiphertext.contentEquals(other.kemCiphertext)) return false
         if (!aeadNonce.contentEquals(other.aeadNonce)) return false
         if (issuedAt != other.issuedAt) return false
         if (expiresAt != other.expiresAt) return false
@@ -2714,7 +2822,8 @@ data class LocalRpCallbackHeader(
         result = 31 * result + nonce.contentHashCode()
         result = 31 * result + state.contentHashCode()
         result = 31 * result + suite.hashCode()
-        result = 31 * result + ephemeralPublicKey.contentHashCode()
+        result = 31 * result + kem.hashCode()
+        result = 31 * result + kemCiphertext.contentHashCode()
         result = 31 * result + aeadNonce.contentHashCode()
         result = 31 * result + issuedAt.hashCode()
         result = 31 * result + expiresAt.hashCode()
@@ -2873,8 +2982,12 @@ data class LocalRpTicketRedemptionResponse(
 /** AdminLocalRp record. */
 data class AdminLocalRp(
     val fingerprint: String,
+    // wire key: signing_algorithm
+    val signingAlgorithm: KeyAlgorithm,
     // wire key: signing_public_key
     val signingPublicKey: ByteArray,
+    // wire key: encryption_algorithm
+    val encryptionAlgorithm: KeyAlgorithm,
     // wire key: encryption_public_key
     val encryptionPublicKey: ByteArray,
     // wire key: app_name
@@ -2897,7 +3010,9 @@ data class AdminLocalRp(
         if (this === other) return true
         if (other !is AdminLocalRp) return false
         if (fingerprint != other.fingerprint) return false
+        if (signingAlgorithm != other.signingAlgorithm) return false
         if (!signingPublicKey.contentEquals(other.signingPublicKey)) return false
+        if (encryptionAlgorithm != other.encryptionAlgorithm) return false
         if (!encryptionPublicKey.contentEquals(other.encryptionPublicKey)) return false
         if (appName != other.appName) return false
         if (localDomainHint != other.localDomainHint) return false
@@ -2912,7 +3027,9 @@ data class AdminLocalRp(
 
     override fun hashCode(): Int {
         var result = fingerprint.hashCode()
+        result = 31 * result + signingAlgorithm.hashCode()
         result = 31 * result + signingPublicKey.contentHashCode()
+        result = 31 * result + encryptionAlgorithm.hashCode()
         result = 31 * result + encryptionPublicKey.contentHashCode()
         result = 31 * result + appName.hashCode()
         result = 31 * result + localDomainHint.hashCode()

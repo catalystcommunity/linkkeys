@@ -98,7 +98,7 @@ public final class Claims {
                     signer.domain(),
                     spec.expiresAt(),
                     spec.attestedAt());
-            byte[] sig = Crypto.signEd25519(payload, signer.privateKeySeed());
+            byte[] sig = Crypto.signMlDsa65(payload, signer.privateKeySeed());
             signatures.add(new ClaimSignature(signer.domain(), signer.keyId(), sig));
         }
         return new Claim(
@@ -131,10 +131,11 @@ public final class Claims {
         if (Instant.now().isAfter(key.expiresAt())) {
             throw new ClaimError(ClaimError.Kind.KEY_EXPIRED, key.keyId());
         }
-        if (!"ed25519".equals(key.algorithm())) {
+        if (!Crypto.isSigningAlgorithm(key.algorithm())
+                || (Crypto.ED25519.equals(key.algorithm()) && !Crypto.classicalAcceptedAt(Instant.now()))) {
             throw new ClaimError(ClaimError.Kind.UNSUPPORTED_ALGORITHM, key.algorithm());
         }
-        if (!Crypto.verifyEd25519(payload, sig.signature(), key.publicKey())) {
+        if (!Crypto.verifySignature(key.algorithm(), payload, sig.signature(), key.publicKey())) {
             throw new ClaimError(ClaimError.Kind.SIGNATURE_INVALID, null);
         }
     }

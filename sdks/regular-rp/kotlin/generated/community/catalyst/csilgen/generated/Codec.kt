@@ -954,6 +954,7 @@ fun GetDomainKeysResponse.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("keys") to CborValue.CArray((this.keys).map { csilE -> csilE.toCborValue() }))
     csilEntries.add(CborValue.CText("domain") to CborValue.CText(this.domain))
+    this.successions?.let { csilV -> csilEntries.add(CborValue.CText("successions") to CborValue.CArray((csilV).map { csilE -> csilE.toCborValue() })) }
     this.recentRevocationsAvailable?.let { csilV -> csilEntries.add(CborValue.CText("recent_revocations_available") to CborValue.CBool(csilV)) }
     return CborValue.CMap(csilEntries)
 }
@@ -966,11 +967,131 @@ fun getDomainKeysResponseFromCborValue(cbor: CborValue): GetDomainKeysResponse {
     val domain = CsilCbor.asText(CsilCbor.require(cbor, "domain"))
     val keys = CsilCbor.asArray(CsilCbor.require(cbor, "keys")).map { csilE -> domainPublicKeyFromCborValue(csilE) }
     val recentRevocationsAvailable = CsilCbor.mapGet(cbor, "recent_revocations_available")?.let { csilV -> CsilCbor.asBoolean(csilV) }
-    return GetDomainKeysResponse(domain = domain, keys = keys, recentRevocationsAvailable = recentRevocationsAvailable)
+    val successions = CsilCbor.mapGet(cbor, "successions")?.let { csilV -> CsilCbor.asArray(csilV).map { csilE -> keySuccessionFromCborValue(csilE) } }
+    return GetDomainKeysResponse(domain = domain, keys = keys, recentRevocationsAvailable = recentRevocationsAvailable, successions = successions)
 }
 
 /** Decode CSIL CBOR bytes into a GetDomainKeysResponse. */
 fun getDomainKeysResponseFromCbor(bytes: ByteArray): GetDomainKeysResponse = getDomainKeysResponseFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a KeySuccession (deep, canonical key order). */
+fun KeySuccession.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("at") to CsilCbor.encTimestamp(this.at))
+    csilEntries.add(CborValue.CText("domain") to CborValue.CText(this.domain))
+    csilEntries.add(CborValue.CText("signatures") to CborValue.CArray((this.signatures).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("new_fingerprint") to CborValue.CText(this.newFingerprint))
+    csilEntries.add(CborValue.CText("retired_fingerprint") to CborValue.CText(this.retiredFingerprint))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a KeySuccession to canonical CSIL CBOR bytes. */
+fun KeySuccession.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a KeySuccession from a decoded CBOR value tree. */
+fun keySuccessionFromCborValue(cbor: CborValue): KeySuccession {
+    val domain = CsilCbor.asText(CsilCbor.require(cbor, "domain"))
+    val newFingerprint = CsilCbor.asText(CsilCbor.require(cbor, "new_fingerprint"))
+    val retiredFingerprint = CsilCbor.asText(CsilCbor.require(cbor, "retired_fingerprint"))
+    val at = CsilCbor.asTimestamp(CsilCbor.require(cbor, "at"))
+    val signatures = CsilCbor.asArray(CsilCbor.require(cbor, "signatures")).map { csilE -> keySuccessionSignatureFromCborValue(csilE) }
+    return KeySuccession(domain = domain, newFingerprint = newFingerprint, retiredFingerprint = retiredFingerprint, at = at, signatures = signatures)
+}
+
+/** Decode CSIL CBOR bytes into a KeySuccession. */
+fun keySuccessionFromCbor(bytes: ByteArray): KeySuccession = keySuccessionFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a KeySuccessionSignature (deep, canonical key order). */
+fun KeySuccessionSignature.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("signature") to CborValue.CBytes(this.signature))
+    csilEntries.add(CborValue.CText("signed_by_fingerprint") to CborValue.CText(this.signedByFingerprint))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a KeySuccessionSignature to canonical CSIL CBOR bytes. */
+fun KeySuccessionSignature.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a KeySuccessionSignature from a decoded CBOR value tree. */
+fun keySuccessionSignatureFromCborValue(cbor: CborValue): KeySuccessionSignature {
+    val signedByFingerprint = CsilCbor.asText(CsilCbor.require(cbor, "signed_by_fingerprint"))
+    val signature = CsilCbor.asBytes(CsilCbor.require(cbor, "signature"))
+    return KeySuccessionSignature(signedByFingerprint = signedByFingerprint, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a KeySuccessionSignature. */
+fun keySuccessionSignatureFromCbor(bytes: ByteArray): KeySuccessionSignature = keySuccessionSignatureFromCborValue(CsilCbor.decode(bytes))
+
+fun ChannelBindingRole.toCborValue(): CborValue = CborValue.CInt(wireNumber)
+
+fun channelBindingRoleFromCborValue(cbor: CborValue): ChannelBindingRole = ChannelBindingRole.fromNumber(CsilCbor.asLong(cbor)) ?: throw CborError("unknown ChannelBindingRole value")
+
+/** The CBOR value tree for a ChannelBindingProof (deep, canonical key order). */
+fun ChannelBindingProof.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("role") to this.role.toCborValue())
+    csilEntries.add(CborValue.CText("domain") to CborValue.CText(this.domain))
+    csilEntries.add(CborValue.CText("algorithm") to this.algorithm.toCborValue())
+    csilEntries.add(CborValue.CText("signature") to CborValue.CBytes(this.signature))
+    csilEntries.add(CborValue.CText("public_key") to CborValue.CBytes(this.publicKey))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ChannelBindingProof to canonical CSIL CBOR bytes. */
+fun ChannelBindingProof.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ChannelBindingProof from a decoded CBOR value tree. */
+fun channelBindingProofFromCborValue(cbor: CborValue): ChannelBindingProof {
+    val domain = CsilCbor.asText(CsilCbor.require(cbor, "domain"))
+    val role = channelBindingRoleFromCborValue(CsilCbor.require(cbor, "role"))
+    val algorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "algorithm"))
+    val publicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "public_key"))
+    val signature = CsilCbor.asBytes(CsilCbor.require(cbor, "signature"))
+    return ChannelBindingProof(domain = domain, role = role, algorithm = algorithm, publicKey = publicKey, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a ChannelBindingProof. */
+fun channelBindingProofFromCbor(bytes: ByteArray): ChannelBindingProof = channelBindingProofFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ChannelBindRequest (deep, canonical key order). */
+fun ChannelBindRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.clientProof?.let { csilV -> csilEntries.add(CborValue.CText("client_proof") to csilV.toCborValue()) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ChannelBindRequest to canonical CSIL CBOR bytes. */
+fun ChannelBindRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ChannelBindRequest from a decoded CBOR value tree. */
+fun channelBindRequestFromCborValue(cbor: CborValue): ChannelBindRequest {
+    val clientProof = CsilCbor.mapGet(cbor, "client_proof")?.let { csilV -> channelBindingProofFromCborValue(csilV) }
+    return ChannelBindRequest(clientProof = clientProof)
+}
+
+/** Decode CSIL CBOR bytes into a ChannelBindRequest. */
+fun channelBindRequestFromCbor(bytes: ByteArray): ChannelBindRequest = channelBindRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a ChannelBindResponse (deep, canonical key order). */
+fun ChannelBindResponse.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("server_proof") to this.serverProof.toCborValue())
+    this.clientDomain?.let { csilV -> csilEntries.add(CborValue.CText("client_domain") to CborValue.CText(csilV)) }
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a ChannelBindResponse to canonical CSIL CBOR bytes. */
+fun ChannelBindResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a ChannelBindResponse from a decoded CBOR value tree. */
+fun channelBindResponseFromCborValue(cbor: CborValue): ChannelBindResponse {
+    val serverProof = channelBindingProofFromCborValue(CsilCbor.require(cbor, "server_proof"))
+    val clientDomain = CsilCbor.mapGet(cbor, "client_domain")?.let { csilV -> CsilCbor.asText(csilV) }
+    return ChannelBindResponse(serverProof = serverProof, clientDomain = clientDomain)
+}
+
+/** Decode CSIL CBOR bytes into a ChannelBindResponse. */
+fun channelBindResponseFromCbor(bytes: ByteArray): ChannelBindResponse = channelBindResponseFromCborValue(CsilCbor.decode(bytes))
 
 /** The CBOR value tree for a GetRevocationsRequest (deep, canonical key order). */
 fun GetRevocationsRequest.toCborValue(): CborValue {
@@ -1784,10 +1905,11 @@ fun signedAuthRequestFromCbor(bytes: ByteArray): SignedAuthRequest = signedAuthR
 /** The CBOR value tree for a EncryptedToken (deep, canonical key order). */
 fun EncryptedToken.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("kem") to this.kem.toCborValue())
     csilEntries.add(CborValue.CText("nonce") to CborValue.CBytes(this.nonce))
     this.suite?.let { csilV -> csilEntries.add(CborValue.CText("suite") to csilV.toCborValue()) }
     csilEntries.add(CborValue.CText("ciphertext") to CborValue.CBytes(this.ciphertext))
-    csilEntries.add(CborValue.CText("ephemeral_public_key") to CborValue.CBytes(this.ephemeralPublicKey))
+    csilEntries.add(CborValue.CText("kem_ciphertext") to CborValue.CBytes(this.kemCiphertext))
     return CborValue.CMap(csilEntries)
 }
 
@@ -1796,11 +1918,12 @@ fun EncryptedToken.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
 
 /** Reconstruct a EncryptedToken from a decoded CBOR value tree. */
 fun encryptedTokenFromCborValue(cbor: CborValue): EncryptedToken {
-    val ephemeralPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "ephemeral_public_key"))
+    val kem = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "kem"))
+    val kemCiphertext = CsilCbor.asBytes(CsilCbor.require(cbor, "kem_ciphertext"))
     val ciphertext = CsilCbor.asBytes(CsilCbor.require(cbor, "ciphertext"))
     val nonce = CsilCbor.asBytes(CsilCbor.require(cbor, "nonce"))
     val suite = CsilCbor.mapGet(cbor, "suite")?.let { csilV -> aeadSuiteFromCborValue(csilV) }
-    return EncryptedToken(ephemeralPublicKey = ephemeralPublicKey, ciphertext = ciphertext, nonce = nonce, suite = suite)
+    return EncryptedToken(kem = kem, kemCiphertext = kemCiphertext, ciphertext = ciphertext, nonce = nonce, suite = suite)
 }
 
 /** Decode CSIL CBOR bytes into a EncryptedToken. */
@@ -4996,7 +5119,8 @@ fun browserAuthorizationCompleteRequestFromCbor(bytes: ByteArray): BrowserAuthor
 /** The CBOR value tree for a BrowserAuthorizationCompleteResponse (deep, canonical key order). */
 fun BrowserAuthorizationCompleteResponse.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
-    csilEntries.add(CborValue.CText("redirect_url") to CborValue.CText(this.redirectUrl))
+    csilEntries.add(CborValue.CText("callback_url") to CborValue.CText(this.callbackUrl))
+    csilEntries.add(CborValue.CText("encrypted_token") to CborValue.CText(this.encryptedToken))
     return CborValue.CMap(csilEntries)
 }
 
@@ -5005,8 +5129,9 @@ fun BrowserAuthorizationCompleteResponse.toCbor(): ByteArray = CsilCbor.encode(t
 
 /** Reconstruct a BrowserAuthorizationCompleteResponse from a decoded CBOR value tree. */
 fun browserAuthorizationCompleteResponseFromCborValue(cbor: CborValue): BrowserAuthorizationCompleteResponse {
-    val redirectUrl = CsilCbor.asText(CsilCbor.require(cbor, "redirect_url"))
-    return BrowserAuthorizationCompleteResponse(redirectUrl = redirectUrl)
+    val callbackUrl = CsilCbor.asText(CsilCbor.require(cbor, "callback_url"))
+    val encryptedToken = CsilCbor.asText(CsilCbor.require(cbor, "encrypted_token"))
+    return BrowserAuthorizationCompleteResponse(callbackUrl = callbackUrl, encryptedToken = encryptedToken)
 }
 
 /** Decode CSIL CBOR bytes into a BrowserAuthorizationCompleteResponse. */
@@ -5098,7 +5223,8 @@ fun browserLocalRpCompleteRequestFromCbor(bytes: ByteArray): BrowserLocalRpCompl
 /** The CBOR value tree for a BrowserLocalRpCompleteResponse (deep, canonical key order). */
 fun BrowserLocalRpCompleteResponse.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
-    csilEntries.add(CborValue.CText("redirect_url") to CborValue.CText(this.redirectUrl))
+    csilEntries.add(CborValue.CText("callback_url") to CborValue.CText(this.callbackUrl))
+    csilEntries.add(CborValue.CText("encrypted_token") to CborValue.CText(this.encryptedToken))
     return CborValue.CMap(csilEntries)
 }
 
@@ -5107,8 +5233,9 @@ fun BrowserLocalRpCompleteResponse.toCbor(): ByteArray = CsilCbor.encode(this.to
 
 /** Reconstruct a BrowserLocalRpCompleteResponse from a decoded CBOR value tree. */
 fun browserLocalRpCompleteResponseFromCborValue(cbor: CborValue): BrowserLocalRpCompleteResponse {
-    val redirectUrl = CsilCbor.asText(CsilCbor.require(cbor, "redirect_url"))
-    return BrowserLocalRpCompleteResponse(redirectUrl = redirectUrl)
+    val callbackUrl = CsilCbor.asText(CsilCbor.require(cbor, "callback_url"))
+    val encryptedToken = CsilCbor.asText(CsilCbor.require(cbor, "encrypted_token"))
+    return BrowserLocalRpCompleteResponse(callbackUrl = callbackUrl, encryptedToken = encryptedToken)
 }
 
 /** Decode CSIL CBOR bytes into a BrowserLocalRpCompleteResponse. */
@@ -5604,7 +5731,8 @@ fun authorizeFinalizeRequestFromCbor(bytes: ByteArray): AuthorizeFinalizeRequest
 /** The CBOR value tree for a AuthorizeFinalizeResponse (deep, canonical key order). */
 fun AuthorizeFinalizeResponse.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
-    csilEntries.add(CborValue.CText("redirect_url") to CborValue.CText(this.redirectUrl))
+    csilEntries.add(CborValue.CText("callback_url") to CborValue.CText(this.callbackUrl))
+    csilEntries.add(CborValue.CText("encrypted_token") to CborValue.CText(this.encryptedToken))
     return CborValue.CMap(csilEntries)
 }
 
@@ -5613,8 +5741,9 @@ fun AuthorizeFinalizeResponse.toCbor(): ByteArray = CsilCbor.encode(this.toCborV
 
 /** Reconstruct a AuthorizeFinalizeResponse from a decoded CBOR value tree. */
 fun authorizeFinalizeResponseFromCborValue(cbor: CborValue): AuthorizeFinalizeResponse {
-    val redirectUrl = CsilCbor.asText(CsilCbor.require(cbor, "redirect_url"))
-    return AuthorizeFinalizeResponse(redirectUrl = redirectUrl)
+    val callbackUrl = CsilCbor.asText(CsilCbor.require(cbor, "callback_url"))
+    val encryptedToken = CsilCbor.asText(CsilCbor.require(cbor, "encrypted_token"))
+    return AuthorizeFinalizeResponse(callbackUrl = callbackUrl, encryptedToken = encryptedToken)
 }
 
 /** Decode CSIL CBOR bytes into a AuthorizeFinalizeResponse. */
@@ -5654,7 +5783,9 @@ fun LocalRpDescriptor.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("fingerprint") to CborValue.CText(this.fingerprint))
     csilEntries.add(CborValue.CText("supported_suites") to CborValue.CArray((this.supportedSuites).map { csilE -> csilE.toCborValue() }))
     this.localDomainHint?.let { csilV -> csilEntries.add(CborValue.CText("local_domain_hint") to CborValue.CText(csilV)) }
+    csilEntries.add(CborValue.CText("signing_algorithm") to this.signingAlgorithm.toCborValue())
     csilEntries.add(CborValue.CText("signing_public_key") to CborValue.CBytes(this.signingPublicKey))
+    csilEntries.add(CborValue.CText("encryption_algorithm") to this.encryptionAlgorithm.toCborValue())
     csilEntries.add(CborValue.CText("encryption_public_key") to CborValue.CBytes(this.encryptionPublicKey))
     return CborValue.CMap(csilEntries)
 }
@@ -5666,13 +5797,15 @@ fun LocalRpDescriptor.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
 fun localRpDescriptorFromCborValue(cbor: CborValue): LocalRpDescriptor {
     val appName = CsilCbor.asText(CsilCbor.require(cbor, "app_name"))
     val localDomainHint = CsilCbor.mapGet(cbor, "local_domain_hint")?.let { csilV -> CsilCbor.asText(csilV) }
+    val signingAlgorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "signing_algorithm"))
     val signingPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "signing_public_key"))
+    val encryptionAlgorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "encryption_algorithm"))
     val encryptionPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "encryption_public_key"))
     val fingerprint = CsilCbor.asText(CsilCbor.require(cbor, "fingerprint"))
     val supportedSuites = CsilCbor.asArray(CsilCbor.require(cbor, "supported_suites")).map { csilE -> aeadSuiteFromCborValue(csilE) }
     val createdAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "created_at"))
     val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
-    return LocalRpDescriptor(appName = appName, localDomainHint = localDomainHint, signingPublicKey = signingPublicKey, encryptionPublicKey = encryptionPublicKey, fingerprint = fingerprint, supportedSuites = supportedSuites, createdAt = createdAt, expiresAt = expiresAt)
+    return LocalRpDescriptor(appName = appName, localDomainHint = localDomainHint, signingAlgorithm = signingAlgorithm, signingPublicKey = signingPublicKey, encryptionAlgorithm = encryptionAlgorithm, encryptionPublicKey = encryptionPublicKey, fingerprint = fingerprint, supportedSuites = supportedSuites, createdAt = createdAt, expiresAt = expiresAt)
 }
 
 /** Decode CSIL CBOR bytes into a LocalRpDescriptor. */
@@ -5760,6 +5893,7 @@ fun signedLocalRpLoginRequestFromCbor(bytes: ByteArray): SignedLocalRpLoginReque
 /** The CBOR value tree for a LocalRpCallbackHeader (deep, canonical key order). */
 fun LocalRpCallbackHeader.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("kem") to this.kem.toCborValue())
     csilEntries.add(CborValue.CText("nonce") to CborValue.CBytes(this.nonce))
     csilEntries.add(CborValue.CText("state") to CborValue.CBytes(this.state))
     csilEntries.add(CborValue.CText("suite") to this.suite.toCborValue())
@@ -5767,7 +5901,7 @@ fun LocalRpCallbackHeader.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("aead_nonce") to CborValue.CBytes(this.aeadNonce))
     csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
     csilEntries.add(CborValue.CText("fingerprint") to CborValue.CText(this.fingerprint))
-    csilEntries.add(CborValue.CText("ephemeral_public_key") to CborValue.CBytes(this.ephemeralPublicKey))
+    csilEntries.add(CborValue.CText("kem_ciphertext") to CborValue.CBytes(this.kemCiphertext))
     return CborValue.CMap(csilEntries)
 }
 
@@ -5780,11 +5914,12 @@ fun localRpCallbackHeaderFromCborValue(cbor: CborValue): LocalRpCallbackHeader {
     val nonce = CsilCbor.asBytes(CsilCbor.require(cbor, "nonce"))
     val state = CsilCbor.asBytes(CsilCbor.require(cbor, "state"))
     val suite = aeadSuiteFromCborValue(CsilCbor.require(cbor, "suite"))
-    val ephemeralPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "ephemeral_public_key"))
+    val kem = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "kem"))
+    val kemCiphertext = CsilCbor.asBytes(CsilCbor.require(cbor, "kem_ciphertext"))
     val aeadNonce = CsilCbor.asBytes(CsilCbor.require(cbor, "aead_nonce"))
     val issuedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "issued_at"))
     val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
-    return LocalRpCallbackHeader(fingerprint = fingerprint, nonce = nonce, state = state, suite = suite, ephemeralPublicKey = ephemeralPublicKey, aeadNonce = aeadNonce, issuedAt = issuedAt, expiresAt = expiresAt)
+    return LocalRpCallbackHeader(fingerprint = fingerprint, nonce = nonce, state = state, suite = suite, kem = kem, kemCiphertext = kemCiphertext, aeadNonce = aeadNonce, issuedAt = issuedAt, expiresAt = expiresAt)
 }
 
 /** Decode CSIL CBOR bytes into a LocalRpCallbackHeader. */
@@ -5950,7 +6085,9 @@ fun AdminLocalRp.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("fingerprint") to CborValue.CText(this.fingerprint))
     this.lastSeenAt?.let { csilV -> csilEntries.add(CborValue.CText("last_seen_at") to CsilCbor.encTimestamp(csilV)) }
     this.localDomainHint?.let { csilV -> csilEntries.add(CborValue.CText("local_domain_hint") to CborValue.CText(csilV)) }
+    csilEntries.add(CborValue.CText("signing_algorithm") to this.signingAlgorithm.toCborValue())
     csilEntries.add(CborValue.CText("signing_public_key") to CborValue.CBytes(this.signingPublicKey))
+    csilEntries.add(CborValue.CText("encryption_algorithm") to this.encryptionAlgorithm.toCborValue())
     csilEntries.add(CborValue.CText("encryption_public_key") to CborValue.CBytes(this.encryptionPublicKey))
     return CborValue.CMap(csilEntries)
 }
@@ -5961,7 +6098,9 @@ fun AdminLocalRp.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
 /** Reconstruct a AdminLocalRp from a decoded CBOR value tree. */
 fun adminLocalRpFromCborValue(cbor: CborValue): AdminLocalRp {
     val fingerprint = CsilCbor.asText(CsilCbor.require(cbor, "fingerprint"))
+    val signingAlgorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "signing_algorithm"))
     val signingPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "signing_public_key"))
+    val encryptionAlgorithm = keyAlgorithmFromCborValue(CsilCbor.require(cbor, "encryption_algorithm"))
     val encryptionPublicKey = CsilCbor.asBytes(CsilCbor.require(cbor, "encryption_public_key"))
     val appName = CsilCbor.asText(CsilCbor.require(cbor, "app_name"))
     val localDomainHint = CsilCbor.mapGet(cbor, "local_domain_hint")?.let { csilV -> CsilCbor.asText(csilV) }
@@ -5971,7 +6110,7 @@ fun adminLocalRpFromCborValue(cbor: CborValue): AdminLocalRp {
     val expiresAt = CsilCbor.mapGet(cbor, "expires_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
     val lastSeenAt = CsilCbor.mapGet(cbor, "last_seen_at")?.let { csilV -> CsilCbor.asTimestamp(csilV) }
     val adminNotes = CsilCbor.mapGet(cbor, "admin_notes")?.let { csilV -> CsilCbor.asText(csilV) }
-    return AdminLocalRp(fingerprint = fingerprint, signingPublicKey = signingPublicKey, encryptionPublicKey = encryptionPublicKey, appName = appName, localDomainHint = localDomainHint, status = status, createdAt = createdAt, updatedAt = updatedAt, expiresAt = expiresAt, lastSeenAt = lastSeenAt, adminNotes = adminNotes)
+    return AdminLocalRp(fingerprint = fingerprint, signingAlgorithm = signingAlgorithm, signingPublicKey = signingPublicKey, encryptionAlgorithm = encryptionAlgorithm, encryptionPublicKey = encryptionPublicKey, appName = appName, localDomainHint = localDomainHint, status = status, createdAt = createdAt, updatedAt = updatedAt, expiresAt = expiresAt, lastSeenAt = lastSeenAt, adminNotes = adminNotes)
 }
 
 /** Decode CSIL CBOR bytes into a AdminLocalRp. */
@@ -9688,6 +9827,11 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is EmptyRequest -> value.toCborValue()
     is DomainPublicKey -> value.toCborValue()
     is GetDomainKeysResponse -> value.toCborValue()
+    is KeySuccession -> value.toCborValue()
+    is KeySuccessionSignature -> value.toCborValue()
+    is ChannelBindingProof -> value.toCborValue()
+    is ChannelBindRequest -> value.toCborValue()
+    is ChannelBindResponse -> value.toCborValue()
     is GetRevocationsRequest -> value.toCborValue()
     is GetRevocationsResponse -> value.toCborValue()
     is RecheckPinsRequest -> value.toCborValue()
@@ -10089,6 +10233,11 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     EmptyRequest::class -> emptyRequestFromCborValue(cbor)
     DomainPublicKey::class -> domainPublicKeyFromCborValue(cbor)
     GetDomainKeysResponse::class -> getDomainKeysResponseFromCborValue(cbor)
+    KeySuccession::class -> keySuccessionFromCborValue(cbor)
+    KeySuccessionSignature::class -> keySuccessionSignatureFromCborValue(cbor)
+    ChannelBindingProof::class -> channelBindingProofFromCborValue(cbor)
+    ChannelBindRequest::class -> channelBindRequestFromCborValue(cbor)
+    ChannelBindResponse::class -> channelBindResponseFromCborValue(cbor)
     GetRevocationsRequest::class -> getRevocationsRequestFromCborValue(cbor)
     GetRevocationsResponse::class -> getRevocationsResponseFromCborValue(cbor)
     RecheckPinsRequest::class -> recheckPinsRequestFromCborValue(cbor)

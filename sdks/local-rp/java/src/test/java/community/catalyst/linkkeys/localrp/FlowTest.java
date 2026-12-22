@@ -4,40 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.SecureRandom;
-import java.security.cert.Certificate;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.function.UnaryOperator;
-
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
 
 import org.junit.jupiter.api.Test;
 
 import community.catalyst.linkkeys.localrp.crypto.AeadSuite;
 import community.catalyst.linkkeys.localrp.crypto.Crypto;
-import community.catalyst.linkkeys.localrp.crypto.Hex;
 import community.catalyst.linkkeys.localrp.dns.DnsResolver;
 import community.catalyst.linkkeys.localrp.rpc.RpcEnvelope;
 import community.catalyst.linkkeys.localrp.rpc.Transport;
+import community.catalyst.linkkeys.localrp.testutil.FakeIdp;
 import community.catalyst.linkkeys.localrp.wire.Codec;
 import community.catalyst.linkkeys.localrp.wire.Types.Claim;
 import community.catalyst.linkkeys.localrp.wire.Types.ClaimSignature;
@@ -53,31 +37,18 @@ import community.catalyst.linkkeys.localrp.wire.Types.SignedLocalRpCallbackPaylo
 /**
  * Flow tests: {@code completeLocalLogin}'s full verification chain, end to
  * end, against a real (but locally spun up, fake-identity) LinkKeys IDP
- * &mdash; DNS-pinned TLS, CSIL-RPC framing, and all. Only two things are
- * faked: the DNS TXT answers ({@link FakeDnsResolver}, so no real
- * network/DNS is touched) and the IDP's identity itself (a throwaway domain
- * signing key generated per test, not a real LinkKeys deployment). A custom
- * {@link Transport} ({@link TestTransport}) is used rather than
- * {@link community.catalyst.linkkeys.localrp.rpc.StdTransport} to demonstrate
- * the seam is genuinely injectable &mdash; the TLS handshake,
- * certificate-pinning, and RPC wire format underneath it are all this SDK's
- * real production code paths ({@code rpc/} package).
+ * &mdash; TLS 1.3, the channel binding, CSIL-RPC framing, and all
+ * ({@link FakeIdp}). Only two things are faked: the DNS TXT answers
+ * ({@link FakeDnsResolver}, so no real network/DNS is touched) and the IDP's
+ * identity itself (a throwaway ML-DSA-65 domain signing key per test). A
+ * custom {@link Transport} ({@link TestTransport}) is used rather than
+ * {@link community.catalyst.linkkeys.localrp.rpc.StdTransport} to show that
+ * the seam is injectable; the TLS handshake, channel binding and RPC wire
+ * format underneath it are this SDK's real production code paths
+ * ({@code rpc/} package).
  *
- * <p>The fake IDP's TLS certificate is minted with the system {@code openssl}
- * CLI, since JCA on JDK 17 has no certificate-<em>issuing</em> API (only
- * consuming): the fixed test-run domain signing seed is wrapped in a PKCS8
- * PEM (the RFC 8410 Ed25519 prefix + the raw seed, the same trick
- * {@link Crypto}'s class docs describe for key import/export) and handed to
- * {@code openssl req -x509}, so the resulting certificate's SPKI fingerprint
- * is exactly what the domain signing key's fingerprint (and hence the test's
- * DNS answer) says it is.
- *
- * <p>Unlike the Rust/Go/TypeScript reference SDKs' flow tests, this class
- * does not hardcode the specific fixed key seeds from
- * {@code conformance/keys.json}: nothing here compares byte-for-byte against
- * another language's output (the conformance tests already do that
- * exhaustively), so a fresh keypair per test run is simpler and just as
- * effective at exercising the verification chain.
+ * <p>By default the callback arrives as a form POST, as the current IDP sends
+ * it; {@link #oldGetCallbackStillCompletes} covers the old GET.
  */
 class FlowTest {
     /** Whole seconds: a signed time (claim, revocation) must not carry a fraction. */
@@ -133,128 +104,16 @@ class FlowTest {
     }
 
     // -----------------------------------------------------------------
-    // Fake IDP TLS certificate (minted via the system `openssl` CLI)
+    // Fake IDP (testutil.FakeIdp): TCP + TLS 1.3 + channel binding + CSIL-RPC
     // -----------------------------------------------------------------
-
-    private static final byte[] ED25519_PKCS8_PREFIX = Hex.decode("302e020100300506032b657004220420");
-
-    private static String ed25519SeedToPkcs8Pem(byte[] seed) {
-        byte[] der = new byte[ED25519_PKCS8_PREFIX.length + seed.length];
-        System.arraycopy(ED25519_PKCS8_PREFIX, 0, der, 0, ED25519_PKCS8_PREFIX.length);
-        System.arraycopy(seed, 0, der, ED25519_PKCS8_PREFIX.length, seed.length);
-        String b64 = Base64.getEncoder().encodeToString(der);
-        StringBuilder sb = new StringBuilder("-----BEGIN PRIVATE KEY-----\n");
-        for (int i = 0; i < b64.length(); i += 64) {
-            sb.append(b64, i, Math.min(i + 64, b64.length())).append('\n');
-        }
-        sb.append("-----END PRIVATE KEY-----\n");
-        return sb.toString();
-    }
-
-    private static X509Certificate generateDomainTlsCert(String domain, byte[] seed) throws Exception {
-        Path dir = Files.createTempDirectory("linkkeys-local-rp-flow-test-");
-        Path keyPath = dir.resolve("key.pem");
-        Path certPath = dir.resolve("cert.pem");
-        Files.writeString(keyPath, ed25519SeedToPkcs8Pem(seed));
-        Process proc = new ProcessBuilder(
-                        "openssl", "req", "-new", "-x509", "-key", keyPath.toString(), "-days", "3", "-subj",
-                        "/CN=" + domain, "-out", certPath.toString())
-                .redirectErrorStream(true)
-                .start();
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int exit = proc.waitFor();
-        if (exit != 0) {
-            throw new IllegalStateException("openssl req failed (exit " + exit + "): " + output);
-        }
-        try (InputStream in = Files.newInputStream(certPath)) {
-            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
-        }
-    }
-
-    // -----------------------------------------------------------------
-    // Fake IDP: a real TCP+TLS(fp-pinned)+CSIL-RPC server for exactly N requests
-    // -----------------------------------------------------------------
-
-    @FunctionalInterface
-    interface Dispatch {
-        RpcEnvelope.Response apply(String service, String op, byte[] payload);
-    }
-
-    private static void sendFrame(OutputStream out, byte[] data) throws IOException {
-        int len = data.length;
-        out.write(new byte[] {(byte) (len >>> 24), (byte) (len >>> 16), (byte) (len >>> 8), (byte) len});
-        out.write(data);
-        out.flush();
-    }
-
-    private static byte[] readFrame(InputStream in) throws IOException {
-        byte[] lenBuf = in.readNBytes(4);
-        if (lenBuf.length < 4) {
-            throw new IOException("connection closed before length prefix arrived");
-        }
-        int len = ((lenBuf[0] & 0xff) << 24) | ((lenBuf[1] & 0xff) << 16) | ((lenBuf[2] & 0xff) << 8) | (lenBuf[3] & 0xff);
-        byte[] body = in.readNBytes(len);
-        if (body.length < len) {
-            throw new IOException("connection closed before frame body arrived");
-        }
-        return body;
-    }
 
     /**
-     * Spawns a background thread that accepts {@code expectedRequests} TLS
-     * connections on a fresh loopback port, presenting a certificate derived
-     * from {@code domainSeed}, and answers each with
-     * {@code dispatch(service, op, payload)}. Returns the bound address. A
-     * connection that never completes its TLS handshake (the "bad pin"
-     * test) is swallowed rather than propagated, so it can't hang the test.
+     * Start a fake IDP for {@code connections} connections that proves
+     * {@link #USER_DOMAIN} with the ML-DSA-65 seed {@code domainSeed}, and
+     * return its address.
      */
-    static String spawnFakeIdp(byte[] domainSeed, int expectedRequests, Dispatch dispatch) throws Exception {
-        PrivateKey privateKey = Crypto.importEd25519PrivateKey(domainSeed);
-        X509Certificate cert = generateDomainTlsCert(USER_DOMAIN, domainSeed);
-
-        KeyStore ks = KeyStore.getInstance("PKCS12");
-        ks.load(null, null);
-        ks.setKeyEntry("idp", privateKey, "changeit".toCharArray(), new Certificate[] {cert});
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        kmf.init(ks, "changeit".toCharArray());
-        SSLContext ctx = SSLContext.getInstance("TLS");
-        ctx.init(kmf.getKeyManagers(), null, new SecureRandom());
-
-        SSLServerSocket serverSocket =
-                (SSLServerSocket) ctx.getServerSocketFactory().createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-        int port = serverSocket.getLocalPort();
-
-        Thread thread = new Thread(
-                () -> {
-                    for (int i = 0; i < expectedRequests; i++) {
-                        try (Socket socket = serverSocket.accept()) {
-                            InputStream in = socket.getInputStream();
-                            OutputStream out = socket.getOutputStream();
-                            byte[] reqBytes = readFrame(in);
-                            RpcEnvelope.Response resp;
-                            try {
-                                RpcEnvelope.Request req = RpcEnvelope.decodeRequest(reqBytes);
-                                resp = dispatch.apply(req.service(), req.op(), req.payload());
-                            } catch (RuntimeException e) {
-                                resp = RpcEnvelope.Response.transportError(
-                                        RpcEnvelope.Status.MALFORMED_ENVELOPE, String.valueOf(e.getMessage()));
-                            }
-                            sendFrame(out, resp.encode());
-                        } catch (IOException e) {
-                            // A deliberately-bad-pin test aborts the TLS
-                            // handshake before ever reaching this handler.
-                        }
-                    }
-                    try {
-                        serverSocket.close();
-                    } catch (IOException ignored) {
-                        // best-effort cleanup only
-                    }
-                },
-                "fake-idp");
-        thread.setDaemon(true);
-        thread.start();
-        return "127.0.0.1:" + port;
+    static String spawnFakeIdp(byte[] domainSeed, int connections, FakeIdp.Dispatch dispatch) throws Exception {
+        return FakeIdp.start(USER_DOMAIN, domainSeed, connections, FakeIdp.BindMode.GOOD, dispatch).addr();
     }
 
     // -----------------------------------------------------------------
@@ -285,6 +144,12 @@ class FlowTest {
         /** When true, {@code get-revocations} answers with a transport error instead of a response. */
         boolean dropRevocationsResponse = false;
         String dnsFingerprintOverride;
+        /** How the fake IDP answers the bind frame of every connection. */
+        FakeIdp.BindMode bindMode = FakeIdp.BindMode.GOOD;
+        /** True: the callback arrives as a form POST (the current IDP). False: the old GET with a query. */
+        boolean postCallback = true;
+        /** Set by runScenario: the requests the fake IDP received after a bind. */
+        java.util.concurrent.atomic.AtomicInteger requestsReceived;
         // get-domain-keys + get-revocations (FIX B: always fetched) + redeem-claim-ticket.
         int expectedRequests = 3;
     }
@@ -305,12 +170,12 @@ class FlowTest {
         Begin.BeginResult begun = Begin.beginLocalLogin(beginConfig);
         Begin.PendingLogin pending = begun.pending();
 
-        Crypto.Ed25519KeyPair domainSigning = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair domainSigning = Crypto.generateMlDsa65KeyPair();
         DomainPublicKey domainKey = new DomainPublicKey(
                 DOMAIN_KEY_ID,
                 domainSigning.publicKey(),
                 Crypto.fingerprint(domainSigning.publicKey()),
-                "ed25519",
+                "ml_dsa_65",
                 "sign",
                 secs(now.minus(Duration.ofDays(30))),
                 secs(now.plus(Duration.ofDays(365))),
@@ -346,7 +211,6 @@ class FlowTest {
                 payload.issuedAt(),
                 payload.expiresAt());
         String encryptedToken = Encoding.localRpEncryptedCallbackToUrlParam(encrypted);
-        String arrivedUrl = CALLBACK_URL + "?encrypted_token=" + encryptedToken;
 
         Claims.ClaimSpec claimSpec = new Claims.ClaimSpec(
                 "claim-1", "handle", "flowtestuser".getBytes(StandardCharsets.UTF_8), "user-1", USER_DOMAIN, null,
@@ -365,7 +229,9 @@ class FlowTest {
         List<DomainPublicKey> servedDomainKeys = new ArrayList<>();
         servedDomainKeys.add(domainKeyForWire);
         servedDomainKeys.addAll(scenario.extraDomainKeys);
-        String addr = spawnFakeIdp(domainSigning.privateKeySeed(), scenario.expectedRequests, (service, op, reqPayload) -> {
+        FakeIdp.Server server = FakeIdp.start(
+                USER_DOMAIN, domainSigning.privateKeySeed(), scenario.expectedRequests, scenario.bindMode,
+                (service, op, reqPayload) -> {
             String route = service + "/" + op;
             if (route.equals("DomainKeys/get-domain-keys")) {
                 GetDomainKeysResponse resp = new GetDomainKeysResponse(USER_DOMAIN, servedDomainKeys, null);
@@ -387,6 +253,8 @@ class FlowTest {
             return RpcEnvelope.Response.transportError(
                     RpcEnvelope.Status.UNKNOWN_SERVICE_OR_OP, "fake IDP has no handler for " + route);
         });
+        scenario.requestsReceived = server.requestsReceived();
+        String addr = server.addr();
 
         String realFingerprint = Crypto.fingerprint(domainSigning.publicKey());
         String pinnedFingerprint = scenario.dnsFingerprintOverride != null ? scenario.dnsFingerprintOverride : realFingerprint;
@@ -400,8 +268,12 @@ class FlowTest {
         DnsResolver dns = new FakeDnsResolver(linkkeysTxt.toString(), "v=lk1 tcp=" + addr);
         Transport transport = new TestTransport();
 
-        Complete.CompleteLocalLoginConfig config =
-                new Complete.CompleteLocalLoginConfig(keyMaterial, pending, encryptedToken, arrivedUrl, now);
+        Complete.CompleteLocalLoginConfig config = scenario.postCallback
+                // The IDP posts the form to the callback URL exactly as signed.
+                ? Complete.configFromFormPost(
+                        keyMaterial, pending, "encrypted_token=" + encryptedToken, CALLBACK_URL, now)
+                : new Complete.CompleteLocalLoginConfig(
+                        keyMaterial, pending, encryptedToken, CALLBACK_URL + "?encrypted_token=" + encryptedToken, now);
         config.transport = transport;
         config.dns = dns;
         return Complete.completeLocalLogin(config);
@@ -469,14 +341,63 @@ class FlowTest {
     }
 
     @Test
-    void dnsFingerprintPinMismatchIsRejected() throws Exception {
+    void oldGetCallbackStillCompletes() throws Exception {
+        Scenario s = new Scenario();
+        s.postCallback = false;
+        assertEquals("user-1", runScenario(s).userId());
+    }
+
+    // -----------------------------------------------------------------
+    // TCP channel binding: on every failure the client sends no request.
+    // -----------------------------------------------------------------
+
+    private static void assertBindingRefused(Scenario s) {
+        s.expectedRequests = 1;
+        SdkException e = assertThrows(SdkException.class, () -> runScenario(s));
+        assertEquals(SdkException.Kind.CHANNEL_BINDING, e.kind(), e.getMessage());
+        assertEquals(0, s.requestsReceived.get(), "a request was sent on an unbound channel");
+    }
+
+    @Test
+    void bindingKeyNotInDnsFingerprintSetIsRejected() {
         Scenario s = new Scenario();
         s.dnsFingerprintOverride = "c".repeat(64);
-        s.expectedRequests = 1;
-        // Fails during the TLS handshake's mandatory post-handshake pin
-        // check (the fake IDP's real cert fingerprint no longer matches the
-        // pinned set) -- either way it must never reach a verified result.
-        assertThrows(RuntimeException.class, () -> runScenario(s));
+        assertBindingRefused(s);
+    }
+
+    @Test
+    void bindingProofOverAnotherExporterIsRejected() {
+        Scenario s = new Scenario();
+        s.bindMode = FakeIdp.BindMode.WRONG_EXPORTER;
+        assertBindingRefused(s);
+    }
+
+    @Test
+    void bindingProofWithTheClientRoleIsRejected() {
+        Scenario s = new Scenario();
+        s.bindMode = FakeIdp.BindMode.WRONG_ROLE;
+        assertBindingRefused(s);
+    }
+
+    @Test
+    void bindingProofForAnotherDomainIsRejected() {
+        Scenario s = new Scenario();
+        s.bindMode = FakeIdp.BindMode.WRONG_DOMAIN;
+        assertBindingRefused(s);
+    }
+
+    @Test
+    void bindingReplyThatConfirmsAnUnprovedClientDomainIsRejected() {
+        Scenario s = new Scenario();
+        s.bindMode = FakeIdp.BindMode.UNEXPECTED_CLIENT_DOMAIN;
+        assertBindingRefused(s);
+    }
+
+    @Test
+    void bindingErrorStatusIsRejected() {
+        Scenario s = new Scenario();
+        s.bindMode = FakeIdp.BindMode.ERROR_STATUS;
+        assertBindingRefused(s);
     }
 
     @Test
@@ -580,16 +501,16 @@ class FlowTest {
     @Test
     void certificateRevokedSigningKeyIsRejected() throws Exception {
         Instant now = Instant.now();
-        Crypto.Ed25519KeyPair sibling1 = Crypto.generateEd25519KeyPair();
-        Crypto.Ed25519KeyPair sibling2 = Crypto.generateEd25519KeyPair();
+        Crypto.MlDsa65KeyPair sibling1 = Crypto.generateMlDsa65KeyPair();
+        Crypto.MlDsa65KeyPair sibling2 = Crypto.generateMlDsa65KeyPair();
         String sibling1KeyId = "sibling-key-1";
         String sibling2KeyId = "sibling-key-2";
         DomainPublicKey sibling1Key = new DomainPublicKey(
-                sibling1KeyId, sibling1.publicKey(), Crypto.fingerprint(sibling1.publicKey()), "ed25519", "sign",
+                sibling1KeyId, sibling1.publicKey(), Crypto.fingerprint(sibling1.publicKey()), "ml_dsa_65", "sign",
                 secs(now.minus(Duration.ofDays(30))), secs(now.plus(Duration.ofDays(365))), null,
                 null, null);
         DomainPublicKey sibling2Key = new DomainPublicKey(
-                sibling2KeyId, sibling2.publicKey(), Crypto.fingerprint(sibling2.publicKey()), "ed25519", "sign",
+                sibling2KeyId, sibling2.publicKey(), Crypto.fingerprint(sibling2.publicKey()), "ml_dsa_65", "sign",
                 secs(now.minus(Duration.ofDays(30))), secs(now.plus(Duration.ofDays(365))), null,
                 null, null);
 
@@ -606,8 +527,8 @@ class FlowTest {
         s.mutateDomainKey = k -> {
             Instant revokedAt = secs(now);
             byte[] payload = Revocation.revocationPayload(k.keyId(), k.fingerprint(), revokedAt, USER_DOMAIN);
-            byte[] sig1 = Crypto.signEd25519(payload, sibling1.privateKeySeed());
-            byte[] sig2 = Crypto.signEd25519(payload, sibling2.privateKeySeed());
+            byte[] sig1 = Crypto.signMlDsa65(payload, sibling1.privateKeySeed());
+            byte[] sig2 = Crypto.signMlDsa65(payload, sibling2.privateKeySeed());
             s.revocations = List.of(new RevocationCertificate(
                     k.keyId(), k.fingerprint(), revokedAt,
                     List.of(

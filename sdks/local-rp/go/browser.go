@@ -2,6 +2,8 @@ package localrp
 
 import (
 	"fmt"
+	"html"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -105,16 +107,99 @@ func BuildBrowserEndpoint(browserBase, route, signedRequest string) (string, err
 	return u.String(), nil
 }
 
-// resolveBrowserEndpoint is the begin-flow composition: discover the
-// identity domain's browser base and build the route URL, falling back to
-// `https://<identityDomain>` when DNS lookup fails, no valid record carries
-// `https=`, or the discovered base is invalid. The fallback preserves the
-// pre-discovery behavior, so a domain that serves its browser routes at the
-// apex keeps working without a `_linkkeys_apis` record.
-func resolveBrowserEndpoint(dns DnsResolver, identityDomain, route, signedRequest string) (string, error) {
+// Form field names of the browser hand-offs (docs/post-quantum-migration.md,
+// D8).
+const (
+	// SignedRequestField carries the signed request in a POST to the IDP.
+	SignedRequestField = "signed_request"
+	// UsernameField carries the optional username hint.
+	UsernameField = "username"
+	// EncryptedTokenField carries the sealed token in the IDP's POST to the
+	// app's callback URL.
+	EncryptedTokenField = "encrypted_token"
+)
+
+// FormField is one name/value pair of a BrowserForm.
+type FormField struct {
+	Name  string
+	Value string
+}
+
+// BrowserForm is a browser form POST to an IDP route. With post-quantum
+// keys, a signed request is 10 KB or more. That is too large for many
+// proxies in a URL, so the browser sends it in a form body:
+// `POST <Action>`, `application/x-www-form-urlencoded`, with Fields.
+type BrowserForm struct {
+	// Action is the absolute https URL of the route, with no query.
+	Action string
+	// Fields are in order: signed_request, then username if set.
+	Fields []FormField
+}
+
+// AutoSubmitHTML returns a small HTML page that posts the form when it
+// loads. Without JavaScript (or when the page's Content-Security-Policy
+// blocks inline scripts), the person selects "Continue". Serve it with
+// `Cache-Control: no-store`: it holds a signed request.
+func (f BrowserForm) AutoSubmitHTML() string {
+	var inputs strings.Builder
+	for _, field := range f.Fields {
+		fmt.Fprintf(&inputs, `<input type="hidden" name="%s" value="%s">`, html.EscapeString(field.Name), html.EscapeString(field.Value))
+	}
+	return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Continue to sign in</title></head><body>` +
+		`<form id="linkkeys-post" method="post" action="` + html.EscapeString(f.Action) + `">` + inputs.String() +
+		`<button type="submit">Continue</button></form>` +
+		`<script>document.getElementById("linkkeys-post").submit();</script>` +
+		`</body></html>`
+}
+
+// BuildBrowserForm builds the form POST for route under browserBase (the same
+// base and path rules as BuildBrowserEndpoint).
+func BuildBrowserForm(browserBase, route, signedRequest, username string) (*BrowserForm, error) {
+	endpoint, err := BuildBrowserEndpoint(browserBase, route, signedRequest)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, &InvalidInputError{Detail: "browser endpoint produced an invalid URL"}
+	}
+	u.RawQuery = ""
+	fields := []FormField{{Name: SignedRequestField, Value: signedRequest}}
+	if username != "" {
+		fields = append(fields, FormField{Name: UsernameField, Value: username})
+	}
+	return &BrowserForm{Action: u.String(), Fields: fields}, nil
+}
+
+// EncryptedTokenFromRequest reads the sealed callback token from the IDP's
+// request to the app's callback URL: the `encrypted_token` form field of a
+// POST (the current flow), or, for one release, the `?encrypted_token=`
+// query parameter of a GET. Returns an error when the token is missing.
+func EncryptedTokenFromRequest(r *http.Request) (string, error) {
+	var token string
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			return "", &InvalidInputError{Detail: "callback form body: " + err.Error()}
+		}
+		token = r.PostForm.Get(EncryptedTokenField)
+	} else {
+		token = r.URL.Query().Get(EncryptedTokenField)
+	}
+	if token == "" {
+		return "", &InvalidInputError{Detail: "callback has no encrypted_token"}
+	}
+	return token, nil
+}
+
+// browserBaseOrApex is the begin-flow base: the identity domain's discovered
+// browser base, or `https://<identityDomain>` when DNS lookup fails, no valid
+// record carries `https=`, or the discovered base is invalid. The fallback
+// keeps the pre-discovery behavior, so a domain that serves its browser
+// routes at the apex keeps working without a `_linkkeys_apis` record.
+func browserBaseOrApex(dns DnsResolver, identityDomain string) string {
 	base, err := ResolveBrowserBase(dns, identityDomain)
 	if err != nil {
-		base = "https://" + identityDomain
+		return "https://" + identityDomain
 	}
-	return BuildBrowserEndpoint(base, route, signedRequest)
+	return base
 }

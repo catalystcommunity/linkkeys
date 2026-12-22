@@ -17,24 +17,22 @@ namespace LinkKeys.LocalRp;
 /// <h2>Quickstart</h2>
 ///
 /// <code>
-/// // Once, at install/setup time -- persist the returned bytes with ordinary
-/// // application-secret care.
-/// var identity = Identity.GenerateLocalRpIdentity(
-///     new Identity.GenerateLocalRpIdentityConfig("My LAN Jukebox", DateTimeOffset.UtcNow));
-/// byte[] storedBytes = Identity.LocalRpIdentityToBytes(identity);
+/// // At startup: load the identity file, or make one. A classical identity of an
+/// // older SDK is replaced by a new ML-DSA-65 + X-Wing identity (re-key on upgrade).
+/// var identity = Identity.LoadOrCreateIdentityFile(
+///     "/var/lib/jukebox/linkkeys-identity.bin",
+///     new Identity.GenerateLocalRpIdentityConfig("My LAN Jukebox", DateTimeOffset.UtcNow)).Identity;
 ///
-/// // Later, per login attempt:
-/// var reloaded = Identity.LocalRpIdentityFromBytes(storedBytes);
+/// // For each login:
 /// var begun = Begin.BeginLocalLogin(new Begin.BeginLocalLoginConfig(
-///     reloaded, "http://jukebox.lan:8080/auth/callback", "example.com", DateTimeOffset.UtcNow));
-/// // App: persist begun.Pending (e.g. in a server-side session), then redirect the
-/// // browser to begun.Redirect.RedirectUrl.
+///     identity, "https://jukebox.lan:8443/auth/callback", "example.com", DateTimeOffset.UtcNow));
+/// // App: keep begun.Pending (for example, in a server-side session), then send the
+/// // browser begun.Redirect.Form.AutoSubmitHtml(). It posts the signed request.
 ///
-/// // On callback (app's HTTP handler received `arrivedUrl` with an `encrypted_token=`
-/// // query parameter):
-/// var config = new Complete.CompleteLocalLoginConfig(
-///     reloaded, begun.Pending, encryptedToken, arrivedUrl, DateTimeOffset.UtcNow);
-/// var verified = Complete.CompleteLocalLogin(config);
+/// // On the callback: the IDP posts the form field encrypted_token.
+/// var callback = Complete.ReadCallback(method, requestUrl, contentType, body);
+/// var verified = Complete.CompleteLocalLogin(new Complete.CompleteLocalLoginConfig(
+///     identity, begun.Pending, callback.EncryptedToken, callback.ArrivedUrl, DateTimeOffset.UtcNow));
 /// // `verified` carries user id/domain, claims, domain keys used, the local RP
 /// // fingerprint, and expirations -- session creation, local user records, and
 /// // authorization are all the app's own responsibility.

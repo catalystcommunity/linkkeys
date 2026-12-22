@@ -75,9 +75,17 @@ public final class Complete {
         public final LocalRpKeyMaterial keyMaterial;
         /** The pending-login state {@code beginLocalLogin} returned, exactly as the app persisted it. */
         public final PendingLogin pending;
-        /** The raw callback data &mdash; the {@code encrypted_token} query-parameter value. */
+        /**
+         * The raw callback data: the {@code encrypted_token} form field of the
+         * callback POST ({@link #encryptedTokenFromFormBody}), or, for one
+         * release, the {@code encrypted_token} query parameter of a GET.
+         */
         public final String encryptedToken;
-        /** The URL the callback actually arrived at (the app's own HTTP handler's request URL). */
+        /**
+         * The URL the callback actually arrived at (the app's own HTTP
+         * handler's request URL). For the POST callback it is the callback
+         * URL with no {@code encrypted_token} query.
+         */
         public final String arrivedUrl;
         public final Instant now;
         /** Clock-skew tolerance for timestamp checks. Defaults to {@link LocalRp#DEFAULT_CLOCK_SKEW_SECONDS} when {@code null}. */
@@ -99,6 +107,61 @@ public final class Complete {
         }
     }
 
+    /**
+     * The config for the callback POST (docs/post-quantum-migration.md, D8):
+     * the IDP sends the browser with a form POST to the callback URL exactly
+     * as signed, with the form field {@code encrypted_token}.
+     * {@code formBody} is the raw {@code application/x-www-form-urlencoded}
+     * request body. {@code arrivedUrl} is the request URL.
+     *
+     * <p>The POST is a cross-site top-level navigation, so the browser does
+     * not send {@code SameSite=Lax} or {@code Strict} cookies with it. Keep
+     * the {@link PendingLogin} in a cookie with {@code SameSite=None; Secure},
+     * or find it by a value that does not depend on a cookie.
+     */
+    public static CompleteLocalLoginConfig configFromFormPost(
+            LocalRpKeyMaterial keyMaterial, PendingLogin pending, String formBody, String arrivedUrl, Instant now) {
+        return new CompleteLocalLoginConfig(keyMaterial, pending, encryptedTokenFromFormBody(formBody), arrivedUrl, now);
+    }
+
+    /**
+     * The {@code encrypted_token} field of an
+     * {@code application/x-www-form-urlencoded} callback body.
+     *
+     * @throws SdkException (kind {@link SdkException.Kind#INVALID_INPUT}) when
+     *     the field is missing, empty or present more than once
+     */
+    public static String encryptedTokenFromFormBody(String formBody) {
+        String found = null;
+        for (String pair : formBody.split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            int eq = pair.indexOf('=');
+            String rawName = eq < 0 ? pair : pair.substring(0, eq);
+            String rawValue = eq < 0 ? "" : pair.substring(eq + 1);
+            String name;
+            String value;
+            try {
+                name = java.net.URLDecoder.decode(rawName, java.nio.charset.StandardCharsets.UTF_8);
+                value = java.net.URLDecoder.decode(rawValue, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                throw new SdkException(SdkException.Kind.INVALID_INPUT, "callback form body is not URL-encoded", e);
+            }
+            if (!"encrypted_token".equals(name)) {
+                continue;
+            }
+            if (found != null) {
+                throw new SdkException(SdkException.Kind.INVALID_INPUT, "callback form has more than one encrypted_token");
+            }
+            found = value;
+        }
+        if (found == null || found.isEmpty()) {
+            throw new SdkException(SdkException.Kind.INVALID_INPUT, "callback form has no encrypted_token field");
+        }
+        return found;
+    }
+
     /** What {@code completeLocalLogin} returns to app code. */
     public record VerifiedLocalLogin(
             String userId,
@@ -112,12 +175,13 @@ public final class Complete {
 
     /**
      * Undo the exact {@code ?}/{@code &} + {@code encrypted_token=} suffix
-     * construction the IDP uses to deliver the callback, so the recovered
+     * construction of the old GET callback, so the recovered
      * value can be compared against the signed payload's
      * {@code callback_url}. If the arrived URL doesn't end with that exact
      * suffix, returns it unchanged &mdash; the subsequent
      * {@link LocalRp#verifyCallbackUrl} equality check then correctly fails
-     * closed rather than this method guessing.
+     * closed rather than this method guessing. A POST callback URL has no
+     * such suffix and passes through unchanged.
      */
     static String stripEncryptedTokenParam(String arrivedUrl) {
         for (char sep : new char[] {'?', '&'}) {
@@ -134,7 +198,7 @@ public final class Complete {
     public static VerifiedLocalLogin completeLocalLogin(CompleteLocalLoginConfig config) {
         long skew = config.clockSkewSeconds != null ? config.clockSkewSeconds : LocalRp.DEFAULT_CLOCK_SKEW_SECONDS;
 
-        // 1. Decode the callback's URL-param encoding.
+        // 1. Decode the callback's base64url encoding (form field or GET query value).
         LocalRpEncryptedCallback encrypted = Encoding.localRpEncryptedCallbackFromUrlParam(config.encryptedToken);
 
         // 2. Open it, restricted to suites THIS identity's own descriptor advertises.

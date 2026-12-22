@@ -27,7 +27,12 @@
 int lrp_envelope_signature_input(const char *context, const uint8_t *payload, size_t payload_len,
                                   lrp_bytes *out, lrp_error *err);
 
-/* Sign `payload` under `context` with the local RP's own Ed25519 key
+/* The KEM of every local-RP callback box (its KeyAlgorithm text id, bound
+ * into the KDF context). */
+#define LRP_KEM_ID "x_wing"
+
+/* Sign `payload` under `context` with the local RP's own ML-DSA-65 key
+ * (hedged mode; the result is LRP_ML_DSA_65_SIGNATURE_LEN bytes)
  * (descriptor / login request / ticket redemption — all self-asserted,
  * verified against their own embedded key, SSH-host-key style). */
 int lrp_sign_envelope(const char *context, const uint8_t *payload, size_t payload_len,
@@ -84,18 +89,22 @@ int lrp_verify_local_rp_callback_payload(const lrp_w_signed_callback_payload *si
 /* Callback sealed box (Wire Precision: "Callback sealed box")           */
 /* --------------------------------------------------------------------- */
 
-/* `tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)`,
+/* `tag || suite_id_utf8 || kem_id_utf8 ("x_wing") || kem_ciphertext(1120)
+ * || recipient_public(1216)`,
  * then HKDF-SHA256(salt=none, ikm=shared_secret).expand(info=context, 32).
  * `out_context` doubles as the AEAD associated-data prefix; caller appends
  * the exact header bytes to it. */
-int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t ephemeral_public[32],
-                               const uint8_t recipient_public[32], const uint8_t *shared_secret,
+int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t *kem_ciphertext /* 1120 */,
+                               const uint8_t *recipient_public /* 1216 */,
+                               const uint8_t *shared_secret,
                                size_t shared_secret_len, uint8_t out_key[32], lrp_bytes *out_context,
                                lrp_error *err);
 
 /* Open a LocalRpEncryptedCallback with the local RP's encryption private
- * key. `recipient_public_key` is the local RP's own encryption public key
- * (already known — no need to re-derive it from the private key).
+ * key (the 32-byte X-Wing seed). A header whose `kem` is not x_wing, or
+ * whose KEM ciphertext is not 1120 bytes, is rejected before
+ * decapsulation. The recipient public key in the KDF context is derived
+ * from the seed.
  * `allowed_suites` is this identity's own descriptor's advertised list: a
  * header naming a suite outside it is rejected even if the suite id is a
  * real registry member. Returns the decoded header (cleartext routing
@@ -106,7 +115,6 @@ int lrp_local_rp_callback_kdf(lrp_aead_suite suite, const uint8_t ephemeral_publ
 int lrp_open_local_rp_callback(const uint8_t *header_bytes, size_t header_len,
                                 const uint8_t *ciphertext, size_t ciphertext_len,
                                 const uint8_t recipient_private_key[32],
-                                const uint8_t recipient_public_key[32],
                                 const char *const *allowed_suites, size_t allowed_suites_count,
                                 lrp_w_callback_header *out_header,
                                 lrp_w_signed_callback_payload *out_signed_payload, lrp_error *err);

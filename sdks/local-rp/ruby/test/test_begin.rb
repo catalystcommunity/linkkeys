@@ -33,6 +33,23 @@ class TestBegin < Minitest::Test
     refute_includes redirect.redirect_url, 'username='
   end
 
+  def test_begin_returns_a_post_form_with_the_signed_request
+    redirect, = begin_login('alice@example.test')
+    form = redirect.form
+    assert_equal 'https://example.test/auth/local-rp', form.action
+    query = URI.decode_www_form(URI.parse(redirect.redirect_url).query).to_h
+    assert_equal [['signed_request', query['signed_request']], %w[username alice]], form.fields
+    html = form.auto_submit_html
+    assert_includes html, 'method="post" action="https://example.test/auth/local-rp"'
+    assert_includes html, %(name="signed_request" value="#{query['signed_request']}")
+    assert_includes html, '<button type="submit">Continue</button>'
+
+    signed = LinkkeysLocalRp::UrlParams.b64url_decode(query['signed_request'])
+    assert_operator signed.bytesize, :>, 8000, 'a post-quantum signed request is large'
+    redirect, = begin_login('example.test')
+    assert_equal ['signed_request'], redirect.form.fields.map(&:first)
+  end
+
   def test_malformed_identity_input_is_rejected
     %w[alice alice@@example.test https://example.test].each do |identity|
       assert_raises(LinkkeysLocalRp::Begin::Error) { begin_login(identity) }

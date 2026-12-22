@@ -97,6 +97,8 @@ class KeyAlgorithm(str, _Enum):
     __str__ = str.__str__
     ED_25519 = "ed25519"
     X_25519 = "x25519"
+    ML_DSA_65 = "ml_dsa_65"
+    X_WING = "x_wing"
 
     @property
     def wire_number(self) -> int:
@@ -111,6 +113,8 @@ class KeyAlgorithm(str, _Enum):
 _KeyAlgorithm_by_number = {
     1: KeyAlgorithm("ed25519"),
     2: KeyAlgorithm("x25519"),
+    3: KeyAlgorithm("ml_dsa_65"),
+    4: KeyAlgorithm("x_wing"),
 }
 _KeyAlgorithm_numbers = {member: n for n, member in _KeyAlgorithm_by_number.items()}
 
@@ -822,6 +826,27 @@ _AuthenticationMethod_by_number = {
 }
 _AuthenticationMethod_numbers = {member: n for n, member in _AuthenticationMethod_by_number.items()}
 
+class ChannelBindingRole(str, _Enum):
+    __str__ = str.__str__
+    SERVER = "server"
+    CLIENT = "client"
+
+    @property
+    def wire_number(self) -> int:
+        return _ChannelBindingRole_numbers[self]
+
+    @classmethod
+    def from_number(cls, number: int) -> 'ChannelBindingRole':
+        if type(number) is not int or number not in _ChannelBindingRole_by_number:
+            raise ValueError(f'unknown ChannelBindingRole number: {number!r}')
+        return _ChannelBindingRole_by_number[number]
+
+_ChannelBindingRole_by_number = {
+    1: ChannelBindingRole("server"),
+    2: ChannelBindingRole("client"),
+}
+_ChannelBindingRole_numbers = {member: n for n, member in _ChannelBindingRole_by_number.items()}
+
 class VerifyingParty(str, _Enum):
     __str__ = str.__str__
     HOME_DOMAIN = "home_domain"
@@ -1236,10 +1261,76 @@ class DomainPublicKey:
 
 
 @dataclass
+class KeySuccessionSignature:
+    signed_by_fingerprint: str
+    signature: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'signed_by_fingerprint') and self.signed_by_fingerprint is not None:
+            result['signed_by_fingerprint'] = self.signed_by_fingerprint
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = _csil_json_bytes_out(self.signature)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'KeySuccessionSignature':
+        """Create instance from dictionary."""
+        return cls(signed_by_fingerprint=data.get('signed_by_fingerprint'), signature=(None if data.get('signature') is None else _csil_json_bytes_in(data['signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'KeySuccessionSignature':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class KeySuccession:
+    domain: str
+    new_fingerprint: str
+    retired_fingerprint: str
+    at: datetime
+    signatures: List[KeySuccessionSignature]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'domain') and self.domain is not None:
+            result['domain'] = self.domain
+        if hasattr(self, 'new_fingerprint') and self.new_fingerprint is not None:
+            result['new_fingerprint'] = self.new_fingerprint
+        if hasattr(self, 'retired_fingerprint') and self.retired_fingerprint is not None:
+            result['retired_fingerprint'] = self.retired_fingerprint
+        if hasattr(self, 'at') and self.at is not None:
+            result['at'] = _csil_json_timestamp_out(self.at)
+        if hasattr(self, 'signatures') and self.signatures is not None:
+            result['signatures'] = [item0.to_dict() for item0 in self.signatures]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'KeySuccession':
+        """Create instance from dictionary."""
+        return cls(domain=data.get('domain'), new_fingerprint=data.get('new_fingerprint'), retired_fingerprint=data.get('retired_fingerprint'), at=(None if data.get('at') is None else _csil_json_timestamp_in(data['at'])), signatures=(None if data.get('signatures') is None else [KeySuccessionSignature.from_dict(item0) for item0 in data['signatures']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'KeySuccession':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
 class GetDomainKeysResponse:
     domain: str
     keys: List[DomainPublicKey]
     recent_revocations_available: Optional[bool] = None
+    successions: Optional[List[KeySuccession]] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
@@ -1249,12 +1340,14 @@ class GetDomainKeysResponse:
             result['keys'] = [item0.to_dict() for item0 in self.keys]
         if hasattr(self, 'recent_revocations_available') and self.recent_revocations_available is not None:
             result['recent_revocations_available'] = self.recent_revocations_available
+        if hasattr(self, 'successions') and self.successions is not None:
+            result['successions'] = [item0.to_dict() for item0 in self.successions]
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'GetDomainKeysResponse':
         """Create instance from dictionary."""
-        return cls(domain=data.get('domain'), keys=(None if data.get('keys') is None else [DomainPublicKey.from_dict(item0) for item0 in data['keys']]), recent_revocations_available=data.get('recent_revocations_available'))
+        return cls(domain=data.get('domain'), keys=(None if data.get('keys') is None else [DomainPublicKey.from_dict(item0) for item0 in data['keys']]), recent_revocations_available=data.get('recent_revocations_available'), successions=(None if data.get('successions') is None else [KeySuccession.from_dict(item0) for item0 in data['successions']]))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -1262,6 +1355,96 @@ class GetDomainKeysResponse:
 
     @classmethod
     def from_json(cls, json_str: str) -> 'GetDomainKeysResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ChannelBindingProof:
+    domain: str
+    role: ChannelBindingRole
+    algorithm: KeyAlgorithm
+    public_key: bytes
+    signature: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'domain') and self.domain is not None:
+            result['domain'] = self.domain
+        if hasattr(self, 'role') and self.role is not None:
+            result['role'] = self.role
+        if hasattr(self, 'algorithm') and self.algorithm is not None:
+            result['algorithm'] = self.algorithm
+        if hasattr(self, 'public_key') and self.public_key is not None:
+            result['public_key'] = _csil_json_bytes_out(self.public_key)
+        if hasattr(self, 'signature') and self.signature is not None:
+            result['signature'] = _csil_json_bytes_out(self.signature)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ChannelBindingProof':
+        """Create instance from dictionary."""
+        return cls(domain=data.get('domain'), role=(None if data.get('role') is None else ChannelBindingRole(data['role'])), algorithm=(None if data.get('algorithm') is None else KeyAlgorithm(data['algorithm'])), public_key=(None if data.get('public_key') is None else _csil_json_bytes_in(data['public_key'])), signature=(None if data.get('signature') is None else _csil_json_bytes_in(data['signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ChannelBindingProof':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ChannelBindRequest:
+    client_proof: Optional[ChannelBindingProof] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'client_proof') and self.client_proof is not None:
+            result['client_proof'] = self.client_proof.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ChannelBindRequest':
+        """Create instance from dictionary."""
+        return cls(client_proof=(None if data.get('client_proof') is None else ChannelBindingProof.from_dict(data['client_proof'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ChannelBindRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class ChannelBindResponse:
+    server_proof: ChannelBindingProof
+    client_domain: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'server_proof') and self.server_proof is not None:
+            result['server_proof'] = self.server_proof.to_dict()
+        if hasattr(self, 'client_domain') and self.client_domain is not None:
+            result['client_domain'] = self.client_domain
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ChannelBindResponse':
+        """Create instance from dictionary."""
+        return cls(server_proof=(None if data.get('server_proof') is None else ChannelBindingProof.from_dict(data['server_proof'])), client_domain=data.get('client_domain'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'ChannelBindResponse':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
 
@@ -2391,15 +2574,18 @@ class SignedAuthRequest:
 
 @dataclass
 class EncryptedToken:
-    ephemeral_public_key: bytes
+    kem: KeyAlgorithm
+    kem_ciphertext: bytes
     ciphertext: bytes
     nonce: bytes
     suite: Optional[AeadSuite] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
-        if hasattr(self, 'ephemeral_public_key') and self.ephemeral_public_key is not None:
-            result['ephemeral_public_key'] = _csil_json_bytes_out(self.ephemeral_public_key)
+        if hasattr(self, 'kem') and self.kem is not None:
+            result['kem'] = self.kem
+        if hasattr(self, 'kem_ciphertext') and self.kem_ciphertext is not None:
+            result['kem_ciphertext'] = _csil_json_bytes_out(self.kem_ciphertext)
         if hasattr(self, 'ciphertext') and self.ciphertext is not None:
             result['ciphertext'] = _csil_json_bytes_out(self.ciphertext)
         if hasattr(self, 'nonce') and self.nonce is not None:
@@ -2411,7 +2597,7 @@ class EncryptedToken:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'EncryptedToken':
         """Create instance from dictionary."""
-        return cls(ephemeral_public_key=(None if data.get('ephemeral_public_key') is None else _csil_json_bytes_in(data['ephemeral_public_key'])), ciphertext=(None if data.get('ciphertext') is None else _csil_json_bytes_in(data['ciphertext'])), nonce=(None if data.get('nonce') is None else _csil_json_bytes_in(data['nonce'])), suite=(None if data.get('suite') is None else AeadSuite(data['suite'])))
+        return cls(kem=(None if data.get('kem') is None else KeyAlgorithm(data['kem'])), kem_ciphertext=(None if data.get('kem_ciphertext') is None else _csil_json_bytes_in(data['kem_ciphertext'])), ciphertext=(None if data.get('ciphertext') is None else _csil_json_bytes_in(data['ciphertext'])), nonce=(None if data.get('nonce') is None else _csil_json_bytes_in(data['nonce'])), suite=(None if data.get('suite') is None else AeadSuite(data['suite'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -6665,18 +6851,21 @@ class BrowserAuthorizationCompleteRequest:
 
 @dataclass
 class BrowserAuthorizationCompleteResponse:
-    redirect_url: str
+    callback_url: str
+    encrypted_token: str
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
-        if hasattr(self, 'redirect_url') and self.redirect_url is not None:
-            result['redirect_url'] = self.redirect_url
+        if hasattr(self, 'callback_url') and self.callback_url is not None:
+            result['callback_url'] = self.callback_url
+        if hasattr(self, 'encrypted_token') and self.encrypted_token is not None:
+            result['encrypted_token'] = self.encrypted_token
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'BrowserAuthorizationCompleteResponse':
         """Create instance from dictionary."""
-        return cls(redirect_url=data.get('redirect_url'))
+        return cls(callback_url=data.get('callback_url'), encrypted_token=data.get('encrypted_token'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -6804,18 +6993,21 @@ class BrowserLocalRpCompleteRequest:
 
 @dataclass
 class BrowserLocalRpCompleteResponse:
-    redirect_url: str
+    callback_url: str
+    encrypted_token: str
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
-        if hasattr(self, 'redirect_url') and self.redirect_url is not None:
-            result['redirect_url'] = self.redirect_url
+        if hasattr(self, 'callback_url') and self.callback_url is not None:
+            result['callback_url'] = self.callback_url
+        if hasattr(self, 'encrypted_token') and self.encrypted_token is not None:
+            result['encrypted_token'] = self.encrypted_token
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'BrowserLocalRpCompleteResponse':
         """Create instance from dictionary."""
-        return cls(redirect_url=data.get('redirect_url'))
+        return cls(callback_url=data.get('callback_url'), encrypted_token=data.get('encrypted_token'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -7480,18 +7672,21 @@ class AuthorizeFinalizeRequest:
 
 @dataclass
 class AuthorizeFinalizeResponse:
-    redirect_url: str
+    callback_url: str
+    encrypted_token: str
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
-        if hasattr(self, 'redirect_url') and self.redirect_url is not None:
-            result['redirect_url'] = self.redirect_url
+        if hasattr(self, 'callback_url') and self.callback_url is not None:
+            result['callback_url'] = self.callback_url
+        if hasattr(self, 'encrypted_token') and self.encrypted_token is not None:
+            result['encrypted_token'] = self.encrypted_token
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'AuthorizeFinalizeResponse':
         """Create instance from dictionary."""
-        return cls(redirect_url=data.get('redirect_url'))
+        return cls(callback_url=data.get('callback_url'), encrypted_token=data.get('encrypted_token'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -7534,7 +7729,9 @@ class ApiError:
 @dataclass
 class LocalRpDescriptor:
     app_name: str
+    signing_algorithm: KeyAlgorithm
     signing_public_key: bytes
+    encryption_algorithm: KeyAlgorithm
     encryption_public_key: bytes
     fingerprint: str
     supported_suites: List[AeadSuite]
@@ -7548,8 +7745,12 @@ class LocalRpDescriptor:
             result['app_name'] = self.app_name
         if hasattr(self, 'local_domain_hint') and self.local_domain_hint is not None:
             result['local_domain_hint'] = self.local_domain_hint
+        if hasattr(self, 'signing_algorithm') and self.signing_algorithm is not None:
+            result['signing_algorithm'] = self.signing_algorithm
         if hasattr(self, 'signing_public_key') and self.signing_public_key is not None:
             result['signing_public_key'] = _csil_json_bytes_out(self.signing_public_key)
+        if hasattr(self, 'encryption_algorithm') and self.encryption_algorithm is not None:
+            result['encryption_algorithm'] = self.encryption_algorithm
         if hasattr(self, 'encryption_public_key') and self.encryption_public_key is not None:
             result['encryption_public_key'] = _csil_json_bytes_out(self.encryption_public_key)
         if hasattr(self, 'fingerprint') and self.fingerprint is not None:
@@ -7565,7 +7766,7 @@ class LocalRpDescriptor:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'LocalRpDescriptor':
         """Create instance from dictionary."""
-        return cls(app_name=data.get('app_name'), local_domain_hint=data.get('local_domain_hint'), signing_public_key=(None if data.get('signing_public_key') is None else _csil_json_bytes_in(data['signing_public_key'])), encryption_public_key=(None if data.get('encryption_public_key') is None else _csil_json_bytes_in(data['encryption_public_key'])), fingerprint=data.get('fingerprint'), supported_suites=(None if data.get('supported_suites') is None else [AeadSuite(item0) for item0 in data['supported_suites']]), created_at=(None if data.get('created_at') is None else _csil_json_timestamp_in(data['created_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+        return cls(app_name=data.get('app_name'), local_domain_hint=data.get('local_domain_hint'), signing_algorithm=(None if data.get('signing_algorithm') is None else KeyAlgorithm(data['signing_algorithm'])), signing_public_key=(None if data.get('signing_public_key') is None else _csil_json_bytes_in(data['signing_public_key'])), encryption_algorithm=(None if data.get('encryption_algorithm') is None else KeyAlgorithm(data['encryption_algorithm'])), encryption_public_key=(None if data.get('encryption_public_key') is None else _csil_json_bytes_in(data['encryption_public_key'])), fingerprint=data.get('fingerprint'), supported_suites=(None if data.get('supported_suites') is None else [AeadSuite(item0) for item0 in data['supported_suites']]), created_at=(None if data.get('created_at') is None else _csil_json_timestamp_in(data['created_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -7575,18 +7776,6 @@ class LocalRpDescriptor:
     def from_json(cls, json_str: str) -> 'LocalRpDescriptor':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
-
-    def validate(self) -> bool:
-        """Validate field dependencies and constraints."""
-        if self.signing_public_key is not None and len(self.signing_public_key) != 32:
-            raise ValueError("Field 'signing_public_key' must have length 32")
-        if self.encryption_public_key is not None and len(self.encryption_public_key) != 32:
-            raise ValueError("Field 'encryption_public_key' must have length 32")
-        return True
-
-    def __post_init__(self):
-        """Validate object after initialization."""
-        self.validate()
 
 
 @dataclass
@@ -7703,7 +7892,8 @@ class LocalRpCallbackHeader:
     nonce: bytes
     state: bytes
     suite: AeadSuite
-    ephemeral_public_key: bytes
+    kem: KeyAlgorithm
+    kem_ciphertext: bytes
     aead_nonce: bytes
     issued_at: datetime
     expires_at: datetime
@@ -7718,8 +7908,10 @@ class LocalRpCallbackHeader:
             result['state'] = _csil_json_bytes_out(self.state)
         if hasattr(self, 'suite') and self.suite is not None:
             result['suite'] = self.suite
-        if hasattr(self, 'ephemeral_public_key') and self.ephemeral_public_key is not None:
-            result['ephemeral_public_key'] = _csil_json_bytes_out(self.ephemeral_public_key)
+        if hasattr(self, 'kem') and self.kem is not None:
+            result['kem'] = self.kem
+        if hasattr(self, 'kem_ciphertext') and self.kem_ciphertext is not None:
+            result['kem_ciphertext'] = _csil_json_bytes_out(self.kem_ciphertext)
         if hasattr(self, 'aead_nonce') and self.aead_nonce is not None:
             result['aead_nonce'] = _csil_json_bytes_out(self.aead_nonce)
         if hasattr(self, 'issued_at') and self.issued_at is not None:
@@ -7731,7 +7923,7 @@ class LocalRpCallbackHeader:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'LocalRpCallbackHeader':
         """Create instance from dictionary."""
-        return cls(fingerprint=data.get('fingerprint'), nonce=(None if data.get('nonce') is None else _csil_json_bytes_in(data['nonce'])), state=(None if data.get('state') is None else _csil_json_bytes_in(data['state'])), suite=(None if data.get('suite') is None else AeadSuite(data['suite'])), ephemeral_public_key=(None if data.get('ephemeral_public_key') is None else _csil_json_bytes_in(data['ephemeral_public_key'])), aead_nonce=(None if data.get('aead_nonce') is None else _csil_json_bytes_in(data['aead_nonce'])), issued_at=(None if data.get('issued_at') is None else _csil_json_timestamp_in(data['issued_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+        return cls(fingerprint=data.get('fingerprint'), nonce=(None if data.get('nonce') is None else _csil_json_bytes_in(data['nonce'])), state=(None if data.get('state') is None else _csil_json_bytes_in(data['state'])), suite=(None if data.get('suite') is None else AeadSuite(data['suite'])), kem=(None if data.get('kem') is None else KeyAlgorithm(data['kem'])), kem_ciphertext=(None if data.get('kem_ciphertext') is None else _csil_json_bytes_in(data['kem_ciphertext'])), aead_nonce=(None if data.get('aead_nonce') is None else _csil_json_bytes_in(data['aead_nonce'])), issued_at=(None if data.get('issued_at') is None else _csil_json_timestamp_in(data['issued_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -7744,8 +7936,6 @@ class LocalRpCallbackHeader:
 
     def validate(self) -> bool:
         """Validate field dependencies and constraints."""
-        if self.ephemeral_public_key is not None and len(self.ephemeral_public_key) != 32:
-            raise ValueError("Field 'ephemeral_public_key' must have length 32")
         if self.aead_nonce is not None and len(self.aead_nonce) != 12:
             raise ValueError("Field 'aead_nonce' must have length 12")
         return True
@@ -7959,7 +8149,9 @@ class LocalRpTicketRedemptionResponse:
 @dataclass
 class AdminLocalRp:
     fingerprint: str
+    signing_algorithm: KeyAlgorithm
     signing_public_key: bytes
+    encryption_algorithm: KeyAlgorithm
     encryption_public_key: bytes
     app_name: str
     status: LocalRpStatus
@@ -7974,8 +8166,12 @@ class AdminLocalRp:
         result = {}
         if hasattr(self, 'fingerprint') and self.fingerprint is not None:
             result['fingerprint'] = self.fingerprint
+        if hasattr(self, 'signing_algorithm') and self.signing_algorithm is not None:
+            result['signing_algorithm'] = self.signing_algorithm
         if hasattr(self, 'signing_public_key') and self.signing_public_key is not None:
             result['signing_public_key'] = _csil_json_bytes_out(self.signing_public_key)
+        if hasattr(self, 'encryption_algorithm') and self.encryption_algorithm is not None:
+            result['encryption_algorithm'] = self.encryption_algorithm
         if hasattr(self, 'encryption_public_key') and self.encryption_public_key is not None:
             result['encryption_public_key'] = _csil_json_bytes_out(self.encryption_public_key)
         if hasattr(self, 'app_name') and self.app_name is not None:
@@ -7999,7 +8195,7 @@ class AdminLocalRp:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'AdminLocalRp':
         """Create instance from dictionary."""
-        return cls(fingerprint=data.get('fingerprint'), signing_public_key=(None if data.get('signing_public_key') is None else _csil_json_bytes_in(data['signing_public_key'])), encryption_public_key=(None if data.get('encryption_public_key') is None else _csil_json_bytes_in(data['encryption_public_key'])), app_name=data.get('app_name'), local_domain_hint=data.get('local_domain_hint'), status=(None if data.get('status') is None else LocalRpStatus(data['status'])), created_at=(None if data.get('created_at') is None else _csil_json_timestamp_in(data['created_at'])), updated_at=(None if data.get('updated_at') is None else _csil_json_timestamp_in(data['updated_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])), last_seen_at=(None if data.get('last_seen_at') is None else _csil_json_timestamp_in(data['last_seen_at'])), admin_notes=data.get('admin_notes'))
+        return cls(fingerprint=data.get('fingerprint'), signing_algorithm=(None if data.get('signing_algorithm') is None else KeyAlgorithm(data['signing_algorithm'])), signing_public_key=(None if data.get('signing_public_key') is None else _csil_json_bytes_in(data['signing_public_key'])), encryption_algorithm=(None if data.get('encryption_algorithm') is None else KeyAlgorithm(data['encryption_algorithm'])), encryption_public_key=(None if data.get('encryption_public_key') is None else _csil_json_bytes_in(data['encryption_public_key'])), app_name=data.get('app_name'), local_domain_hint=data.get('local_domain_hint'), status=(None if data.get('status') is None else LocalRpStatus(data['status'])), created_at=(None if data.get('created_at') is None else _csil_json_timestamp_in(data['created_at'])), updated_at=(None if data.get('updated_at') is None else _csil_json_timestamp_in(data['updated_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])), last_seen_at=(None if data.get('last_seen_at') is None else _csil_json_timestamp_in(data['last_seen_at'])), admin_notes=data.get('admin_notes'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -8009,18 +8205,6 @@ class AdminLocalRp:
     def from_json(cls, json_str: str) -> 'AdminLocalRp':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
-
-    def validate(self) -> bool:
-        """Validate field dependencies and constraints."""
-        if self.signing_public_key is not None and len(self.signing_public_key) != 32:
-            raise ValueError("Field 'signing_public_key' must have length 32")
-        if self.encryption_public_key is not None and len(self.encryption_public_key) != 32:
-            raise ValueError("Field 'encryption_public_key' must have length 32")
-        return True
-
-    def __post_init__(self):
-        """Validate object after initialization."""
-        self.validate()
 
 
 @dataclass

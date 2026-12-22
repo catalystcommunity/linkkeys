@@ -146,6 +146,10 @@ class HandshakeAsyncClient:
         """handshake"""
         return HandshakeResponse.from_cbor(await self._transport.call("Handshake", "handshake", req.to_cbor()))
 
+    async def bind(self, req: ChannelBindRequest) -> ChannelBindResponse:
+        """bind"""
+        return ChannelBindResponse.from_cbor(await self._transport.call("Handshake", "bind", req.to_cbor()))
+
 class I18NAsyncClient:
     """Typed client for the I18n service."""
     def __init__(self, transport: AsyncTransport):

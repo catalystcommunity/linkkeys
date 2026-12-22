@@ -16,6 +16,7 @@ import * as localRp from "../src/localRp.ts";
 import * as dnsRecords from "../src/dnsRecords.ts";
 import * as revocation from "../src/revocation.ts";
 import * as claims from "../src/claims.ts";
+import * as channelBinding from "../src/channelBinding.ts";
 import * as generated from "../src/generated/codec.gen.ts";
 import * as encoding from "../src/encoding.ts";
 import type { AeadSuite } from "../src/crypto.ts";
@@ -70,6 +71,18 @@ test("keys: fingerprints round-trip through the SDK's fingerprint helpers", () =
   assert.throws(() => fingerprintFromString("deadbeef"));
 });
 
+test("keys: every public key derives from its 32-byte seed", () => {
+  const d = load("keys.json");
+  for (const k of [d.local_rp.signing, d.domain_signing_key]) {
+    assert.equal(k.algorithm, "ml_dsa_65");
+    assert.deepEqual(Buffer.from(crypto.mlDsa65PublicKeyFromSeed(hex(k.private_key_hex))), Buffer.from(hex(k.public_key_hex)));
+  }
+  for (const k of [d.local_rp.encryption, d.domain_encryption_recipient]) {
+    assert.equal(k.algorithm, "x_wing");
+    assert.deepEqual(Buffer.from(crypto.xWingPublicKeyFromSeed(hex(k.private_key_hex))), Buffer.from(hex(k.public_key_hex)));
+  }
+});
+
 // ---------------------------------------------------------------------
 // envelopes.json
 // ---------------------------------------------------------------------
@@ -89,7 +102,7 @@ function checkEnvelopeCase(c: any): void {
     `signature_input_cbor_hex mismatch for ${caseLabel(c)}`,
   );
 
-  const result = crypto.verifyEd25519(computedSigInput, signature, verifyKey);
+  const result = crypto.verifyMlDsa65(computedSigInput, signature, verifyKey);
   assert.equal(result, expectedValid, `verify result mismatch for ${caseLabel(c)}`);
 }
 
@@ -139,12 +152,57 @@ test("callback_box: positive cases open via the SDK's sealed-box implementation"
 
     const plaintext = generated.toSignedLocalRpCallbackPayloadCbor(signedPayload);
     assert.deepEqual(Buffer.from(plaintext), Buffer.from(hex(c.plaintext_cbor_hex)));
+
+    // The KEM and KDF steps, byte for byte.
+    assert.equal(header.kem, c.kem);
+    assert.equal(generated.KeyAlgorithmNumbers.numberFromEnum(header.kem), BigInt(c.kem_number));
+    assert.deepEqual(Buffer.from(header.kemCiphertext), Buffer.from(hex(c.kem_ciphertext_hex)));
+    assert.deepEqual(Buffer.from(header.aeadNonce), Buffer.from(hex(c.aead_nonce_hex)));
+    const decap = crypto.xWingDecapsulate(decryptKey, header.kemCiphertext);
+    assert.deepEqual(Buffer.from(decap.sharedSecret), Buffer.from(hex(c.kem_shared_secret_hex)));
+    assert.deepEqual(Buffer.from(decap.publicKey), Buffer.from(hex(c.recipient_public_key_hex)));
+    const { context } = crypto.kemBoxKdf(
+      new TextEncoder().encode(d.kdf.tag),
+      c.suite,
+      c.kem,
+      header.kemCiphertext,
+      decap.publicKey,
+      decap.sharedSecret,
+    );
+    assert.deepEqual(Buffer.from(context), Buffer.from(hex(c.kdf_context_hex)));
+    assert.deepEqual(
+      Buffer.from([...context, ...hex(c.header_cbor_hex)]),
+      Buffer.from(hex(c.aad_hex)),
+    );
   }
+});
+
+test("callback_box: a box sealed by the SDK opens with the recipient seed", () => {
+  const d = load("callback_box.json");
+  const keys = load("keys.json");
+  const c = d.positive_cases[0];
+  const signedPayload = generated.fromSignedLocalRpCallbackPayloadCbor(hex(c.plaintext_cbor_hex));
+  const sealed = localRp.sealLocalRpCallback(
+    signedPayload,
+    c.suite,
+    hex(keys.local_rp.encryption.public_key_hex),
+    c.fingerprint,
+    hex(c.nonce_hex),
+    hex(c.state_hex),
+    new Date(c.issued_at),
+    new Date(c.expires_at),
+  );
+  const opened = localRp.openLocalRpCallback(sealed, hex(keys.local_rp.encryption.private_key_hex), [c.suite]);
+  assert.deepEqual(
+    Buffer.from(generated.toSignedLocalRpCallbackPayloadCbor(opened.signedPayload)),
+    Buffer.from(hex(c.plaintext_cbor_hex)),
+  );
+  assert.throws(() => localRp.openLocalRpCallback(sealed, hex(keys.domain_encryption_recipient.private_key_hex), [c.suite]));
 });
 
 test("callback_box: negative cases fail", () => {
   const d = load("callback_box.json");
-  assert.equal(d.negative_cases.length, 13);
+  assert.equal(d.negative_cases.length, 17);
 
   for (const c of d.negative_cases) {
     const encrypted: LocalRpEncryptedCallback = {
@@ -514,7 +572,7 @@ test("claims: positive cases round-trip byte-exactly and verify via the SDK's ow
 
       const key = d.domain_keys.find((k: any) => k.key_id === sigFixture.signed_by_key_id);
       assert.ok(
-        crypto.verifyEd25519(recomputed, hex(sigFixture.signature_hex), hex(key.public_key_hex)),
+        crypto.verifySignature(key.algorithm, recomputed, hex(sigFixture.signature_hex), hex(key.public_key_hex)),
         `fixture signature does not verify over the recomputed payload for ${caseLabel(c)}`,
       );
     }
@@ -676,5 +734,93 @@ test("wire: a revocation certificate with a fractional revoked_at counts no sign
   assert.equal(revocation.countRevocationCertificateSigners(fractional, domainKeys, valid.verify_domain), 0);
   assert.throws(() =>
     revocation.revocationPayload(cert.targetKeyId, cert.targetFingerprint, fractional.revokedAt, valid.verify_domain),
+  );
+});
+
+// ---------------------------------------------------------------------
+// channel_binding.json
+// ---------------------------------------------------------------------
+
+test("channel_binding: constants, payload bytes, and the server proof", () => {
+  const d = load("channel_binding.json");
+  assert.equal(d.tag, channelBinding.CHANNEL_BINDING_TAG);
+  assert.equal(Buffer.from(d.exporter_label).toString("utf8"), channelBinding.EXPORTER_LABEL);
+  assert.equal(d.exporter_len, channelBinding.EXPORTER_LEN);
+  assert.equal(d.exporter_context, null);
+  assert.deepEqual(d.roles, { server: 1, client: 2 });
+
+  // An anonymous client sends an empty ChannelBindRequest.
+  assert.deepEqual(Buffer.from(generated.toChannelBindRequestCbor({})), Buffer.from(hex(d.bind_request_cbor_hex)));
+
+  const exporter = hex(d.exporter_hex);
+  assert.deepEqual(
+    Buffer.from(channelBinding.bindingPayload(d.domain, "server", exporter)),
+    Buffer.from(hex(d.server_payload_hex)),
+  );
+  assert.deepEqual(
+    Buffer.from(channelBinding.bindingPayload(d.domain, "client", exporter)),
+    Buffer.from(hex(d.client_payload_hex)),
+  );
+
+  const response = generated.fromChannelBindResponseCbor(hex(d.bind_response_cbor_hex));
+  assert.deepEqual(Buffer.from(generated.toChannelBindResponseCbor(response)), Buffer.from(hex(d.bind_response_cbor_hex)));
+  assert.equal(response.serverProof.role, "server");
+  assert.equal(response.serverProof.domain, d.domain);
+  assert.equal(response.serverProof.algorithm, "ml_dsa_65");
+  assert.deepEqual(Buffer.from(response.serverProof.publicKey), Buffer.from(hex(d.server_public_key_hex)));
+  assert.deepEqual(Buffer.from(response.serverProof.signature), Buffer.from(hex(d.server_signature_hex)));
+  assert.equal(crypto.fingerprint(response.serverProof.publicKey), d.server_fingerprint);
+  assert.equal(response.clientDomain, undefined);
+
+  assert.equal(channelBinding.verifyServerBinding(response, exporter, [d.server_fingerprint]), d.domain);
+  assert.equal(channelBinding.verifyServerBinding(response, exporter, [d.server_fingerprint.toUpperCase()]), d.domain);
+});
+
+test("channel_binding: negative cases are refused", () => {
+  const d = load("channel_binding.json");
+  const exporter = hex(d.exporter_hex);
+  const response = generated.fromChannelBindResponseCbor(hex(d.bind_response_cbor_hex));
+  const refused = (code: channelBinding.ChannelBindingErrorCode) => (e: unknown) =>
+    e instanceof channelBinding.ChannelBindingError && e.code === code;
+
+  // A relayed session: the proof signs another exporter value.
+  assert.throws(
+    () => channelBinding.verifyServerBinding(response, hex(d.negative.other_exporter_hex), [d.server_fingerprint]),
+    refused("bad-signature"),
+  );
+  // The signature does not verify over the client payload.
+  assert.equal(
+    crypto.verifyMlDsa65(hex(d.client_payload_hex), response.serverProof.signature, response.serverProof.publicKey),
+    false,
+  );
+  // A proof that claims the client role.
+  assert.throws(
+    () =>
+      channelBinding.verifyServerBinding(
+        { ...response, serverProof: { ...response.serverProof, role: "client" } },
+        exporter,
+        [d.server_fingerprint],
+      ),
+    refused("wrong-role"),
+  );
+  // The key is not in the DNS fp= set.
+  assert.throws(
+    () => channelBinding.verifyServerBinding(response, exporter, ["00".repeat(32)]),
+    refused("key-not-pinned"),
+  );
+  // A KEM algorithm cannot sign.
+  assert.throws(
+    () =>
+      channelBinding.verifyServerBinding(
+        { ...response, serverProof: { ...response.serverProof, algorithm: "x_wing" } },
+        exporter,
+        [d.server_fingerprint],
+      ),
+    refused("unsupported-algorithm"),
+  );
+  // An anonymous client must not get a confirmed client domain.
+  assert.throws(
+    () => channelBinding.verifyServerBinding({ ...response, clientDomain: "other.example" }, exporter, [d.server_fingerprint]),
+    refused("unexpected-client-domain"),
   );
 });

@@ -22,14 +22,13 @@ async fn fetch_domain_keys_resolves_via_dns_and_http_seam() {
 
     // The third party's published signing key. trust_keys recomputes the
     // fingerprint from the bytes and pins it against the DNS fp= set.
-    let (vk, _sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
+    let (pk, _sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let fp = crypto::fingerprint(&pk);
     let key = DomainPublicKey {
         key_id: "third-1".to_string(),
         public_key: pk,
         fingerprint: fp.clone(),
-        algorithm: liblinkkeys::generated::types::KeyAlgorithm::Ed25519,
+        algorithm: liblinkkeys::generated::types::KeyAlgorithm::MlDsa65,
         key_usage: liblinkkeys::generated::types::KeyUsage::Sign,
         created_at: liblinkkeys::timestamp::now_whole_milliseconds(),
         expires_at: liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365),
@@ -41,6 +40,7 @@ async fn fetch_domain_keys_resolves_via_dns_and_http_seam() {
         domain: THIRD.to_string(),
         keys: vec![key],
         recent_revocations_available: None,
+        successions: None,
     };
     let body = liblinkkeys::generated::encode_get_domain_keys_response(&response).unwrap();
 

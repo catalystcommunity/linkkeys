@@ -99,7 +99,7 @@ public class ClaimsConformanceTests
                 var pubKey = defaultDomainKeys
                     .First(s => s.Domain == sig.Domain).Keys
                     .First(k => k.KeyId == sig.SignedByKeyId).PublicKey;
-                Assert.True(Crypto.Crypto.VerifyEd25519(computedPayload, sig.Signature, pubKey));
+                Assert.True(Crypto.Crypto.VerifyMlDsa65(computedPayload, sig.Signature, pubKey));
             }
 
             // Through the SDK's own claim-verification path — exactly what CompleteLocalLogin uses.

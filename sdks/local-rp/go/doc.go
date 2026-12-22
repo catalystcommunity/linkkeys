@@ -8,35 +8,42 @@
 // fingerprint of a locally-generated signing key (SSH-host-key style), not a
 // domain.
 //
+// The signing key is ML-DSA-65 and the encryption key is X-Wing. Each
+// private key is a 32-byte seed.
+//
 // # Quickstart
 //
 //	// Once, at install/setup time — persist the returned bytes with
 //	// ordinary application-secret care (see "Security notes" below).
-//	identity, err := localrp.GenerateLocalRpIdentity(localrp.GenerateLocalRpIdentityConfig{
-//		AppName: "My LAN Jukebox",
-//		Now:     time.Now(),
-//	})
-//	storedBytes := localrp.LocalRpIdentityToBytes(identity)
+//	config := localrp.GenerateLocalRpIdentityConfig{AppName: "My LAN Jukebox", Now: time.Now()}
+//	identity, err := localrp.GenerateLocalRpIdentity(config)
+//	storedBytes, err := localrp.LocalRpIdentityToBytes(identity)
 //
-//	// Later, per login attempt:
-//	identity, err = localrp.LocalRpIdentityFromBytes(storedBytes)
+//	// At each start. A classical (Ed25519/X25519) bundle from an older SDK
+//	// is re-keyed: save the new bundle, then delete the old one.
+//	loaded, err := localrp.LoadLocalRpIdentity(storedBytes, config)
+//	identity = loaded.Identity
+//
+//	// Per login attempt:
 //	redirect, pending, err := localrp.BeginLocalLogin(localrp.BeginLocalLoginConfig{
 //		KeyMaterial: identity,
 //		CallbackURL: "http://jukebox.lan:8080/auth/callback",
 //		UserDomain:  "example.com",
 //		Now:         time.Now(),
 //	})
-//	// App: persist `pending` (it's a plain JSON-taggable struct — put it in
-//	// a server-side session), then redirect the browser to
-//	// redirect.RedirectURL. That URL's host comes from browser endpoint
+//	// App: persist `pending` (a plain JSON-taggable struct — put it in a
+//	// server-side session), then serve redirect.Form.AutoSubmitHTML(): a
+//	// form POST of signed_request to the IDP (a post-quantum request is
+//	// too long for a URL). The form's host comes from browser endpoint
 //	// discovery: [BeginLocalLogin] reads `_linkkeys_apis.<UserDomain>` and
 //	// uses its `https=` endpoint (falling back to `https://<UserDomain>`
-//	// when discovery fails), so the app never builds or corrects the
-//	// LinkKeys browser URL itself. Set BeginLocalLoginConfig.DNS to inject
-//	// a resolver (tests, hardened resolvers); nil uses the system resolver.
+//	// when discovery fails). Set BeginLocalLoginConfig.DNS to inject a
+//	// resolver (tests, hardened resolvers); nil uses the system resolver.
 //
-//	// On callback (app's HTTP handler received arrivedURL with an
-//	// `encrypted_token=` query parameter whose value is encryptedToken):
+//	// On callback: the IDP posts the form field `encrypted_token` to the
+//	// callback URL (for one release, a GET with ?encrypted_token= also
+//	// works). arrivedURL is the full URL the request arrived at.
+//	encryptedToken, err := localrp.EncryptedTokenFromRequest(r)
 //	verified, err := localrp.CompleteLocalLogin(localrp.CompleteLocalLoginConfig{
 //		KeyMaterial:    identity,
 //		Pending:        pending,
@@ -47,6 +54,9 @@
 //	// `verified` carries user id/domain, claims, domain keys used, the
 //	// local RP fingerprint, and expirations — session creation, local user
 //	// records, and authorization are all the app's own responsibility.
+//
+//	// A cross-site POST does not carry SameSite=Lax/Strict cookies: a
+//	// cookie that finds the pending login must be SameSite=None; Secure.
 //
 // # Storage and single-use responsibilities this SDK assigns to the app
 //
@@ -74,6 +84,11 @@
 //   - Domain keys and revocations fetched over the network are only ever
 //     trusted after DNS `fp=` pinning ([FetchDomainKeys]) — an
 //     unpinned/unauthenticated key can never reach the verification chain.
+//   - Each TCP connection is TLS 1.3 with a throwaway server certificate.
+//     Before it sends a request, the SDK makes the server prove its domain
+//     over the TLS exporter with a key in the DNS `fp=` set (channel
+//     binding, [VerifyChannelBindingProof]). On any failure it closes the
+//     connection and sends nothing.
 //   - The default DNS resolver is the OS-configured system resolver; LAN
 //     resolver spoofing is an accepted, documented tradeoff for this mode.
 //     Inject a hardened [DnsResolver] if your deployment needs more.

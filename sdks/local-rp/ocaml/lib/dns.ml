@@ -98,7 +98,7 @@ let verify_key_vouch (enc_key : Types.Domain_public_key.t) (signing_key : Types.
       | exception Timeutil.Bad_timestamp _ -> false
       | payload ->
       try
-        Crypto.resolve_and_verify signing_key.algorithm payload key_signature signing_key.public_key;
+        Crypto.resolve_and_verify ~now signing_key.algorithm payload key_signature signing_key.public_key;
         true
       with _ -> false)
 

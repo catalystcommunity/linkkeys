@@ -6,12 +6,15 @@
     See dns-less-local-rp-design.md at the repo root and
     sdks/local-rp/conformance/README.md before changing anything here.
 
-    Exactly one runtime dependency: NSec.Cryptography, for Ed25519 sign/verify and
-    X25519 key agreement (the BCL has no support for either curve; see the design
-    doc's Language Crypto Matrix, "C#/.NET" row, and Crypto/Crypto.cs's docs for the
-    full justification). Everything else (AES-256-GCM, ChaCha20-Poly1305, HKDF-SHA256,
-    SHA-256, CSPRNG, DNS transport) is BCL or hand-rolled; see README.md for the full
-    dependency-by-dependency justification.
+    Exactly one runtime dependency: BouncyCastle.Cryptography, pinned to an exact
+    version. .NET 8 has no ML-DSA-65, ML-KEM-768, X25519 or Ed25519, and its SslStream
+    has no TLS 1.3 exporter API and no X25519MLKEM768 (docs/post-quantum-migration.md,
+    D11). BouncyCastle supplies ML-DSA-65 (FIPS 204), ML-KEM-768 (FIPS 203, the base
+    of the X-Wing KEM in Crypto/Crypto.cs), X25519, Ed25519 verification (classical
+    domain keys before the sunset), and the TLS 1.3 client with the exporter for the
+    channel binding (Rpc/BoundConnection.cs). Everything else (AES-256-GCM,
+    ChaCha20-Poly1305, HKDF-SHA256, SHA-256, CSPRNG, DNS transport) is BCL or
+    hand-rolled; see README.md.
   -->
 
   <PropertyGroup>
@@ -23,7 +26,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NSec.Cryptography" Version="24.4.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="[2.7.0]" />
   </ItemGroup>
 
   <ItemGroup>

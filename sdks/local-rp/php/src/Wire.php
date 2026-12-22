@@ -294,7 +294,9 @@ final class Wire
         if ($v->localDomainHint !== null) {
             $out['local_domain_hint'] = $v->localDomainHint;
         }
+        $out['signing_algorithm'] = self::keyAlgorithmToWire($v->signingAlgorithm);
         $out['signing_public_key'] = Cbor::bytes($v->signingPublicKey);
+        $out['encryption_algorithm'] = self::keyAlgorithmToWire($v->encryptionAlgorithm);
         $out['encryption_public_key'] = Cbor::bytes($v->encryptionPublicKey);
         $out['fingerprint'] = $v->fingerprint;
         $out['supported_suites'] = array_map(fn ($s) => self::aeadSuiteToWire($s), $v->supportedSuites ?? []);
@@ -309,7 +311,9 @@ final class Wire
         return new LocalRpDescriptor([
             'app_name' => $m['app_name'] ?? null,
             'local_domain_hint' => $m['local_domain_hint'] ?? null,
+            'signing_algorithm' => self::keyAlgorithmFromWire($m['signing_algorithm'] ?? null),
             'signing_public_key' => $m['signing_public_key'] ?? null,
+            'encryption_algorithm' => self::keyAlgorithmFromWire($m['encryption_algorithm'] ?? null),
             'encryption_public_key' => $m['encryption_public_key'] ?? null,
             'fingerprint' => $m['fingerprint'] ?? null,
             'supported_suites' => self::aeadSuitesFromWire($m['supported_suites'] ?? null),
@@ -404,17 +408,23 @@ final class Wire
     // Callback header / encrypted envelope / payload
     // -------------------------------------------------------------------
 
+    /**
+     * Keys in canonical CBOR order (length first, then bytes), the same
+     * bytes as the Rust encoder, so a deterministic seal reproduces the
+     * conformance vector exactly.
+     */
     public static function encodeLocalRpCallbackHeader(LocalRpCallbackHeader $v): string
     {
         return Cbor::encodeMap([
-            'fingerprint' => $v->fingerprint,
+            'kem' => self::keyAlgorithmToWire($v->kem),
             'nonce' => Cbor::bytes($v->nonce),
             'state' => Cbor::bytes($v->state),
             'suite' => self::aeadSuiteToWire($v->suite),
-            'ephemeral_public_key' => Cbor::bytes($v->ephemeralPublicKey),
-            'aead_nonce' => Cbor::bytes($v->aeadNonce),
             'issued_at' => Time::toWire($v->issuedAt),
+            'aead_nonce' => Cbor::bytes($v->aeadNonce),
             'expires_at' => Time::toWire($v->expiresAt),
+            'fingerprint' => $v->fingerprint,
+            'kem_ciphertext' => Cbor::bytes($v->kemCiphertext),
         ]);
     }
 
@@ -426,7 +436,8 @@ final class Wire
             'nonce' => $m['nonce'] ?? null,
             'state' => $m['state'] ?? null,
             'suite' => self::aeadSuiteFromWire($m['suite'] ?? null),
-            'ephemeral_public_key' => $m['ephemeral_public_key'] ?? null,
+            'kem' => self::keyAlgorithmFromWire($m['kem'] ?? null),
+            'kem_ciphertext' => $m['kem_ciphertext'] ?? null,
             'aead_nonce' => $m['aead_nonce'] ?? null,
             'issued_at' => Time::fromWire($m['issued_at'] ?? null, 'issued_at'),
             'expires_at' => Time::fromWire($m['expires_at'] ?? null, 'expires_at'),
@@ -486,13 +497,17 @@ final class Wire
         return Cbor::encodeMap(self::signedLocalRpCallbackPayloadToMap($v));
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * Canonical key order (length first), the same bytes as the Rust encoder.
+     *
+     * @return array<string,mixed>
+     */
     private static function signedLocalRpCallbackPayloadToMap(SignedLocalRpCallbackPayload $v): array
     {
         return [
             'payload' => Cbor::bytes($v->payload),
-            'signing_key_id' => $v->signingKeyId,
             'signature' => Cbor::bytes($v->signature),
+            'signing_key_id' => $v->signingKeyId,
         ];
     }
 

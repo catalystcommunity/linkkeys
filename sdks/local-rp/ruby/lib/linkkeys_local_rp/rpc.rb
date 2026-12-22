@@ -9,11 +9,12 @@ require_relative 'transport'
 require_relative 'timeutil'
 
 module LinkkeysLocalRp
-  # CSIL-RPC over the injected Transport, TLS-pinned to a domain's DNS
-  # `fp=` records -- this SDK's only network surface (design doc, "Required
+  # CSIL-RPC over the injected Transport, bound to a domain's DNS `fp=`
+  # records -- this SDK's only network surface (design doc, "Required
   # Network Access"): domain public keys, revocations, and claim-ticket
-  # redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same
-  # way `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+  # redemption. On each TCP connection the server first proves its domain
+  # with channel binding (Tls.open_bound; docs/post-quantum-migration.md
+  # §2.1), as on the S2S path. The TLS certificate is not pinned.
   #
   # There is no csilgen Ruby target yet (a request has been filed at
   # ~/repos/catalystcommunity/csilgen/docs/csilgen-requests/), so this
@@ -157,18 +158,24 @@ module LinkkeysLocalRp
       DomainEndpoint.new(fingerprints: fingerprints, tcp_addr: tcp_addr)
     end
 
-    # Open a fresh TLS connection to `endpoint`, pinned to its
-    # fingerprints, send one CSIL-RPC request, and return the decoded
+    # Send one request frame and read its reply. Returns
+    # [status, error, payload].
+    def exchange(sock, service, op, payload)
+      send_frame(sock, encode_request(service, op, payload))
+      decode_response(recv_frame(sock))
+    end
+    private_class_method :exchange
+
+    # Open a fresh TLS connection to `endpoint`, bind it (the server must
+    # prove its domain with a key in `endpoint.fingerprints`; no request is
+    # sent otherwise), send one CSIL-RPC request, and return the decoded
     # success payload.
     def call(transport, endpoint, service, op, payload)
       raw_sock = transport.dial(endpoint.tcp_addr)
       hostname = Tls.extract_hostname(endpoint.tcp_addr)
-      tls_sock = Tls.dial_tls_pinned(raw_sock, hostname, endpoint.fingerprints)
+      tls_sock = Tls.open_bound(raw_sock, hostname, endpoint.fingerprints, method(:exchange))
       begin
-        request_bytes = encode_request(service, op, payload)
-        send_frame(tls_sock, request_bytes)
-        response_bytes = recv_frame(tls_sock)
-        status, error, resp_payload = decode_response(response_bytes)
+        status, error, resp_payload = exchange(tls_sock, service, op, payload)
         raise ServerError.new(status, error || 'unknown error') unless status.zero?
 
         resp_payload
@@ -179,7 +186,7 @@ module LinkkeysLocalRp
     private_class_method :call
 
     # Fetch `domain`'s currently-trusted public keys:
-    # `DomainKeys/get-domain-keys` over TCP CSIL-RPC, pinned to the
+    # `DomainKeys/get-domain-keys` over TCP CSIL-RPC, bound to the
     # domain's DNS `fp=` set, with signing keys pinned directly and
     # encryption keys trusted only via a pinned signing key's vouch.
     # `DomainKeys/get-revocations` is ALWAYS fetched afterward too --

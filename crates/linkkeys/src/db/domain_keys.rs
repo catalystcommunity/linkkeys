@@ -6,7 +6,7 @@ pub mod pg {
     use crate::db::models::DomainKey;
     use crate::schema::pg::domain_keys;
 
-    /// Create a signing (Ed25519) domain key.
+    /// Create a signing domain key of `algorithm`.
     pub fn create(
         conn: &mut diesel::PgConnection,
         public_key: &[u8],
@@ -35,7 +35,7 @@ pub mod pg {
             .map(Into::into)
     }
 
-    /// Create an encryption (X25519) domain key vouched for by a signing key.
+    /// Create an encryption (X-Wing KEM) domain key vouched for by a signing key.
     #[allow(clippy::too_many_arguments)]
     pub fn create_encryption_key(
         conn: &mut diesel::PgConnection,
@@ -51,7 +51,7 @@ pub mod pg {
             public_key: public_key.to_vec(),
             private_key_encrypted: private_key_encrypted.to_vec(),
             fingerprint: fingerprint.to_string(),
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::X25519
+            algorithm: liblinkkeys::crypto::CURRENT_KEM_ALGORITHM
                 .as_str()
                 .to_string(),
             key_usage: liblinkkeys::generated::types::KeyUsage::Encrypt
@@ -145,7 +145,7 @@ pub mod sqlite {
     use crate::db::models::DomainKey;
     use crate::schema::sqlite::domain_keys;
 
-    /// Create a signing (Ed25519) domain key.
+    /// Create a signing domain key of `algorithm`.
     pub fn create(
         conn: &mut diesel::SqliteConnection,
         public_key: &[u8],
@@ -179,7 +179,7 @@ pub mod sqlite {
             .map(Into::into)
     }
 
-    /// Create an encryption (X25519) domain key vouched for by a signing key.
+    /// Create an encryption (X-Wing KEM) domain key vouched for by a signing key.
     #[allow(clippy::too_many_arguments)]
     pub fn create_encryption_key(
         conn: &mut diesel::SqliteConnection,
@@ -195,7 +195,7 @@ pub mod sqlite {
             public_key: public_key.to_vec(),
             private_key_encrypted: private_key_encrypted.to_vec(),
             fingerprint: fingerprint.to_string(),
-            algorithm: liblinkkeys::generated::types::KeyAlgorithm::X25519
+            algorithm: liblinkkeys::crypto::CURRENT_KEM_ALGORITHM
                 .as_str()
                 .to_string(),
             key_usage: liblinkkeys::generated::types::KeyUsage::Encrypt

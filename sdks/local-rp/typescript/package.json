@@ -6,7 +6,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=26.0.0"
   },
   "exports": {
     ".": "./src/index.ts"
@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "typescript": "^5.7.0",
-    "@types/node": "^22.10.0"
+    "@types/node": "^26.6.12"
   }
 }

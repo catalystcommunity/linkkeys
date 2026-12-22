@@ -1,6 +1,7 @@
 package community.catalyst.linkkeys.localrp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -117,5 +118,54 @@ class BeginTest {
                 java.util.Arrays.toString(r1.pending().nonce()), java.util.Arrays.toString(r2.pending().nonce()));
         assertNotEquals(
                 java.util.Arrays.toString(r1.pending().state()), java.util.Arrays.toString(r2.pending().state()));
+    }
+
+    // -----------------------------------------------------------------
+    // Form POST (the signed PQ request is too large for a URL query)
+    // -----------------------------------------------------------------
+
+    @Test
+    void beginGivesAFormPostWithTheSameSignedRequest() {
+        Identity.LocalRpKeyMaterial m = material();
+        Begin.BeginResult result = Begin.beginLocalLogin(config(m, "http://localhost/callback", "Alice+work@example.com"));
+        Browser.FormPost form = result.form();
+        assertEquals("https://example.com/auth/local-rp", form.action());
+        assertEquals(List.of("signed_request", "username"), form.fields().stream().map(Browser.FormField::name).toList());
+        String redirect = result.redirect().redirectUrl();
+        String signedInUrl = redirect.substring(redirect.indexOf("signed_request=") + 15, redirect.indexOf("&username="));
+        assertEquals(signedInUrl, form.fields().get(0).value());
+        assertEquals("Alice+work", form.fields().get(1).value());
+        assertEquals("signed_request=" + signedInUrl + "&username=Alice%2Bwork", form.formBody());
+    }
+
+    @Test
+    void beginFormOmitsUsernameWhenNoneIsGiven() {
+        Begin.BeginResult result = Begin.beginLocalLogin(config(material(), "http://localhost/callback", "example.com"));
+        assertEquals(List.of("signed_request"), result.form().fields().stream().map(Browser.FormField::name).toList());
+    }
+
+    @Test
+    void autoSubmitPageEscapesEveryValueAndHasANoScriptButton() {
+        Browser.FormPost form = new Browser.FormPost(
+                "https://idp.example/auth?a=1&b=\"2\"",
+                List.of(new Browser.FormField("signed_request", "<script>x</script>'&")));
+        String html = form.autoSubmitHtml();
+        assertTrue(html.contains("action=\"https://idp.example/auth?a=1&amp;b=&quot;2&quot;\""), html);
+        assertTrue(html.contains("value=\"&lt;script&gt;x&lt;/script&gt;&#39;&amp;\""), html);
+        assertFalse(html.contains("<script>x"));
+        assertTrue(html.contains("method=\"post\""));
+        assertTrue(html.contains("<button type=\"submit\">Continue</button>"));
+        assertTrue(html.contains("<noscript>"));
+        assertTrue(html.contains("name=\"referrer\" content=\"no-referrer\""));
+    }
+
+    @Test
+    void callbackFormBodyGivesTheEncryptedToken() {
+        assertEquals("abc-_", Complete.encryptedTokenFromFormBody("encrypted_token=abc-_"));
+        assertEquals("a b", Complete.encryptedTokenFromFormBody("x=1&encrypted_token=a+b&y="));
+        for (String bad : List.of("", "x=1", "encrypted_token=", "encrypted_token", "encrypted_token=a&encrypted_token=b", "encrypted_token=%zz")) {
+            SdkException e = assertThrows(SdkException.class, () -> Complete.encryptedTokenFromFormBody(bad), bad);
+            assertEquals(SdkException.Kind.INVALID_INPUT, e.kind());
+        }
     }
 }

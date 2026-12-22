@@ -497,6 +497,8 @@ test_local_rp_dart() {
 
 test_local_rp_ruby() {
     log_status "running local-rp Ruby SDK tests"
+    # ML-KEM and the SHAKE squeeze need the openssl gem 4.1+ (Ruby 3.4 ships 3.3).
+    gem list -i openssl -v '>= 4.1' >/dev/null || gem install --user-install openssl -v '~> 4.1'
     (cd sdks/local-rp/ruby && ruby -Ilib -Itest test/run_all.rb)
     log_status "local-rp Ruby SDK tests passed"
 }
@@ -555,7 +557,9 @@ test_local_rp_php() {
     else
         # No system PHP: run in a container (see feedback: use nerdctl).
         # Mount all of sdks/ so the shared regular-RP act-as vectors are reachable.
-        (cd sdks && sudo nerdctl run --rm -v "$(pwd)":/repo -w /repo/local-rp/php php:8.3-cli ./run-tests.sh)
+        # run-tests.sh installs ext-ffi (ML-DSA, ML-KEM and the TLS exporter come
+        # from OpenSSL 3.5+ through FFI); host networking lets apt reach Debian.
+        (cd sdks && sudo nerdctl run --rm --network host -v "$(pwd)":/repo -w /repo/local-rp/php php:8.4-cli ./run-tests.sh)
     fi
     log_status "local-rp PHP SDK tests passed"
 }
@@ -690,6 +694,9 @@ generate_regular_rp_bindings() {
 
 test_regular_rp_typescript() {
     log_status "testing regular-RP TypeScript SDK"
+    # Node 26+ is needed for node:crypto ML-DSA and ML-KEM.
+    # shellcheck disable=SC1091
+    source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"
     (
         cd sdks/regular-rp/typescript
         npm ci

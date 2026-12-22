@@ -54,13 +54,17 @@ pub const CompleteLocalLoginConfig = struct {
     /// app persisted it. The app must treat this as single-use; this
     /// package owns no storage and cannot enforce that itself.
     pending: begin.PendingLogin,
-    /// The raw callback data — the `encrypted_token` query-parameter value
-    /// (base64url CBOR `LocalRpEncryptedCallback`).
+    /// The raw callback data — the `encrypted_token` form field of the
+    /// IDP's POST to the callback URL (base64url CBOR
+    /// `LocalRpEncryptedCallback`). `parseCallbackForm` reads it from the
+    /// request body. For one release the IDP may still send it as a GET
+    /// `?encrypted_token=` query parameter.
     encrypted_token: []const u8,
     /// The URL the callback actually arrived at (the app's own HTTP
-    /// handler's request URL, including the `encrypted_token` query
-    /// parameter this package strips before comparing against the signed
-    /// payload's `callback_url`).
+    /// handler's request URL). For a POST callback it is the callback URL
+    /// exactly as signed. For a GET callback this package strips the
+    /// `encrypted_token` query parameter before it compares the URL with the
+    /// signed payload's `callback_url`.
     arrived_url: []const u8,
     now: i64,
     /// Clock-skew tolerance for timestamp checks. Defaults to
@@ -68,9 +72,9 @@ pub const CompleteLocalLoginConfig = struct {
     clock_skew_seconds: i64 = 0,
     /// The TCP dial seam.
     transport: transportmod.Transport,
-    /// The pinned-TLS dial seam. Defaults to `rpc.defaultSecureDial`, which
-    /// always fails closed (see `rpc.zig`'s and `tls_pin.zig`'s module
-    /// docs, and this SDK's README, for why).
+    /// The TLS dial seam. Defaults to `rpc.defaultSecureDial` (TLS 1.3 on
+    /// the system OpenSSL). Channel binding runs after every dial, also on a
+    /// custom dialer (see `rpc.zig`).
     secure_dial: rpc.SecureDial = rpc.defaultSecureDial,
     /// The DNS TXT lookup seam.
     dns: dnsmod.DnsResolver,
@@ -110,6 +114,51 @@ fn stripEncryptedTokenParam(arrived_url: []const u8) []const u8 {
         if (std.mem.lastIndexOf(u8, arrived_url, marker)) |idx| return arrived_url[0..idx];
     }
     return arrived_url;
+}
+
+/// Reads the `encrypted_token` field from the
+/// `application/x-www-form-urlencoded` body of the IDP's callback POST.
+/// The value is percent-decoded (`+` is a space). A missing or repeated
+/// field is an error.
+///
+/// The POST is a cross-site top-level navigation from the IDP to the app:
+/// a browser does NOT send SameSite=Lax or SameSite=Strict cookies with it.
+/// If the app keeps `PendingLogin` behind a session cookie, that cookie must
+/// be `SameSite=None; Secure`, or the app must find the pending state
+/// without a cookie.
+pub fn parseCallbackForm(allocator: std.mem.Allocator, body: []const u8) ![]const u8 {
+    var found: ?[]const u8 = null;
+    var pairs = std.mem.splitScalar(u8, body, '&');
+    while (pairs.next()) |pair| {
+        if (pair.len == 0) continue;
+        const eq = std.mem.indexOfScalar(u8, pair, '=') orelse pair.len;
+        const name = try formDecode(allocator, pair[0..eq]);
+        if (!std.mem.eql(u8, name, "encrypted_token")) continue;
+        if (found != null) return error.DuplicateFormField;
+        found = try formDecode(allocator, if (eq < pair.len) pair[eq + 1 ..] else "");
+    }
+    const value = found orelse return error.MissingEncryptedToken;
+    if (value.len == 0) return error.MissingEncryptedToken;
+    return value;
+}
+
+fn formDecode(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
+    const out = try allocator.alloc(u8, s.len);
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        switch (s[i]) {
+            '+' => out[n] = ' ',
+            '%' => {
+                if (i + 2 >= s.len) return error.InvalidFormEncoding;
+                out[n] = std.fmt.parseInt(u8, s[i + 1 .. i + 3], 16) catch return error.InvalidFormEncoding;
+                i += 2;
+            },
+            else => out[n] = s[i],
+        }
+        n += 1;
+    }
+    return out[0..n];
 }
 
 /// Implements `complete_local_login(config) -> VerifiedLocalLogin` (design
@@ -257,4 +306,16 @@ test "stripEncryptedTokenParam strips the exact suffix, leaves other URLs unchan
     try std.testing.expectEqualStrings("http://x/callback", stripEncryptedTokenParam("http://x/callback?encrypted_token=abc"));
     try std.testing.expectEqualStrings("http://x/callback?foo=bar", stripEncryptedTokenParam("http://x/callback?foo=bar&encrypted_token=abc"));
     try std.testing.expectEqualStrings("http://x/callback", stripEncryptedTokenParam("http://x/callback"));
+}
+
+test "parseCallbackForm reads the encrypted_token field" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("abc-_D", try parseCallbackForm(a, "encrypted_token=abc-_D"));
+    try std.testing.expectEqualStrings("abc", try parseCallbackForm(a, "x=1&encrypted%5Ftoken=a%62c&y="));
+    try std.testing.expectError(error.MissingEncryptedToken, parseCallbackForm(a, "x=1"));
+    try std.testing.expectError(error.MissingEncryptedToken, parseCallbackForm(a, "encrypted_token="));
+    try std.testing.expectError(error.DuplicateFormField, parseCallbackForm(a, "encrypted_token=a&encrypted_token=b"));
+    try std.testing.expectError(error.InvalidFormEncoding, parseCallbackForm(a, "encrypted_token=a%4"));
 }

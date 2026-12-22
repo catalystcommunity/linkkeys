@@ -6,8 +6,9 @@ import '../testutil/fixtures.dart';
 void main() {
   group('dns.json conformance', () {
     test('linkkeys_txt cases', () {
-      final d = (loadJson('dns.json') as Map<String, dynamic>)['linkkeys_txt']
-          as Map<String, dynamic>;
+      final d =
+          (loadJson('dns.json') as Map<String, dynamic>)['linkkeys_txt']
+              as Map<String, dynamic>;
 
       for (final c in (d['valid_cases'] as List).cast<Map<String, dynamic>>()) {
         final txt = c['txt'] as String;
@@ -28,20 +29,25 @@ void main() {
       }
 
       expect(
-          (d['no_record_case'] as Map<String, dynamic>)['documentation_only'],
-          isTrue);
+        (d['no_record_case'] as Map<String, dynamic>)['documentation_only'],
+        isTrue,
+      );
     });
 
     test('linkkeys_apis_txt cases', () {
-      final d = (loadJson('dns.json')
-          as Map<String, dynamic>)['linkkeys_apis_txt'] as Map<String, dynamic>;
+      final d =
+          (loadJson('dns.json') as Map<String, dynamic>)['linkkeys_apis_txt']
+              as Map<String, dynamic>;
 
       for (final c in (d['valid_cases'] as List).cast<Map<String, dynamic>>()) {
         final txt = c['txt'] as String;
         final apis = parseLinkKeysApisTxt(txt);
         expect(apis.tcp, equals(c['expected_tcp']), reason: 'txt=$txt');
-        expect(apis.httpsBase, equals(c['expected_https_base']),
-            reason: 'txt=$txt');
+        expect(
+          apis.httpsBase,
+          equals(c['expected_https_base']),
+          reason: 'txt=$txt',
+        );
       }
 
       for (final c

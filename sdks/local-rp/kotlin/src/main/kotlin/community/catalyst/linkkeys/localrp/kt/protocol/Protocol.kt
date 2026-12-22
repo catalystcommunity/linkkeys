@@ -8,6 +8,7 @@ import community.catalyst.linkkeys.localrp.Revocation as JRevocation
 import community.catalyst.linkkeys.localrp.crypto.AeadSuite as JAeadSuite
 import community.catalyst.linkkeys.localrp.crypto.Crypto as JCrypto
 import community.catalyst.linkkeys.localrp.dns.Dns as JDns
+import community.catalyst.linkkeys.localrp.rpc.ChannelBinding as JChannelBinding
 import community.catalyst.linkkeys.localrp.wire.Codec as JCodec
 import community.catalyst.linkkeys.localrp.wire.Types as JTypes
 import community.catalyst.linkkeys.localrp.kt.Claim
@@ -52,20 +53,52 @@ object SignatureContexts {
 fun envelopeSignatureInput(context: String, payloadBytes: ByteArray): ByteArray =
     JLocalRp.envelopeSignatureInput(context, payloadBytes)
 
-/** Raw Ed25519/X25519/SHA-256 primitives, exposed for conformance tests and interop (`keys.json`, `tickets.json`). */
+/**
+ * Raw ML-DSA-65 / X-Wing / SHA-256 primitives, exposed for conformance tests
+ * and interop (`keys.json`, `envelopes.json`, `callback_box.json`,
+ * `channel_binding.json`). Every private key is a 32-byte seed.
+ */
 object Crypto {
-    /** Sign `message` with an Ed25519 seed (raw 32-byte private key). Returns a 64-byte signature. */
-    fun signEd25519(message: ByteArray, privateKeySeed: ByteArray): ByteArray = JCrypto.signEd25519(message, privateKeySeed)
+    const val ML_DSA_65: String = JCrypto.ML_DSA_65
+    const val X_WING: String = JCrypto.X_WING
 
-    /** Verify an Ed25519 signature. Never throws for a malformed key/signature; returns `false` uniformly. */
-    fun verifyEd25519(message: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean =
-        JCrypto.verifyEd25519(message, signature, publicKey)
+    /**
+     * Ed25519 domain keys verify only before this time (2027-01-21T00:00:00Z).
+     * After it, an Ed25519 signature never verifies.
+     */
+    val CLASSICAL_SUNSET: Instant = JCrypto.CLASSICAL_SUNSET
+
+    /** The 1952-byte ML-DSA-65 public key of a 32-byte seed. */
+    fun mlDsa65PublicKey(seed: ByteArray): ByteArray = runCatchingSdk { JCrypto.mlDsa65PublicKey(seed) }
+
+    /** Sign with ML-DSA-65 in hedged mode (fresh randomness, as production does). Returns 3309 bytes. */
+    fun signMlDsa65(message: ByteArray, seed: ByteArray): ByteArray = runCatchingSdk { JCrypto.signMlDsa65(message, seed) }
+
+    /** Sign with ML-DSA-65 in deterministic mode, as the conformance vectors do. Not for production. */
+    fun signMlDsa65Deterministic(message: ByteArray, seed: ByteArray): ByteArray =
+        runCatchingSdk { JCrypto.signMlDsa65Deterministic(message, seed) }
+
+    /** Verify an ML-DSA-65 signature. Never throws for a malformed key/signature; returns `false`. */
+    fun verifyMlDsa65(message: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean =
+        JCrypto.verifyMlDsa65(message, signature, publicKey)
+
+    /**
+     * Verify a signature by a key of [algorithm] at [now]: `ml_dsa_65`
+     * always, `ed25519` only before [CLASSICAL_SUNSET]. Any other algorithm
+     * returns `false`.
+     */
+    fun verifySignatureAt(algorithm: String, message: ByteArray, signature: ByteArray, publicKey: ByteArray, now: Instant): Boolean =
+        JCrypto.verifySignatureAt(algorithm, message, signature, publicKey, now)
+
+    /** The 1216-byte X-Wing public key of a 32-byte seed. */
+    fun xWingPublicKey(seed: ByteArray): ByteArray = runCatchingSdk { JCrypto.xWingPublicKey(seed) }
+
+    /** X-Wing decapsulation: the 32-byte shared secret of a 1120-byte ciphertext. */
+    fun xWingDecapsulate(ciphertext: ByteArray, seed: ByteArray): ByteArray =
+        runCatchingSdk { JCrypto.xWingDecapsulate(ciphertext, seed) }
 
     /** `sha256(publicKeyBytes)`, lowercase hex -- the canonical LinkKeys fingerprint format, everywhere. */
     fun fingerprint(publicKeyBytes: ByteArray): String = JCrypto.fingerprint(publicKeyBytes)
-
-    /** Derive the raw 32-byte X25519 public key for a raw 32-byte private scalar (RFC 7748 base-point trick). */
-    fun derivePublicFromX25519Private(privateKey: ByteArray): ByteArray = JCrypto.derivePublicFromX25519Private(privateKey)
 }
 
 /** Bounded clock-skew tolerance check shared by descriptor/login-request/callback-payload freshness (`expirations.json`'s `check_timestamps`). */
@@ -83,28 +116,30 @@ fun checkTimestamps(issuedAt: Instant, expiresAt: Instant, now: Instant, skewSec
  * The cleartext routing/decryption metadata shipped alongside an encrypted
  * callback (design doc: `LocalRpCallbackHeader`). [suite] is the suite's
  * text id (`aes-256-gcm`, `chacha20-poly1305`); on the wire it is the CSIL
- * number (1, 2).
+ * number (1, 2). [kem] is the KEM algorithm (`x_wing`), and [kemCiphertext]
+ * is its 1120-byte ciphertext to the local RP encryption key.
  */
 data class CallbackHeader(
     val fingerprint: String,
     val nonce: ByteArray,
     val state: ByteArray,
     val suite: String,
-    val ephemeralPublicKey: ByteArray,
+    val kem: String,
+    val kemCiphertext: ByteArray,
     val aeadNonce: ByteArray,
     val issuedAt: Instant,
     val expiresAt: Instant,
 ) {
     override fun equals(other: Any?): Boolean =
-        other is CallbackHeader && fingerprint == other.fingerprint && suite == other.suite &&
+        other is CallbackHeader && fingerprint == other.fingerprint && suite == other.suite && kem == other.kem &&
             issuedAt == other.issuedAt && expiresAt == other.expiresAt && nonce.contentEquals(other.nonce) &&
-            state.contentEquals(other.state) && ephemeralPublicKey.contentEquals(other.ephemeralPublicKey) &&
+            state.contentEquals(other.state) && kemCiphertext.contentEquals(other.kemCiphertext) &&
             aeadNonce.contentEquals(other.aeadNonce)
 
     override fun hashCode(): Int =
         java.util.Objects.hash(
-            fingerprint, suite, issuedAt, expiresAt, nonce.contentHashCode(), state.contentHashCode(),
-            ephemeralPublicKey.contentHashCode(), aeadNonce.contentHashCode(),
+            fingerprint, suite, kem, issuedAt, expiresAt, nonce.contentHashCode(), state.contentHashCode(),
+            kemCiphertext.contentHashCode(), aeadNonce.contentHashCode(),
         )
 }
 
@@ -136,7 +171,9 @@ object CallbackBox {
         val opened = runCatchingSdk { JLocalRp.openLocalRpCallback(encrypted, recipientEncryptionPrivateKey, allowed) }
         val h = opened.header()
         return OpenedCallback(
-            CallbackHeader(h.fingerprint(), h.nonce(), h.state(), h.suite(), h.ephemeralPublicKey(), h.aeadNonce(), h.issuedAt(), h.expiresAt()),
+            CallbackHeader(
+                h.fingerprint(), h.nonce(), h.state(), h.suite(), h.kem(), h.kemCiphertext(), h.aeadNonce(), h.issuedAt(), h.expiresAt(),
+            ),
             JCodec.encodeSignedLocalRpCallbackPayload(opened.signedPayload()),
         )
     }
@@ -365,4 +402,75 @@ object TicketRedemptionResponses {
     /** The embedded claims' own raw CBOR wire bytes, in order -- pass each to [Claims.verifyClaim]/[Claims.verifyClaimSignatures] without a round trip through [Claim]. */
     fun claimCborBytes(data: ByteArray): List<ByteArray> =
         JCodec.decodeLocalRpTicketRedemptionResponse(data).claims().map { JCodec.encodeClaim(it) }
+}
+
+// -----------------------------------------------------------------------
+// TCP channel binding (channel_binding.json)
+// -----------------------------------------------------------------------
+
+/** A domain's proof over one TLS session (`ChannelBindingProof`). [role] is `server` or `client`. */
+data class ChannelBindingProof(
+    val domain: String,
+    val role: String,
+    val algorithm: String,
+    val publicKey: ByteArray,
+    val signature: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is ChannelBindingProof && domain == other.domain && role == other.role && algorithm == other.algorithm &&
+            publicKey.contentEquals(other.publicKey) && signature.contentEquals(other.signature)
+
+    override fun hashCode(): Int =
+        java.util.Objects.hash(domain, role, algorithm, publicKey.contentHashCode(), signature.contentHashCode())
+}
+
+/** The reply to `Handshake/bind` (`ChannelBindResponse`). */
+data class ChannelBindResponse(val serverProof: ChannelBindingProof, val clientDomain: String? = null)
+
+private fun ChannelBindResponse.toJava(): JTypes.ChannelBindResponse = JTypes.ChannelBindResponse(
+    serverProof.let { JTypes.ChannelBindingProof(it.domain, it.role, it.algorithm, it.publicKey, it.signature) },
+    clientDomain,
+)
+
+/**
+ * The TCP channel binding. [community.catalyst.linkkeys.localrp.kt.completeLocalLogin]
+ * and the act-as refresh do the whole binding on each connection; these
+ * functions are for conformance tests and interop debugging.
+ */
+object ChannelBinding {
+    const val TAG: String = JChannelBinding.TAG
+    const val EXPORTER_LABEL: String = JChannelBinding.EXPORTER_LABEL
+    const val EXPORTER_LEN: Int = JChannelBinding.EXPORTER_LEN
+    const val ROLE_SERVER: String = JChannelBinding.ROLE_SERVER
+    const val ROLE_CLIENT: String = JChannelBinding.ROLE_CLIENT
+
+    /** The CBOR array `[tag, domain, role number, bstr(exporter)]` that a binding signature covers. */
+    fun bindingPayload(domain: String, role: String, exporter: ByteArray): ByteArray =
+        JChannelBinding.bindingPayload(domain, role, exporter)
+
+    /** The CBOR of a `ChannelBindRequest` with no client proof (what this SDK sends). */
+    fun encodeBindRequest(): ByteArray = JCodec.encodeChannelBindRequest(JTypes.ChannelBindRequest(null))
+
+    fun decodeBindResponse(cbor: ByteArray): ChannelBindResponse {
+        val r = JCodec.decodeChannelBindResponse(cbor)
+        val p = r.serverProof()
+        return ChannelBindResponse(ChannelBindingProof(p.domain(), p.role(), p.algorithm(), p.publicKey(), p.signature()), r.clientDomain())
+    }
+
+    fun encodeBindResponse(response: ChannelBindResponse): ByteArray = JCodec.encodeChannelBindResponse(response.toJava())
+
+    /**
+     * Verify a server proof over [exporter]: role `server`, domain
+     * [expectedDomain], key fingerprint in [pinnedFingerprints], a correct
+     * signature, and no confirmed client domain. Returns the proved domain.
+     *
+     * @throws community.catalyst.linkkeys.localrp.kt.LocalRpException.Network
+     *   (kind `CHANNEL_BINDING`) on any failure.
+     */
+    fun verifyServerProof(
+        response: ChannelBindResponse,
+        exporter: ByteArray,
+        expectedDomain: String,
+        pinnedFingerprints: List<String>,
+    ): String = runCatchingSdk { JChannelBinding.verifyServerProof(response.toJava(), exporter, expectedDomain, pinnedFingerprints) }
 }

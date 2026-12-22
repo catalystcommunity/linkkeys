@@ -14,7 +14,10 @@ implemented once.
 
 from __future__ import annotations
 
-from urllib.parse import SplitResult, urlencode, urlsplit, urlunsplit
+import html
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Union
+from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit, urlunsplit
 
 from . import dns as dns_mod
 
@@ -102,6 +105,15 @@ def build_browser_endpoint(browser_base: str, route: str, signed_request: str) -
     return urlunsplit((u.scheme, u.netloc, path, urlencode({"signed_request": signed_request}), ""))
 
 
+def resolve_browser_base_with_fallback(dns: dns_mod.DnsResolver, identity_domain: str) -> str:
+    """`resolve_browser_base`, or `https://<identity_domain>` when discovery
+    fails for any reason."""
+    try:
+        return resolve_browser_base(dns, identity_domain)
+    except Exception:  # noqa: BLE001 - any lookup/selection failure falls back, as in Go
+        return f"https://{identity_domain}"
+
+
 def resolve_browser_endpoint(dns: dns_mod.DnsResolver, identity_domain: str, route: str, signed_request: str) -> str:
     """The begin-flow composition: discover the identity domain's browser
     base and build the route URL, falling back to `https://<identity_domain>`
@@ -109,8 +121,130 @@ def resolve_browser_endpoint(dns: dns_mod.DnsResolver, identity_domain: str, rou
     discovered base is invalid. The fallback preserves the pre-discovery
     behavior, so a domain that serves its browser routes at the apex keeps
     working without a `_linkkeys_apis` record."""
-    try:
-        base = resolve_browser_base(dns, identity_domain)
-    except Exception:  # noqa: BLE001 - any lookup/selection failure falls back, as in Go
-        base = f"https://{identity_domain}"
-    return build_browser_endpoint(base, route, signed_request)
+    return build_browser_endpoint(resolve_browser_base_with_fallback(dns, identity_domain), route, signed_request)
+
+
+# ---------------------------------------------------------------------
+# Form POST hand-offs (docs/post-quantum-migration.md, D8)
+# ---------------------------------------------------------------------
+#
+# A post-quantum signed request or sealed token is several KB of base64.
+# Many proxies limit a request line to 8 KB, and a URL goes into logs and
+# browser history. So the browser carries these values in form bodies:
+#
+# - Entry: the app sends the browser with `POST` to the IDP route (form
+#   fields `signed_request` and an optional `username`). GET still works for
+#   small requests.
+# - Return: the IDP sends the browser with `POST` to `callback_url`, form
+#   field `encrypted_token`. This is a cross-site top-level POST, so the
+#   browser does not send `SameSite=Lax` or `SameSite=Strict` cookies with
+#   it. Keep pending-login state where it does not need such a cookie, or
+#   use `SameSite=None; Secure`.
+
+# The form field of the sealed callback token.
+ENCRYPTED_TOKEN_FIELD = "encrypted_token"
+
+
+class CallbackTokenMissing(Exception):
+    """The callback request carries no `encrypted_token`."""
+
+
+@dataclass
+class BrowserFormPost:
+    """A browser form POST: the target URL and the hidden fields
+    (`application/x-www-form-urlencoded`, in order)."""
+
+    action: str
+    fields: Dict[str, str] = field(default_factory=dict)
+    method: str = "POST"
+
+
+def build_browser_form_post(
+    browser_base: str, route: str, signed_request: str, username: Optional[str] = None
+) -> BrowserFormPost:
+    """The form POST for `route` under `browser_base`: fields
+    `signed_request` and, when given, `username`. The path prefix of the
+    base is kept, as in `build_browser_endpoint`."""
+    u = _validate_browser_base(browser_base)
+    if not route.startswith("/"):
+        raise BrowserEndpointError(f"route {route!r} must start with /")
+    action = urlunsplit((u.scheme, u.netloc, u.path.rstrip("/") + route, "", ""))
+    fields = {"signed_request": signed_request}
+    if username is not None:
+        fields["username"] = username
+    return BrowserFormPost(action=action, fields=fields)
+
+
+def resolve_browser_form_post(
+    dns: dns_mod.DnsResolver,
+    identity_domain: str,
+    route: str,
+    signed_request: str,
+    username: Optional[str] = None,
+) -> BrowserFormPost:
+    """`build_browser_form_post` against the discovered browser base, with
+    the same fallback as `resolve_browser_endpoint`."""
+    base = resolve_browser_base_with_fallback(dns, identity_domain)
+    return build_browser_form_post(base, route, signed_request, username)
+
+
+def render_auto_submit_page(
+    form: BrowserFormPost,
+    *,
+    script_nonce: Optional[str] = None,
+    lang: str = "en",
+    title: str = "Continue to sign in",
+    message: str = "Select Continue if this page does not change.",
+    continue_label: str = "Continue",
+) -> str:
+    """A complete HTML page that posts `form` at once. Without JavaScript,
+    the person selects the Continue button. Every value is HTML-escaped.
+    The app supplies localized text; the defaults are English. Set
+    `script_nonce` when the page has a `script-src 'nonce-...'` policy.
+    Serve the page with `Cache-Control: no-store`."""
+    scheme = urlsplit(form.action).scheme
+    if scheme not in ("https", "http"):
+        raise BrowserEndpointError("form action must be an http or https URL")
+
+    def esc(value: str) -> str:
+        return html.escape(value, quote=True)
+
+    inputs = "".join(
+        f'<input type="hidden" name="{esc(name)}" value="{esc(value)}">' for name, value in form.fields.items()
+    )
+    nonce = "" if script_nonce is None else f' nonce="{esc(script_nonce)}"'
+    return "".join(
+        [
+            "<!DOCTYPE html>\n",
+            f'<html lang="{esc(lang)}"><head><meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width, initial-scale=1">',
+            f"<title>{esc(title)}</title></head><body>",
+            f'<form id="linkkeys-handoff" method="post" action="{esc(form.action)}">',
+            inputs,
+            f"<p>{esc(message)}</p>",
+            f'<button type="submit">{esc(continue_label)}</button></form>',
+            f'<script{nonce}>document.getElementById("linkkeys-handoff").submit();</script>',
+            "</body></html>\n",
+        ]
+    )
+
+
+def encrypted_token_from_callback(
+    body: Union[str, bytes, None] = None, url: Optional[str] = None
+) -> str:
+    """The sealed token of a callback request. A POST callback carries it in
+    the form body (`application/x-www-form-urlencoded`, field
+    `encrypted_token`). For one release a GET callback with
+    `?encrypted_token=` also works. Give the raw body and/or the request
+    URL. The body wins when both carry a token. Raises
+    `CallbackTokenMissing` when neither carries one."""
+    if body is not None:
+        text = body.decode("utf-8", errors="strict") if isinstance(body, bytes) else body
+        values = parse_qs(text, keep_blank_values=False).get(ENCRYPTED_TOKEN_FIELD)
+        if values:
+            return values[0]
+    if url is not None:
+        values = parse_qs(urlsplit(url).query, keep_blank_values=False).get(ENCRYPTED_TOKEN_FIELD)
+        if values:
+            return values[0]
+    raise CallbackTokenMissing(f"the callback carries no {ENCRYPTED_TOKEN_FIELD}")

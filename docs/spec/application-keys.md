@@ -31,12 +31,20 @@ MUST NOT attach to a profile.
 
 | `key_usage` | `algorithm` | Purpose |
 | --- | --- | --- |
-| `sign` | `ed25519` | Signs application messages and quorum signatures. |
-| `agree` | `x25519` | Key agreement only. Cannot sign. Never counts toward a quorum. |
+| `sign` | `ml_dsa_65` | Signs application messages and quorum signatures. |
+| `agree` | `x_wing` | Key agreement (KEM) only. Cannot sign. Never counts toward a quorum. |
 
 A verifier MUST reject a key whose `algorithm` does not match its `key_usage`,
-whose public key is not 32 bytes, or whose `fingerprint` does not equal the
-fingerprint recomputed from the public key ([`keys.md`](keys.md) §3.2).
+whose public key length is not the length of its algorithm (1952 bytes for
+`ml_dsa_65`, 1216 bytes for `x_wing`), or whose `fingerprint` does not equal
+the fingerprint recomputed from the public key ([`keys.md`](keys.md) §3.2).
+
+Classical keys (`ed25519` for `sign`, `x25519` for `agree`) are accepted only
+for an existing key, and only before the classical sunset
+([`keys.md`](keys.md) §3.1). A new key MUST use the current algorithm of its
+usage. An application migrates as follows: it makes new post-quantum keys, it
+adds them with signatures by its existing signing keys (§5), and then it
+revokes the old keys (§6).
 
 All valid keys of one usage are equal. There is no preferred key, and array
 order carries no meaning anywhere in this protocol. An application selects any
@@ -139,23 +147,27 @@ requester holds its private key.
 - A **signing key** signs the addition or renewal bytes under the possession
   tag. The result is `possession_proof`.
 - An **agreement key** cannot sign. The home domain seals a single-use
-  challenge to the claimed X25519 public key. The application opens it and
+  challenge to the claimed X-Wing public key. The application opens it and
   returns the plaintext in the request's `challenge` field. A request for an
   agreement key MUST NOT carry `possession_proof`. A verifier MUST reject one
-  that does, because a signature proves nothing about an X25519 key.
+  that does, because a signature proves nothing about a KEM key.
 
-The sealed challenge is the deterministic CBOR encoding of a four-element
+The sealed challenge is the deterministic CBOR encoding of a five-element
 array:
 
 ```
-[suite, ephemeral_public_key, aead_nonce, ciphertext]
-; suite: tstr ("chacha20-poly1305")
-; ephemeral_public_key, aead_nonce, ciphertext: bstr
+[suite, kem, kem_ciphertext, aead_nonce, ciphertext]
+; suite: uint, the AeadSuite number (2 = chacha20_poly1305)
+; kem: uint, the KeyAlgorithm number of the KEM (4 = x_wing)
+; kem_ciphertext, aead_nonce, ciphertext: bstr
 ```
 
 It uses the sealed-box construction under `linkkeys-sealed-box-v1alpha`
-([`assertions.md`](assertions.md)). The suite is fixed, not negotiated. It is
-carried in the encoding so that a change is detectable.
+([`assertions.md`](assertions.md)): X-Wing encapsulation, then HKDF-SHA256
+over the context `tag || suite_id || kem_id || kem_ciphertext ||
+recipient_public`, then the AEAD with that context as associated data. The
+suite is fixed, not negotiated. It is carried in the encoding so that a change
+is detectable.
 
 The home domain MUST check that the returned challenge equals the single-use
 nonce it issued under `challenge_id`. That check needs server state and is not
@@ -186,7 +198,9 @@ The new key MUST NOT count toward the quorum, even if it appears in the
 verifier's key list. A key MUST NOT count twice. A signature from an unknown,
 expired, revoked, or agreement key does not count.
 
-Two valid signing keys authorize any new key, signing or agreement.
+Two valid signing keys authorize any new key, signing or agreement. Before
+the classical sunset, the signing keys of the quorum can be `ed25519` keys.
+The new key MUST be `ml_dsa_65` or `x_wing`.
 
 ## 6. Revoking a key *(Normative)*
 

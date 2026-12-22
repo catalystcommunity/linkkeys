@@ -12,7 +12,7 @@ namespace LinkKeys.LocalRp.Tests;
 /// Act-as grantee support: byte-exact signing against
 /// <c>sdks/regular-rp/conformance/act_as_grantee_signing.json</c> (<c>local_rp_grantee</c>
 /// case), begin URL discovery, callback nonce checks, and refresh over the
-/// <see cref="FakeIdp"/> loopback <c>openssl s_server</c>. No live network: DNS is always a
+/// <see cref="FakeIdp"/> loopback TLS 1.3 server with channel binding. No live network: DNS is always a
 /// canned fake.
 /// </summary>
 public class ActAsTests
@@ -86,6 +86,13 @@ public class ActAsTests
         Assert.Equal(
             g.Get("signature_input_cbor_hex").AsString(),
             Hex.Encode(LocalRp.EnvelopeSignatureInput(ActAs.GrantRequestTag, signed.Request)));
+        // ML-DSA-65 signs in hedged mode, so the signature bytes differ from the
+        // (deterministic) vector. Our signature must verify, and with the vector's
+        // signature in its place the envelope must be byte-exact.
+        AssertProofVerifies(signed.Proof, LocalRp.EnvelopeSignatureInput(ActAs.GrantRequestTag, signed.Request), km);
+        var vectorGrant = Codec.DecodeSignedActAsGrantRequest(Fixtures.Hex(g.Get("signed_cbor_hex").AsString()));
+        AssertProofVerifies(vectorGrant.Proof, LocalRp.EnvelopeSignatureInput(ActAs.GrantRequestTag, signed.Request), km);
+        signed = signed with { Proof = WithSignatureOf(signed.Proof, vectorGrant.Proof) };
         Assert.Equal(g.Get("signed_cbor_hex").AsString(), Hex.Encode(Codec.EncodeSignedActAsGrantRequest(signed)));
         Assert.Equal(g.Get("url_param").AsString(), ActAs.SignedGrantRequestToUrlParam(signed));
 
@@ -99,6 +106,9 @@ public class ActAsTests
             ri.Get("nonce").AsString());
         var signedRefresh = ActAs.SignRefreshRequest(refresh, km);
         Assert.Equal(r.Get("request_cbor_hex").AsString(), Hex.Encode(signedRefresh.Request));
+        AssertProofVerifies(signedRefresh.Proof, LocalRp.EnvelopeSignatureInput(ActAs.RefreshRequestTag, signedRefresh.Request), km);
+        var vectorRefresh = Codec.DecodeSignedActAsRefreshRequest(Fixtures.Hex(r.Get("signed_cbor_hex").AsString()));
+        signedRefresh = signedRefresh with { Proof = WithSignatureOf(signedRefresh.Proof, vectorRefresh.Proof) };
         Assert.Equal(r.Get("signed_cbor_hex").AsString(), Hex.Encode(Codec.EncodeSignedActAsRefreshRequest(signedRefresh)));
 
         var p = c.Get("presentation");
@@ -114,8 +124,27 @@ public class ActAsTests
             km);
         Assert.Equal(p.Get("grant_hash_hex").AsString(), Hex.Encode(ActAs.GrantHash(grant.Grant)));
         Assert.Equal(p.Get("presentation_cbor_hex").AsString(), Hex.Encode(credential.Presentation.Presentation));
+        AssertProofVerifies(
+            credential.Presentation.Proof, LocalRp.EnvelopeSignatureInput(ActAs.PresentationTag, credential.Presentation.Presentation), km);
+        var vectorCredential = Codec.DecodeActAsCredential(Fixtures.Hex(p.Get("credential_cbor_hex").AsString()));
+        credential = credential with
+        {
+            Presentation = credential.Presentation with
+            {
+                Proof = WithSignatureOf(credential.Presentation.Proof, vectorCredential.Presentation.Proof),
+            },
+        };
         Assert.Equal(p.Get("credential_cbor_hex").AsString(), Hex.Encode(ActAs.EncodeCredential(credential)));
     }
+
+    private static void AssertProofVerifies(GranteeProof proof, byte[] signatureInput, Identity.LocalRpKeyMaterial km)
+    {
+        Assert.Equal(km.Fingerprint, proof.Signature.SignedByKeyId);
+        Assert.True(Crypto.Crypto.VerifyMlDsa65(signatureInput, proof.Signature.Signature, km.SigningPublicKey));
+    }
+
+    private static GranteeProof WithSignatureOf(GranteeProof ours, GranteeProof vector) =>
+        ours with { Signature = ours.Signature with { Signature = vector.Signature.Signature } };
 
     [Fact]
     public void WholeSecondsIsWholeSecondUtc()
@@ -147,13 +176,18 @@ public class ActAsTests
         Assert.Equal(result.Pending, ActAs.PendingActAs.FromBytes(result.Pending.ToBytes()));
 
         var signed = Codec.DecodeSignedActAsGrantRequest(UrlEncoding.DecodeUrlParam(result.RedirectUrl[prefix.Length..]));
-        Assert.True(Crypto.Crypto.VerifyEd25519(
+        Assert.True(Crypto.Crypto.VerifyMlDsa65(
             LocalRp.EnvelopeSignatureInput(ActAs.GrantRequestTag, signed.Request),
             signed.Proof.Signature.Signature,
             km.SigningPublicKey));
         Assert.Equal(km.Fingerprint, signed.Proof.Signature.SignedByKeyId);
         Assert.Null(signed.Proof.ApplicationInstanceId);
         Assert.Equal(Codec.EncodeSignedLocalRpDescriptor(km.Descriptor), Codec.EncodeSignedLocalRpDescriptor(signed.Proof.LocalRpDescriptor!));
+
+        // The form POST carries the same signed request to the same route.
+        Assert.Equal("https://login.example.test/lk/auth/act-as", result.Form.Action);
+        Assert.Equal(["signed_request"], result.Form.Fields.Select(f => f.Key));
+        Assert.Equal(result.RedirectUrl[prefix.Length..], result.Form.Fields[0].Value);
 
         var request = Codec.DecodeActAsGrantRequest(signed.Request);
         Assert.Null(request.Grantee.Application);
@@ -267,7 +301,7 @@ public class ActAsTests
         var now = new DateTimeOffset(2026, 10, 6, 12, 40, 0, TimeSpan.Zero);
         var km = FreshIdentity(now);
         var served = ServedGrant(grantId, fingerprint ?? km.Fingerprint, subjectDomain);
-        var domain = Crypto.Crypto.GenerateEd25519KeyPair();
+        var domain = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var response = Frame(RpcEnvelope.Response.Ok(
             "RefreshActAsGrantResponse", Codec.EncodeRefreshActAsGrantResponse(new RefreshActAsGrantResponse(served, false))));
         using var fakeIdp = FakeIdp.Start(UserDomain, domain.PrivateKeySeed, [response]);
@@ -285,7 +319,7 @@ public class ActAsTests
         var km = FreshIdentity(now);
         var grant = ServedGrant("grant-1", km.Fingerprint, UserDomain);
         var grantBytes = Codec.EncodeSignedActAsGrant(grant);
-        var domain = Crypto.Crypto.GenerateEd25519KeyPair();
+        var domain = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var response = Frame(RpcEnvelope.Response.Ok(
             "RefreshActAsGrantResponse", Codec.EncodeRefreshActAsGrantResponse(new RefreshActAsGrantResponse(grant, true))));
         using var fakeIdp = FakeIdp.Start(UserDomain, domain.PrivateKeySeed, [response], captureRequests: true);
@@ -304,7 +338,7 @@ public class ActAsTests
         Assert.Equal("refresh-grant", envelope.Op);
 
         var signed = Codec.DecodeRefreshActAsGrantRequest(envelope.Payload).Request;
-        Assert.True(Crypto.Crypto.VerifyEd25519(
+        Assert.True(Crypto.Crypto.VerifyMlDsa65(
             LocalRp.EnvelopeSignatureInput(ActAs.RefreshRequestTag, signed.Request),
             signed.Proof.Signature.Signature,
             km.SigningPublicKey));
@@ -322,7 +356,7 @@ public class ActAsTests
     {
         var now = new DateTimeOffset(2026, 10, 6, 12, 40, 0, TimeSpan.Zero);
         var km = FreshIdentity(now);
-        var domain = Crypto.Crypto.GenerateEd25519KeyPair();
+        var domain = Crypto.Crypto.GenerateMlDsa65KeyPair();
         var response = Frame(RpcEnvelope.Response.TransportError(RpcEnvelope.Status.Forbidden, "not yours"));
         using var fakeIdp = FakeIdp.Start(UserDomain, domain.PrivateKeySeed, [response]);
 

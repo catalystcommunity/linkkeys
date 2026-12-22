@@ -56,22 +56,21 @@ pub fn create_auth_credential(
 
 #[allow(dead_code)]
 pub fn create_domain_key(pool: &DbPool) -> DomainKey {
-    let (vk, sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let pk_bytes = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes();
+    let (pk_bytes, sk_bytes) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::crypto::SigningAlgorithm::MlDsa65);
     let encrypted = liblinkkeys::crypto::encrypt_private_key(&sk_bytes, b"test-passphrase")
         .expect("Failed to encrypt test key");
     let fp = liblinkkeys::crypto::fingerprint(&pk_bytes);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365);
 
-    pool.create_domain_key(&pk_bytes, &encrypted, &fp, "ed25519", expires)
+    pool.create_domain_key(&pk_bytes, &encrypted, &fp, "ml_dsa_65", expires)
         .expect("Failed to create test domain key")
 }
 
-/// Create a domain X25519 ENCRYPTION key vouched by `signing_key`, mirroring
+/// Create a domain X-Wing ENCRYPTION key vouched by `signing_key`, mirroring
 /// what a real domain does when it provisions the dedicated encryption key
 /// `encrypt_token_for_rp`/`decrypt_token_core` seal/open against (never a
-/// converted Ed25519 key). Returns the raw (public, private) key bytes so
+/// converted signing key). Returns the raw (public, private) key bytes so
 /// callers can seal/open directly in the test.
 #[allow(dead_code)]
 pub fn create_domain_encryption_key(pool: &DbPool, signing_key: &DomainKey) -> (Vec<u8>, Vec<u8>) {
@@ -81,7 +80,7 @@ pub fn create_domain_encryption_key(pool: &DbPool, signing_key: &DomainKey) -> (
     )
     .expect("decrypt test signing key");
 
-    let (enc_pub, enc_priv) = liblinkkeys::crypto::generate_x25519_keypair();
+    let (enc_pub, enc_priv) = liblinkkeys::crypto::generate_kem_keypair();
     let enc_fp = liblinkkeys::crypto::fingerprint(&enc_pub);
     let enc_priv_encrypted =
         liblinkkeys::crypto::encrypt_private_key(&enc_priv, b"test-passphrase")
@@ -91,7 +90,8 @@ pub fn create_domain_encryption_key(pool: &DbPool, signing_key: &DomainKey) -> (
     let vouch = liblinkkeys::dns::sign_key_vouch(
         &enc_fp,
         &expires,
-        liblinkkeys::crypto::SigningAlgorithm::Ed25519,
+        linkkeys::conversions::stored_signing_algorithm(&signing_key.algorithm)
+            .expect("test signing key algorithm"),
         &sk_bytes,
     )
     .expect("sign test key vouch");
@@ -293,18 +293,17 @@ pub fn create_local_rp(pool: &DbPool, overrides: &DataMap) -> LocalRp {
     create_local_rp_with_signing_key(pool, overrides).0
 }
 
-/// Like [`create_local_rp`], but also returns the raw Ed25519 signing secret
-/// key bytes (32-byte seed) generated for the row. `create_local_rp` discards
+/// Like [`create_local_rp`], but also returns the raw ML-DSA-65 signing
+/// secret key bytes (32-byte seed) generated for the row. `create_local_rp` discards
 /// this key, so any test that needs to construct a signed request on the
 /// local RP's behalf (e.g. a `SignedLocalRpTicketRedemptionRequest`
 /// possession proof) must use this variant instead. Same overrides as
 /// `create_local_rp`.
 #[allow(dead_code)]
 pub fn create_local_rp_with_signing_key(pool: &DbPool, overrides: &DataMap) -> (LocalRp, Vec<u8>) {
-    let (signing_pk, signing_sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let (enc_pk, _enc_sk) = liblinkkeys::crypto::generate_x25519_keypair();
-    let signing_pk_bytes = signing_pk.as_bytes().to_vec();
-    let signing_sk_bytes = signing_sk.to_bytes().to_vec();
+    let (signing_pk_bytes, signing_sk_bytes) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
+    let (enc_pk, _enc_sk) = liblinkkeys::crypto::generate_kem_keypair();
     let fingerprint = liblinkkeys::crypto::fingerprint(&signing_pk_bytes);
 
     let app_name = extract_str(overrides, "app_name", || {
@@ -409,8 +408,8 @@ pub fn create_application_instance(pool: &DbPool, overrides: &DataMap) -> Applic
 
 /// Create an application public key directly via `DbPool::insert_application_key`.
 /// Overrides: `key_id` (default `test-appkey-<rand>`), `key_usage` (default
-/// `"sign"`; use `"agree"` for an X25519 key), `algorithm` (default
-/// `"ed25519"`), `created_at` (RFC3339, default now), `expires_at` (RFC3339,
+/// `"sign"`; use `"agree"` for an X-Wing key), `algorithm` (default
+/// `"ml_dsa_65"` for `sign`, `"x_wing"` for `agree`), `created_at` (RFC3339, default now), `expires_at` (RFC3339,
 /// default now + 90 days). The public key bytes and fingerprint are always
 /// freshly generated (never overridable — a test that needs a specific key
 /// pair should generate it and call `DbPool::insert_application_key` directly).
@@ -421,13 +420,14 @@ pub fn create_application_key(
     overrides: &DataMap,
 ) -> ApplicationKey {
     let key_usage = extract_str(overrides, "key_usage", || "sign".to_string());
-    let algorithm = extract_str(overrides, "algorithm", || "ed25519".to_string());
-    let public_key = if key_usage == "agree" {
-        let (pk, _sk) = liblinkkeys::crypto::generate_x25519_keypair();
-        pk
+    let agree = key_usage == "agree";
+    let algorithm = extract_str(overrides, "algorithm", || {
+        if agree { "x_wing" } else { "ml_dsa_65" }.to_string()
+    });
+    let public_key = if agree {
+        liblinkkeys::crypto::generate_kem_keypair().0
     } else {
-        let (vk, _sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-        vk.as_bytes().to_vec()
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::crypto::SigningAlgorithm::MlDsa65).0
     };
     let fingerprint = liblinkkeys::crypto::fingerprint(&public_key);
     let key_id = extract_str(overrides, "key_id", || {

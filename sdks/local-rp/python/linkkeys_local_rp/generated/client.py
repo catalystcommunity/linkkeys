@@ -146,6 +146,10 @@ class HandshakeClient:
         """handshake"""
         return HandshakeResponse.from_cbor(self._transport.call("Handshake", "handshake", req.to_cbor()))
 
+    def bind(self, req: ChannelBindRequest) -> ChannelBindResponse:
+        """bind"""
+        return ChannelBindResponse.from_cbor(self._transport.call("Handshake", "bind", req.to_cbor()))
+
 class I18NClient:
     """Typed client for the I18n service."""
     def __init__(self, transport: Transport):

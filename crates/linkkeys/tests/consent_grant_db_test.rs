@@ -19,7 +19,7 @@ fn consent_grant_records_offered_claims() {
     let user = create_user(&pool, &DataMap::new());
 
     // The RP self-asserts a privacy_policy DomainClaim; CBOR it as the IDP records it.
-    let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+    let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
     let claim = sign_domain_claim(
         &DomainClaimSpec {
             claim_type: "privacy_policy",
@@ -32,7 +32,7 @@ fn consent_grant_records_offered_claims() {
         &[liblinkkeys::claims::ClaimSigner {
             domain: RP,
             key_id: "rp-1",
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &sk,
         }],
     )

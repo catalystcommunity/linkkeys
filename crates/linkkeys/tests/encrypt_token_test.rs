@@ -19,26 +19,24 @@ async fn encrypt_token_for_rp_self_rp_round_trips() {
     let pool = common::create_test_pool();
 
     // Generate the IDP/RP (same instance) signing keypair and persist it.
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk_bytes = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes();
+    let (pk_bytes, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let encrypted_sk = crypto::encrypt_private_key(&sk_bytes, TEST_PASSPHRASE).unwrap();
     let fingerprint = crypto::fingerprint(&pk_bytes);
     let expires = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(365);
     let domain_key = pool
-        .create_domain_key(&pk_bytes, &encrypted_sk, &fingerprint, "ed25519", expires)
+        .create_domain_key(&pk_bytes, &encrypted_sk, &fingerprint, "ml_dsa_65", expires)
         .expect("create_domain_key");
 
-    // Generate the domain's X25519 ENCRYPTION key, vouched by the signing key,
-    // and persist it. encrypt_token_for_rp seals to this key (not a converted
-    // Ed25519 key).
-    let (enc_pub, enc_priv) = crypto::generate_x25519_keypair();
+    // Generate the domain's X-Wing ENCRYPTION key, vouched by the ML-DSA-65
+    // signing key, and persist it. encrypt_token_for_rp seals to this key
+    // (never to the signing key).
+    let (enc_pub, enc_priv) = crypto::generate_kem_keypair();
     let enc_fp = crypto::fingerprint(&enc_pub);
     let enc_priv_encrypted = crypto::encrypt_private_key(&enc_priv, TEST_PASSPHRASE).unwrap();
     let vouch = liblinkkeys::dns::sign_key_vouch(
         &enc_fp,
         &expires,
-        crypto::SigningAlgorithm::Ed25519,
+        crypto::SigningAlgorithm::MlDsa65,
         &sk_bytes,
     )
     .unwrap();
@@ -73,7 +71,7 @@ async fn encrypt_token_for_rp_self_rp_round_trips() {
     let signed = assertions::sign_assertion(
         &assertion,
         &domain_key.id,
-        crypto::SigningAlgorithm::Ed25519,
+        crypto::SigningAlgorithm::MlDsa65,
         &sk_bytes,
     )
     .unwrap();
@@ -89,26 +87,30 @@ async fn encrypt_token_for_rp_self_rp_round_trips() {
     .await
     .expect("encrypt_token_for_rp self-RP path");
 
-    // Decrypt with the domain's X25519 ENCRYPTION private key (used directly,
-    // no conversion) and check we recover the original assertion.
+    // Decrypt with the domain's X-Wing ENCRYPTION private key (seed) and check
+    // we recover the original assertion.
     let token = encoding::encrypted_token_from_url_param(&encrypted).unwrap();
-    let x25519_priv: [u8; 32] = enc_priv.as_slice().try_into().unwrap();
+    assert_eq!(token.kem, crypto::CURRENT_KEM_ALGORITHM);
+    assert_eq!(token.kem_ciphertext.len(), 1120);
+    assert_eq!(token.nonce.len(), 12);
     // Absent `suite` on the wire means the mandatory-to-implement baseline.
     assert_eq!(token.suite, None);
     let suite = crypto::resolve_aead_suite(token.suite.as_ref());
     assert_eq!(suite, crypto::AeadSuite::Aes256Gcm);
     let plaintext = crypto::sealed_box_decrypt(
-        &token.ephemeral_public_key,
+        &token.kem,
+        &token.kem_ciphertext,
         &token.nonce,
         &token.ciphertext,
-        &x25519_priv,
+        &enc_priv,
         &suite,
     )
-    .expect("sealed_box_decrypt with the domain's own X25519 encryption private key");
+    .expect("sealed_box_decrypt with the domain's own X-Wing encryption private key");
 
     let recovered =
         liblinkkeys::generated::decode_signed_identity_assertion(plaintext.as_slice()).unwrap();
     let domain_pub = liblinkkeys::generated::types::DomainPublicKey::from(&domain_key);
+    assert_eq!(recovered.signature.len(), 3309);
     let verified = assertions::verify_assertion(&recovered, &[domain_pub]).unwrap();
 
     assert_eq!(verified.user_id, user_id);

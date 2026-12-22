@@ -1,7 +1,8 @@
 # liblinkkeys_local_rp — plain Makefile, per dns-less-local-rp-design.md's
 # "SDK Layout and Tooling" (no cmake/autotools; nothing here demands them).
 #
-# Toolchain: system GCC + OpenSSL 3.x via pkg-config. C11.
+# Toolchain: system GCC + OpenSSL 3.5 or later via pkg-config (ML-DSA-65,
+# ML-KEM-768, X25519MLKEM768, TLS exporter). C11.
 #
 # Targets:
 #   make            - build the static library (build/liblinkkeys_local_rp.a)
@@ -20,6 +21,8 @@ endif
 INCLUDES := -Iinclude -Isrc
 WARN := -Wall -Wextra -Wno-unused-parameter
 CFLAGS ?= -std=c11 $(WARN) -g -O0 -D_GNU_SOURCE $(INCLUDES) $(OPENSSL_CFLAGS)
+# Header dependency tracking: a changed header rebuilds its users.
+DEPFLAGS := -MMD -MP
 LDLIBS := $(OPENSSL_LIBS) -lresolv -lpthread
 
 ASAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
@@ -42,7 +45,7 @@ lib: $(BUILD)/liblinkkeys_local_rp.a
 
 $(BUILD)/lib/%.o: src/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(BUILD)/liblinkkeys_local_rp.a: $(LIB_OBJS)
 	ar rcs $@ $^
@@ -52,11 +55,11 @@ $(BUILD)/liblinkkeys_local_rp.a: $(LIB_OBJS)
 # ASan/UBSan. A separately-instrumented lib build step would be redundant.
 $(BUILD)/test/src_%.o: src/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(ASAN_FLAGS) -c $< -o $@
 
 $(BUILD)/test/tests_%.o: tests/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(ASAN_FLAGS) -c $< -o $@
 
 $(TEST_BIN): $(TEST_SRC_OBJS) $(TEST_TEST_OBJS)
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(LDLIBS)
@@ -66,3 +69,5 @@ test: $(TEST_BIN)
 
 clean:
 	rm -rf $(BUILD)
+
+-include $(wildcard $(BUILD)/lib/*.d $(BUILD)/test/*.d)

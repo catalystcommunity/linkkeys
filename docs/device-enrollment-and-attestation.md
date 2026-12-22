@@ -37,7 +37,7 @@
 | Application keys | Normative and built. Instance enrollment, 24 h attestations, sibling quorum add and revoke, public lookup, RP cache resolve. Device enrollment copies the user-approved enrollment and the public lookup. It does not copy the short-lived attestation: a device is enrolled, not given a renewable permission. |
 | Act-as grants | Built. CSIL has `ActAsGrant.? device_fingerprint`. The "Device binding" section is reserved and not built. |
 | Auth factors | `AuthenticationEvidence.method_types` counts distinct methods. `Device/authorize` gives the method `device`, one factor. |
-| Algorithms | `liblinkkeys::crypto::SigningAlgorithm` has Ed25519 only. Device keys are Ed25519 only. |
+| Algorithms | `liblinkkeys::crypto::SigningAlgorithm` has ML-DSA-65 and Ed25519. A new device key is ML-DSA-65 only. An Ed25519 device key from before the post-quantum release verifies until the classical sunset (2027-01-21), and the device re-keys it automatically on first use (`docs/device-enrollment.md`). |
 | TPM trust anchors | `crates/linkkeys/assets/tpm-trust/` holds a manufacturer root set. No code reads it yet. |
 | Kerberos notes | `kerberos_comparison.md`: "LinkKeys enrolls the device once. After that, apps ride the trust chain down." |
 
@@ -55,7 +55,7 @@ code does a different thing from the design text.
 | §4.1 One key per enrollment | Built | Each enrollment has its own key. `device_key_id` must be unique. |
 | §4.2 Device identity | Built | `device_key_id` is the key fingerprint. The label is private to the account and is not in a signed record. |
 | §4.3 Key protection | Partly built | The device states `protection`. The server stores it and does not check it. `evidence_verified` is always false. No `tpm2-certify` check, no `device::evidence` module. |
-| §4.4 Algorithms | Partly built | `ed25519` only. No `p256`, no P-256 dependency. |
+| §4.4 Algorithms | Changed | `ml_dsa_65` for software keys. `ed25519` only for an old enrollment until the classical sunset, so that the device can sign its re-key. No `p256`, no P-256 dependency. |
 | §5 Enrollment | Changed | A one-time enrollment token replaces the user code. See below. No `start-enrollment`, no `complete-enrollment`, no polling, no `device_enrollment_requests` table. An account has at most `DEVICE_MAX_PER_ACCOUNT` live devices (default 50). The server deletes used and expired tokens at startup and at each token issue. |
 | §6.1 Enrollment record | Built | Signed one time under `linkkeys-device-enrollment-v1alpha`, stored and sent without a change. A domain key counts when it was valid at `enrolled_at`. |
 | §6.2 Status lookup | Built | `Device/get-enrollment-status`, anonymous, rate limited, signed. It is also available on `/csil/v1/rpc` of a server that is not headless. |
@@ -166,17 +166,21 @@ pure Rust). `android-key-attestation` is a later phase.
 
 ### 4.4 Algorithms
 
-Hardware key stores do P-256. Few do Ed25519. So device keys accept two
+Hardware key stores do P-256. Few do ML-DSA-65 now. So device keys accept two
 algorithms:
 
 | `algorithm` | Use |
 | --- | --- |
 | `p256` (ECDSA P-256, SHA-256, deterministic CBOR input) | Hardware and OS key stores |
-| `ed25519` | Software fallback |
+| `ml_dsa_65` | Software keys |
+
+Before the post-quantum release, the software algorithm was `ed25519`. P-256
+is not post-quantum. A `p256` device key is a classical exception for
+hardware key stores. This page does not decide its end date.
 
 This adds P-256 verification to `liblinkkeys`. It needs one new dependency, the
 RustCrypto `p256` crate. It is pure Rust, audited, and WASM-safe. Domain, user,
-and application keys stay Ed25519.
+and application keys stay ML-DSA-65.
 
 ## 5. Enrollment
 
@@ -437,7 +441,7 @@ the device) or at their next status lookup.
 | # | Question | Decision | Trade-off accepted |
 | --- | --- | --- | --- |
 | D1 | Key scope | One key per (device, account). §4.1. | Nobody, the home domain included, can tell that two enrollments are the same physical device. |
-| D2 | Algorithms | `p256` for hardware, `ed25519` for software. §4.4. | One new dependency (`p256`); a second algorithm in every SDK verifier. |
+| D2 | Algorithms | `p256` for hardware, `ml_dsa_65` for software (`ed25519` before the post-quantum release). §4.4. | One new dependency (`p256`); a second algorithm in every SDK verifier. |
 | D3 | Attestation model | Lasting enrollment record + status lookup. §6. We enroll the device; we do not give it powers. | Verifiers that act outside a fresh login must ask for status themselves. |
 | D4 | Evidence in phase 1 | Check `tpm2-certify` in phase 1. §4.3. | A TPM manufacturer root set to maintain; X.509 parsing in phase 1. |
 | D5 | How applications reach the key | Device SDK library first; device agent only for software keys and cross-vendor mobile. §7.1. | Two code paths inside the SDK. |
@@ -453,7 +457,7 @@ for every new signed structure.
 | Phase | Status | Work |
 | --- | --- | --- |
 | **P0** | Not done. The page has a status block that points to the built slice. | Rewrite `spec/reserved/device-keys.md` from this page. |
-| **P1 — library** | Partly done: the `device` module, tags, and vectors (Ed25519). No P-256, no `device::evidence`. | `liblinkkeys`: P-256 verify (+ sign for the SDK), `device` module (enrollment record, status, proof, unenroll payloads and verifiers), `device::evidence` (`tpm2-certify`, roots passed in), domain-separation tags, vectors. The evidence and anchor-loading files carry the trust-critical marker and return capability types (`docs/trust-change-control.md` §3.1). |
+| **P1 — library** | Partly done: the `device` module, tags, and vectors (ML-DSA-65). No P-256, no `device::evidence`. | `liblinkkeys`: P-256 verify (+ sign for the SDK), `device` module (enrollment record, status, proof, unenroll payloads and verifiers), `device::evidence` (`tpm2-certify`, roots passed in), domain-separation tags, vectors. The evidence and anchor-loading files carry the trust-critical marker and return capability types (`docs/trust-change-control.md` §3.1). |
 | **P2 — CSIL + server** | Done, changed: enrollment uses a one-time token, not a user code, and the table is `device_enrollment_tokens`, not `device_enrollment_requests`. The account and admin pages list and remove devices. There is no rename. | CSIL `Device` service and types; regenerate. Tables `device_enrollments` (with the signed record bytes) and `device_enrollment_requests` (both backends, single migration each). Enrollment with user code, status lookup, unenroll. Account page: list, approve, rename, remove. |
 | **P3 — device SDK** | Partly done: `crates/linkkeys-device` with a software key file, and the `linkkeys device` commands (`enroll`, `list`, `token`, `authorize`, `status`, `unenroll`, `remove`). There is no `prove` command. No device agent, no `tpm2`, `windows-cng`, or `secure-enclave` backend. | `crates/linkkeys-device`: enrollment store, library path with `tpm2` and `software` backends, CLI (`enroll`, `list`, `prove`, `unenroll`). Then the device agent for software keys, `windows-cng`, and `secure-enclave`. |
 | **P4 — use** | Partly done: the `device` method and `Device/authorize` (one factor, no consent page). Not done: `device_key_id` in assertions, RP SDK `verifyDeviceProof`, known-device memory, `getEnrollmentStatus` in the RP SDKs. | `device` credential type and login factor (§8.1). Third-party login with `device_key_id` in assertions (§8.2). RP SDK `verifyDeviceProof`, known-device memory, and `getEnrollmentStatus` (Go and TypeScript first, then the rest). |

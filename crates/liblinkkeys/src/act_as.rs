@@ -281,7 +281,7 @@ impl GranteeSigner<'_> {
                 signature: ApplicationKeySignature {
                     signed_by_key_id: (*fingerprint).to_string(),
                     signature: crypto::sign_with_algorithm(
-                        crypto::SigningAlgorithm::Ed25519,
+                        crate::local_rp::LOCAL_RP_SIGNING_ALGORITHM,
                         message,
                         signing_private_key,
                     )?,
@@ -362,8 +362,8 @@ pub fn verify_grantee_proof(
             {
                 return Err(ActAsError::Mismatch("local_rp_descriptor_fingerprint"));
             }
-            crypto::verify_with_algorithm(
-                crypto::SigningAlgorithm::Ed25519,
+            crypto::resolve_and_verify(
+                &descriptor.signing_algorithm,
                 message,
                 &proof.signature.signature,
                 &descriptor.signing_public_key,

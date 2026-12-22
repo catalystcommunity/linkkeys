@@ -29,6 +29,7 @@ static const char *const DEFAULT_REQUIRED_CLAIMS[] = {"handle"};
 void lrp_login_redirect_free(lrp_login_redirect *r) {
     if (r == NULL) return;
     lrp_str_free(&r->redirect_url);
+    lrp_browser_form_free(&r->form);
 }
 
 void lrp_pending_login_free(lrp_pending_login *p) {
@@ -324,6 +325,12 @@ int lrp_begin_local_login(const lrp_begin_login_config *config, lrp_login_redire
     lrp_str redirect = {0};
     rc = lrp_resolve_browser_endpoint(dns, identity.domain, LRP_BROWSER_ROUTE_LOCAL_RP,
                                       encoded.data, &redirect, err);
+    if (rc == 0) {
+        rc = lrp_browser_form_from_endpoint(redirect.data, encoded.data,
+                                            identity.has_username ? identity.username : NULL,
+                                            &out_redirect->form, err);
+        if (rc != 0) lrp_str_free(&redirect);
+    }
     lrp_str_free(&encoded);
     if (rc != 0) return -1;
     if (identity.has_username) {
@@ -332,6 +339,7 @@ int lrp_begin_local_login(const lrp_begin_login_config *config, lrp_login_redire
         lrp_str encoded_username = {0};
         if (lrp_percent_encode_query_value(identity.username, &encoded_username, err) != 0) {
             lrp_str_free(&redirect);
+            lrp_browser_form_free(&out_redirect->form);
             return -1;
         }
         size_t url_len = strlen(redirect.data) + strlen("&username=") + strlen(encoded_username.data) + 1;
@@ -339,6 +347,7 @@ int lrp_begin_local_login(const lrp_begin_login_config *config, lrp_login_redire
         if (with_username == NULL) {
             lrp_str_free(&encoded_username);
             lrp_str_free(&redirect);
+            lrp_browser_form_free(&out_redirect->form);
             return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
         }
         snprintf(with_username, url_len, "%s&username=%s", redirect.data, encoded_username.data);

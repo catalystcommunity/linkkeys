@@ -116,9 +116,9 @@ fn stored_policy_unknown_value_fails_closed() {
 // ---------------------------------------------------------------------
 
 fn fresh_identity() -> (String, Vec<u8>, Vec<u8>) {
-    let (signing_pk, _sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let (enc_pk, _esk) = liblinkkeys::crypto::generate_x25519_keypair();
-    let signing_pk_bytes = signing_pk.as_bytes().to_vec();
+    let (signing_pk_bytes, _sk) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
+    let (enc_pk, _esk) = liblinkkeys::crypto::generate_kem_keypair();
     let fingerprint = liblinkkeys::crypto::fingerprint(&signing_pk_bytes);
     (fingerprint, signing_pk_bytes, enc_pk)
 }
@@ -471,14 +471,15 @@ fn allow_by_default_does_not_override_an_existing_denial() {
     overrides.insert("status".to_string(), serde_json::json!("denied"));
     let rp = data_factory::create_local_rp(&pool, &overrides);
 
-    let (signing_pk, _sk) = liblinkkeys::crypto::generate_ed25519_keypair();
-    let (enc_pk, _esk) = liblinkkeys::crypto::generate_x25519_keypair();
+    let (signing_pk, _sk) =
+        liblinkkeys::crypto::generate_keypair(liblinkkeys::local_rp::LOCAL_RP_SIGNING_ALGORITHM);
+    let (enc_pk, _esk) = liblinkkeys::crypto::generate_kem_keypair();
 
     let returned = local_rp::record_allow_by_default_login(
         &pool,
         &user.id,
         &rp.fingerprint,
-        signing_pk.as_bytes(),
+        &signing_pk,
         &enc_pk,
         "Some App",
         None,

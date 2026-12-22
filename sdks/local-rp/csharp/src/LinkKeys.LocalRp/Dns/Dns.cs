@@ -198,11 +198,6 @@ public static class Dns
             return false;
         }
 
-        if (signingKey.Algorithm != "ed25519")
-        {
-            return false;
-        }
-
         // enc_expires_at is signed as whole Unix seconds. A fraction of a second cannot
         // be signed, so a key that carries one has no valid vouch.
         if (encKey.ExpiresAt.UtcTicks % TimeSpan.TicksPerSecond != 0)
@@ -212,7 +207,14 @@ public static class Dns
 
         var recomputedFp = Crypto.Crypto.Fingerprint(encKey.PublicKey);
         var payload = KeyVouchPayload(recomputedFp, encKey.ExpiresAt.ToUnixTimeSeconds());
-        return Crypto.Crypto.VerifyEd25519(payload, encKey.KeySignature, signingKey.PublicKey);
+        try
+        {
+            return Crypto.Crypto.VerifyWithAlgorithm(signingKey.Algorithm, payload, encKey.KeySignature, signingKey.PublicKey);
+        }
+        catch (Crypto.Crypto.UnsupportedAlgorithmException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

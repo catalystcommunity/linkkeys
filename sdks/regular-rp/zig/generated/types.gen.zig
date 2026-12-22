@@ -9,6 +9,8 @@ pub const CsilTimestamp = @import("csil_timestamp.gen.zig").CsilTimestamp;
 pub const KeyAlgorithm = enum(i64) {
     ed25519 = 1,
     x25519 = 2,
+    ml_dsa_65 = 3,
+    x_wing = 4,
 
     pub fn to_number(self: KeyAlgorithm) i64 {
         return @intFromEnum(self);
@@ -22,6 +24,8 @@ pub const KeyAlgorithm = enum(i64) {
         return switch (self) {
             .ed25519 => "ed25519",
             .x25519 => "x25519",
+            .ml_dsa_65 => "ml_dsa_65",
+            .x_wing => "x_wing",
         };
     }
 };
@@ -734,6 +738,27 @@ pub const AuthenticationMethod = enum(i64) {
     }
 };
 
+/// ChannelBindingRole is an enumeration.
+pub const ChannelBindingRole = enum(i64) {
+    server = 1,
+    client = 2,
+
+    pub fn to_number(self: ChannelBindingRole) i64 {
+        return @intFromEnum(self);
+    }
+
+    pub fn from_number(number: i64) ?ChannelBindingRole {
+        return @import("std").meta.intToEnum(ChannelBindingRole, number) catch null;
+    }
+
+    pub fn wire_name(self: ChannelBindingRole) []const u8 {
+        return switch (self) {
+            .server => "server",
+            .client => "client",
+        };
+    }
+};
+
 /// VerifyingParty is an enumeration.
 pub const VerifyingParty = enum(i64) {
     home_domain = 1,
@@ -904,6 +929,27 @@ pub const GetDomainKeysResponse = struct {
     domain: []const u8,
     keys: []DomainPublicKey,
     recent_revocations_available: ?bool = null,
+    successions: ?[]KeySuccession = null,
+};
+
+/// KeySuccession is a structured data type.
+pub const KeySuccession = struct {
+    domain: []const u8,
+    new_fingerprint: []const u8,
+    retired_fingerprint: []const u8,
+    at: CsilTimestamp,
+    signatures: []KeySuccessionSignature,
+};
+
+/// KeySuccessionSignature is a structured data type.
+pub const KeySuccessionSignature = struct {
+    signed_by_fingerprint: []const u8,
+    signature: []const u8,
+};
+
+/// ChannelBindRequest is a structured data type.
+pub const ChannelBindRequest = struct {
+    client_proof: ?ChannelBindingProof = null,
 };
 
 /// GetRevocationsRequest is a structured data type.
@@ -1089,14 +1135,6 @@ pub const SignedAuthRequest = struct {
     request: []const u8,
     signing_key_id: []const u8,
     signature: []const u8,
-};
-
-/// EncryptedToken is a structured data type.
-pub const EncryptedToken = struct {
-    ephemeral_public_key: []const u8,
-    ciphertext: []const u8,
-    nonce: []const u8,
-    suite: ?AeadSuite = null,
 };
 
 /// AlgorithmSupport is a structured data type.
@@ -1789,7 +1827,8 @@ pub const BrowserAuthorizationCompleteRequest = struct {
 
 /// BrowserAuthorizationCompleteResponse is a structured data type.
 pub const BrowserAuthorizationCompleteResponse = struct {
-    redirect_url: []const u8,
+    callback_url: []const u8,
+    encrypted_token: []const u8,
 };
 
 /// BrowserLocalRpInspectRequest is a structured data type.
@@ -1808,7 +1847,8 @@ pub const BrowserLocalRpCompleteRequest = struct {
 
 /// BrowserLocalRpCompleteResponse is a structured data type.
 pub const BrowserLocalRpCompleteResponse = struct {
-    redirect_url: []const u8,
+    callback_url: []const u8,
+    encrypted_token: []const u8,
 };
 
 /// UiTheme is a structured data type.
@@ -1933,19 +1973,8 @@ pub const AuthorizeFinalizeRequest = struct {
 
 /// AuthorizeFinalizeResponse is a structured data type.
 pub const AuthorizeFinalizeResponse = struct {
-    redirect_url: []const u8,
-};
-
-/// LocalRpDescriptor is a structured data type.
-pub const LocalRpDescriptor = struct {
-    app_name: []const u8,
-    local_domain_hint: ?[]const u8 = null,
-    signing_public_key: []const u8,
-    encryption_public_key: []const u8,
-    fingerprint: []const u8,
-    supported_suites: []AeadSuite,
-    created_at: CsilTimestamp,
-    expires_at: CsilTimestamp,
+    callback_url: []const u8,
+    encrypted_token: []const u8,
 };
 
 /// SignedLocalRpDescriptor is a structured data type.
@@ -2962,6 +2991,21 @@ pub const DomainPublicKey = struct {
     key_signature: ?[]const u8 = null,
 };
 
+/// ChannelBindingProof is a structured data type.
+pub const ChannelBindingProof = struct {
+    domain: []const u8,
+    role: ChannelBindingRole,
+    algorithm: KeyAlgorithm,
+    public_key: []const u8,
+    signature: []const u8,
+};
+
+/// ChannelBindResponse is a structured data type.
+pub const ChannelBindResponse = struct {
+    server_proof: ChannelBindingProof,
+    client_domain: ?[]const u8 = null,
+};
+
 /// PinRecheckResult is a structured data type.
 pub const PinRecheckResult = struct {
     domain: []const u8,
@@ -2996,6 +3040,15 @@ pub const AuthFlowContext = struct {
     flow: AuthFlow,
     prior_session: ?[]const u8 = null,
     request_reason: ?[]const u8 = null,
+};
+
+/// EncryptedToken is a structured data type.
+pub const EncryptedToken = struct {
+    kem: KeyAlgorithm,
+    kem_ciphertext: []const u8,
+    ciphertext: []const u8,
+    nonce: []const u8,
+    suite: ?AeadSuite = null,
 };
 
 /// AdminUser is a structured data type.
@@ -3280,13 +3333,28 @@ pub const ApiError = struct {
     message: []const u8,
 };
 
+/// LocalRpDescriptor is a structured data type.
+pub const LocalRpDescriptor = struct {
+    app_name: []const u8,
+    local_domain_hint: ?[]const u8 = null,
+    signing_algorithm: KeyAlgorithm,
+    signing_public_key: []const u8,
+    encryption_algorithm: KeyAlgorithm,
+    encryption_public_key: []const u8,
+    fingerprint: []const u8,
+    supported_suites: []AeadSuite,
+    created_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
 /// LocalRpCallbackHeader is a structured data type.
 pub const LocalRpCallbackHeader = struct {
     fingerprint: []const u8,
     nonce: []const u8,
     state: []const u8,
     suite: AeadSuite,
-    ephemeral_public_key: []const u8,
+    kem: KeyAlgorithm,
+    kem_ciphertext: []const u8,
     aead_nonce: []const u8,
     issued_at: CsilTimestamp,
     expires_at: CsilTimestamp,
@@ -3295,7 +3363,9 @@ pub const LocalRpCallbackHeader = struct {
 /// AdminLocalRp is a structured data type.
 pub const AdminLocalRp = struct {
     fingerprint: []const u8,
+    signing_algorithm: KeyAlgorithm,
     signing_public_key: []const u8,
+    encryption_algorithm: KeyAlgorithm,
     encryption_public_key: []const u8,
     app_name: []const u8,
     local_domain_hint: ?[]const u8 = null,

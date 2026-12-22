@@ -4,7 +4,8 @@
 //! pure `liblinkkeys::local_rp` helpers require (see each step's comment for
 //! which design-doc/security-checklist bullet it satisfies):
 //!
-//! 1. decode the callback ciphertext from its URL-param encoding
+//! 1. decode the callback ciphertext from its base64url encoding (the POST
+//!    form field or, for one release, the GET query parameter)
 //! 2. open it (decrypt) — only with a suite this identity's own descriptor
 //!    advertises
 //! 3. fetch the pending domain's public keys + revocations, DNS-`fp=`-pinned,
@@ -46,13 +47,17 @@ pub struct CompleteLocalLoginConfig<'a> {
     /// app persisted it. The app must treat this as single-use; this crate
     /// owns no storage and cannot enforce that itself.
     pub pending: &'a PendingLogin,
-    /// The raw callback data — the `encrypted_token` query-parameter value
-    /// (base64url CBOR `LocalRpEncryptedCallback`).
+    /// The raw callback data (base64url CBOR `LocalRpEncryptedCallback`).
+    /// The IDP posts it to the callback URL as the form field
+    /// `encrypted_token` (docs/post-quantum-migration.md, D8); read it from
+    /// the body with [`crate::form_field`]. For one release, an IDP can also
+    /// send it as the `?encrypted_token=` query parameter of a GET.
     pub encrypted_token: &'a str,
     /// The URL the callback actually arrived at (the app's own HTTP
-    /// handler's request URL, including the `encrypted_token` query
-    /// parameter this SDK strips before comparing against the signed
-    /// payload's `callback_url`).
+    /// handler's request URL). For a POST callback it has no token. For a GET
+    /// callback it includes the `encrypted_token` query parameter, which
+    /// this SDK strips before comparing against the signed payload's
+    /// `callback_url`.
     pub arrived_url: &'a str,
     pub now: OffsetDateTime,
     /// Clock-skew tolerance for timestamp checks. Defaults to

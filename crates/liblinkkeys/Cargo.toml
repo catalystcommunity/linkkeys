@@ -32,6 +32,13 @@ chacha20poly1305 = "0.10"
 argon2 = "0.5"
 sha2 = "0.10"
 hkdf = "0.12"
+# Post-quantum signatures (FIPS 204) and hybrid KEM (X-Wing: ML-KEM-768 +
+# X25519). RustCrypto, no_std, WASM-clean. No pure-Rust PQ crate has an
+# independent audit yet; see AGENTS.md (crypto dependencies) for the
+# mitigations: exact pins, ACVP and draft vectors in CI, and a cross-check
+# against a second implementation (`fips204`, dev-dependency).
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["zeroize"] }
+x-wing = { version = "=0.1.1", default-features = false, features = ["zeroize", "hazmat"] }
 rand = "0.8"
 # Constant-time equality for nonce/state comparison (security review). Already
 # in the tree transitively via the dalek/RustCrypto stack; the standard,
@@ -56,6 +63,9 @@ time = { version = "0.3.47", default-features = false, features = ["std", "forma
 # `OffsetDateTime::now_utc` reads the clock through `js-sys` on browser WASM.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
+# rand 0.8 and the AEAD crates still reach getrandom 0.2 through rand_core
+# 0.6. It needs its `js` feature on this target, or the WASM build fails.
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 time = { version = "0.3.47", default-features = false, features = ["std", "formatting", "parsing", "wasm-bindgen"] }
 
 [features]
@@ -64,3 +74,13 @@ time = { version = "0.3.47", default-features = false, features = ["std", "forma
 # domain's own work before it re-signs it. Verifiers never accept these formats,
 # so SDKs and WASM builds leave this off.
 legacy-formats = []
+# ML-DSA signing without the random hedge (the FIPS 204 deterministic variant).
+# Only for the conformance-vector generators, so that regenerated vectors are
+# byte-identical: `cargo run -p liblinkkeys --features deterministic-signatures
+# --example ...`. The server, SDKs and WASM builds never enable it.
+deterministic-signatures = []
+
+[dev-dependencies]
+# Independent FIPS 204 implementation. Tests only: it checks that our ML-DSA-65
+# keys and signatures interoperate (docs/post-quantum-migration.md §2.3).
+fips204 = { version = "=0.5.2", default-features = false, features = ["default-rng", "ml-dsa-65"] }

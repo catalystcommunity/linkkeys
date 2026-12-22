@@ -35,7 +35,8 @@ module LinkkeysLocalRp
     module Wire
       TAG_DATE_TIME = 0
 
-      KEY_ALGORITHM = { 'ed25519' => 1, 'x25519' => 2 }.freeze
+      KEY_ALGORITHM = { 'ed25519' => 1, 'x25519' => 2, 'ml_dsa_65' => 3, 'x_wing' => 4 }.freeze
+      CHANNEL_BINDING_ROLE = { 'server' => 1, 'client' => 2 }.freeze
       KEY_USAGE = { 'sign' => 1, 'encrypt' => 2, 'agree' => 3 }.freeze
       AEAD_SUITE = { 'aes-256-gcm' => 1, 'chacha20-poly1305' => 2 }.freeze
 
@@ -94,8 +95,8 @@ module LinkkeysLocalRp
     # ---------------------------------------------------------------
 
     LocalRpDescriptor = Struct.new(
-      :app_name, :local_domain_hint, :signing_public_key, :encryption_public_key,
-      :fingerprint, :supported_suites, :created_at, :expires_at,
+      :app_name, :local_domain_hint, :signing_algorithm, :signing_public_key,
+      :encryption_algorithm, :encryption_public_key, :fingerprint, :supported_suites, :created_at, :expires_at,
       keyword_init: true
     ) do
       def self.to_map(v)
@@ -106,7 +107,9 @@ module LinkkeysLocalRp
         m['fingerprint'] = v.fingerprint
         m['supported_suites'] = Wire.enum_list(Wire::AEAD_SUITE, v.supported_suites, 'supported_suites')
         m['local_domain_hint'] = v.local_domain_hint unless v.local_domain_hint.nil?
+        m['signing_algorithm'] = Wire.enum(Wire::KEY_ALGORITHM, v.signing_algorithm, 'signing_algorithm')
         m['signing_public_key'] = v.signing_public_key
+        m['encryption_algorithm'] = Wire.enum(Wire::KEY_ALGORITHM, v.encryption_algorithm, 'encryption_algorithm')
         m['encryption_public_key'] = v.encryption_public_key
         m
       end
@@ -115,7 +118,9 @@ module LinkkeysLocalRp
         new(
           app_name: tree['app_name'],
           local_domain_hint: tree['local_domain_hint'],
+          signing_algorithm: Wire.enum_dec(Wire::KEY_ALGORITHM, tree['signing_algorithm'], 'signing_algorithm'),
           signing_public_key: tree['signing_public_key'],
+          encryption_algorithm: Wire.enum_dec(Wire::KEY_ALGORITHM, tree['encryption_algorithm'], 'encryption_algorithm'),
           encryption_public_key: tree['encryption_public_key'],
           fingerprint: tree['fingerprint'],
           supported_suites: Wire.enum_list_dec(Wire::AEAD_SUITE, tree['supported_suites'], 'supported_suites'),
@@ -182,7 +187,7 @@ module LinkkeysLocalRp
     # ---------------------------------------------------------------
 
     LocalRpCallbackHeader = Struct.new(
-      :fingerprint, :nonce, :state, :suite, :ephemeral_public_key, :aead_nonce,
+      :fingerprint, :nonce, :state, :suite, :kem, :kem_ciphertext, :aead_nonce,
       :issued_at, :expires_at,
       keyword_init: true
     ) do
@@ -195,7 +200,8 @@ module LinkkeysLocalRp
           'aead_nonce' => v.aead_nonce,
           'expires_at' => Wire.ts(v.expires_at, 'expires_at'),
           'fingerprint' => v.fingerprint,
-          'ephemeral_public_key' => v.ephemeral_public_key
+          'kem' => Wire.enum(Wire::KEY_ALGORITHM, v.kem, 'kem'),
+          'kem_ciphertext' => v.kem_ciphertext
         }
       end
 
@@ -205,7 +211,8 @@ module LinkkeysLocalRp
           nonce: tree['nonce'],
           state: tree['state'],
           suite: Wire.enum_dec(Wire::AEAD_SUITE, tree['suite'], 'suite'),
-          ephemeral_public_key: tree['ephemeral_public_key'],
+          kem: Wire.enum_dec(Wire::KEY_ALGORITHM, tree['kem'], 'kem'),
+          kem_ciphertext: tree['kem_ciphertext'],
           aead_nonce: tree['aead_nonce'],
           issued_at: Wire.ts_dec(tree['issued_at'], 'issued_at'),
           expires_at: Wire.ts_dec(tree['expires_at'], 'expires_at')
@@ -462,12 +469,129 @@ module LinkkeysLocalRp
       def self.from_cbor(data) = from_map(Cbor.decode(data))
     end
 
+    # Signed key succession records (spec trust-and-anchors §4.3). This SDK
+    # decodes them so a GetDomainKeysResponse that carries them still
+    # decodes. It does not walk the chain: it pins the current DNS `fp=` set
+    # on each call and keeps no pin of its own.
+    KeySuccessionSignature = Struct.new(:signed_by_fingerprint, :signature, keyword_init: true) do
+      def self.to_map(v) = { 'signature' => v.signature, 'signed_by_fingerprint' => v.signed_by_fingerprint }
+
+      def self.from_map(tree)
+        new(signed_by_fingerprint: tree['signed_by_fingerprint'], signature: tree['signature'])
+      end
+    end
+
+    KeySuccession = Struct.new(
+      :domain, :new_fingerprint, :retired_fingerprint, :at, :signatures, keyword_init: true
+    ) do
+      def self.to_map(v)
+        {
+          'at' => Wire.ts(v.at, 'at'),
+          'domain' => v.domain,
+          'signatures' => v.signatures.map { |s| KeySuccessionSignature.to_map(s) },
+          'new_fingerprint' => v.new_fingerprint,
+          'retired_fingerprint' => v.retired_fingerprint
+        }
+      end
+
+      def self.from_map(tree)
+        new(
+          domain: tree['domain'],
+          new_fingerprint: tree['new_fingerprint'],
+          retired_fingerprint: tree['retired_fingerprint'],
+          at: Wire.ts_dec(tree['at'], 'at'),
+          signatures: tree['signatures'].map { |s| KeySuccessionSignature.from_map(s) }
+        )
+      end
+    end
+
+    # TCP channel binding (spec trust-and-anchors §5;
+    # `liblinkkeys::channel_binding`).
+    ChannelBindingProof = Struct.new(:domain, :role, :algorithm, :public_key, :signature, keyword_init: true) do
+      def self.to_map(v)
+        {
+          'role' => Wire.enum(Wire::CHANNEL_BINDING_ROLE, v.role, 'role'),
+          'domain' => v.domain,
+          'algorithm' => Wire.enum(Wire::KEY_ALGORITHM, v.algorithm, 'algorithm'),
+          'signature' => v.signature,
+          'public_key' => v.public_key
+        }
+      end
+
+      def self.from_map(tree)
+        raise Cbor::DecodeError, 'ChannelBindingProof must be a map' unless tree.is_a?(Hash)
+
+        domain = tree['domain']
+        public_key = tree['public_key']
+        signature = tree['signature']
+        raise Cbor::DecodeError, 'ChannelBindingProof.domain must be text' unless text?(domain)
+        raise Cbor::DecodeError, 'ChannelBindingProof.public_key must be bytes' unless bytes?(public_key)
+        raise Cbor::DecodeError, 'ChannelBindingProof.signature must be bytes' unless bytes?(signature)
+
+        new(
+          domain: domain,
+          role: Wire.enum_dec(Wire::CHANNEL_BINDING_ROLE, tree['role'], 'role'),
+          algorithm: Wire.enum_dec(Wire::KEY_ALGORITHM, tree['algorithm'], 'algorithm'),
+          public_key: public_key,
+          signature: signature
+        )
+      end
+
+      def self.text?(v) = v.is_a?(String) && v.encoding != ::Encoding::ASCII_8BIT
+      def self.bytes?(v) = v.is_a?(String) && v.encoding == ::Encoding::ASCII_8BIT
+
+      def to_cbor = Cbor.encode(self.class.to_map(self))
+      def self.from_cbor(data) = from_map(Cbor.decode(data))
+    end
+
+    ChannelBindRequest = Struct.new(:client_proof, keyword_init: true) do
+      def self.to_map(v)
+        m = {}
+        m['client_proof'] = ChannelBindingProof.to_map(v.client_proof) unless v.client_proof.nil?
+        m
+      end
+
+      def self.from_map(tree)
+        raise Cbor::DecodeError, 'ChannelBindRequest must be a map' unless tree.is_a?(Hash)
+
+        proof = tree['client_proof']
+        new(client_proof: proof.nil? ? nil : ChannelBindingProof.from_map(proof))
+      end
+
+      def to_cbor = Cbor.encode(self.class.to_map(self))
+      def self.from_cbor(data) = from_map(Cbor.decode(data))
+    end
+
+    ChannelBindResponse = Struct.new(:server_proof, :client_domain, keyword_init: true) do
+      def self.to_map(v)
+        m = { 'server_proof' => ChannelBindingProof.to_map(v.server_proof) }
+        m['client_domain'] = v.client_domain unless v.client_domain.nil?
+        m
+      end
+
+      def self.from_map(tree)
+        raise Cbor::DecodeError, 'ChannelBindResponse must be a map' unless tree.is_a?(Hash)
+        raise Cbor::DecodeError, 'ChannelBindResponse.server_proof is missing' if tree['server_proof'].nil?
+
+        client_domain = tree['client_domain']
+        unless client_domain.nil? || ChannelBindingProof.text?(client_domain)
+          raise Cbor::DecodeError, 'ChannelBindResponse.client_domain must be text'
+        end
+
+        new(server_proof: ChannelBindingProof.from_map(tree['server_proof']), client_domain: client_domain)
+      end
+
+      def to_cbor = Cbor.encode(self.class.to_map(self))
+      def self.from_cbor(data) = from_map(Cbor.decode(data))
+    end
+
     GetDomainKeysResponse = Struct.new(
-      :domain, :keys, :recent_revocations_available, keyword_init: true
+      :domain, :keys, :recent_revocations_available, :successions, keyword_init: true
     ) do
       def self.to_map(v)
         m = { 'keys' => v.keys.map { |k| DomainPublicKey.to_map(k) }, 'domain' => v.domain }
         m['recent_revocations_available'] = v.recent_revocations_available unless v.recent_revocations_available.nil?
+        m['successions'] = v.successions.map { |s| KeySuccession.to_map(s) } unless v.successions.nil?
         m
       end
 
@@ -475,7 +599,8 @@ module LinkkeysLocalRp
         new(
           domain: tree['domain'],
           keys: tree['keys'].map { |k| DomainPublicKey.from_map(k) },
-          recent_revocations_available: tree['recent_revocations_available']
+          recent_revocations_available: tree['recent_revocations_available'],
+          successions: tree['successions']&.map { |s| KeySuccession.from_map(s) }
         )
       end
 

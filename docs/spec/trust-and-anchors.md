@@ -164,7 +164,8 @@ advertised.
 | No stored pin | **First seen** | Store the pin. Trust. |
 | Fresh set equals pin | **Unchanged** | Trust. |
 | \|removed\| ≤ 1 | **Rotated** | Re-pin to the fresh set. Retire any cached copy of the removed key so it is no longer honored. Trust. |
-| \|removed\| > 1 | **Mismatch** | Refuse. Escalate to a human. MUST NOT trust. |
+| \|removed\| > 1, and a served succession chain leads from the pin to the fresh set (§4.4) | **Succeeded** | Re-pin to the fresh set. Retire the cached copies of the removed keys. Trust. |
+| \|removed\| > 1, other cases | **Mismatch** | Refuse. Escalate to a human. MUST NOT trust. |
 
 Additions alone are never dangerous and impose no ceiling: a domain may
 introduce any number of new keys in one step. The policy constrains
@@ -181,7 +182,42 @@ storage failure is a Mismatch, not a pass.
 > a single key vouching for the domain's identity; at one key, the rule would
 > permit wholesale identity replacement by an attacker who wins the binding once.
 
-### 4.3 Rechecking
+### 4.4 Signed key succession
+
+A domain that replaces more than one key in one step serves a succession chain
+in `GetDomainKeysResponse.successions`. Each step (`KeySuccession`) adds one new
+key and retires one old key. Its payload is the deterministic CBOR array
+`["linkkeys-key-succession-v1alpha", domain, new_fingerprint,
+retired_fingerprint, at]`.
+
+A verifier walks the chain from its pinned set:
+
+1. The current set starts as the pinned set.
+2. A step is valid only when at least two distinct keys of the current set
+   signed it, and the retired key is not one of them. The verifier recomputes
+   each fingerprint from the served public key. A key that is not in the
+   current set does not count.
+3. A valid step removes the retired fingerprint from the current set and adds
+   the new fingerprint.
+4. A verifier MUST refuse a step signed with a classical algorithm after the
+   classical sunset (`keys.md` §3.1).
+
+If the fresh set differs from the final current set by at most one removed
+fingerprint, the outcome is **Succeeded**. If not, the outcome is
+**Mismatch**.
+
+A step whose new fingerprint is already in the current set does not apply.
+During a migration the domain first publishes a transition record with the
+old and the new fingerprints, so a verifier can have pinned both sets. If the
+walk from the pinned set does not give **Succeeded**, the verifier walks again
+from the pinned set without every new fingerprint of the chain, and applies
+the same rule. That start set is smaller than the pin, so it cannot trust more
+keys than the pin does.
+
+A pin check that sees more than one removed fingerprint MUST get the chain of
+the domain before it declares a Mismatch.
+
+### 4.5 Rechecking
 
 Pins SHOULD be rechecked on an interval independent of protocol traffic, so that
 a domain that is rarely contacted does not accumulate an unbounded window in
@@ -192,7 +228,39 @@ A Mismatch MUST be recorded durably and surfaced for human decision. The protoco
 does not decide what to do about a mismatched domain; it decides only that
 automatic trust stops.
 
-## 5. Higher-assurance trust *(Reserved)*
+## 5. Server-to-server channel authentication *(Normative)*
+
+The TCP transport uses TLS 1.3. A client SHOULD offer the `X25519MLKEM768` key
+exchange. The server certificate is a throwaway self-signed certificate. A
+client accepts any certificate, but its TLS library MUST verify the handshake
+signature. No party pins the certificate.
+
+Authentication is a channel binding:
+
+1. Both sides export 32 bytes of keying material from the TLS session (RFC 8446
+   §7.5). The label is `EXPORTER-linkkeys-binding`. There is no context.
+2. The first frame of the client is `Handshake/bind` with
+   `ChannelBindRequest`. A client that speaks for a domain includes
+   `client_proof` (role `client`, 2). Other clients send no proof.
+3. The server verifies a client proof against the DNS fingerprints of the
+   client domain. It answers with `ChannelBindResponse`: `server_proof` (role
+   `server`, 1) and the verified `client_domain`.
+4. A proof is a signature by an active domain signing key over the
+   deterministic CBOR array `["linkkeys-tls-binding-v1alpha", domain, role,
+   exporter]`. The verifier recomputes the fingerprint of the key in the proof.
+   The fingerprint MUST be in the DNS `fp=` set of the domain.
+5. The client MUST verify `server_proof` before it sends any other request.
+   On a failure, the client closes the connection and sends nothing.
+
+A relay between two TLS sessions sees two different exporter values. It cannot
+make a signature over the exporter value of the client session. Thus the
+authentication is post-quantum also when the certificate key is classical.
+
+A server answers a second `Handshake/bind` on one connection, or a proof that
+does not verify, with an error, and closes the connection. A connection with no
+bind gets no client domain.
+
+## 6. Higher-assurance trust *(Reserved)*
 
 > **Reserved.** Not implemented. Will change. MUST NOT be relied on for
 > interoperability, and no conformance level includes it.
@@ -209,7 +277,7 @@ who has signed for it.
 Design sketch, obligations deliberately unstated, in
 [`reserved/signing-authorities.md`](reserved/signing-authorities.md).
 
-## 6. Subdomain delegation *(Reserved)*
+## 7. Subdomain delegation *(Reserved)*
 
 > **Reserved.** Not implemented. Will change. MUST NOT be relied on for
 > interoperability, and no conformance level includes it.

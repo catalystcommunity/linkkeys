@@ -324,6 +324,29 @@ pub mod pg {
     }
 
     diesel::table! {
+        pending_domain_keys (id) {
+            id -> Uuid,
+            public_key -> Binary,
+            private_key_encrypted -> Binary,
+            fingerprint -> Varchar,
+            algorithm -> Varchar,
+            expires_at -> Timestamptz,
+            created_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
+        key_successions (id) {
+            id -> Uuid,
+            step -> Integer,
+            new_fingerprint -> Varchar,
+            retired_fingerprint -> Varchar,
+            record -> Binary,
+            created_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
         domain_key_pins (domain) {
             domain -> Varchar,
             fingerprints -> Varchar,
@@ -753,6 +776,8 @@ pub mod pg {
         guestbook_entries,
         backup_keys,
         domain_keys,
+        pending_domain_keys,
+        key_successions,
         users,
         auth_credentials,
         user_keys,
@@ -1125,6 +1150,29 @@ pub mod sqlite {
             subject -> Nullable<Text>,
             actor -> Nullable<Text>,
             detail -> Nullable<Text>,
+            created_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        pending_domain_keys (id) {
+            id -> Text,
+            public_key -> Binary,
+            private_key_encrypted -> Binary,
+            fingerprint -> Text,
+            algorithm -> Text,
+            expires_at -> Text,
+            created_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        key_successions (id) {
+            id -> Text,
+            step -> Integer,
+            new_fingerprint -> Text,
+            retired_fingerprint -> Text,
+            record -> Binary,
             created_at -> Text,
         }
     }
@@ -1559,6 +1607,8 @@ pub mod sqlite {
         guestbook_entries,
         backup_keys,
         domain_keys,
+        pending_domain_keys,
+        key_successions,
         users,
         auth_credentials,
         user_keys,

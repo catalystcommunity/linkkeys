@@ -43,8 +43,23 @@ defmodule LinkkeysLocalRp.Begin do
   end
 
   defmodule LocalLoginRedirect do
-    @moduledoc "The redirect URL the app should send the user's browser to. The SDK never performs the redirect itself (design doc: 'Browser-only Flow')."
-    defstruct [:redirect_url]
+    @moduledoc """
+    Where the app sends the user's browser. The SDK never sends the browser
+    itself (design doc: 'Browser-only Flow').
+
+    - `form_action` and `form_fields`: use these. Send the browser with a
+      form POST (`application/x-www-form-urlencoded`) to `form_action` with
+      `form_fields` (`signed_request` and, when given, `username`).
+      `auto_submit_page/1` makes the HTML page that does this.
+    - `redirect_url`: the same request as a GET URL. The IDP still accepts
+      GET for a small request, but a post-quantum signed request is large
+      and can pass URL length limits. Prefer the form POST.
+    """
+    defstruct [:redirect_url, :form_action, form_fields: []]
+
+    @doc "The auto-submit HTML page for this redirect (see `LinkkeysLocalRp.Browser.auto_submit_page/2`)."
+    def auto_submit_page(%__MODULE__{form_action: action, form_fields: fields}),
+      do: LinkkeysLocalRp.Browser.auto_submit_page(action, fields)
   end
 
   defmodule PendingLogin do
@@ -223,8 +238,14 @@ defmodule LinkkeysLocalRp.Begin do
         redirect_url
       end
 
+    form_fields = [{"signed_request", encoded}] ++ if(username, do: [{"username", username}], else: [])
+
     {
-      %LocalLoginRedirect{redirect_url: redirect_url},
+      %LocalLoginRedirect{
+        redirect_url: redirect_url,
+        form_action: Browser.form_action(redirect_url),
+        form_fields: form_fields
+      },
       %PendingLogin{
         nonce: nonce,
         state: state,

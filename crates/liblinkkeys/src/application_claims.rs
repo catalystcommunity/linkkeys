@@ -26,8 +26,7 @@ use crate::crypto::{self, CryptoError};
 use crate::generated::types::{
     ApplicationClaim, ApplicationClaimRequest, ApplicationClaimTypePolicy,
     ApplicationClaimsRequest, ApplicationKeySignature, ApplicationRef, ClaimCheck,
-    ClaimCheckStatus, ClaimSignature, DomainSignatureCheck, KeyAlgorithm,
-    SignedApplicationClaimsRequest,
+    ClaimCheckStatus, ClaimSignature, DomainSignatureCheck, SignedApplicationClaimsRequest,
 };
 use crate::local_rp::envelope_signature_input;
 use crate::timestamp::SignedTime;
@@ -656,7 +655,7 @@ impl VerifiedApplicationClaimsRequest {
 /// confirm that the application's home domain is its own domain.
 ///
 /// The rules: the request has a valid shape; `requested_at` is within
-/// `skew_seconds` of `now`; the signing key is an Ed25519 signing key of the
+/// `skew_seconds` of `now`; the signing key is a signing key of the
 /// instance that is valid at `now`; the signature verifies. The caller still
 /// owns the single-use nonce check.
 pub fn verify_application_claims_request(
@@ -676,9 +675,11 @@ pub fn verify_application_claims_request(
         .iter()
         .find(|k| &k.key_id == key_id)
         .ok_or_else(|| ApplicationClaimError::UntrustedKey(format!("{key_id}: unknown key")))?;
-    if key.key_usage != KEY_USAGE_SIGN || key.algorithm != KeyAlgorithm::Ed25519 {
+    if key.key_usage != KEY_USAGE_SIGN
+        || crate::crypto::SigningAlgorithm::from_key_algorithm(&key.algorithm).is_none()
+    {
         return Err(ApplicationClaimError::UntrustedKey(format!(
-            "{key_id}: not an Ed25519 signing key"
+            "{key_id}: not a signing key"
         )));
     }
     if !key.is_valid_signing_key(now) {
@@ -759,7 +760,7 @@ mod tests {
     use crate::claims::{sign_claim, ClaimSpec};
     use crate::crypto::{fingerprint, SigningAlgorithm};
     use crate::generated::types::{
-        ApplicationClaimSetter, Claim, ClaimValueType, DomainPublicKey, KeyUsage,
+        ApplicationClaimSetter, Claim, ClaimValueType, DomainPublicKey, KeyAlgorithm, KeyUsage,
     };
 
     const HOME: &str = "home.example";
@@ -781,13 +782,9 @@ mod tests {
         at("2026-10-06T12:30:00Z")
     }
 
-    /// A fixed Ed25519 key pair: (public, private).
+    /// A fixed ML-DSA-65 key pair: (public, private seed).
     fn keypair(seed: u8) -> (Vec<u8>, Vec<u8>) {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
-        (
-            sk.verifying_key().as_bytes().to_vec(),
-            sk.to_bytes().to_vec(),
-        )
+        crate::crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &[seed; 32])
     }
 
     fn app() -> ApplicationRef {
@@ -803,7 +800,7 @@ mod tests {
             key_id: key_id.into(),
             public_key: pk.to_vec(),
             fingerprint: fingerprint(pk),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -824,7 +821,7 @@ mod tests {
         ClaimSigner {
             domain,
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
@@ -1251,7 +1248,7 @@ mod tests {
         ApplicationKeyRef {
             key_id: key_id.into(),
             key_usage: KeyUsage::Sign,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: pk.to_vec(),
             fingerprint: fingerprint(pk),
             created_at: at("2026-01-01T00:00:00Z"),
@@ -1272,7 +1269,7 @@ mod tests {
     fn app_signer<'a>(key_id: &'a str, sk: &'a [u8]) -> ApplicationSigner<'a> {
         ApplicationSigner {
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
@@ -1368,7 +1365,7 @@ mod tests {
         let (_, sk) = keypair(3);
         let mut wrong_tag = signed.clone();
         wrong_tag.signature.signature = crypto::sign_with_algorithm(
-            SigningAlgorithm::Ed25519,
+            SigningAlgorithm::MlDsa65,
             &envelope_signature_input(crate::act_as::GRANT_REQUEST_TAG, &signed.request),
             &sk,
         )
@@ -1405,7 +1402,7 @@ mod tests {
             signature: ApplicationKeySignature {
                 signed_by_key_id: "app-key-1".into(),
                 signature: crypto::sign_with_algorithm(
-                    SigningAlgorithm::Ed25519,
+                    SigningAlgorithm::MlDsa65,
                     &application_claims_request_signature_input(&bytes),
                     &sk,
                 )

@@ -6,42 +6,39 @@ namespace LinkKeys\LocalRp;
 
 /**
  * Crypto primitives for the local-RP SDK, mirroring
- * `crates/liblinkkeys/src/crypto.rs` for exactly the pieces this SDK needs
- * (design doc's PHP language-matrix row: `ext/sodium` for Ed25519/X25519,
- * `ext/openssl` for AES-256-GCM, `hash_hkdf()` for HKDF-SHA256). Every
- * function here is pure — no I/O, no network, no filesystem.
+ * `crates/liblinkkeys/src/crypto.rs` for the pieces this SDK needs. Every
+ * function here is pure: no I/O, no network, no filesystem.
  *
- * ## sodium <-> liblinkkeys key-shape mapping
- *
- * - **Ed25519.** This protocol's canonical stored private key is the
- *   32-byte seed (`ed25519_dalek::SigningKey::to_bytes()`), but libsodium's
- *   "secret key" is 64 bytes (seed || public key). Every signing operation
- *   here therefore expands the 32-byte seed via
- *   `sodium_crypto_sign_seed_keypair()` first, uses the 64-byte secret key
- *   for `sodium_crypto_sign_detached()`, and always returns/stores only the
- *   32-byte seed as "the private key" — the 64-byte form never leaves this
- *   class.
- * - **X25519.** `sodium_crypto_scalarmult_base()` derives the public key
- *   from a raw 32-byte private scalar (libsodium clamps internally, matching
- *   `x25519-dalek`'s `StaticSecret`), and `sodium_crypto_scalarmult()` does
- *   ECDH. libsodium's `crypto_scalarmult` already rejects an all-zero
- *   (low-order) result internally (throws `SodiumException`), but this class
- *   also checks explicitly and raises `EncryptionFailed`/`DecryptionFailed`
- *   with the same message every other SDK uses, so behavior does not
- *   silently depend on a specific libsodium version's internal check.
- * - **AES-256-GCM** is NOT implemented via sodium (sodium's AES-256-GCM is
- *   AES-NI-hardware-gated and not portable — design doc, "Language Crypto
- *   Matrix" preamble); `ext/openssl`'s `openssl_encrypt`/`openssl_decrypt`
- *   with the `aes-256-gcm` cipher is used instead, which is portable
- *   (software fallback) on every OpenSSL build.
- * - **ChaCha20-Poly1305** uses sodium's IETF variant
- *   (`sodium_crypto_aead_chacha20poly1305_ietf_*`): 12-byte nonce, matching
- *   the vectors and the Rust `chacha20poly1305` crate's wire format
- *   (ciphertext with the 16-byte tag appended).
+ * - **Signatures: ML-DSA-65** (FIPS 204, pure mode, empty context) through
+ *   {@see Pq} (OpenSSL 3.5+ over ext-ffi). The private key is the 32-byte
+ *   seed. Signing is hedged. Ed25519 (`ext/sodium`) is verify-only, and only
+ *   before {@see self::CLASSICAL_SUNSET_UNIX} (docs/post-quantum-migration.md,
+ *   D13), where liblinkkeys accepts it: a domain key that is still Ed25519
+ *   during the migration window.
+ * - **Encryption: X-Wing KEM** through {@see Pq}. X25519 sealing is removed.
+ * - **AES-256-GCM** uses `ext/openssl` (`openssl_encrypt`/`openssl_decrypt`),
+ *   which is portable on every OpenSSL build. sodium's AES-256-GCM needs
+ *   AES-NI, so it is not used.
+ * - **ChaCha20-Poly1305** uses sodium's IETF variant: 12-byte nonce,
+ *   ciphertext with the 16-byte tag appended.
+ * - **HKDF-SHA256** uses `hash_hkdf()`.
  */
 final class Crypto
 {
+    public const ALGORITHM_ML_DSA_65 = 'ml_dsa_65';
     public const ALGORITHM_ED25519 = 'ed25519';
+    public const KEM_X_WING = 'x_wing';
+
+    /** The signing algorithm of new keys. */
+    public const CURRENT_SIGNING_ALGORITHM = self::ALGORITHM_ML_DSA_65;
+    /** The KEM of new encryption keys. */
+    public const CURRENT_KEM_ALGORITHM = self::KEM_X_WING;
+
+    /**
+     * End of the classical migration window, 2027-01-21T00:00:00Z. From this
+     * instant no verifier accepts an Ed25519 signature (D13).
+     */
+    public const CLASSICAL_SUNSET_UNIX = 1800489600;
 
     public const AEAD_SUITE_AES_256_GCM = 'aes-256-gcm';
     public const AEAD_SUITE_CHACHA20_POLY1305 = 'chacha20-poly1305';
@@ -50,18 +47,34 @@ final class Crypto
     private const AEAD_NONCE_LENGTH = 12;
 
     // -------------------------------------------------------------------
-    // Signing algorithm registry (Ed25519 only, forever — no versioning)
+    // Signing algorithm registry
     // -------------------------------------------------------------------
 
-    public static function parseSigningAlgorithm(string $s): ?string
+    /** True while Ed25519 signatures are still accepted at `$now`. */
+    public static function classicalAcceptedAt(\DateTimeImmutable $now): bool
     {
-        return $s === self::ALGORITHM_ED25519 ? self::ALGORITHM_ED25519 : null;
+        return $now->getTimestamp() < self::CLASSICAL_SUNSET_UNIX;
     }
 
-    /** @return string[] */
-    public static function allSupportedSigningAlgorithms(): array
+    /** A signing algorithm id, or null for a KEM id or an unknown id. */
+    public static function parseSigningAlgorithm(string $s): ?string
     {
-        return [self::ALGORITHM_ED25519];
+        return in_array($s, [self::ALGORITHM_ML_DSA_65, self::ALGORITHM_ED25519], true) ? $s : null;
+    }
+
+    /**
+     * The signing algorithms this SDK verifies at `$now`, in preference order.
+     *
+     * @return string[]
+     */
+    public static function allSupportedSigningAlgorithms(?\DateTimeImmutable $now = null): array
+    {
+        $now ??= new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $out = [self::ALGORITHM_ML_DSA_65];
+        if (self::classicalAcceptedAt($now)) {
+            $out[] = self::ALGORITHM_ED25519;
+        }
+        return $out;
     }
 
     // -------------------------------------------------------------------
@@ -100,53 +113,81 @@ final class Crypto
     }
 
     // -------------------------------------------------------------------
-    // Ed25519
+    // Signatures
     // -------------------------------------------------------------------
 
-    /** @return array{0: string, 1: string} [publicKey(32), privateSeed(32)] */
-    public static function generateEd25519Keypair(): array
+    /** @return array{0: string, 1: string} [publicKey(1952), privateSeed(32)] */
+    public static function generateSigningKeypair(): array
     {
-        $kp = sodium_crypto_sign_keypair();
-        $public = sodium_crypto_sign_publickey($kp);
-        $secret = sodium_crypto_sign_secretkey($kp);
-        // libsodium's 64-byte secret key is seed(32) || public(32); the
-        // canonical stored private key in this protocol is the 32-byte seed.
-        $seed = substr($secret, 0, 32);
-        return [$public, $seed];
+        return Pq::mlDsa65Generate();
     }
 
-    /** Derive the raw 32-byte Ed25519 public key for a raw 32-byte seed. */
-    public static function ed25519PublicKeyFromSeed(string $seed): string
+    /** The public key of a signing seed of `$algorithm`. */
+    public static function signingPublicKey(string $algorithm, string $seed): string
     {
-        self::requireLen($seed, 32, 'Ed25519 private key seed');
-        $kp = sodium_crypto_sign_seed_keypair($seed);
-        return sodium_crypto_sign_publickey($kp);
-    }
-
-    /** Sign with an Ed25519 seed (32-byte raw private key). Returns a 64-byte signature. */
-    public static function signEd25519(string $message, string $privateKeySeed): string
-    {
-        self::requireLen($privateKeySeed, 32, 'Ed25519 private key seed');
-        $kp = sodium_crypto_sign_seed_keypair($privateKeySeed);
-        $secret = sodium_crypto_sign_secretkey($kp);
-        return sodium_crypto_sign_detached($message, $secret);
-    }
-
-    public static function signWithAlgorithm(string $algorithm, string $message, string $privateKeyBytes): string
-    {
-        if ($algorithm !== self::ALGORITHM_ED25519) {
-            throw new UnsupportedAlgorithmError($algorithm);
+        if ($algorithm === self::ALGORITHM_ML_DSA_65) {
+            return Pq::mlDsa65PublicKey($seed);
         }
-        return self::signEd25519($message, $privateKeyBytes);
+        if ($algorithm === self::ALGORITHM_ED25519) {
+            self::requireLen($seed, 32, 'Ed25519 private key seed');
+            return sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair($seed));
+        }
+        throw new UnsupportedAlgorithmError($algorithm);
     }
 
     /**
-     * Verify an Ed25519 signature. Never throws for a malformed key/signature
-     * length or a bad signature — returns `false` uniformly (mirrors the
-     * TypeScript SDK's `verifyEd25519`), so callers can treat "invalid"
-     * uniformly regardless of cause.
+     * Sign with the 32-byte seed. ML-DSA-65 only: this SDK makes no new
+     * classical signatures.
      */
-    public static function verifyEd25519(string $message, string $signature, string $publicKey): bool
+    public static function signWithAlgorithm(string $algorithm, string $message, string $privateKeyBytes): string
+    {
+        if ($algorithm !== self::ALGORITHM_ML_DSA_65) {
+            throw new UnsupportedAlgorithmError($algorithm);
+        }
+        return Pq::mlDsa65Sign($message, $privateKeyBytes);
+    }
+
+    /**
+     * Verify a signature at `$now` (default: the current time). Throws
+     * {@see VerificationFailedError} for a bad signature or key, and
+     * {@see UnsupportedAlgorithmError} for a KEM id, an unknown id, or
+     * Ed25519 after the classical sunset.
+     */
+    public static function verifyWithAlgorithm(string $algorithm, string $message, string $signature, string $publicKeyBytes, ?\DateTimeImmutable $now = null): void
+    {
+        if ($algorithm === self::ALGORITHM_ML_DSA_65) {
+            if (!Pq::mlDsa65Verify($message, $signature, $publicKeyBytes)) {
+                throw new VerificationFailedError();
+            }
+            return;
+        }
+        if ($algorithm === self::ALGORITHM_ED25519) {
+            $now ??= new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+            if (!self::classicalAcceptedAt($now)) {
+                throw new UnsupportedAlgorithmError('ed25519 (classical sunset passed)');
+            }
+            if (!self::verifyEd25519($message, $signature, $publicKeyBytes)) {
+                throw new VerificationFailedError();
+            }
+            return;
+        }
+        throw new UnsupportedAlgorithmError($algorithm);
+    }
+
+    /**
+     * Parse a wire-format algorithm string before verifying — the entry
+     * point for assertion/claim/revocation verification paths.
+     */
+    public static function resolveAndVerify(string $algorithm, string $message, string $signature, string $publicKeyBytes, ?\DateTimeImmutable $now = null): void
+    {
+        if (self::parseSigningAlgorithm($algorithm) === null) {
+            throw new UnsupportedAlgorithmError($algorithm);
+        }
+        self::verifyWithAlgorithm($algorithm, $message, $signature, $publicKeyBytes, $now);
+    }
+
+    /** Ed25519 verify. Returns false for any bad input; never throws. */
+    private static function verifyEd25519(string $message, string $signature, string $publicKey): bool
     {
         if (strlen($publicKey) !== 32 || strlen($signature) !== 64) {
             return false;
@@ -158,71 +199,80 @@ final class Crypto
         }
     }
 
-    public static function verifyWithAlgorithm(string $algorithm, string $message, string $signature, string $publicKeyBytes): void
+    /** The public key length of a key algorithm. */
+    public static function publicKeyLength(string $algorithm): int
     {
-        if ($algorithm !== self::ALGORITHM_ED25519) {
-            throw new UnsupportedAlgorithmError($algorithm);
+        switch ($algorithm) {
+            case self::ALGORITHM_ML_DSA_65:
+                return Pq::ML_DSA_65_PUBLIC_KEY_LEN;
+            case self::KEM_X_WING:
+                return Pq::X_WING_PUBLIC_KEY_LEN;
+            case self::ALGORITHM_ED25519:
+            case 'x25519':
+                return 32;
         }
-        if (!self::verifyEd25519($message, $signature, $publicKeyBytes)) {
-            throw new VerificationFailedError();
-        }
-    }
-
-    /**
-     * Parse a wire-format algorithm string before verifying — the entry
-     * point for assertion/claim/revocation verification paths.
-     */
-    public static function resolveAndVerify(string $algorithm, string $message, string $signature, string $publicKeyBytes): void
-    {
-        if (self::parseSigningAlgorithm($algorithm) === null) {
-            throw new UnsupportedAlgorithmError($algorithm);
-        }
-        self::verifyWithAlgorithm($algorithm, $message, $signature, $publicKeyBytes);
+        throw new UnsupportedAlgorithmError($algorithm);
     }
 
     // -------------------------------------------------------------------
-    // X25519
+    // KEM (X-Wing)
     // -------------------------------------------------------------------
 
-    /** @return array{0: string, 1: string} [publicKey(32), privateKey(32)] */
-    public static function generateX25519Keypair(): array
+    /** @return array{0: string, 1: string} [publicKey(1216), privateSeed(32)] */
+    public static function generateKemKeypair(): array
     {
-        $private = random_bytes(32);
-        $public = sodium_crypto_scalarmult_base($private);
-        return [$public, $private];
+        return Pq::xWingGenerate();
     }
 
-    public static function x25519PublicFromPrivate(string $privateKey): string
+    /** The X-Wing public key of a KEM seed. */
+    public static function kemPublicKey(string $kem, string $seed): string
     {
-        self::requireLen($privateKey, 32, 'X25519 private key');
-        return sodium_crypto_scalarmult_base($privateKey);
+        if ($kem !== self::KEM_X_WING) {
+            throw new UnsupportedAlgorithmError($kem);
+        }
+        return Pq::xWingPublicKey($seed);
     }
 
     /**
-     * X25519 Diffie-Hellman, rejecting a non-contributory (low-order)
-     * result. libsodium's `crypto_scalarmult` already rejects an all-zero
-     * output internally; this also checks explicitly so the behavior is not
-     * silently dependent on that internal check alone.
+     * Encapsulate to `$recipientPublic`. `$randomness` (64 bytes) is for
+     * deterministic tests only.
+     *
+     * @return array{0: string, 1: string} [kemCiphertext, sharedSecret(32)]
      */
-    public static function x25519DiffieHellman(string $privateKey, string $publicKey): string
+    public static function kemEncapsulate(string $kem, string $recipientPublic, ?string $randomness = null): array
     {
-        self::requireLen($privateKey, 32, 'X25519 private key');
-        self::requireLen($publicKey, 32, 'X25519 public key');
-        try {
-            $shared = sodium_crypto_scalarmult($privateKey, $publicKey);
-        } catch (\SodiumException $e) {
-            throw new EncryptionFailedError('non-contributory (low-order) public key rejected');
+        if ($kem !== self::KEM_X_WING) {
+            throw new UnsupportedAlgorithmError($kem);
         }
-        self::rejectLowOrder($shared);
-        return $shared;
+        return Pq::xWingEncapsulate($recipientPublic, $randomness);
     }
 
-    /** Reject an all-zero ECDH output — the signal a low-order X25519 public key forces. */
-    public static function rejectLowOrder(string $sharedSecret): void
+    /**
+     * Decapsulate. Returns `[sharedSecret(32), recipientPublicKey]`. Rejects
+     * a KEM other than X-Wing, a ciphertext of the wrong length, and a
+     * non-contributory X25519 part.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function kemDecapsulate(string $kem, string $kemCiphertext, string $recipientPrivate): array
     {
-        if ($sharedSecret === str_repeat("\x00", 32)) {
-            throw new EncryptionFailedError('non-contributory (low-order) public key rejected');
+        if ($kem !== self::KEM_X_WING) {
+            throw new UnsupportedAlgorithmError($kem);
         }
+        return Pq::xWingDecapsulate($kemCiphertext, $recipientPrivate);
+    }
+
+    /**
+     * The KDF of the KEM boxes (`crypto::kem_box_kdf`):
+     * `context = tag || suite_id || kem_id || kem_ciphertext || recipient_public`,
+     * AEAD key = HKDF-SHA256(salt none, ikm = shared secret, info = context).
+     *
+     * @return array{0: string, 1: string} [aeadKey(32), context]
+     */
+    public static function kemBoxKdf(string $tag, string $suite, string $kem, string $kemCiphertext, string $recipientPublic, string $sharedSecret): array
+    {
+        $context = $tag . $suite . $kem . $kemCiphertext . $recipientPublic;
+        return [self::hkdfSha256Expand($sharedSecret, $context, 32), $context];
     }
 
     // -------------------------------------------------------------------
@@ -235,7 +285,7 @@ final class Crypto
      * hash length per RFC 5869, exactly matching the Rust `hkdf` crate's
      * `Hkdf::new(None, ikm)` and Python's `cryptography` HKDF with
      * `salt=None` — so this reproduces
-     * `liblinkkeys::crypto::sealed_box_kdf` / `local_rp_callback_kdf`
+     * `liblinkkeys::crypto::kem_box_kdf`
      * byte-for-byte.
      */
     public static function hkdfSha256Expand(string $sharedSecret, string $info, int $length = 32): string

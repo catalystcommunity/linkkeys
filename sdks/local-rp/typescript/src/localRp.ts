@@ -10,16 +10,22 @@ import {
   aeadEncrypt,
   aeadSuiteFromWire,
   aeadSuiteToWire,
+  ALG_ML_DSA_65,
+  ALG_X_WING,
   constantTimeEqual,
-  derivePublicKeyFromX25519PrivateKey,
   fingerprint,
-  generateX25519KeyPair,
-  hkdfSha256Expand,
+  isSigningAlgorithm,
+  kemBoxKdf,
+  ML_DSA_65_PUBLIC_KEY_LEN,
   parseAeadSuite,
   randomBytes,
-  signEd25519,
-  verifyEd25519,
-  x25519DiffieHellman,
+  signMlDsa65,
+  verifyMlDsa65,
+  verifySignature,
+  X_WING_CIPHERTEXT_LEN,
+  X_WING_PUBLIC_KEY_LEN,
+  xWingDecapsulate,
+  xWingEncapsulate,
   type AeadSuite,
 } from "./crypto.ts";
 import * as generated from "./generated/codec.gen.ts";
@@ -51,6 +57,7 @@ const LOCAL_RP_CALLBACK_BOX_TAG = new TextEncoder().encode("linkkeys-local-rp-ca
 export type LocalRpErrorCode =
   | "decode"
   | "invalid-key-length"
+  | "unsupported-algorithm"
   | "fingerprint-mismatch"
   | "not-yet-valid"
   | "expired"
@@ -213,7 +220,9 @@ export function buildLocalRpDescriptor(
   return {
     appName,
     localDomainHint,
+    signingAlgorithm: ALG_ML_DSA_65,
     signingPublicKey,
+    encryptionAlgorithm: ALG_X_WING,
     encryptionPublicKey,
     fingerprint: fingerprint(signingPublicKey),
     supportedSuites: wireSuites,
@@ -230,7 +239,7 @@ export function signLocalRpDescriptor(
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_DESCRIPTOR, descriptorBytes);
   return {
     descriptor: descriptorBytes,
-    signature: signEd25519(signatureInput, privateKeySeed),
+    signature: signMlDsa65(signatureInput, privateKeySeed),
   };
 }
 
@@ -246,7 +255,19 @@ export function verifyLocalRpDescriptor(
     throw new LocalRpError("decode", `descriptor: ${e}`, { cause: e });
   }
 
-  if (descriptor.signingPublicKey.length !== 32) {
+  // A local RP is post-quantum only (ML-DSA-65 identity, X-Wing encryption).
+  // A classical descriptor is refused; the SDK re-keys on upgrade
+  // (`loadLocalRpIdentity`, docs/post-quantum-migration.md D14).
+  if (descriptor.signingAlgorithm !== ALG_ML_DSA_65 || descriptor.encryptionAlgorithm !== ALG_X_WING) {
+    throw new LocalRpError(
+      "unsupported-algorithm",
+      `local RP keys must be ${ALG_ML_DSA_65} and ${ALG_X_WING}`,
+    );
+  }
+  if (
+    descriptor.signingPublicKey.length !== ML_DSA_65_PUBLIC_KEY_LEN ||
+    descriptor.encryptionPublicKey.length !== X_WING_PUBLIC_KEY_LEN
+  ) {
     throw new LocalRpError("invalid-key-length");
   }
 
@@ -256,7 +277,7 @@ export function verifyLocalRpDescriptor(
   }
 
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_DESCRIPTOR, signed.descriptor);
-  if (!verifyEd25519(signatureInput, signed.signature, descriptor.signingPublicKey)) {
+  if (!verifyMlDsa65(signatureInput, signed.signature, descriptor.signingPublicKey)) {
     throw new LocalRpError("signature-invalid");
   }
 
@@ -299,7 +320,7 @@ export function signLocalRpLoginRequest(
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_LOGIN_REQUEST, requestBytes);
   return {
     request: requestBytes,
-    signature: signEd25519(signatureInput, privateKeySeed),
+    signature: signMlDsa65(signatureInput, privateKeySeed),
   };
 }
 
@@ -318,7 +339,7 @@ export function verifyLocalRpLoginRequest(
   const descriptor = verifyLocalRpDescriptor(request.descriptor, now, skewSeconds);
 
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_LOGIN_REQUEST, signed.request);
-  if (!verifyEd25519(signatureInput, signed.signature, descriptor.signingPublicKey)) {
+  if (!verifyMlDsa65(signatureInput, signed.signature, descriptor.signingPublicKey)) {
     throw new LocalRpError("signature-invalid");
   }
 
@@ -347,7 +368,7 @@ export function signLocalRpTicketRedemptionRequest(
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_TICKET_REDEMPTION, requestBytes);
   return {
     request: requestBytes,
-    signature: signEd25519(signatureInput, privateKeySeed),
+    signature: signMlDsa65(signatureInput, privateKeySeed),
   };
 }
 
@@ -389,7 +410,7 @@ export function signLocalRpCallbackPayload(
   return {
     payload: payloadBytes,
     signingKeyId: keyId,
-    signature: signEd25519(signatureInput, privateKeySeed),
+    signature: signMlDsa65(signatureInput, privateKeySeed),
   };
 }
 
@@ -412,8 +433,9 @@ function checkSigningKeyValid(key: DomainPublicKey, now: Date): void {
 /**
  * Verify a domain-signed callback payload envelope against a set of domain
  * public keys: resolve `signingKeyId`, reject a revoked/expired/non-signing
- * key, verify the envelope signature (Ed25519 only — the only algorithm this
- * registry defines), decode, then check `issuedAt`/`expiresAt` bounds.
+ * key, verify the envelope signature with the key's algorithm (ML-DSA-65;
+ * Ed25519 only before the classical sunset), decode, then check
+ * `issuedAt`/`expiresAt` bounds.
  */
 export function verifyLocalRpCallbackPayload(
   signed: SignedLocalRpCallbackPayload,
@@ -427,12 +449,12 @@ export function verifyLocalRpCallbackPayload(
   }
   checkSigningKeyValid(key, now);
 
-  if (key.algorithm !== "ed25519") {
+  if (!isSigningAlgorithm(key.algorithm)) {
     throw new LocalRpError("signature-invalid", `unsupported algorithm: ${key.algorithm}`);
   }
 
   const signatureInput = envelopeSignatureInput(CTX_LOCAL_RP_CALLBACK, signed.payload);
-  if (!verifyEd25519(signatureInput, signed.signature, key.publicKey)) {
+  if (!verifySignature(key.algorithm, signatureInput, signed.signature, key.publicKey)) {
     throw new LocalRpError("signature-invalid");
   }
 
@@ -480,33 +502,19 @@ export function checkCallbackHeaderMatchesPayload(
 // ---------------------------------------------------------------------
 
 /**
- * Derive the AEAD key and KDF `info`/AAD-prefix context for the local-RP
- * callback sealed box: `tag || suite_id_utf8 || ephemeral_public(32) ||
- * recipient_public(32)`. HKDF-SHA256, no salt, expanded to 32 bytes. The
- * KDF binds the suite TEXT id (`aes-256-gcm`), even though the header
- * carries the suite as a CSIL number.
+ * The local-RP callback box KDF: `crypto::kem_box_kdf` with this
+ * construction's tag. Context = `tag || suite_id_utf8 || kem_id_utf8 ||
+ * kem_ciphertext(1120) || recipient_public(1216)`. The KDF binds the suite
+ * TEXT id (`aes-256-gcm`) and the KEM text id (`x_wing`), even though the
+ * header carries both as CSIL numbers.
  */
 function localRpCallbackKdf(
   suite: AeadSuite,
-  ephemeralPublic: Uint8Array,
+  kemCiphertext: Uint8Array,
   recipientPublic: Uint8Array,
   sharedSecret: Uint8Array,
 ): { aeadKey: Uint8Array; context: Uint8Array } {
-  const suiteId = new TextEncoder().encode(suite);
-  const context = new Uint8Array(
-    LOCAL_RP_CALLBACK_BOX_TAG.length + suiteId.length + ephemeralPublic.length + recipientPublic.length,
-  );
-  let offset = 0;
-  context.set(LOCAL_RP_CALLBACK_BOX_TAG, offset);
-  offset += LOCAL_RP_CALLBACK_BOX_TAG.length;
-  context.set(suiteId, offset);
-  offset += suiteId.length;
-  context.set(ephemeralPublic, offset);
-  offset += ephemeralPublic.length;
-  context.set(recipientPublic, offset);
-
-  const aeadKey = hkdfSha256Expand(sharedSecret, context, 32);
-  return { aeadKey, context };
+  return kemBoxKdf(LOCAL_RP_CALLBACK_BOX_TAG, suite, ALG_X_WING, kemCiphertext, recipientPublic, sharedSecret);
 }
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
@@ -518,8 +526,10 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
 
 /**
  * Seal a `SignedLocalRpCallbackPayload` (the exact bytes to encrypt) into a
- * `LocalRpEncryptedCallback` for `recipientEncryptionPublicKey`, under
- * `suite`. Fresh ephemeral X25519 keypair and AEAD nonce every call.
+ * `LocalRpEncryptedCallback` for the local RP's X-Wing encryption key
+ * `recipientEncryptionPublicKey`, under `suite`. Fresh KEM encapsulation and
+ * AEAD nonce every call. This is the IDP side of the box; the SDK uses it in
+ * tests only.
  */
 export function sealLocalRpCallback(
   signedPayload: SignedLocalRpCallbackPayload,
@@ -531,58 +541,25 @@ export function sealLocalRpCallback(
   issuedAt: Date,
   expiresAt: Date,
 ): LocalRpEncryptedCallback {
-  const ephemeral = generateX25519KeyPair();
-  const aeadNonce = randomBytes(12);
-  return sealLocalRpCallbackInner(
-    signedPayload,
-    suite,
-    recipientEncryptionPublicKey,
-    fp,
-    nonce,
-    state,
-    issuedAt,
-    expiresAt,
-    ephemeral,
-    aeadNonce,
-  );
-}
-
-function sealLocalRpCallbackInner(
-  signedPayload: SignedLocalRpCallbackPayload,
-  suite: AeadSuite,
-  recipientEncryptionPublicKey: Uint8Array,
-  fp: string,
-  nonce: Uint8Array,
-  state: Uint8Array,
-  issuedAt: Date,
-  expiresAt: Date,
-  ephemeral: { publicKey: Uint8Array; privateKey: Uint8Array },
-  aeadNonce: Uint8Array,
-): LocalRpEncryptedCallback {
   const plaintext = generated.toSignedLocalRpCallbackPayloadCbor(signedPayload);
-
-  const sharedSecret = x25519DiffieHellman(ephemeral.privateKey, recipientEncryptionPublicKey);
+  const { ciphertext: kemCiphertext, sharedSecret } = xWingEncapsulate(recipientEncryptionPublicKey);
+  const aeadNonce = randomBytes(12);
 
   const header: LocalRpCallbackHeader = {
     fingerprint: fp,
     nonce,
     state,
     suite: aeadSuiteToWire(suite),
-    ephemeralPublicKey: ephemeral.publicKey,
+    kem: ALG_X_WING,
+    kemCiphertext,
     aeadNonce,
     issuedAt,
     expiresAt,
   };
   const headerBytes = generated.toLocalRpCallbackHeaderCbor(header);
 
-  const { aeadKey, context } = localRpCallbackKdf(
-    suite,
-    ephemeral.publicKey,
-    recipientEncryptionPublicKey,
-    sharedSecret,
-  );
+  const { aeadKey, context } = localRpCallbackKdf(suite, kemCiphertext, recipientEncryptionPublicKey, sharedSecret);
   const aad = concatBytes(context, headerBytes);
-
   const ciphertext = aeadEncrypt(suite, aeadKey, aeadNonce, aad, plaintext);
 
   return { header: headerBytes, ciphertext };
@@ -619,18 +596,25 @@ export function openLocalRpCallback(
     throw new LocalRpError("suite-not-advertised", header.suite);
   }
 
-  if (header.ephemeralPublicKey.length !== 32 || header.aeadNonce.length !== 12) {
+  if (header.kem !== ALG_X_WING) {
+    throw new LocalRpError("unsupported-algorithm", `callback KEM ${header.kem}`);
+  }
+  if (header.kemCiphertext.length !== X_WING_CIPHERTEXT_LEN || header.aeadNonce.length !== 12) {
     throw new LocalRpError("invalid-key-length");
   }
 
-  const recipientPublic = derivePublicKeyFromX25519PrivateKey(recipientEncryptionPrivateKey);
-  const sharedSecret = x25519DiffieHellman(recipientEncryptionPrivateKey, header.ephemeralPublicKey);
+  let decapsulated: { sharedSecret: Uint8Array; publicKey: Uint8Array };
+  try {
+    decapsulated = xWingDecapsulate(recipientEncryptionPrivateKey, header.kemCiphertext);
+  } catch (e) {
+    throw new LocalRpError("decode", `callback KEM decapsulation failed: ${e}`, { cause: e });
+  }
 
   const { aeadKey, context } = localRpCallbackKdf(
     suite,
-    header.ephemeralPublicKey,
-    recipientPublic,
-    sharedSecret,
+    header.kemCiphertext,
+    decapsulated.publicKey,
+    decapsulated.sharedSecret,
   );
   const aad = concatBytes(context, encrypted.header);
 

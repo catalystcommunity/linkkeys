@@ -227,3 +227,173 @@ int lrp_resolve_browser_endpoint(lrp_dns_resolver *dns, const char *identity_dom
     lrp_str_free(&base);
     return rc;
 }
+
+/* --------------------------------------------------------------------- */
+/* Form POST (D8)                                                         */
+/* --------------------------------------------------------------------- */
+
+void lrp_browser_form_free(lrp_browser_form *f) {
+    if (f == NULL) return;
+    lrp_str_free(&f->action);
+    lrp_str_free(&f->signed_request);
+    lrp_str_free(&f->username);
+}
+
+int lrp_browser_form_from_endpoint(const char *endpoint_url, const char *signed_request,
+                                   const char *username, lrp_browser_form *out, lrp_error *err) {
+    memset(out, 0, sizeof(*out));
+    const char *q = strchr(endpoint_url, '?');
+    size_t action_len = q != NULL ? (size_t)(q - endpoint_url) : strlen(endpoint_url);
+    out->action.data = strndup(endpoint_url, action_len);
+    out->signed_request.data = strdup(signed_request);
+    if (username != NULL) out->username.data = strdup(username);
+    if (out->action.data == NULL || out->signed_request.data == NULL ||
+        (username != NULL && out->username.data == NULL)) {
+        lrp_browser_form_free(out);
+        return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
+    }
+    return 0;
+}
+
+/* Growable text buffer for the HTML page. */
+typedef struct {
+    char *data;
+    size_t len, cap;
+    int oom;
+} text_buf;
+
+static void tb_append(text_buf *b, const char *s, size_t n) {
+    if (b->oom) return;
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap == 0 ? 256 : b->cap;
+        while (b->len + n + 1 > cap) cap *= 2;
+        char *p = (char *)realloc(b->data, cap);
+        if (p == NULL) {
+            b->oom = 1;
+            return;
+        }
+        b->data = p;
+        b->cap = cap;
+    }
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+}
+
+static void tb_str(text_buf *b, const char *s) { tb_append(b, s, strlen(s)); }
+
+static void tb_html_escaped(text_buf *b, const char *s) {
+    for (const char *p = s; *p != '\0'; p++) {
+        switch (*p) {
+            case '&': tb_str(b, "&amp;"); break;
+            case '<': tb_str(b, "&lt;"); break;
+            case '>': tb_str(b, "&gt;"); break;
+            case '"': tb_str(b, "&quot;"); break;
+            case '\'': tb_str(b, "&#39;"); break;
+            default: tb_append(b, p, 1); break;
+        }
+    }
+}
+
+static void tb_hidden_field(text_buf *b, const char *name, const char *value) {
+    tb_str(b, "<input type=\"hidden\" name=\"");
+    tb_str(b, name);
+    tb_str(b, "\" value=\"");
+    tb_html_escaped(b, value);
+    tb_str(b, "\">\n");
+}
+
+int lrp_browser_form_html(const lrp_browser_form *form, lrp_str *out, lrp_error *err) {
+    memset(out, 0, sizeof(*out));
+    if (form == NULL || form->action.data == NULL || form->signed_request.data == NULL) {
+        return lrp_fail(err, LRP_ERR_INVALID_INPUT, "form action and signed_request are required");
+    }
+    text_buf b = {0};
+    tb_str(&b,
+           "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Continue to sign in</title>"
+           "</head>\n<body>\n<form method=\"post\" action=\"");
+    tb_html_escaped(&b, form->action.data);
+    tb_str(&b, "\" enctype=\"application/x-www-form-urlencoded\">\n");
+    tb_hidden_field(&b, "signed_request", form->signed_request.data);
+    if (form->username.data != NULL) tb_hidden_field(&b, "username", form->username.data);
+    tb_str(&b,
+           "<noscript><button type=\"submit\">Continue</button></noscript>\n</form>\n"
+           "<script>document.forms[0].submit();</script>\n</body></html>\n");
+    if (b.oom) {
+        free(b.data);
+        return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
+    }
+    out->data = b.data;
+    return 0;
+}
+
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Form-decode [s, s+n) ('+' => space, %XX). NULL on a bad escape or OOM. */
+static char *form_decode(const char *s, size_t n) {
+    char *out = (char *)malloc(n + 1);
+    if (out == NULL) return NULL;
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '+') {
+            out[o++] = ' ';
+        } else if (s[i] == '%') {
+            if (i + 2 >= n) {
+                free(out);
+                return NULL;
+            }
+            int h = hex_val(s[i + 1]), l = hex_val(s[i + 2]);
+            if (h < 0 || l < 0) {
+                free(out);
+                return NULL;
+            }
+            out[o++] = (char)((h << 4) | l);
+            i += 2;
+        } else {
+            out[o++] = s[i];
+        }
+    }
+    out[o] = '\0';
+    return out;
+}
+
+int lrp_callback_token_from_form(const char *form_body, lrp_str *out, lrp_error *err) {
+    memset(out, 0, sizeof(*out));
+    if (form_body == NULL) {
+        return lrp_fail(err, LRP_ERR_INVALID_INPUT, "callback form body is required");
+    }
+    static const char FIELD[] = "encrypted_token";
+    const size_t field_len = sizeof(FIELD) - 1;
+    const char *found = NULL;
+    size_t found_len = 0;
+    const char *p = form_body;
+    while (*p != '\0') {
+        const char *end = strchr(p, '&');
+        size_t pair_len = end != NULL ? (size_t)(end - p) : strlen(p);
+        const char *eq = memchr(p, '=', pair_len);
+        size_t name_len = eq != NULL ? (size_t)(eq - p) : pair_len;
+        if (name_len == field_len && memcmp(p, FIELD, field_len) == 0) {
+            if (found != NULL) {
+                return lrp_fail(err, LRP_ERR_INVALID_INPUT,
+                                "callback form has more than one encrypted_token field");
+            }
+            found = eq != NULL ? eq + 1 : p + pair_len;
+            found_len = eq != NULL ? pair_len - name_len - 1 : 0;
+        }
+        if (end == NULL) break;
+        p = end + 1;
+    }
+    if (found == NULL || found_len == 0) {
+        return lrp_fail(err, LRP_ERR_INVALID_INPUT, "callback form has no encrypted_token field");
+    }
+    out->data = form_decode(found, found_len);
+    if (out->data == NULL) {
+        return lrp_fail(err, LRP_ERR_INVALID_INPUT, "callback form has a bad percent escape");
+    }
+    return 0;
+}

@@ -1,8 +1,9 @@
-/* CSIL-RPC over the injected Transport, TLS-pinned to a domain's DNS
+/* CSIL-RPC over the injected Transport, channel-bound to a domain's DNS
  * `fp=` records — this SDK's only network surface, per the design doc's
  * "Required Network Access": domain public keys, revocations, and
  * claim-ticket redemption, all unauthenticated-TLS TCP CSIL-RPC calls
- * pinned the same way `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+ * channel-bound the same way `crates/linkkeys-rpc-client/src/binding.rs`
+ * binds the S2S path.
  *
  * No csilgen `c` target exists (a request for one has been filed — see
  * ~/repos/catalystcommunity/csilgen/docs/csilgen-requests/); this module
@@ -12,15 +13,13 @@
  * encoded-key bytes) and the 4-byte-big-endian length-prefixed stream
  * framing.
  *
- * TLS pin-extraction route: `SSL_CTX_set_verify(SSL_VERIFY_NONE)` (WebPKI
- * chain validity is NOT the trust anchor here — the pin is) plus a
- * MANDATORY manual check after the handshake: `SSL_get1_peer_certificate`
- * -> `X509_get0_pubkey` -> `EVP_PKEY_get_raw_public_key` to recover the
- * raw 32-byte Ed25519 SPKI content directly (no manual ASN.1/DER framing
- * needed — OpenSSL's EVP layer already unwraps it), then
- * `sha256(...)`-hex compared case-insensitively against the domain's
- * `fp=` set. The TLS byte stream itself is carried over the injected
- * `lrp_transport`/`lrp_conn` seam via a custom BIO (`BIO_meth_new`) that
+ * TLS: TLS 1.3 only, X25519MLKEM768 offered first (X25519 as fallback).
+ * The server certificate is a throwaway (`SSL_VERIFY_NONE`; OpenSSL still
+ * checks the handshake signature). Trust comes from channel binding (see
+ * channel_binding.h): the first frame on each connection is Handshake/bind,
+ * and the server's ML-DSA-65 proof over the TLS exporter must verify with a
+ * key in the domain's DNS `fp=` set before any request is sent. The TLS byte
+ * stream itself is carried over the injected `lrp_transport`/`lrp_conn` seam via a custom BIO (`BIO_meth_new`) that
  * forwards to `conn->read`/`conn->write`, so this works over both the
  * real TCP transport and an in-memory fake used by tests. */
 #ifndef LRP_INTERNAL_RPC_H
@@ -35,6 +34,10 @@
  * prefix. */
 #define LRP_MAX_RPC_FRAME_SIZE (1024 * 1024)
 
+/* The channel-binding call: the first frame on every connection. */
+#define LRP_BIND_SERVICE "Handshake"
+#define LRP_BIND_OP "bind"
+
 typedef struct lrp_domain_endpoint {
     char **fingerprints;
     size_t fingerprints_count;
@@ -48,7 +51,7 @@ int lrp_discover_domain_endpoint(lrp_dns_resolver *dns, const char *domain,
                                   lrp_domain_endpoint *out, lrp_error *err);
 
 /* One CSIL-RPC call over a fresh TLS connection to `endpoint`: dial ->
- * TLS-connect-and-pin -> send request frame -> read response frame ->
+ * TLS-connect -> Handshake/bind and verify the server proof -> send request frame -> read response frame ->
  * decode. Returns the decoded response's payload bytes on a transport
  * status of Ok; a non-Ok status becomes LRP_ERR_SERVER. */
 int lrp_rpc_call(lrp_transport *transport, const lrp_domain_endpoint *endpoint, const char *service,
@@ -66,7 +69,7 @@ int lrp_fetch_domain_keys(lrp_transport *transport, lrp_dns_resolver *dns, const
                            lrp_domain_public_key **out_keys, size_t *out_count, lrp_error *err);
 
 /* Redeem a claim ticket with `domain`'s IDP (LocalRp/redeem-claim-ticket),
- * pinned via the domain's DNS `fp=` set. Unauthenticated at the transport
+ * channel-bound to the domain's DNS `fp=` set. Unauthenticated at the transport
  * layer (no client cert) — the redemption request itself is signed with
  * the local RP's signing key, which is the possession proof the server
  * checks. */

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <openssl/crypto.h>
+#include <openssl/evp.h>
 
 #include "cbor.h"
 #include "crypto.h"
@@ -53,10 +54,10 @@ int lrp_generate_local_rp_identity(const lrp_generate_identity_config *config, l
         return lrp_fail(err, LRP_ERR_INVALID_INPUT, "app_name must not be empty");
     }
 
-    if (lrp_ed25519_generate(out->signing_private_key, out->signing_public_key, err) != 0) {
+    if (lrp_ml_dsa_65_generate(out->signing_private_key, out->signing_public_key, err) != 0) {
         return -1;
     }
-    if (lrp_x25519_generate(out->encryption_private_key, out->encryption_public_key, err) != 0) {
+    if (lrp_x_wing_generate(out->encryption_private_key, out->encryption_public_key, err) != 0) {
         lrp_identity_free(out);
         return -1;
     }
@@ -83,7 +84,7 @@ int lrp_generate_local_rp_identity(const lrp_generate_identity_config *config, l
     lrp_format_rfc3339(config->now_unix, created_at);
     lrp_format_rfc3339(config->now_unix + lifetime, expires_at);
 
-    lrp_fingerprint_hex(out->signing_public_key, 32, out->fingerprint);
+    lrp_fingerprint_hex(out->signing_public_key, LRP_ML_DSA_65_PUBLIC_KEY_LEN, out->fingerprint);
 
     lrp_bytes descriptor_cbor = {0};
     if (lrp_encode_descriptor(config->app_name, config->local_domain_hint, out->signing_public_key,
@@ -110,7 +111,10 @@ int lrp_generate_local_rp_identity(const lrp_generate_identity_config *config, l
 /* Byte storage helpers                                                  */
 /* --------------------------------------------------------------------- */
 
-static const uint8_t IDENTITY_BUNDLE_MAGIC[4] = {'L', 'K', 'I', '1'};
+static const uint8_t IDENTITY_BUNDLE_MAGIC[4] = {'L', 'K', 'I', '2'};
+/* The magic of a bundle from an SDK before the post-quantum release:
+ * Ed25519 + X25519 seeds, same layout. lrp_load_local_rp_identity re-keys it. */
+static const uint8_t CLASSICAL_IDENTITY_BUNDLE_MAGIC[4] = {'L', 'K', 'I', '1'};
 
 int lrp_local_rp_identity_to_bytes(const lrp_identity *id, lrp_bytes *out, lrp_error *err) {
     size_t total =
@@ -153,6 +157,10 @@ int lrp_local_rp_identity_from_bytes(const uint8_t *data, size_t len, lrp_identi
                                       lrp_error *err) {
     memset(out, 0, sizeof(*out));
     const size_t header_len = 4 + 32 + 32 + 4;
+    if (len >= 4 && memcmp(data, CLASSICAL_IDENTITY_BUNDLE_MAGIC, 4) == 0) {
+        return lrp_fail(err, LRP_ERR_CLASSICAL_IDENTITY,
+                         "identity bundle is classical (Ed25519/X25519); re-key it");
+    }
     if (len < header_len || memcmp(data, IDENTITY_BUNDLE_MAGIC, 4) != 0) {
         return lrp_fail(err, LRP_ERR_INVALID_INPUT,
                          "identity bundle too short or has an unrecognized magic prefix");
@@ -162,6 +170,7 @@ int lrp_local_rp_identity_from_bytes(const uint8_t *data, size_t len, lrp_identi
     uint32_t dlen;
     read_be32(data + 68, &dlen);
     if (header_len + dlen + 4 > len) {
+        lrp_identity_free(out);
         return lrp_fail(err, LRP_ERR_INVALID_INPUT,
                          "identity bundle descriptor length exceeds available bytes");
     }
@@ -169,42 +178,72 @@ int lrp_local_rp_identity_from_bytes(const uint8_t *data, size_t len, lrp_identi
     uint32_t slen;
     read_be32(descriptor_ptr + dlen, &slen);
     if (header_len + dlen + 4 + slen > len) {
+        lrp_identity_free(out);
         return lrp_fail(err, LRP_ERR_INVALID_INPUT,
                          "identity bundle signature length exceeds available bytes");
     }
     const uint8_t *sig_ptr = descriptor_ptr + dlen + 4;
 
-    /* Rebuild public keys / fingerprint by decoding the embedded
-     * descriptor, exactly mirroring what was stored (design doc: "Public
-     * keys and the fingerprint are read back out of the embedded
-     * descriptor rather than re-derived from the private keys"). */
+    /* Read the public keys / fingerprint back out of the embedded
+     * descriptor, then check that the descriptor names the post-quantum
+     * algorithms and that both public keys come from the stored seeds, so
+     * a damaged or mixed-up bundle fails here and not at first use. */
     cbor_value *root = NULL;
     if (cbor_decode(descriptor_ptr, dlen, &root, err) != 0) {
+        lrp_identity_free(out);
         return lrp_fail(err, LRP_ERR_DECODE, "identity bundle descriptor: invalid CBOR");
     }
     int rc = -1;
     lrp_bytes signing_pub = {0}, enc_pub = {0};
-    lrp_str fp = {0};
-    if (cbor_get_bytes(root, "signing_public_key", &signing_pub, err) == 0 &&
-        cbor_get_bytes(root, "encryption_public_key", &enc_pub, err) == 0 &&
-        cbor_get_text(root, "fingerprint", &fp, err) == 0 && signing_pub.len == 32 &&
-        enc_pub.len == 32) {
-        memcpy(out->signing_public_key, signing_pub.data, 32);
-        memcpy(out->encryption_public_key, enc_pub.data, 32);
-        snprintf(out->fingerprint, sizeof(out->fingerprint), "%s", fp.data);
-        rc = 0;
-    } else if (err != NULL && err->code == LRP_OK) {
+    lrp_str fp = {0}, signing_alg = {0}, enc_alg = {0};
+    if (cbor_get_enum(root, "signing_algorithm", &CBOR_ENUM_KEY_ALGORITHM, &signing_alg, err) !=
+            0 ||
+        cbor_get_enum(root, "encryption_algorithm", &CBOR_ENUM_KEY_ALGORITHM, &enc_alg, err) !=
+            0 ||
+        cbor_get_bytes(root, "signing_public_key", &signing_pub, err) != 0 ||
+        cbor_get_bytes(root, "encryption_public_key", &enc_pub, err) != 0 ||
+        cbor_get_text(root, "fingerprint", &fp, err) != 0) {
         lrp_fail(err, LRP_ERR_DECODE, "identity bundle descriptor payload missing fields");
+    } else if (strcmp(signing_alg.data, "ml_dsa_65") != 0 || strcmp(enc_alg.data, "x_wing") != 0) {
+        lrp_fail(err, LRP_ERR_CLASSICAL_IDENTITY,
+                 "identity bundle descriptor is not ml_dsa_65 + x_wing; re-key it");
+    } else if (signing_pub.len != LRP_ML_DSA_65_PUBLIC_KEY_LEN ||
+               enc_pub.len != LRP_X_WING_PUBLIC_KEY_LEN) {
+        lrp_fail(err, LRP_ERR_DECODE, "identity bundle descriptor has bad public key lengths");
+    } else {
+        uint8_t derived_sign[LRP_ML_DSA_65_PUBLIC_KEY_LEN];
+        uint8_t derived_enc[LRP_X_WING_PUBLIC_KEY_LEN];
+        if (lrp_ml_dsa_65_public_from_seed(out->signing_private_key, derived_sign, err) == 0 &&
+            lrp_x_wing_public_from_seed(out->encryption_private_key, derived_enc, err) == 0) {
+            if (memcmp(derived_sign, signing_pub.data, sizeof(derived_sign)) != 0 ||
+                memcmp(derived_enc, enc_pub.data, sizeof(derived_enc)) != 0) {
+                lrp_fail(err, LRP_ERR_INVALID_INPUT,
+                         "identity bundle private keys do not match its descriptor");
+            } else {
+                memcpy(out->signing_public_key, signing_pub.data, sizeof(derived_sign));
+                memcpy(out->encryption_public_key, enc_pub.data, sizeof(derived_enc));
+                snprintf(out->fingerprint, sizeof(out->fingerprint), "%s", fp.data);
+                rc = 0;
+            }
+        }
     }
     lrp_bytes_free(&signing_pub);
     lrp_bytes_free(&enc_pub);
     lrp_str_free(&fp);
+    lrp_str_free(&signing_alg);
+    lrp_str_free(&enc_alg);
     cbor_value_free(root);
     free(root);
-    if (rc != 0) return -1;
+    if (rc != 0) {
+        OPENSSL_cleanse(out->signing_private_key, sizeof(out->signing_private_key));
+        OPENSSL_cleanse(out->encryption_private_key, sizeof(out->encryption_private_key));
+        memset(out, 0, sizeof(*out));
+        return -1;
+    }
 
     out->descriptor_cbor.data = (uint8_t *)malloc(dlen > 0 ? dlen : 1);
     if (out->descriptor_cbor.data == NULL) {
+        lrp_identity_free(out);
         return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
     }
     memcpy(out->descriptor_cbor.data, descriptor_ptr, dlen);
@@ -212,11 +251,54 @@ int lrp_local_rp_identity_from_bytes(const uint8_t *data, size_t len, lrp_identi
 
     out->descriptor_signature.data = (uint8_t *)malloc(slen > 0 ? slen : 1);
     if (out->descriptor_signature.data == NULL) {
-        lrp_bytes_free(&out->descriptor_cbor);
+        lrp_identity_free(out);
         return lrp_fail(err, LRP_ERR_OUT_OF_MEMORY, "out of memory");
     }
     memcpy(out->descriptor_signature.data, sig_ptr, slen);
     out->descriptor_signature.len = slen;
+    return 0;
+}
+
+void lrp_loaded_identity_free(lrp_loaded_identity *l) {
+    if (l == NULL) return;
+    lrp_identity_free(&l->identity);
+    memset(l, 0, sizeof(*l));
+}
+
+/* The fingerprint of a classical bundle's Ed25519 signing key (bytes 4..36
+ * hold its seed). "" when the bundle is too short or the key cannot load. */
+static void classical_bundle_fingerprint(const uint8_t *data, size_t len,
+                                         char out[LRP_FINGERPRINT_HEX_LEN + 1]) {
+    out[0] = '\0';
+    if (len < 36) return;
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, data + 4, 32);
+    uint8_t pub[32];
+    size_t pub_len = sizeof(pub);
+    if (pkey != NULL && EVP_PKEY_get_raw_public_key(pkey, pub, &pub_len) == 1 && pub_len == 32) {
+        lrp_fingerprint_hex(pub, 32, out);
+    }
+    EVP_PKEY_free(pkey);
+}
+
+int lrp_load_local_rp_identity(const uint8_t *data, size_t len,
+                               const lrp_generate_identity_config *config,
+                               lrp_loaded_identity *out, lrp_error *err) {
+    memset(out, 0, sizeof(*out));
+    lrp_error load_err = {0};
+    if (lrp_local_rp_identity_from_bytes(data, len, &out->identity, &load_err) == 0) return 0;
+    if (load_err.code != LRP_ERR_CLASSICAL_IDENTITY) {
+        if (err != NULL) *err = load_err;
+        return -1;
+    }
+    /* Classical: leave the old bundle alone (the caller owns it) and make a
+     * new post-quantum identity. The caller saves it before it deletes the
+     * old bundle. */
+    if (lrp_generate_local_rp_identity(config, &out->identity, err) != 0) {
+        memset(out, 0, sizeof(*out));
+        return -1;
+    }
+    out->replaced = 1;
+    classical_bundle_fingerprint(data, len, out->replaced_fingerprint);
     return 0;
 }
 

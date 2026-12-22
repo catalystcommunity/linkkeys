@@ -16,7 +16,9 @@ CheckResult = Data.define(:result, :entries)
 class KeyAlgorithm < String
   ED25519 = new("ed25519").freeze
   X25519 = new("x25519").freeze
-  NUMBERS = {ED25519 => 1, X25519 => 2}.freeze
+  ML_DSA_65 = new("ml_dsa_65").freeze
+  X_WING = new("x_wing").freeze
+  NUMBERS = {ED25519 => 1, X25519 => 2, ML_DSA_65 => 3, X_WING => 4}.freeze
   BY_NUMBER = NUMBERS.invert.freeze
   def self.to_number(value)
     NUMBERS.fetch(value) { raise ArgumentError, "unknown KeyAlgorithm member" }
@@ -26,7 +28,7 @@ class KeyAlgorithm < String
     BY_NUMBER.fetch(value) { raise ArgumentError, "unknown KeyAlgorithm number" }
   end
 
-  MEMBERS_BY_WIRE = [ED25519, X25519].to_h { |v| [v, v] }.freeze
+  MEMBERS_BY_WIRE = [ED25519, X25519, ML_DSA_65, X_WING].to_h { |v| [v, v] }.freeze
   private_class_method :new
 
   def self.from_wire(value)
@@ -764,8 +766,63 @@ end
 # domain [String]
 # keys [Array<DomainPublicKey>]
 # recent_revocations_available [Boolean]
-GetDomainKeysResponse = Data.define(:domain, :keys, :recent_revocations_available) do
-  def initialize(domain:, keys:, recent_revocations_available: nil)
+# successions [Array<KeySuccession>]
+GetDomainKeysResponse = Data.define(:domain, :keys, :recent_revocations_available, :successions) do
+  def initialize(domain:, keys:, recent_revocations_available: nil, successions: nil)
+    super
+  end
+end
+
+# domain [String]
+# new_fingerprint [String]
+# retired_fingerprint [String]
+# at [Time]
+# signatures [Array<KeySuccessionSignature>]
+KeySuccession = Data.define(:domain, :new_fingerprint, :retired_fingerprint, :at, :signatures)
+
+# signed_by_fingerprint [String]
+# signature [String]
+KeySuccessionSignature = Data.define(:signed_by_fingerprint, :signature)
+
+class ChannelBindingRole < String
+  SERVER = new("server").freeze
+  CLIENT = new("client").freeze
+  NUMBERS = {SERVER => 1, CLIENT => 2}.freeze
+  BY_NUMBER = NUMBERS.invert.freeze
+  def self.to_number(value)
+    NUMBERS.fetch(value) { raise ArgumentError, "unknown ChannelBindingRole member" }
+  end
+
+  def self.from_number(value)
+    BY_NUMBER.fetch(value) { raise ArgumentError, "unknown ChannelBindingRole number" }
+  end
+
+  MEMBERS_BY_WIRE = [SERVER, CLIENT].to_h { |v| [v, v] }.freeze
+  private_class_method :new
+
+  def self.from_wire(value)
+    MEMBERS_BY_WIRE.fetch(value) { raise ArgumentError, "unknown ChannelBindingRole value: #{value.inspect}" }
+  end
+end
+
+# domain [String]
+# role [ChannelBindingRole]
+# algorithm [KeyAlgorithm]
+# public_key [String]
+# signature [String]
+ChannelBindingProof = Data.define(:domain, :role, :algorithm, :public_key, :signature)
+
+# client_proof [ChannelBindingProof]
+ChannelBindRequest = Data.define(:client_proof) do
+  def initialize(client_proof: nil)
+    super
+  end
+end
+
+# server_proof [ChannelBindingProof]
+# client_domain [String]
+ChannelBindResponse = Data.define(:server_proof, :client_domain) do
+  def initialize(server_proof:, client_domain: nil)
     super
   end
 end
@@ -1030,12 +1087,13 @@ end
 # signature [String]
 SignedAuthRequest = Data.define(:request, :signing_key_id, :signature)
 
-# ephemeral_public_key [String]
+# kem [KeyAlgorithm]
+# kem_ciphertext [String]
 # ciphertext [String]
 # nonce [String]
 # suite [AeadSuite]
-EncryptedToken = Data.define(:ephemeral_public_key, :ciphertext, :nonce, :suite) do
-  def initialize(ephemeral_public_key:, ciphertext:, nonce:, suite: nil)
+EncryptedToken = Data.define(:kem, :kem_ciphertext, :ciphertext, :nonce, :suite) do
+  def initialize(kem:, kem_ciphertext:, ciphertext:, nonce:, suite: nil)
     super
   end
 end
@@ -1782,8 +1840,9 @@ BrowserAuthorizationCompleteRequest = Data.define(:signed_request, :authorized_c
   end
 end
 
-# redirect_url [String]
-BrowserAuthorizationCompleteResponse = Data.define(:redirect_url)
+# callback_url [String]
+# encrypted_token [String]
+BrowserAuthorizationCompleteResponse = Data.define(:callback_url, :encrypted_token)
 
 # signed_request [String]
 BrowserLocalRpInspectRequest = Data.define(:signed_request)
@@ -1815,8 +1874,9 @@ BrowserLocalRpCompleteRequest = Data.define(:signed_request, :authorized_claims,
   end
 end
 
-# redirect_url [String]
-BrowserLocalRpCompleteResponse = Data.define(:redirect_url)
+# callback_url [String]
+# encrypted_token [String]
+BrowserLocalRpCompleteResponse = Data.define(:callback_url, :encrypted_token)
 
 # stylesheet_url [String]
 # logo_url [String]
@@ -1979,8 +2039,9 @@ end
 # authorized_claims [Array<String>]
 AuthorizeFinalizeRequest = Data.define(:user_id, :signed_request, :authorized_claims)
 
-# redirect_url [String]
-AuthorizeFinalizeResponse = Data.define(:redirect_url)
+# callback_url [String]
+# encrypted_token [String]
+AuthorizeFinalizeResponse = Data.define(:callback_url, :encrypted_token)
 
 class ApiErrorCode < String
   REQUEST_ALREADY_USED = new("request_already_used").freeze
@@ -2017,22 +2078,17 @@ ApiError = Data.define(:code, :message)
 
 # app_name [String]
 # local_domain_hint [String]
+# signing_algorithm [KeyAlgorithm]
 # signing_public_key [String]
+# encryption_algorithm [KeyAlgorithm]
 # encryption_public_key [String]
 # fingerprint [String]
 # supported_suites [Array<AeadSuite>]
 # created_at [Time]
 # expires_at [Time]
-LocalRpDescriptor = Data.define(:app_name, :local_domain_hint, :signing_public_key, :encryption_public_key, :fingerprint, :supported_suites, :created_at, :expires_at) do
-  def initialize(app_name:, signing_public_key:, encryption_public_key:, fingerprint:, supported_suites:, created_at:, expires_at:, local_domain_hint: nil)
+LocalRpDescriptor = Data.define(:app_name, :local_domain_hint, :signing_algorithm, :signing_public_key, :encryption_algorithm, :encryption_public_key, :fingerprint, :supported_suites, :created_at, :expires_at) do
+  def initialize(app_name:, signing_algorithm:, signing_public_key:, encryption_algorithm:, encryption_public_key:, fingerprint:, supported_suites:, created_at:, expires_at:, local_domain_hint: nil)
     super
-  end
-
-  # Raises ArgumentError on the first constraint violation.
-  def validate
-    raise ArgumentError, "field 'signing_public_key' must have exactly 32 elements" if signing_public_key.length != 32
-    raise ArgumentError, "field 'encryption_public_key' must have exactly 32 elements" if encryption_public_key.length != 32
-    nil
   end
 end
 
@@ -2064,14 +2120,14 @@ SignedLocalRpLoginRequest = Data.define(:request, :signature)
 # nonce [String]
 # state [String]
 # suite [AeadSuite]
-# ephemeral_public_key [String]
+# kem [KeyAlgorithm]
+# kem_ciphertext [String]
 # aead_nonce [String]
 # issued_at [Time]
 # expires_at [Time]
-LocalRpCallbackHeader = Data.define(:fingerprint, :nonce, :state, :suite, :ephemeral_public_key, :aead_nonce, :issued_at, :expires_at) do
+LocalRpCallbackHeader = Data.define(:fingerprint, :nonce, :state, :suite, :kem, :kem_ciphertext, :aead_nonce, :issued_at, :expires_at) do
   # Raises ArgumentError on the first constraint violation.
   def validate
-    raise ArgumentError, "field 'ephemeral_public_key' must have exactly 32 elements" if ephemeral_public_key.length != 32
     raise ArgumentError, "field 'aead_nonce' must have exactly 12 elements" if aead_nonce.length != 12
     nil
   end
@@ -2113,7 +2169,9 @@ SignedLocalRpTicketRedemptionRequest = Data.define(:request, :signature)
 LocalRpTicketRedemptionResponse = Data.define(:user_id, :user_domain, :claims, :ticket_expires_at)
 
 # fingerprint [String]
+# signing_algorithm [KeyAlgorithm]
 # signing_public_key [String]
+# encryption_algorithm [KeyAlgorithm]
 # encryption_public_key [String]
 # app_name [String]
 # local_domain_hint [String]
@@ -2123,16 +2181,9 @@ LocalRpTicketRedemptionResponse = Data.define(:user_id, :user_domain, :claims, :
 # expires_at [Time]
 # last_seen_at [Time]
 # admin_notes [String]
-AdminLocalRp = Data.define(:fingerprint, :signing_public_key, :encryption_public_key, :app_name, :local_domain_hint, :status, :created_at, :updated_at, :expires_at, :last_seen_at, :admin_notes) do
-  def initialize(fingerprint:, signing_public_key:, encryption_public_key:, app_name:, status:, created_at:, updated_at:, local_domain_hint: nil, expires_at: nil, last_seen_at: nil, admin_notes: nil)
+AdminLocalRp = Data.define(:fingerprint, :signing_algorithm, :signing_public_key, :encryption_algorithm, :encryption_public_key, :app_name, :local_domain_hint, :status, :created_at, :updated_at, :expires_at, :last_seen_at, :admin_notes) do
+  def initialize(fingerprint:, signing_algorithm:, signing_public_key:, encryption_algorithm:, encryption_public_key:, app_name:, status:, created_at:, updated_at:, local_domain_hint: nil, expires_at: nil, last_seen_at: nil, admin_notes: nil)
     super
-  end
-
-  # Raises ArgumentError on the first constraint violation.
-  def validate
-    raise ArgumentError, "field 'signing_public_key' must have exactly 32 elements" if signing_public_key.length != 32
-    raise ArgumentError, "field 'encryption_public_key' must have exactly 32 elements" if encryption_public_key.length != 32
-    nil
   end
 end
 

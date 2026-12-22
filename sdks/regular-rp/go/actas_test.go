@@ -3,8 +3,6 @@ package regularrp
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -33,28 +31,19 @@ type actAsWorld struct {
 	localFP         string
 	localSigner     GranteeSigner
 	homeKey         api.DomainPublicKey
-	homePriv        ed25519.PrivateKey
+	homePriv        mlDsaPrivateKey
 	requestDigest   []byte
 	presentationAge int64
 }
 
-func newEd25519(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
-	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	return pub, priv
-}
-
 func appKey(t *testing.T, keyID string) (ApplicationSigner, ApplicationKeyRef) {
 	t.Helper()
-	pub, priv := newEd25519(t)
-	return ApplicationSigner{KeyID: keyID, Algorithm: AlgorithmEd25519, PrivateKeyBytes: priv.Seed()},
+	pub, priv := newMlDsaKey(t)
+	return ApplicationSigner{KeyID: keyID, Algorithm: AlgorithmMlDsa65, PrivateKeyBytes: priv.Seed()},
 		ApplicationKeyRef{
 			KeyID:       keyID,
 			KeyUsage:    KeyUsageSign,
-			Algorithm:   AlgorithmEd25519,
+			Algorithm:   AlgorithmMlDsa65,
 			PublicKey:   pub,
 			Fingerprint: Fingerprint(pub),
 			CreatedAt:   ActAsTime(actAsNow.Add(-24 * time.Hour)),
@@ -62,14 +51,14 @@ func appKey(t *testing.T, keyID string) (ApplicationSigner, ApplicationKeyRef) {
 		}
 }
 
-func newDomainKey(t *testing.T, keyID string) (api.DomainPublicKey, ed25519.PrivateKey) {
+func newDomainKey(t *testing.T, keyID string) (api.DomainPublicKey, mlDsaPrivateKey) {
 	t.Helper()
-	pub, priv := newEd25519(t)
+	pub, priv := newMlDsaKey(t)
 	return api.DomainPublicKey{
 		KeyId:       keyID,
 		PublicKey:   pub,
 		Fingerprint: Fingerprint(pub),
-		Algorithm:   AlgorithmEd25519,
+		Algorithm:   AlgorithmMlDsa65,
 		KeyUsage:    KeyUsageSign,
 		CreatedAt:   ActAsTime(time.Now().Add(-24 * time.Hour)),
 		ExpiresAt:   ActAsTime(time.Now().Add(10 * 365 * 24 * time.Hour)),
@@ -78,15 +67,17 @@ func newDomainKey(t *testing.T, keyID string) (api.DomainPublicKey, ed25519.Priv
 
 func newLocalRp(t *testing.T) (api.SignedLocalRpDescriptor, string, []byte) {
 	t.Helper()
-	pub, priv := newEd25519(t)
-	encPub, _, err := GenerateX25519KeyPair()
+	pub, priv := newMlDsaKey(t)
+	encPub, _, err := GenerateKemKeyPair()
 	if err != nil {
-		t.Fatalf("x25519: %v", err)
+		t.Fatalf("x-wing: %v", err)
 	}
 	descriptor := api.LocalRpDescriptor{
 		AppName:             "local app",
+		SigningAlgorithm:    AlgorithmMlDsa65,
 		SigningPublicKey:    pub,
-		EncryptionPublicKey: encPub[:],
+		EncryptionAlgorithm: AlgorithmXWing,
+		EncryptionPublicKey: encPub,
 		Fingerprint:         Fingerprint(pub),
 		SupportedSuites:     []api.AeadSuite{api.AeadSuiteChacha20Poly1305},
 		CreatedAt:           ActAsTime(actAsNow.Add(-time.Hour)),
@@ -95,7 +86,7 @@ func newLocalRp(t *testing.T) (api.SignedLocalRpDescriptor, string, []byte) {
 	descriptorBytes := must[[]byte](t)(api.EncodeLocalRpDescriptor(descriptor))
 	return api.SignedLocalRpDescriptor{
 		Descriptor: descriptorBytes,
-		Signature:  ed25519.Sign(priv, envelopeSignatureInput(localRpDescriptorTag, descriptorBytes)),
+		Signature:  testSign(priv, envelopeSignatureInput(localRpDescriptorTag, descriptorBytes)),
 	}, descriptor.Fingerprint, priv.Seed()
 }
 
@@ -165,7 +156,7 @@ func (w actAsWorld) signGrant(t *testing.T, grantee api.GranteeRef, mutate func(
 		Signatures: []api.ClaimSignature{{
 			Domain:        testHomeDomain,
 			SignedByKeyId: w.homeKey.KeyId,
-			Signature:     ed25519.Sign(w.homePriv, envelopeSignatureInput(GrantTag, grantBytes)),
+			Signature:     testSign(w.homePriv, envelopeSignatureInput(GrantTag, grantBytes)),
 		}},
 	}
 }
@@ -530,7 +521,7 @@ func TestRefreshGrantCallsRp(t *testing.T) {
 	}
 }
 
-func (w actAsWorld) signRevocation(t *testing.T, grantID, domain string, priv ed25519.PrivateKey) api.SignedActAsGrantRevocation {
+func (w actAsWorld) signRevocation(t *testing.T, grantID, domain string, priv mlDsaPrivateKey) api.SignedActAsGrantRevocation {
 	t.Helper()
 	revBytes := must[[]byte](t)(api.EncodeActAsGrantRevocation(api.ActAsGrantRevocation{
 		GrantId:       grantID,
@@ -543,14 +534,14 @@ func (w actAsWorld) signRevocation(t *testing.T, grantID, domain string, priv ed
 		Signatures: []api.ClaimSignature{{
 			Domain:        testHomeDomain,
 			SignedByKeyId: w.homeKey.KeyId,
-			Signature:     ed25519.Sign(priv, envelopeSignatureInput(GrantRevocationTag, revBytes)),
+			Signature:     testSign(priv, envelopeSignatureInput(GrantRevocationTag, revBytes)),
 		}},
 	}
 }
 
 func TestResolveGrantRevocationsVerifies(t *testing.T) {
 	w := newActAsWorld(t)
-	_, forger := newEd25519(t)
+	_, forger := newMlDsaKey(t)
 	revocations := []api.SignedActAsGrantRevocation{
 		w.signRevocation(t, "grant-1", testHomeDomain, w.homePriv),
 		w.signRevocation(t, "grant-2", testHomeDomain, forger),             // bad signature
@@ -768,7 +759,7 @@ func TestActAsSignScopeSetSigners(t *testing.T) {
 
 func TestAttestedKeyRefsKeepsExpiredAndRevokedKeys(t *testing.T) {
 	att := func(id string) api.ApplicationKeyAttestation {
-		return api.ApplicationKeyAttestation{KeyId: id, KeyUsage: KeyUsageSign, Algorithm: AlgorithmEd25519}
+		return api.ApplicationKeyAttestation{KeyId: id, KeyUsage: KeyUsageSign, Algorithm: AlgorithmMlDsa65}
 	}
 	set := VerifiedApplicationKeySet{Keys: []VerifiedApplicationKey{
 		{Attestation: att("usable"), Status: KeyStatus{Kind: KeyStatusUsable}},
@@ -801,7 +792,7 @@ func TestAttestedKeyRefsKeepsExpiredAndRevokedKeys(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // signHandleClaim signs a handle claim about party as domain.
-func signHandleClaim(party api.ApplicationRef, handle, domain string, key api.DomainPublicKey, priv ed25519.PrivateKey, mutate func(*api.Claim)) api.Claim {
+func signHandleClaim(party api.ApplicationRef, handle, domain string, key api.DomainPublicKey, priv mlDsaPrivateKey, mutate func(*api.Claim)) api.Claim {
 	claim := api.Claim{
 		ClaimId:    "claim-1",
 		UserId:     party.SubjectUserId,
@@ -817,7 +808,7 @@ func signHandleClaim(party api.ApplicationRef, handle, domain string, key api.Do
 	if err != nil {
 		panic(err)
 	}
-	claim.Signatures = append(claim.Signatures, api.ClaimSignature{Domain: domain, SignedByKeyId: key.KeyId, Signature: ed25519.Sign(priv, payload)})
+	claim.Signatures = append(claim.Signatures, api.ClaimSignature{Domain: domain, SignedByKeyId: key.KeyId, Signature: testSign(priv, payload)})
 	return claim
 }
 

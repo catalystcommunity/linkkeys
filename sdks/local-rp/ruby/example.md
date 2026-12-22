@@ -25,12 +25,11 @@ RP server is running and focuses on the Ruby side.
     |--- log in with -------->|                         |                         |
     |    you@idp.example      |-- Rp/sign-request ----->|                         |
     |                         |<--- signed_request ------|                         |
-    |<--- redirect to ------- |                         |                         |
-    |     idp /auth/authorize |                         |                         |
+    |<--- auto-submit form -- |                         |                         |
+    |--- POST idp /auth/authorize (signed_request) ------------------------------>|
     |------------------------------------- user authenticates at the IDP -------->|
-    |<--------------------------------------------- redirect to your /callback ---|
-    |    ?encrypted_token=...                            |                         |
-    |--- GET /callback ------>|                         |                         |
+    |<--------------------------------------------- auto-submit form ------------|
+    |--- POST /callback ----->|  (form field encrypted_token)                     |
     |                         |-- Rp/decrypt-token ----->|                         |
     |                         |<--- signed_assertion ----|                         |
     |                         |-- Rp/verify-assertion -->|-- verifies vs IDP's --->|
@@ -42,9 +41,12 @@ RP server is running and focuses on the Ruby side.
 
 Your RP server is itself a full participant in the DNS-pinned trust model
 (it has its own `_linkkeys`/`_linkkeys_apis` TXT records), and your app's
-connection *to* it is pinned the same way every other LinkKeys TCP peer
-connection is: by the RP server's own DNS-published key fingerprints, not by
-a certificate authority.
+connection *to* it is authenticated the same way every other LinkKeys TCP
+peer connection is: by the RP server's own DNS-published key fingerprints,
+not by a certificate authority. The RP server proves one of those keys on
+each connection with the channel binding (`LinkkeysLocalRp::Tls`): it signs
+the TLS 1.3 exporter with ML-DSA-65. The TLS certificate is throwaway and
+is not pinned.
 
 ## Prerequisites
 
@@ -145,12 +147,17 @@ Wire shapes to know:
 1. **`Rp/sign-request`** `{callback_url, nonce, requested_claims?}` →
    `{signed_request}`. Your app generates a fresh `nonce` and calls this
    before ever redirecting the browser.
-2. **Redirect the browser** to
-   `https://<user's chosen domain>/auth/authorize?...&signed_request=<...>`
-   (`username=` is optional — a login-form-prefill hint, not a trust
-   input).
-3. The identity provider authenticates the user and redirects the browser
-   back to your `callback_url` with `?encrypted_token=<...>`.
+2. **Send the browser** to `https://<user's chosen domain>/auth/authorize`
+   with an auto-submitted form POST (`application/x-www-form-urlencoded`).
+   The fields are `signed_request` and, optionally, `username` (a
+   login-form-prefill hint, not a trust input). A post-quantum signed
+   request is about 13 KB, which is too long for a URL on many proxies.
+3. The identity provider authenticates the user and sends the browser back
+   to your `callback_url` with an auto-submitted form POST. The form field
+   `encrypted_token` holds the sealed token. This POST is a cross-site
+   top-level navigation, so the browser does not send `SameSite=Lax` or
+   `Strict` cookies with it. A cookie that carries the login state must be
+   `SameSite=None; Secure`.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
    `{assertion, verified}`. `expected_domain` is the domain your app
@@ -180,7 +187,7 @@ remaining HTTP surfaces (`Authorization: Bearer <key>`), not this one. Send
 There's no packaged regular-RP client for Ruby — the `linkkeys_local_rp`
 gem in this directory implements the *different*, DNS-less local-RP mode
 (see "local-RP vs regular-RP" below). What follows builds a small RP client
-directly, reusing this gem's canonical CBOR codec, TLS pinning, TCP
+directly, reusing this gem's canonical CBOR codec, TLS channel binding, TCP
 transport, DNS TXT parsing, and its already-hand-written `Claim`/
 `ClaimSignature` struct codecs (all of which are protocol-mode-agnostic),
 and hand-writing only the `Rp`-service-specific CSIL types and the envelope
@@ -216,6 +223,7 @@ require 'linkkeys_local_rp/tls'
 require 'linkkeys_local_rp/transport'
 require 'linkkeys_local_rp/dns'
 require 'linkkeys_local_rp/rpc' # only for MAX_FRAME_SIZE
+require 'linkkeys_local_rp/browser' # build_browser_form, form_field
 
 require 'securerandom'
 require 'uri'
@@ -499,15 +507,29 @@ module RegularRp
     recv_exact(sock, length)
   end
 
-  # Call one `Rp/<op>` on your RP server: TLS-pinned to its published
-  # fingerprints (LinkkeysLocalRp::Tls, the same SPKI-fingerprint pinning
-  # every LinkKeys TCP peer uses), authenticated with your app's API key.
-  # No client certificate is presented -- your app holds no domain key.
+  # The bind frame (`Handshake/bind`): no `auth` field, and a plain status
+  # reply (no `variant`). Tls.open_bound calls this once per connection.
+  def bind_exchange(sock, service, op, payload)
+    send_frame(sock, Cbor.encode(
+      'v' => CSIL_RPC_VERSION, 'service' => service, 'op' => op,
+      'payload' => Cbor::CborTag.new(TAG_ENCODED_CBOR, payload)
+    ))
+    envelope = Cbor.decode(recv_frame(sock))
+    payload_tag = envelope['payload']
+    [envelope['status'], envelope['error'], payload_tag.is_a?(Cbor::CborTag) ? payload_tag.value : ''.b]
+  end
+
+  # Call one `Rp/<op>` on your RP server. The connection is bound to its
+  # published fingerprints first (LinkkeysLocalRp::Tls.open_bound: the
+  # server signs the TLS exporter with a DNS-pinned key, as every LinkKeys
+  # TCP peer does), and no request goes out before that proof verifies. The
+  # request is authenticated with your app's API key. Your app sends no
+  # client proof -- it holds no domain key.
   def rp_call(rp_config, op, req_struct, response_class)
     transport = LinkkeysLocalRp::Transport::StdTransport.new
     raw_sock = transport.dial(rp_config.tcp_addr)
     hostname = LinkkeysLocalRp::Tls.extract_hostname(rp_config.tcp_addr)
-    tls_sock = LinkkeysLocalRp::Tls.dial_tls_pinned(raw_sock, hostname, rp_config.fingerprints)
+    tls_sock = LinkkeysLocalRp::Tls.open_bound(raw_sock, hostname, rp_config.fingerprints, method(:bind_exchange))
     begin
       request_bytes = build_request_envelope(op, req_struct.to_cbor, rp_config.api_key)
       send_frame(tls_sock, request_bytes)
@@ -546,19 +568,16 @@ module RegularRp
     )
   end
 
-  def build_authorize_redirect(rp_config, api_base, callback_url, nonce, signed_request, username)
-    query = URI.encode_www_form(
-      'callback_url' => callback_url,
-      'nonce' => nonce,
-      'username' => username || '',
-      'relying_party' => rp_config.domain,
-      'signed_request' => signed_request
+  # The form POST to the IDP's /auth/authorize: `signed_request`, then
+  # `username` when set. `form.auto_submit_html` is the page to serve.
+  def build_authorize_form(api_base, signed_request, username)
+    LinkkeysLocalRp::Browser.build_browser_form(
+      api_base, LinkkeysLocalRp::Browser::BROWSER_ROUTE_AUTHORIZE, signed_request, username
     )
-    "#{api_base}/auth/authorize?#{query}"
   end
 
-  # Returns [redirect_url, pending]. `pending` must be carried across the
-  # redirect round trip (see AuthState below) and consumed exactly once by
+  # Returns [form, pending]. `pending` must be carried across the browser
+  # round trip (see AuthState below) and consumed exactly once by
   # complete_login.
   def begin_login(rp_config, callback_url, user_domain, username: nil)
     nonce = SecureRandom.uuid
@@ -568,9 +587,9 @@ module RegularRp
       Types::RpSignResponse
     )
     api_base = resolve_api_base(user_domain)
-    redirect_url = build_authorize_redirect(rp_config, api_base, callback_url, nonce, sign_resp.signed_request, username)
+    form = build_authorize_form(api_base, sign_resp.signed_request, username)
     pending = { 'nonce' => nonce, 'domain' => user_domain, 'api_base' => api_base }
-    [redirect_url, pending]
+    [form, pending]
   end
 
   # `pending` is whatever `begin_login` returned. The caller must have
@@ -768,6 +787,15 @@ def read_headers(sock)
   headers
 end
 
+# The form body of a POST. The sealed token is a few KB; refuse anything
+# much larger.
+def read_body(sock, headers)
+  length = headers['content-length'].to_i
+  return '' if length <= 0 || length > 256 * 1024
+
+  sock.read(length).to_s
+end
+
 def read_cookie(headers, name)
   jar = headers['cookie']
   return nil if jar.nil?
@@ -787,6 +815,12 @@ def write_response(sock, status, headers, body)
   sock.write body
 end
 
+# The browser form POST page. It holds a signed request: no caching.
+def form_page(sock, form, set_cookie:)
+  headers = { 'Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store', 'Set-Cookie' => set_cookie }
+  write_response(sock, '200 OK', headers, form.auto_submit_html)
+end
+
 def redirect(sock, location, set_cookie: nil)
   headers = { 'Location' => location }
   headers['Set-Cookie'] = set_cookie if set_cookie
@@ -802,14 +836,17 @@ def handle_login(sock, query, rp_config, callback_url)
     return
   end
 
-  redirect_url, pending = RegularRp.begin_login(rp_config, callback_url, domain)
+  form, pending = RegularRp.begin_login(rp_config, callback_url, domain)
   state_cookie = AuthState.sign(pending)
-  redirect(sock, redirect_url, set_cookie: "auth_state=#{state_cookie}; HttpOnly; SameSite=Lax; Path=/")
+  # SameSite=None; Secure: the IDP's POST to /callback is cross-site, and the
+  # browser does not send a Lax or Strict cookie with it. Browsers accept a
+  # Secure cookie on http://localhost; use https everywhere else.
+  form_page(sock, form, set_cookie: "auth_state=#{state_cookie}; HttpOnly; Secure; SameSite=None; Path=/")
 rescue RegularRp::RpCallError => e
   write_response(sock, '502 Bad Gateway', {}, "Failed to contact RP service: #{e.message}")
 end
 
-def handle_callback(sock, query, headers, rp_config)
+def handle_callback(sock, body, headers, rp_config)
   raw_state = read_cookie(headers, 'auth_state')
   if raw_state.nil?
     write_response(sock, '400 Bad Request', {}, 'No auth state found -- login flow may have expired')
@@ -824,7 +861,7 @@ def handle_callback(sock, query, headers, rp_config)
   end
 
   # Single-use: claim the nonce BEFORE touching the RP server. A resubmitted
-  # callback URL (same cookie, same query string replayed by a browser back
+  # callback (same cookie, same form body replayed by a browser back
   # button, a proxy log, or an attacker) is rejected right here, even if the
   # assertion underneath would otherwise verify fine.
   unless NONCES.claim!(pending['nonce'])
@@ -832,7 +869,7 @@ def handle_callback(sock, query, headers, rp_config)
     return
   end
 
-  encrypted_token = query['encrypted_token'].to_s
+  encrypted_token = LinkkeysLocalRp::Browser.form_field(body, 'encrypted_token').to_s
   if encrypted_token.empty?
     write_response(sock, '400 Bad Request', {}, 'Missing encrypted_token')
     return
@@ -869,7 +906,7 @@ def handle_connection(sock, rp_config, callback_url)
 
   case [method, path]
   when ['GET', '/login'] then handle_login(sock, query, rp_config, callback_url)
-  when ['GET', '/callback'] then handle_callback(sock, query, headers, rp_config)
+  when ['POST', '/callback'] then handle_callback(sock, read_body(sock, headers), headers, rp_config)
   else write_response(sock, '404 Not Found', {}, 'not found')
   end
 ensure
@@ -898,10 +935,19 @@ To run for real: `RP_TCP_ADDR=... RP_FINGERPRINTS=fp1,fp2,fp3 RP_API_KEY=... RP_
 
 ### What actually ran
 
-The socket/TLS parts of `rp_call` need a live RP server to exercise (there
-is no fake-carrier seam exposed for this mode the way `dispatch_for_test`
-is for the Rust server-side tests, and standing one up is outside a docs
-task). Everything else above has no network dependency and was run for
+**Post-quantum update.** For the post-quantum release, `rp_call` (with the
+channel binding) and `build_authorize_form` were run against this gem's
+test fake server (`test/fake_idp.rb`: TLS 1.3, a throwaway certificate, an
+ML-DSA-65 binding proof). The bind frame went first, then one
+`Rp/sign-request`, and the typed reply decoded. The form had the action
+`https://<idp>/auth/authorize` and the fields `signed_request` and
+`username`. The POST `/callback` route and the `SameSite=None` cookie were
+not run against a browser. The probe log below is from the version before
+that update. Its `build_authorize_redirect` checks are replaced by
+`build_authorize_form`.
+
+Earlier probe: the socket/TLS parts of `rp_call` need a live RP server to
+exercise. Everything else above has no network dependency and was run for
 real, with system Ruby 3.4.8, as `ruby -I sdks/local-rp/ruby/lib probe.rb`
 against a scratch copy of the three files above plus a test script — 28
 checks, all passing:
@@ -1015,15 +1061,15 @@ app (see this gem's own `README.md`, "App developer responsibilities"):
 - **Fingerprint pinning.** `RP_FINGERPRINTS` is your trust anchor for the
   connection to your own RP server. Rotate it whenever the RP server's
   signing keys rotate (re-run `linkkeys domain dns-check` and update your
-  app's config) — an out-of-date fingerprint list means
-  `Tls.dial_tls_pinned` starts refusing the connection outright (fails
+  app's config). With an out-of-date fingerprint list, `Tls.open_bound`
+  refuses the server's channel binding proof and sends no request (fails
   closed, not open).
 
 ## local-RP vs regular-RP
 
 | | Local RP (`linkkeys_local_rp` gem, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint (SSH-host-key style) | A DNS domain your app owns (or your RP server owns on its behalf) |
+| App identity | A locally-generated ML-DSA-65 key fingerprint (SSH-host-key style) | A DNS domain your app owns (or your RP server owns on its behalf) |
 | DNS required | No | Yes — `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself (`LinkkeysLocalRp.local_rp_identity_to_bytes`) | In a separate RP server process your app talks to over TCP |
 | Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |

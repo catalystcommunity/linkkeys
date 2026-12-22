@@ -225,6 +225,11 @@ final class HandshakeClient {
     final csilResp = transport.call('Handshake', 'handshake', request.toCbor());
     return HandshakeResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  ChannelBindResponse bind(ChannelBindRequest request) {
+    final csilResp = transport.call('Handshake', 'bind', request.toCbor());
+    return ChannelBindResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the I18n service. The client owns

@@ -148,6 +148,100 @@ pub fn resolveBrowserEndpoint(allocator: std.mem.Allocator, dns: ?dnsmod.DnsReso
 }
 
 // ---------------------------------------------------------------------
+// Form POST (D8): the browser carries the signed request in a form body,
+// because a post-quantum signed request is too large for some URL limits.
+// ---------------------------------------------------------------------
+
+pub const FormField = struct { name: []const u8, value: []const u8 };
+
+/// A browser form POST to an IDP route: `POST action`,
+/// `application/x-www-form-urlencoded`, with `fields`.
+pub const FormPost = struct {
+    /// `https://<browser base><route>`, with no query.
+    action: []const u8,
+    /// `signed_request`, then `username` when the login named one.
+    fields: []const FormField,
+
+    /// An HTML page that submits the form at load, with a Continue button
+    /// for a browser with no JavaScript. Every value is HTML-escaped.
+    pub fn autoSubmitHtml(self: FormPost, allocator: std.mem.Allocator) ![]u8 {
+        var out = std.ArrayList(u8).init(allocator);
+        errdefer out.deinit();
+        const w = out.writer();
+        try w.writeAll("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Continue to sign in</title></head>\n");
+        try w.writeAll("<body onload=\"document.forms[0].submit()\">\n<form method=\"post\" action=\"");
+        try writeHtmlEscaped(w, self.action);
+        try w.writeAll("\" enctype=\"application/x-www-form-urlencoded\">\n");
+        for (self.fields) |f| {
+            try w.writeAll("<input type=\"hidden\" name=\"");
+            try writeHtmlEscaped(w, f.name);
+            try w.writeAll("\" value=\"");
+            try writeHtmlEscaped(w, f.value);
+            try w.writeAll("\">\n");
+        }
+        try w.writeAll("<noscript><p>JavaScript is off. Click Continue to sign in.</p></noscript>\n");
+        try w.writeAll("<button type=\"submit\">Continue</button>\n</form>\n</body></html>\n");
+        return out.toOwnedSlice();
+    }
+
+    /// The `application/x-www-form-urlencoded` body of this form, for an app
+    /// that submits it in another way.
+    pub fn encodedBody(self: FormPost, allocator: std.mem.Allocator) ![]u8 {
+        var out = std.ArrayList(u8).init(allocator);
+        errdefer out.deinit();
+        for (self.fields, 0..) |f, i| {
+            if (i > 0) try out.append('&');
+            try std.Uri.Component.percentEncode(out.writer(), f.name, isUnreserved);
+            try out.append('=');
+            try std.Uri.Component.percentEncode(out.writer(), f.value, isUnreserved);
+        }
+        return out.toOwnedSlice();
+    }
+};
+
+fn writeHtmlEscaped(w: anytype, s: []const u8) !void {
+    for (s) |ch| switch (ch) {
+        '&' => try w.writeAll("&amp;"),
+        '<' => try w.writeAll("&lt;"),
+        '>' => try w.writeAll("&gt;"),
+        '"' => try w.writeAll("&quot;"),
+        '\'' => try w.writeAll("&#39;"),
+        else => try w.writeByte(ch),
+    };
+}
+
+/// Builds the form POST for `route` under `browser_base`. The base and
+/// route rules are the same as `buildBrowserEndpoint`.
+pub fn buildBrowserForm(allocator: std.mem.Allocator, browser_base: []const u8, route: []const u8, signed_request: []const u8, username: ?[]const u8) !FormPost {
+    var uri = try validateBrowserBase(browser_base);
+    if (route.len == 0 or route[0] != '/') return error.InvalidRoute;
+    const base_path = std.mem.trimRight(u8, componentSlice(uri.path), "/");
+    const joined_path = try std.mem.concat(allocator, u8, &.{ base_path, route });
+    defer allocator.free(joined_path);
+    uri.path = .{ .percent_encoded = joined_path };
+    uri.query = null;
+    var action = std.ArrayList(u8).init(allocator);
+    errdefer action.deinit();
+    try uri.writeToStream(.{ .scheme = true, .authority = true, .path = true }, action.writer());
+
+    const n: usize = if (username != null) 2 else 1;
+    const fields = try allocator.alloc(FormField, n);
+    fields[0] = .{ .name = "signed_request", .value = signed_request };
+    if (username) |u| fields[1] = .{ .name = "username", .value = u };
+    return .{ .action = try action.toOwnedSlice(), .fields = fields };
+}
+
+/// The form-POST twin of `resolveBrowserEndpoint`: the same discovery and
+/// the same fallback to `https://<identity_domain>`.
+pub fn resolveBrowserForm(allocator: std.mem.Allocator, dns: ?dnsmod.DnsResolver, identity_domain: []const u8, route: []const u8, signed_request: []const u8, username: ?[]const u8) !FormPost {
+    const discovered: ?[]const u8 = if (dns) |resolver| resolveBrowserBase(allocator, resolver, identity_domain) catch null else null;
+    if (discovered) |base| return buildBrowserForm(allocator, base, route, signed_request, username);
+    const fallback = try std.fmt.allocPrint(allocator, "https://{s}", .{identity_domain});
+    defer allocator.free(fallback);
+    return buildBrowserForm(allocator, fallback, route, signed_request, username);
+}
+
+// ---------------------------------------------------------------------
 // Test support: a hermetic resolver with canned TXT answers. No test that
 // uses it performs a live DNS request. Also used by begin.zig's tests.
 // ---------------------------------------------------------------------
@@ -260,4 +354,30 @@ test "resolveBrowserEndpoint falls back to the identity domain" {
     const no_resolver = try resolveBrowserEndpoint(a, null, test_domain, browser_route_local_rp, "s");
     defer a.free(no_resolver);
     try std.testing.expectEqualStrings("https://ident.example.test/auth/local-rp?signed_request=s", no_resolver);
+}
+
+test "buildBrowserForm makes a POST target and an escaped auto-submit page" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const form = try buildBrowserForm(a, "https://h.example.test/pfx/", browser_route_local_rp, "SIG-_x", "al\"ice<");
+    try std.testing.expectEqualStrings("https://h.example.test/pfx/auth/local-rp", form.action);
+    try std.testing.expectEqual(@as(usize, 2), form.fields.len);
+    try std.testing.expectEqualStrings("signed_request", form.fields[0].name);
+    try std.testing.expectEqualStrings("SIG-_x", form.fields[0].value);
+    try std.testing.expectEqualStrings("username", form.fields[1].name);
+
+    const html = try form.autoSubmitHtml(a);
+    try std.testing.expect(std.mem.indexOf(u8, html, "method=\"post\" action=\"https://h.example.test/pfx/auth/local-rp\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "name=\"signed_request\" value=\"SIG-_x\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "value=\"al&quot;ice&lt;\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "<button type=\"submit\">Continue</button>") != null);
+
+    try std.testing.expectEqualStrings("signed_request=SIG-_x&username=al%22ice%3C", try form.encodedBody(a));
+
+    const no_user = try buildBrowserForm(a, "https://h.example.test", browser_route_act_as, "s", null);
+    try std.testing.expectEqual(@as(usize, 1), no_user.fields.len);
+    try std.testing.expectEqualStrings("https://h.example.test/auth/act-as", no_user.action);
+    try std.testing.expectError(error.InvalidBrowserBase, buildBrowserForm(a, "http://h.example.test", browser_route_local_rp, "s", null));
 }

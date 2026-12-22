@@ -641,20 +641,18 @@ async fn seeded_idp() -> (
     let pool = common::create_test_pool();
     pool.seed_default_policies().expect("seed policies");
 
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let enc_sk = crypto::encrypt_private_key(&sk_bytes, PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk);
     let expires = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(365);
     let signing = pool
-        .create_domain_key(&pk, &enc_sk, &fp, "ed25519", expires)
+        .create_domain_key(&pk, &enc_sk, &fp, "ml_dsa_65", expires)
         .expect("signing key");
-    let (epub, epriv) = crypto::generate_x25519_keypair();
+    let (epub, epriv) = crypto::generate_kem_keypair();
     let efp = crypto::fingerprint(&epub);
     let epriv_enc = crypto::encrypt_private_key(&epriv, PASSPHRASE).unwrap();
     let vouch =
-        liblinkkeys::dns::sign_key_vouch(&efp, &expires, SigningAlgorithm::Ed25519, &sk_bytes)
+        liblinkkeys::dns::sign_key_vouch(&efp, &expires, SigningAlgorithm::MlDsa65, &sk_bytes)
             .unwrap();
     pool.create_domain_encryption_key(&epub, &epriv_enc, &efp, &signing.id, &vouch, expires)
         .expect("encryption key");
@@ -708,7 +706,7 @@ fn signed_email_request(signing_id: &str, sk_bytes: &[u8], nonce: &str) -> Strin
         rp_application(TEST_DOMAIN),
     );
     req.relying_party_claims = None;
-    let signed = sign_auth_request(&req, signing_id, SigningAlgorithm::Ed25519, sk_bytes).unwrap();
+    let signed = sign_auth_request(&req, signing_id, SigningAlgorithm::MlDsa65, sk_bytes).unwrap();
     signed_auth_request_to_url_param(&signed).unwrap()
 }
 

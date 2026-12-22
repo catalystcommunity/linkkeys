@@ -7,7 +7,6 @@ package localrp_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -102,9 +101,8 @@ func vectorKeyMaterial(t *testing.T, v actAsVectors) *localrp.LocalRpKeyMaterial
 	if err != nil {
 		t.Fatalf("decode vector descriptor: %v", err)
 	}
-	var pub [32]byte
-	copy(pub[:], ed25519.NewKeyFromSeed(seed[:]).Public().(ed25519.PublicKey))
-	if got := localrp.Fingerprint(pub[:]); got != v.LocalRpGrantee.Fingerprint {
+	pub := localrp.MLDSA65PublicKeyFromSeed(seed)
+	if got := localrp.Fingerprint(pub); got != v.LocalRpGrantee.Fingerprint {
 		t.Fatalf("vector signing key fingerprint %s, want %s", got, v.LocalRpGrantee.Fingerprint)
 	}
 	return &localrp.LocalRpKeyMaterial{
@@ -150,6 +148,12 @@ func TestActAsGranteeSigningVectorsLocalRp(t *testing.T) {
 		if !bytes.Equal(signed.Request, mustHex(t, g.RequestCborHex)) {
 			t.Errorf("grant request bytes differ")
 		}
+		// ML-DSA-65 signing is hedged, so our signature differs from the
+		// vector's on each run. Verify ours, then put the vector's signature
+		// in its place and compare the full encodings.
+		verifyLocalRpProof(t, vectorRefreshNow, km, signed.Proof, localrp.CtxActAsGrantRequest, signed.Request)
+		vectorGrant := must[api.SignedActAsGrantRequest](t)(api.DecodeSignedActAsGrantRequest(mustHex(t, g.SignedCborHex)))
+		signed.Proof.Signature.Signature = vectorGrant.Proof.Signature.Signature
 		if !bytes.Equal(must[[]byte](t)(api.EncodeSignedActAsGrantRequest(signed)), mustHex(t, g.SignedCborHex)) {
 			t.Errorf("signed grant request bytes differ")
 		}
@@ -171,6 +175,9 @@ func TestActAsGranteeSigningVectorsLocalRp(t *testing.T) {
 		if !bytes.Equal(refresh.Request, mustHex(t, r.RequestCborHex)) {
 			t.Errorf("refresh request bytes differ")
 		}
+		verifyLocalRpProof(t, vectorRefreshNow, km, refresh.Proof, localrp.CtxActAsRefreshRequest, refresh.Request)
+		vectorRefresh := must[api.SignedActAsRefreshRequest](t)(api.DecodeSignedActAsRefreshRequest(mustHex(t, r.SignedCborHex)))
+		refresh.Proof.Signature.Signature = vectorRefresh.Proof.Signature.Signature
 		if !bytes.Equal(must[[]byte](t)(api.EncodeSignedActAsRefreshRequest(refresh)), mustHex(t, r.SignedCborHex)) {
 			t.Errorf("signed refresh request bytes differ")
 		}
@@ -195,6 +202,10 @@ func TestActAsGranteeSigningVectorsLocalRp(t *testing.T) {
 		if !bytes.Equal(credential.Presentation.Presentation, mustHex(t, p.PresentationCborHex)) {
 			t.Errorf("presentation bytes differ")
 		}
+		verifyLocalRpProof(t, vectorRefreshNow, km, credential.Presentation.Proof, localrp.CtxActAsPresentation, credential.Presentation.Presentation)
+		vectorCredential := must[api.ActAsCredential](t)(api.DecodeActAsCredential(mustHex(t, p.CredentialCborHex)))
+		credential.Presentation.Proof.Signature.Signature = vectorCredential.Presentation.Proof.Signature.Signature
+		credentialBytes = must[[]byte](t)(api.EncodeActAsCredential(*credential))
 		if !bytes.Equal(credentialBytes, mustHex(t, p.CredentialCborHex)) {
 			t.Errorf("credential bytes differ")
 		}
@@ -218,7 +229,7 @@ func verifyLocalRpProof(t *testing.T, now time.Time, km *localrp.LocalRpKeyMater
 	if descriptor.Fingerprint != km.Fingerprint || proof.Signature.SignedByKeyId != km.Fingerprint {
 		t.Fatal("proof does not name the local RP fingerprint")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(descriptor.SigningPublicKey), localrp.EnvelopeSignatureInput(tag, payload), proof.Signature.Signature) {
+	if !verifyMLDSA65(descriptor.SigningPublicKey, localrp.EnvelopeSignatureInput(tag, payload), proof.Signature.Signature) {
 		t.Fatal("proof signature does not verify with the descriptor key")
 	}
 }
@@ -410,11 +421,11 @@ const vectorHomeDomain = "home.conformance.example"
 
 // refreshDNS pins the fake IDP's TLS key for the vectors' home domain.
 func refreshDNS(addr string) *mapDNSResolver {
-	pub := ed25519.NewKeyFromSeed(domainSigningSeedFlowTest[:]).Public().(ed25519.PublicKey)
+	pub := localrp.MLDSA65PublicKeyFromSeed(domainSigningSeedFlowTest)
 	return &mapDNSResolver{records: map[string][]string{
-		"_linkkeys." + vectorHomeDomain:      {"v=lk1 fp=" + localrp.Fingerprint([]byte(pub))},
+		"_linkkeys." + vectorHomeDomain:      {"v=lk1 fp=" + localrp.Fingerprint(pub)},
 		"_linkkeys_apis." + vectorHomeDomain: {"v=lk1 tcp=" + addr},
-		"_linkkeys.other.example":            {"v=lk1 fp=" + localrp.Fingerprint([]byte(pub))},
+		"_linkkeys.other.example":            {"v=lk1 fp=" + localrp.Fingerprint(pub)},
 		"_linkkeys_apis.other.example":       {"v=lk1 tcp=" + addr},
 	}}
 }

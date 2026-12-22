@@ -59,7 +59,18 @@ import type {
 import { KEY_USAGE_SIGN, type ApplicationKeyRef, type VerifiedApplicationKeySet } from "./applicationKeys.ts";
 import { bytes as bytesElem, encodeCborTuple, text } from "./cborTuple.ts";
 import { verifyClaim } from "./claims.ts";
-import { fingerprint, signEd25519, verifyEd25519 } from "./crypto.ts";
+import {
+  ALG_ED25519,
+  ALG_ML_DSA_65,
+  ALG_X_WING,
+  fingerprint,
+  ML_DSA_65_PUBLIC_KEY_LEN,
+  signEd25519,
+  signMlDsa65,
+  verifyMlDsa65,
+  verifySignature,
+  X_WING_PUBLIC_KEY_LEN,
+} from "./crypto.ts";
 import { createHash } from "node:crypto";
 import { wholeSeconds } from "./signedTime.ts";
 
@@ -242,14 +253,14 @@ function decodeWith<T>(decoder: (bytes: Uint8Array) => T, input: Uint8Array, wha
   }
 }
 
-/** Ed25519 is the only signing algorithm (`crypto::resolve_and_verify`). */
+/** `crypto::resolve_and_verify`: ML-DSA-65, or Ed25519 before the classical sunset. */
 function verifyWithAlgorithm(
   algorithm: string,
   message: Uint8Array,
   signature: Uint8Array,
   publicKey: Uint8Array,
 ): boolean {
-  return algorithm === "ed25519" && verifyEd25519(message, signature, publicKey);
+  return verifySignature(algorithm, message, signature, publicKey);
 }
 
 /** Two application references name the same application. */
@@ -389,11 +400,23 @@ export function usableKeyRefs(set: VerifiedApplicationKeySet): ApplicationKeyRef
 // Signers
 // ---------------------------------------------------------------------------
 
-/** An application's own Ed25519 signing key (an attested key of one instance). */
+/** An application's own signing key (an attested key of one instance). */
 export interface ApplicationKeySigner {
   keyId: string;
-  /** Raw 32-byte Ed25519 seed. */
+  /** Raw 32-byte seed. */
   privateKey: Uint8Array;
+  /**
+   * The algorithm of the attested key. Defaults to `ml_dsa_65`. An existing
+   * `ed25519` key signs only until the classical sunset; after it, verifiers
+   * refuse its signatures.
+   */
+  algorithm?: typeof ALG_ML_DSA_65 | typeof ALG_ED25519;
+}
+
+function signWithApplicationKey(signer: ApplicationKeySigner, message: Uint8Array): Uint8Array {
+  return (signer.algorithm ?? ALG_ML_DSA_65) === ALG_ED25519
+    ? signEd25519(message, signer.privateKey)
+    : signMlDsa65(message, signer.privateKey);
 }
 
 /** A grantee's signing material, as the grantee holds it. */
@@ -409,7 +432,7 @@ export type GranteeSigner =
       descriptor: SignedLocalRpDescriptor;
       /** SHA-256 hex of the descriptor signing key. */
       fingerprint: string;
-      /** Raw 32-byte Ed25519 seed of the descriptor signing key. */
+      /** Raw 32-byte ML-DSA-65 seed of the descriptor signing key. */
       signingPrivateKey: Uint8Array;
     };
 
@@ -421,7 +444,7 @@ export function granteeProve(signer: GranteeSigner, message: Uint8Array): Grante
       localRpDescriptor: undefined,
       signature: {
         signedByKeyId: signer.signer.keyId,
-        signature: signEd25519(message, signer.signer.privateKey),
+        signature: signWithApplicationKey(signer.signer, message),
       },
     };
   }
@@ -430,7 +453,7 @@ export function granteeProve(signer: GranteeSigner, message: Uint8Array): Grante
     localRpDescriptor: signer.descriptor,
     signature: {
       signedByKeyId: signer.fingerprint,
-      signature: signEd25519(message, signer.signingPrivateKey),
+      signature: signMlDsa65(message, signer.signingPrivateKey),
     },
   };
 }
@@ -441,7 +464,8 @@ export function granteeProve(signer: GranteeSigner, message: Uint8Array): Grante
 
 /**
  * Verify a local RP's self-signed descriptor (port of
- * `local_rp::verify_local_rp_descriptor`): both keys are 32 bytes, the
+ * `local_rp::verify_local_rp_descriptor`): the keys are ML-DSA-65 and
+ * X-Wing with their exact lengths, the
  * fingerprint is SHA-256 hex of the signing key, the signing key signed
  * `CBOR([LOCAL_RP_DESCRIPTOR_TAG, descriptor_bytes])`, and `now` is inside
  * the validity window, with `skewSeconds` on each side.
@@ -452,13 +476,19 @@ export function verifyLocalRpDescriptor(
   skewSeconds: number,
 ): LocalRpDescriptor {
   const descriptor = decodeWith(fromLocalRpDescriptorCbor, signed.descriptor, "local-RP descriptor");
-  if (descriptor.signingPublicKey.length !== 32 || descriptor.encryptionPublicKey.length !== 32) {
+  if (descriptor.signingAlgorithm !== ALG_ML_DSA_65 || descriptor.encryptionAlgorithm !== ALG_X_WING) {
+    throw new ActAsError("untrusted-signer", "local-RP descriptor keys must be ml_dsa_65 and x_wing");
+  }
+  if (
+    descriptor.signingPublicKey.length !== ML_DSA_65_PUBLIC_KEY_LEN ||
+    descriptor.encryptionPublicKey.length !== X_WING_PUBLIC_KEY_LEN
+  ) {
     throw new ActAsError("untrusted-signer", "local-RP descriptor key has the wrong length");
   }
   if (descriptor.fingerprint !== fingerprint(descriptor.signingPublicKey)) {
     throw new ActAsError("untrusted-signer", "local-RP descriptor fingerprint mismatch");
   }
-  if (!verifyEd25519(
+  if (!verifyMlDsa65(
     actAsSignatureInput(LOCAL_RP_DESCRIPTOR_TAG, signed.descriptor),
     signed.signature,
     descriptor.signingPublicKey,
@@ -529,7 +559,7 @@ export function verifyGranteeProof(
     ) {
       throw new ActAsError("mismatch", "local_rp_descriptor_fingerprint");
     }
-    if (!verifyEd25519(message, proof.signature.signature, descriptor.signingPublicKey)) {
+    if (!verifyMlDsa65(message, proof.signature.signature, descriptor.signingPublicKey)) {
       throw new ActAsError("bad-signature");
     }
     return { instanceId: undefined, keyId: descriptor.fingerprint };
@@ -633,7 +663,7 @@ export function signScopeSet(
   const message = actAsSignatureInput(ACT_AS_SCOPE_SET_TAG, scopeSet);
   const signatures: ApplicationKeySignature[] = signers.map((signer) => ({
     signedByKeyId: signer.keyId,
-    signature: signEd25519(message, signer.privateKey),
+    signature: signWithApplicationKey(signer, message),
   }));
   return { scopeSet, signerInstanceId, signatures };
 }

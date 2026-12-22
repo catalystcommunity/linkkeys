@@ -102,7 +102,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn test_auth_request_sign_verify_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let mut request = build_auth_request(
@@ -131,7 +131,7 @@ mod tests {
                 minimum_factor_count: 2,
             });
 
-        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
         let verified = verify_auth_request(&signed, &[domain_key], 300).unwrap();
 
         assert_eq!(verified.relying_party, "linkidspec.com");
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn test_auth_request_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         // Build a request with a timestamp in the past by constructing it manually
@@ -165,7 +165,7 @@ mod tests {
             application: crate::test_support::rp_app(),
         };
 
-        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         // max_age of 60 seconds, but request is 120 seconds old
         let result = verify_auth_request(&signed, &[domain_key], 60);
@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn test_auth_request_wrong_key_rejected() {
-        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-2", &pk2);
 
         let request = build_auth_request(
@@ -188,7 +188,7 @@ mod tests {
             crate::test_support::rp_app(),
         );
 
-        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::Ed25519, &sk1).unwrap();
+        let signed = sign_auth_request(&request, "key-1", SigningAlgorithm::MlDsa65, &sk1).unwrap();
 
         let result = verify_auth_request(&signed, &[domain_key], 300);
         assert!(matches!(result, Err(VerifyError::KeyNotFound(_))));
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn test_auth_request_tampered_signature_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let domain_key = make_domain_key("key-1", &pk);
 
         let request = build_auth_request(
@@ -210,7 +210,7 @@ mod tests {
         );
 
         let mut signed =
-            sign_auth_request(&request, "key-1", SigningAlgorithm::Ed25519, &sk).unwrap();
+            sign_auth_request(&request, "key-1", SigningAlgorithm::MlDsa65, &sk).unwrap();
 
         if let Some(byte) = signed.request.first_mut() {
             *byte ^= 0xff;

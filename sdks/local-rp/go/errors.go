@@ -1,6 +1,9 @@
 package localrp
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // This file defines the SDK's typed error taxonomy. Every fallible operation
 // in this package returns a plain `error`, concretely one of the types below
@@ -48,7 +51,8 @@ type TransportError struct{ Detail string }
 
 func (e *TransportError) Error() string { return "transport error: " + e.Detail }
 
-// TLSError: TLS handshake or certificate fingerprint pinning failed.
+// TLSError: the TLS handshake or the channel binding (the server's proof of
+// its domain over the TLS exporter) failed.
 type TLSError struct{ Detail string }
 
 func (e *TLSError) Error() string { return "TLS error: " + e.Detail }
@@ -207,3 +211,8 @@ func (e *DnsParseError) Error() string {
 	}
 	return fmt.Sprintf("DNS record parse error: %s", e.Kind)
 }
+
+// ErrClassicalIdentity is returned for a stored identity bundle that holds
+// classical keys (Ed25519 signing, X25519 encryption). The IDP refuses these
+// keys. Use LoadLocalRpIdentity to make a new post-quantum identity.
+var ErrClassicalIdentity = errors.New("localrp: stored local RP identity has classical keys; make a new identity")

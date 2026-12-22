@@ -17,9 +17,10 @@
      key, SSH-host style). The callback payload envelope is domain-signed
      (verified against fetched domain public keys, keyed by
      [signing_key_id]).
-   - The callback ciphertext is a variant of the sealed-box construction,
-     extended with negotiated-suite selection and cleartext-header AAD
-     binding -- see [seal_local_rp_callback] / [open_local_rp_callback].
+   - Every signature is ML-DSA-65. The callback ciphertext is a KEM box
+     on the local RP's X-Wing key (liblinkkeys [kem_box_kdf]), with
+     negotiated-suite selection and cleartext-header AAD binding -- see
+     [seal_local_rp_callback] / [open_local_rp_callback].
 
    This module performs no I/O and never reads the system clock -- every
    "current time" is an explicit [now] parameter, so verification stays
@@ -38,6 +39,16 @@ let ctx_local_rp_login_request = "linkkeys-local-rp-login-request-v1alpha"
 let ctx_local_rp_callback = "linkkeys-local-rp-callback-v1alpha"
 let ctx_local_rp_ticket_redemption = "linkkeys-local-rp-ticket-redemption-v1alpha"
 let default_clock_skew_seconds = 300.0
+
+(* A local RP is post-quantum only: its identity key is ML-DSA-65 and its
+   encryption key is X-Wing (liblinkkeys [verify_local_rp_descriptor]
+   refuses anything else). *)
+let local_rp_signing_algorithm = Crypto.SigningAlgorithm.ml_dsa_65
+let local_rp_encryption_algorithm = Crypto.KemAlgorithm.x_wing
+
+let sign_local (private_key : string) (signature_input : string) : string =
+  try Crypto.sign_with_algorithm local_rp_signing_algorithm signature_input private_key
+  with Crypto.Error msg -> Error.raise_ (Error.Invalid_key_length msg)
 let local_rp_callback_box_tag = "linkkeys-local-rp-callback-box-v1alpha"
 
 (* [CBOR([context, payload_bytes])] -- a two-element CBOR array, context
@@ -128,7 +139,9 @@ let build_local_rp_descriptor ~app_name ~local_domain_hint ~signing_public_key ~
   {
     app_name;
     local_domain_hint;
+    signing_algorithm = local_rp_signing_algorithm;
     signing_public_key;
+    encryption_algorithm = local_rp_encryption_algorithm;
     encryption_public_key;
     fingerprint = Crypto.fingerprint signing_public_key;
     supported_suites;
@@ -140,7 +153,7 @@ let sign_local_rp_descriptor (descriptor : Types.Local_rp_descriptor.t) (private
     Types.Signed_local_rp_descriptor.t =
   let descriptor_bytes = Types.Local_rp_descriptor.to_cbor descriptor in
   let signature_input = envelope_signature_input ctx_local_rp_descriptor descriptor_bytes in
-  let signature = Crypto.sign_ed25519 private_key signature_input in
+  let signature = sign_local private_key signature_input in
   { descriptor = descriptor_bytes; signature }
 
 (* ------------------------------------------------------------------ *)
@@ -155,7 +168,7 @@ let sign_local_rp_login_request (request : Types.Local_rp_login_request.t) (priv
     Types.Signed_local_rp_login_request.t =
   let request_bytes = Types.Local_rp_login_request.to_cbor request in
   let signature_input = envelope_signature_input ctx_local_rp_login_request request_bytes in
-  let signature = Crypto.sign_ed25519 private_key signature_input in
+  let signature = sign_local private_key signature_input in
   { request = request_bytes; signature }
 
 (* ------------------------------------------------------------------ *)
@@ -170,7 +183,7 @@ let sign_local_rp_ticket_redemption_request (request : Types.Local_rp_ticket_red
     Types.Signed_local_rp_ticket_redemption_request.t =
   let request_bytes = Types.Local_rp_ticket_redemption_request.to_cbor request in
   let signature_input = envelope_signature_input ctx_local_rp_ticket_redemption request_bytes in
-  let signature = Crypto.sign_ed25519 private_key signature_input in
+  let signature = sign_local private_key signature_input in
   { request = request_bytes; signature }
 
 (* ------------------------------------------------------------------ *)
@@ -218,7 +231,7 @@ let verify_local_rp_callback_payload (signed : Types.Signed_local_rp_callback_pa
   in
   check_signing_key_valid key now;
   let signature_input = envelope_signature_input ctx_local_rp_callback signed.payload in
-  (try Crypto.resolve_and_verify key.algorithm signature_input signed.signature key.public_key with
+  (try Crypto.resolve_and_verify ~now key.algorithm signature_input signed.signature key.public_key with
   | Crypto.Unsupported_algorithm a -> Error.raise_ (Error.Unsupported_algorithm a)
   | Crypto.Verification_failed _ -> Error.raise_ (Error.Signature_invalid "callback payload signature verification failed"));
   let payload =
@@ -244,32 +257,34 @@ let check_callback_header_matches_payload (header : Types.Local_rp_callback_head
 (* Callback sealed box (Wire Precision: "Callback sealed box")         *)
 (* ------------------------------------------------------------------ *)
 
-(* Derive the AEAD key and construct the KDF info/AAD-prefix context:
-   [tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)],
-   raw concatenation. Returns (aead_key, context). *)
-let local_rp_callback_kdf (suite : Crypto.AeadSuite.t) (ephemeral_public : string) (recipient_public : string)
+(* [kem_box_kdf] of liblinkkeys: the AEAD key and the KDF info/AAD-prefix
+   context [tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext ||
+   recipient_public], raw concatenation, HKDF-SHA256 with no salt. Returns
+   (aead_key, context). *)
+let local_rp_callback_kdf (suite : Crypto.AeadSuite.t) ~(kem : string) ~(kem_ciphertext : string) (recipient_public : string)
     (shared_secret : string) : string * string =
   let suite_id = Crypto.AeadSuite.to_str suite in
-  let context = local_rp_callback_box_tag ^ suite_id ^ ephemeral_public ^ recipient_public in
+  let context = local_rp_callback_box_tag ^ suite_id ^ kem ^ kem_ciphertext ^ recipient_public in
   let key = Crypto.hkdf_sha256_expand shared_secret context 32 in
   (key, context)
 
 (* Seal a SignedLocalRpCallbackPayload into a LocalRpEncryptedCallback for
-   [recipient_encryption_public_key], under [suite]. IDP-side operation --
-   included here purely so this package's own tests can build a
-   self-contained fake IDP (see module docs).
+   [recipient_encryption_public_key] (an X-Wing key), under [suite].
+   IDP-side operation -- included here purely so this package's own tests
+   can build a self-contained fake IDP (see module docs).
 
-   [?ephemeral_private_key]/[?aead_nonce] are deterministic-testing hooks:
-   production callers must leave both [None] so real OS randomness is
-   used. *)
-let seal_local_rp_callback ?ephemeral_private_key ?aead_nonce (signed_payload : Types.Signed_local_rp_callback_payload.t)
+   [?kem_randomness] (64 bytes) and [?aead_nonce] are deterministic-testing
+   hooks: production callers must leave both [None] so real OS randomness
+   is used. *)
+let seal_local_rp_callback ?kem_randomness ?aead_nonce (signed_payload : Types.Signed_local_rp_callback_payload.t)
     (suite : Crypto.AeadSuite.t) (recipient_encryption_public_key : string) ~fingerprint ~nonce ~state ~issued_at
     ~expires_at : Types.Local_rp_encrypted_callback.t =
-  let ephemeral_private = match ephemeral_private_key with Some k -> k | None -> Crypto.random_bytes 32 in
+  let kem = local_rp_encryption_algorithm in
   let nonce_bytes = match aead_nonce with Some n -> n | None -> Crypto.random_bytes 12 in
-  let ephemeral_public = Crypto.x25519_public_from_private ephemeral_private in
-  let shared_secret = Crypto.x25519_diffie_hellman ephemeral_private recipient_encryption_public_key in
-  Crypto.reject_low_order shared_secret;
+  let kem_ciphertext, shared_secret =
+    try Crypto.kem_encapsulate ?randomness:kem_randomness kem recipient_encryption_public_key
+    with Crypto.Error msg -> Error.raise_ (Error.Invalid_key_length msg)
+  in
   let plaintext = Types.Signed_local_rp_callback_payload.to_cbor signed_payload in
   let header : Types.Local_rp_callback_header.t =
     {
@@ -277,23 +292,25 @@ let seal_local_rp_callback ?ephemeral_private_key ?aead_nonce (signed_payload : 
       nonce;
       state;
       suite = Crypto.AeadSuite.to_str suite;
-      ephemeral_public_key = ephemeral_public;
+      kem;
+      kem_ciphertext;
       aead_nonce = nonce_bytes;
       issued_at;
       expires_at;
     }
   in
   let header_bytes = Types.Local_rp_callback_header.to_cbor header in
-  let aead_key, kdf_context = local_rp_callback_kdf suite ephemeral_public recipient_encryption_public_key shared_secret in
+  let aead_key, kdf_context = local_rp_callback_kdf suite ~kem ~kem_ciphertext recipient_encryption_public_key shared_secret in
   let aad = kdf_context ^ header_bytes in
   let ciphertext = Crypto.aead_encrypt suite aead_key nonce_bytes aad plaintext in
   { header = header_bytes; ciphertext }
 
-(* Open a LocalRpEncryptedCallback with the local RP's encryption private
-   key. [allowed_suites] is the local RP's own supported-suite list (from
-   its descriptor): a header advertising a suite NOT in that list is
-   rejected even if it is otherwise a valid registry id (Wire Precision:
-   "The SDK must decrypt only with a suite listed in its own descriptor").
+(* Open a LocalRpEncryptedCallback with the local RP's X-Wing private key
+   (the 32-byte seed). [allowed_suites] is the local RP's own
+   supported-suite list (from its descriptor): a header advertising a
+   suite NOT in that list is rejected even if it is otherwise a valid
+   registry id (Wire Precision: "The SDK must decrypt only with a suite
+   listed in its own descriptor").
 
    Returns (header, signed_payload) -- the still-domain-signature-
    unverified payload envelope. Callers must still call
@@ -311,16 +328,15 @@ let open_local_rp_callback (encrypted : Types.Local_rp_encrypted_callback.t) (re
     | Some s -> s
   in
   if not (List.mem suite allowed_suites) then Error.raise_ (Error.Suite_not_advertised header.suite);
-  if String.length header.ephemeral_public_key <> 32 then
-    Error.raise_ (Error.Invalid_key_length "ephemeral_public_key must be 32 bytes");
   if String.length header.aead_nonce <> 12 then Error.raise_ (Error.Invalid_key_length "aead_nonce must be 12 bytes");
-  let recipient_public = Crypto.x25519_public_from_private recipient_encryption_private_key in
-  let shared_secret =
-    try Crypto.x25519_diffie_hellman recipient_encryption_private_key header.ephemeral_public_key
+  if header.kem <> local_rp_encryption_algorithm then Error.raise_ (Error.Unsupported_algorithm header.kem);
+  let shared_secret, recipient_public =
+    try Crypto.kem_decapsulate header.kem header.kem_ciphertext recipient_encryption_private_key
     with Crypto.Error msg -> Error.raise_ (Error.Decryption_failed (Printf.sprintf "callback decryption failed: %s" msg))
   in
-  Crypto.reject_low_order shared_secret;
-  let aead_key, kdf_context = local_rp_callback_kdf suite header.ephemeral_public_key recipient_public shared_secret in
+  let aead_key, kdf_context =
+    local_rp_callback_kdf suite ~kem:header.kem ~kem_ciphertext:header.kem_ciphertext recipient_public shared_secret
+  in
   let aad = kdf_context ^ encrypted.header in
   let plaintext =
     try Crypto.aead_decrypt suite aead_key header.aead_nonce aad encrypted.ciphertext

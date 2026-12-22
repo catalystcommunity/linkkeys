@@ -1,5 +1,5 @@
 // Shared test helpers: any given test binary uses only a subset, so unused
-// items here are expected (e.g. the mTLS test needs no DB pool).
+// items here are expected (e.g. a test that needs no DB pool).
 #![allow(dead_code)]
 
 pub mod data_factory;

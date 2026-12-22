@@ -13,7 +13,13 @@
 // `BeginLocalLoginConfig.dns`; on any discovery failure the redirect falls
 // back to `https://<userDomain>`.
 
-import { BROWSER_ROUTE_LOCAL_RP, resolveBrowserEndpoint } from "./browser.ts";
+import {
+  BROWSER_ROUTE_LOCAL_RP,
+  buildBrowserEndpoint,
+  buildBrowserFormPost,
+  resolveBrowserBaseOrFallback,
+  type BrowserFormPost,
+} from "./browser.ts";
 import { randomBytes } from "./crypto.ts";
 import { defaultDnsResolver } from "./defaults.ts";
 import type { DnsResolver } from "./dns.ts";
@@ -51,7 +57,12 @@ export interface BeginLocalLoginConfig {
   dns?: DnsResolver;
 }
 
-/** The redirect URL the app should send the user's browser to. This SDK never performs the redirect itself. */
+/**
+ * The GET URL that sends the user's browser to the IDP. This SDK never
+ * performs the redirect itself. A post-quantum signed request is several KB,
+ * so prefer the form POST (`beginLocalLogin(...).form`): many proxies refuse
+ * a URL longer than 8 KB.
+ */
 export interface LocalLoginRedirect {
   redirectUrl: string;
 }
@@ -126,6 +137,8 @@ export function parseIdentityInput(value: string): { username?: string; domain: 
  */
 export async function beginLocalLogin(config: BeginLocalLoginConfig): Promise<{
   redirect: LocalLoginRedirect;
+  /** The form POST to `/auth/local-rp` (fields `signed_request`, `username`). Render it with `renderAutoSubmitPage`. */
+  form: BrowserFormPost;
   pending: PendingLogin;
 }> {
   validateCallbackScheme(config.callbackUrl);
@@ -153,19 +166,22 @@ export async function beginLocalLogin(config: BeginLocalLoginConfig): Promise<{
   const signed = signLocalRpLoginRequest(request, config.keyMaterial.signingPrivateKey);
   const encoded = signedLocalRpLoginRequestToUrlParam(signed);
 
-  // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-  // — mirrors the existing GET /auth/authorize?signed_request=... shape.
+  // Begin route: `POST /auth/local-rp` with form fields `signed_request` and
+  // `username` (D8), or the older `GET /auth/local-rp?signed_request=<...>`.
   // The host comes from `_linkkeys_apis.<userDomain>` discovery (with a
   // fallback to the identity domain itself); `pending.userDomain` stays the
   // identity domain — verification is bound to it, never to the discovered
   // service host.
   const dns = config.dns ?? defaultDnsResolver();
-  const redirect = new URL(await resolveBrowserEndpoint(dns, identity.domain, BROWSER_ROUTE_LOCAL_RP, encoded));
+  const base = await resolveBrowserBaseOrFallback(dns, identity.domain);
+  const redirect = new URL(buildBrowserEndpoint(base, BROWSER_ROUTE_LOCAL_RP, encoded));
   if (identity.username !== undefined) redirect.searchParams.set("username", identity.username);
   const redirectUrl = redirect.toString();
+  const form = buildBrowserFormPost(base, BROWSER_ROUTE_LOCAL_RP, encoded, identity.username);
 
   return {
     redirect: { redirectUrl },
+    form,
     pending: {
       nonceHex: toHex(nonce),
       stateHex: toHex(state),

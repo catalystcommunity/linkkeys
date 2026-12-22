@@ -25,14 +25,12 @@ fn self_rp_setup() -> (linkkeys::db::DbPool, String, Vec<u8>) {
     std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
 
     let pool = common::create_test_pool();
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk_bytes = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk_bytes, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let encrypted_sk = crypto::encrypt_private_key(&sk_bytes, TEST_PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk_bytes);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds() + Duration::days(365);
     let dk = pool
-        .create_domain_key(&pk_bytes, &encrypted_sk, &fp, "ed25519", expires)
+        .create_domain_key(&pk_bytes, &encrypted_sk, &fp, "ml_dsa_65", expires)
         .expect("create_domain_key");
     (pool, dk.id, sk_bytes)
 }
@@ -40,7 +38,7 @@ fn self_rp_setup() -> (linkkeys::db::DbPool, String, Vec<u8>) {
 /// Mint a signed_request URL param for the given AuthRequest. Bypasses
 /// `build_auth_request` so tests can override timestamp.
 fn mint_signed_request(request: &AuthRequest, key_id: &str, sk_bytes: &[u8]) -> String {
-    let signed = sign_auth_request(request, key_id, SigningAlgorithm::Ed25519, sk_bytes).unwrap();
+    let signed = sign_auth_request(request, key_id, SigningAlgorithm::MlDsa65, sk_bytes).unwrap();
     signed_auth_request_to_url_param(&signed).unwrap()
 }
 
@@ -127,7 +125,7 @@ async fn rejects_tampered_signature() {
     // valid so the unverified preview decode succeeds, but breaks the
     // signature check — the precise failure mode we want to assert on.
     let mut signed =
-        sign_auth_request(&request, &key_id, SigningAlgorithm::Ed25519, &sk_bytes).unwrap();
+        sign_auth_request(&request, &key_id, SigningAlgorithm::MlDsa65, &sk_bytes).unwrap();
     if let Some(byte) = signed.signature.first_mut() {
         *byte ^= 0xff;
     }
@@ -155,7 +153,7 @@ async fn rejects_request_with_tampered_payload_bytes() {
         rp_app(),
     );
     let mut signed =
-        sign_auth_request(&request, &key_id, SigningAlgorithm::Ed25519, &sk_bytes).unwrap();
+        sign_auth_request(&request, &key_id, SigningAlgorithm::MlDsa65, &sk_bytes).unwrap();
     if let Some(byte) = signed.request.first_mut() {
         *byte ^= 0xff;
     }

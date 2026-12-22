@@ -1,36 +1,8 @@
 // Flow tests: `completeLocalLogin`'s full verification chain, end to end,
-// against a real (but locally spun up, fake-identity) LinkKeys IDP -- real
-// TCP sockets, real CSIL-RPC framing, and all. Two things are faked: the
-// DNS TXT answers (`_FakeDnsResolver`, so no real network/DNS is touched)
-// and, of necessity, the TLS layer.
-//
-// ## Known limitation: no real TLS handshake
-//
-// Unlike the Rust/Go/Java/TypeScript reference SDKs' flow tests, this file
-// cannot present a real Ed25519 TLS server certificate from an in-process
-// fake IDP: `dart:io`'s TLS stack (BoringSSL) rejects the handshake
-// entirely when the server certificate is Ed25519-keyed
-// (`HandshakeException: ... NO_COMMON_SIGNATURE_ALGORITHMS`), which was
-// verified empirically against an `openssl`-minted Ed25519 certificate
-// before writing this file. Since this protocol's TLS pinning is DEFINED
-// in terms of a domain's Ed25519 signing key's fingerprint, there is no
-// substitute certificate algorithm that would exercise the real
-// production path here.
-//
-// This test suite therefore drives `completeLocalLoginForTesting` (an
-// internal, non-exported test seam in `src/complete.dart`) with an
-// `RpcCaller` override (`insecureCallForTesting` in
-// `src/rpc/rpc_client.dart`) that dials a real TCP socket and speaks real
-// CSIL-RPC stream framing to a real in-process fake IDP, but skips the TLS
-// handshake step. Every other production code path this SDK owns is
-// exercised for real: the CBOR wire codec, the full `LocalRp`/`Claims`
-// verification chain (envelope signatures, sealed-box open, nonce/state/
-// audience/issuer/callback-url checks, claim-ticket redemption, per-signer
-// claim verification), and DNS TXT parsing. The one thing NOT covered
-// end-to-end by this file is the TLS certificate pin check itself, which
-// `test/tls_pinning_test.dart` unit-tests directly against real
-// `openssl`-minted Ed25519 certificate bytes instead. See this package's
-// README, "Known limitations", for the full writeup.
+// against a locally spun up fake LinkKeys IDP over real TCP, real TLS 1.3
+// (OpenSSL), the real `Handshake/bind` channel binding, and real CSIL-RPC
+// framing (`testutil/fake_server.dart`). Only the DNS TXT answers are faked
+// (`_FakeDnsResolver`), so no real network/DNS is touched.
 library;
 
 import 'dart:convert';
@@ -39,16 +11,14 @@ import 'dart:typed_data';
 
 import 'package:linkkeys_local_rp/linkkeys_local_rp.dart';
 import 'package:linkkeys_local_rp/src/claims.dart' as claims_impl;
-import 'package:linkkeys_local_rp/src/complete.dart'
-    show completeLocalLoginForTesting;
 import 'package:linkkeys_local_rp/src/crypto/crypto.dart';
 import 'package:linkkeys_local_rp/src/revocation.dart' as revocation_impl;
-import 'package:linkkeys_local_rp/src/rpc/rpc_client.dart' as rpc;
 import 'package:linkkeys_local_rp/src/rpc/rpc_envelope.dart';
-import 'package:linkkeys_local_rp/src/rpc/stream_framing.dart';
 import 'package:linkkeys_local_rp/src/rfc3339.dart';
 import 'package:linkkeys_local_rp/src/wire/codec.dart';
 import 'package:test/test.dart';
+
+import 'testutil/fake_server.dart';
 
 const String _userDomain = 'example.test';
 const String _callbackUrl = 'http://localhost/callback';
@@ -75,46 +45,17 @@ class _FakeDnsResolver implements DnsResolver {
   }
 }
 
-typedef _Dispatch = RpcResponse Function(
-    String service, String op, Uint8List payload);
-
-/// Spawns a background plain-TCP (no TLS) server for [expectedRequests]
-/// connections on a fresh loopback port, answering each with
-/// `dispatch(service, op, payload)`. Returns the bound `host:port` string.
-Future<String> _spawnFakeIdp(int expectedRequests, _Dispatch dispatch) async {
-  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-  var handled = 0;
-  server.listen((socket) async {
-    try {
-      final reader = FrameReader(socket);
-      final reqBytes = await reader.readFrame();
-      RpcResponse resp;
-      try {
-        final req = RpcRequest.decode(reqBytes);
-        resp = dispatch(req.service, req.op, req.payload);
-      } catch (e) {
-        resp = RpcResponse.transportError(RpcStatus.malformedEnvelope, '$e');
-      }
-      await sendFrame(socket, resp.encode());
-    } catch (_) {
-      // best-effort: a deliberately-bad test connection may drop early.
-    } finally {
-      socket.destroy();
-      handled++;
-      if (handled >= expectedRequests) {
-        await server.close();
-      }
-    }
-  });
-  return '127.0.0.1:${server.port}';
-}
+/// The fake server of the last [_runScenario] call.
+FakeServer? _lastServer;
 
 Future<LocalRpKeyMaterial> _fixedKeyMaterial(DateTime now) {
-  return generateLocalRpIdentity(GenerateLocalRpIdentityConfig(
-    appName: 'Flow Test App',
-    now: now.subtract(const Duration(days: 1)),
-    lifetime: const Duration(days: 3651),
-  ));
+  return generateLocalRpIdentity(
+    GenerateLocalRpIdentityConfig(
+      appName: 'Flow Test App',
+      now: now.subtract(const Duration(days: 1)),
+      lifetime: const Duration(days: 3651),
+    ),
+  );
 }
 
 /// Every knob a failure-case test can turn, applied in this order: build
@@ -125,7 +66,7 @@ class _Scenario {
   DomainPublicKey Function(DomainPublicKey) mutateDomainKey = (k) => k;
   Claim Function(Claim) mutateClaim = (c) => c;
   LocalRpTicketRedemptionResponse Function(LocalRpTicketRedemptionResponse)
-      mutateRedemption = (r) => r;
+  mutateRedemption = (r) => r;
 
   /// `null` means "use the default single `handle` claim"; non-null
   /// replaces the claims list wholesale (may be empty).
@@ -147,7 +88,7 @@ class _Scenario {
   /// known once [mutateDomainKey] has run) -- `mutateDomainKey` itself is
   /// synchronous, so signing can't happen inside it.
   Future<List<RevocationCertificate>> Function(DomainPublicKey domainKey)?
-      revocationsBuilder;
+  revocationsBuilder;
 
   /// When true, `get-revocations` answers with a transport error instead
   /// of a response (FIX B: this must fail the whole login closed, not be
@@ -156,9 +97,15 @@ class _Scenario {
 
   String? dnsFingerprintOverride;
 
-  // get-domain-keys + get-revocations (FIX B: always fetched) +
-  // redeem-claim-ticket.
-  int expectedRequests = 3;
+  /// When true, the callback-signing domain key is Ed25519 (a domain that
+  /// has not edited its DNS yet). The bind proof then comes from a second,
+  /// ML-DSA-65 key that DNS also pins.
+  bool classicalDomainKey = false;
+
+  /// How the app received the callback: `true` is the form POST (the
+  /// arrived URL is the callback URL itself); `false` is the GET of the
+  /// previous release (`?encrypted_token=` on the URL).
+  bool postCallback = true;
 }
 
 Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
@@ -167,30 +114,47 @@ Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
 
   // Browser endpoint discovery is not under test here; a failing resolver
   // keeps begin hermetic (fallback to https://<userDomain>).
-  final begun = await beginLocalLogin(BeginLocalLoginConfig(
-    keyMaterial: keyMaterial,
-    callbackUrl: _callbackUrl,
-    userDomain: _userDomain,
-    requiredClaims: scenario.requiredClaimsOverride,
-    now: now,
-    dns: _NoDnsResolver(),
-  ));
+  final begun = await beginLocalLogin(
+    BeginLocalLoginConfig(
+      keyMaterial: keyMaterial,
+      callbackUrl: _callbackUrl,
+      userDomain: _userDomain,
+      requiredClaims: scenario.requiredClaimsOverride,
+      now: now,
+      dns: _NoDnsResolver(),
+    ),
+  );
   final pending = begun.pending;
 
-  final domainSigning = await Crypto.generateEd25519KeyPair();
+  final SigningKeyPair domainSigning;
+  if (scenario.classicalDomainKey) {
+    final seed = Crypto.randomBytes(32);
+    domainSigning = SigningKeyPair(
+      KeyAlgorithm.ed25519,
+      Crypto.ed25519PublicKeyForTesting(seed),
+      seed,
+    );
+  } else {
+    domainSigning = await Crypto.generateMlDsa65KeyPair();
+  }
+  final bindIdentity =
+      scenario.classicalDomainKey
+          ? await FakeDomainIdentity.generate(_userDomain)
+          : FakeDomainIdentity(_userDomain, domainSigning);
   var domainKey = DomainPublicKey(
     keyId: _domainKeyId,
     publicKey: domainSigning.publicKey,
     fingerprint: await Crypto.fingerprint(domainSigning.publicKey),
-    algorithm: KeyAlgorithm.ed25519,
+    algorithm: domainSigning.algorithm,
     keyUsage: KeyUsage.sign,
     createdAt: Rfc3339.wholeSeconds(now.subtract(const Duration(days: 30))),
     expiresAt: Rfc3339.wholeSeconds(now.add(const Duration(days: 365))),
   );
   domainKey = scenario.mutateDomainKey(domainKey);
-  final revocationsForWire = scenario.revocationsBuilder != null
-      ? await scenario.revocationsBuilder!(domainKey)
-      : scenario.revocations;
+  final revocationsForWire =
+      scenario.revocationsBuilder != null
+          ? await scenario.revocationsBuilder!(domainKey)
+          : scenario.revocations;
 
   final claimTicket = Uint8List.fromList(List<int>.filled(32, 7));
   var payload = LocalRp.buildLocalRpCallbackPayload(
@@ -207,7 +171,11 @@ Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
   payload = scenario.mutatePayload(payload);
 
   final signedPayload = await LocalRp.signLocalRpCallbackPayload(
-      payload, _domainKeyId, domainSigning.privateKeySeed);
+    payload,
+    _domainKeyId,
+    domainSigning.privateKeySeed,
+    algorithm: domainSigning.algorithm,
+  );
 
   final encrypted = await LocalRp.sealLocalRpCallback(
     signedPayload,
@@ -220,7 +188,13 @@ Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
     payload.expiresAt,
   );
   final encryptedToken = localRpEncryptedCallbackToUrlParam(encrypted);
-  final arrivedUrl = '$_callbackUrl?encrypted_token=$encryptedToken';
+  // The IDP sends the browser to the callback with a form POST; the app's
+  // HTTP handler reads it with readCallbackRequest. `externalUrl` is the
+  // callback URL as the browser saw it (as behind a reverse proxy).
+  final callback = await _deliverCallback(
+    scenario.postCallback,
+    encryptedToken,
+  );
 
   final claimSpec = claims_impl.ClaimSpec(
     claimId: 'claim-1',
@@ -230,12 +204,16 @@ Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
     subjectDomain: _userDomain,
     attestedAt: Rfc3339.wholeSeconds(now),
   );
-  var claim = await claims_impl.signClaim(claimSpec, [
-    claims_impl.ClaimSigner(
-        domain: _userDomain,
-        keyId: _domainKeyId,
-        privateKeySeed: domainSigning.privateKeySeed),
-  ]);
+  var claim =
+      scenario.classicalDomainKey
+          ? await _signClaimEd25519(claimSpec, domainSigning.privateKeySeed)
+          : await claims_impl.signClaim(claimSpec, [
+            claims_impl.ClaimSigner(
+              domain: _userDomain,
+              keyId: _domainKeyId,
+              privateKeySeed: domainSigning.privateKeySeed,
+            ),
+          ]);
   claim = scenario.mutateClaim(claim);
   final claimsForWire = scenario.claimsOverride ?? [claim];
 
@@ -249,51 +227,141 @@ Future<VerifiedLocalLogin> _runScenario(_Scenario scenario) async {
 
   final servedDomainKeys = [domainKey, ...scenario.extraDomainKeys];
   final finalRedemptionResponse = redemptionResponse;
-  final addr =
-      await _spawnFakeIdp(scenario.expectedRequests, (service, op, reqPayload) {
-    final route = '$service/$op';
-    if (route == 'DomainKeys/get-domain-keys') {
-      final resp =
-          GetDomainKeysResponse(domain: _userDomain, keys: servedDomainKeys);
-      return RpcResponse.ok(
-          'GetDomainKeysResponse', Codec.encodeGetDomainKeysResponse(resp));
-    }
-    if (route == 'DomainKeys/get-revocations') {
-      if (scenario.dropRevocationsResponse) {
-        return RpcResponse.transportError(
-            RpcStatus.internal, 'fake IDP deliberately fails get-revocations');
+  final server = await FakeServer.start(
+    identity: bindIdentity,
+    dispatch: (service, op, reqPayload) {
+      final route = '$service/$op';
+      if (route == 'DomainKeys/get-domain-keys') {
+        final resp = GetDomainKeysResponse(
+          domain: _userDomain,
+          keys: servedDomainKeys,
+        );
+        return RpcResponse.ok(
+          'GetDomainKeysResponse',
+          Codec.encodeGetDomainKeysResponse(resp),
+        );
       }
-      final resp = GetRevocationsResponse(revocations: revocationsForWire);
-      return RpcResponse.ok(
-          'GetRevocationsResponse', Codec.encodeGetRevocationsResponse(resp));
-    }
-    if (route == 'LocalRp/redeem-claim-ticket') {
-      return RpcResponse.ok('LocalRpTicketRedemptionResponse',
-          Codec.encodeLocalRpTicketRedemptionResponse(finalRedemptionResponse));
-    }
-    return RpcResponse.transportError(
-        RpcStatus.unknownServiceOrOp, 'fake IDP has no handler for $route');
-  });
+      if (route == 'DomainKeys/get-revocations') {
+        if (scenario.dropRevocationsResponse) {
+          return RpcResponse.transportError(
+            RpcStatus.internal,
+            'fake IDP deliberately fails get-revocations',
+          );
+        }
+        final resp = GetRevocationsResponse(revocations: revocationsForWire);
+        return RpcResponse.ok(
+          'GetRevocationsResponse',
+          Codec.encodeGetRevocationsResponse(resp),
+        );
+      }
+      if (route == 'LocalRp/redeem-claim-ticket') {
+        return RpcResponse.ok(
+          'LocalRpTicketRedemptionResponse',
+          Codec.encodeLocalRpTicketRedemptionResponse(finalRedemptionResponse),
+        );
+      }
+      return RpcResponse.transportError(
+        RpcStatus.unknownServiceOrOp,
+        'fake IDP has no handler for $route',
+      );
+    },
+  );
+  addTearDown(server.close);
+  _lastServer = server;
 
   final realFingerprint = await Crypto.fingerprint(domainSigning.publicKey);
   final pinnedFingerprint = scenario.dnsFingerprintOverride ?? realFingerprint;
   final extraFingerprints =
-      scenario.extraDomainKeys.map((k) => ' fp=${k.fingerprint}').join();
+      [
+        ...scenario.extraDomainKeys.map((k) => ' fp=${k.fingerprint}'),
+        if (scenario.classicalDomainKey &&
+            scenario.dnsFingerprintOverride == null)
+          ' fp=${await bindIdentity.fingerprint}',
+      ].join();
   final dns = _FakeDnsResolver(
-      'v=lk1 fp=$pinnedFingerprint$extraFingerprints', 'v=lk1 tcp=$addr');
+    'v=lk1 fp=$pinnedFingerprint$extraFingerprints',
+    'v=lk1 tcp=${server.address}',
+  );
   final transport = StdTransport();
 
   final config = CompleteLocalLoginConfig(
     keyMaterial: keyMaterial,
     pending: pending,
-    encryptedToken: encryptedToken,
-    arrivedUrl: arrivedUrl,
+    encryptedToken: callback.encryptedToken,
+    arrivedUrl: callback.arrivedUrl,
     now: now,
     transport: transport,
     dns: dns,
   );
-  return completeLocalLoginForTesting(config,
-      caller: rpc.insecureCallForTesting);
+  return completeLocalLogin(config);
+}
+
+/// Send the callback to a real `dart:io` HTTP server as a browser does:
+/// a form POST (current IDP) or a GET with the query (previous release).
+/// Returns what [readCallbackRequest] read.
+Future<CallbackRequest> _deliverCallback(bool post, String token) async {
+  final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final received = http.first.then((req) async {
+    final read = await readCallbackRequest(
+      req,
+      externalUrl: post ? _callbackUrl : '$_callbackUrl?${req.uri.query}',
+    );
+    req.response.statusCode = 204;
+    await req.response.close();
+    return read;
+  });
+  final client = HttpClient();
+  final base = 'http://127.0.0.1:${http.port}/callback';
+  final HttpClientRequest req;
+  if (post) {
+    req = await client.postUrl(Uri.parse(base));
+    req.headers.contentType = ContentType(
+      'application',
+      'x-www-form-urlencoded',
+    );
+    req.write('encrypted_token=${Uri.encodeQueryComponent(token)}');
+  } else {
+    req = await client.getUrl(Uri.parse('$base?encrypted_token=$token'));
+  }
+  await (await req.close()).drain<void>();
+  client.close();
+  final read = await received;
+  await http.close();
+  expect(read, isNotNull);
+  return read!;
+}
+
+/// A claim signed with Ed25519, as a domain that has not migrated signs it.
+Future<Claim> _signClaimEd25519(
+  claims_impl.ClaimSpec spec,
+  Uint8List seed,
+) async {
+  final payload = claims_impl.claimSignPayload(
+    spec.claimId,
+    spec.claimType,
+    spec.claimValue,
+    spec.userId,
+    spec.subjectDomain,
+    _userDomain,
+    spec.expiresAt,
+    spec.attestedAt,
+  );
+  return Claim(
+    claimId: spec.claimId,
+    userId: spec.userId,
+    claimType: spec.claimType,
+    claimValue: spec.claimValue,
+    signatures: [
+      ClaimSignature(
+        domain: _userDomain,
+        signedByKeyId: _domainKeyId,
+        signature: await Crypto.signEd25519ForTesting(payload, seed),
+      ),
+    ],
+    attestedAt: spec.attestedAt,
+    createdAt: Rfc3339.wholeSeconds(DateTime.now()),
+    expiresAt: spec.expiresAt,
+  );
 }
 
 void main() {
@@ -306,11 +374,34 @@ void main() {
       expect(result.claims[0].claimType, equals('handle'));
       expect(result.localRpFingerprint.length, equals(64));
       expect(result.domainPublicKeys.length, equals(1));
+      expect(
+        _lastServer!.requests,
+        equals([
+          'DomainKeys/get-domain-keys',
+          'DomainKeys/get-revocations',
+          'LocalRp/redeem-claim-ticket',
+        ]),
+      );
+      expect(_lastServer!.lastGroup, equals('X25519MLKEM768'));
     });
+
+    test('GET callback (previous release) still completes', () async {
+      final s = _Scenario()..postCallback = false;
+      final result = await _runScenario(s);
+      expect(result.userId, equals('user-1'));
+    });
+
+    test('a domain still on Ed25519 is accepted before the sunset', () async {
+      final s = _Scenario()..classicalDomainKey = true;
+      final result = await _runScenario(s);
+      expect(result.userId, equals('user-1'));
+      expect(result.domainPublicKeys.single.algorithm, KeyAlgorithm.ed25519);
+    }, skip: classicalAcceptedAt(DateTime.now()) ? false : 'after the sunset');
 
     test('wrong audience fingerprint is rejected', () async {
       final s = _Scenario();
-      s.mutatePayload = (p) => LocalRpCallbackPayload(
+      s.mutatePayload =
+          (p) => LocalRpCallbackPayload(
             userId: p.userId,
             userDomain: p.userDomain,
             claimTicket: p.claimTicket,
@@ -321,15 +412,14 @@ void main() {
             issuedAt: p.issuedAt,
             expiresAt: p.expiresAt,
           );
-      // get-domain-keys + get-revocations only -- fails before redemption
-      // is ever attempted.
-      s.expectedRequests = 2;
+      // Fails before redemption is ever attempted.
       await expectLater(_runScenario(s), throwsA(isA<LocalRpError>()));
     });
 
     test('wrong issuer domain is rejected', () async {
       final s = _Scenario();
-      s.mutatePayload = (p) => LocalRpCallbackPayload(
+      s.mutatePayload =
+          (p) => LocalRpCallbackPayload(
             userId: p.userId,
             userDomain: 'attacker.test',
             claimTicket: p.claimTicket,
@@ -340,14 +430,14 @@ void main() {
             issuedAt: p.issuedAt,
             expiresAt: p.expiresAt,
           );
-      s.expectedRequests = 2;
       await expectLater(_runScenario(s), throwsA(isA<LocalRpError>()));
     });
 
     test('nonce mismatch is rejected', () async {
       final s = _Scenario();
       final wrongNonce = Uint8List.fromList(List<int>.filled(32, 0xEE));
-      s.mutatePayload = (p) => LocalRpCallbackPayload(
+      s.mutatePayload =
+          (p) => LocalRpCallbackPayload(
             userId: p.userId,
             userDomain: p.userDomain,
             claimTicket: p.claimTicket,
@@ -358,7 +448,6 @@ void main() {
             issuedAt: p.issuedAt,
             expiresAt: p.expiresAt,
           );
-      s.expectedRequests = 2;
       await expectLater(_runScenario(s), throwsA(isA<LocalRpError>()));
     });
 
@@ -378,23 +467,31 @@ void main() {
           expiresAt: Rfc3339.wholeSeconds(n.subtract(const Duration(hours: 1))),
         );
       };
-      s.expectedRequests = 2;
       await expectLater(_runScenario(s), throwsA(isA<LocalRpError>()));
     });
 
     test('dns fingerprint pin mismatch is rejected', () async {
       final s = _Scenario();
       s.dnsFingerprintOverride = 'c' * 64;
-      s.expectedRequests = 1;
-      // Fails during domain-key trust establishment (the fake IDP's real
-      // domain key no longer matches the pinned DNS fingerprint set) --
-      // either way it must never reach a verified result.
-      await expectLater(_runScenario(s), throwsA(anything));
+      // The bind proof key is not in the DNS set: the connection is closed
+      // before any request goes out.
+      await expectLater(
+        _runScenario(s),
+        throwsA(
+          isA<SdkException>().having(
+            (e) => e.kind,
+            'kind',
+            SdkExceptionKind.channelBinding,
+          ),
+        ),
+      );
+      expect(_lastServer!.requests, isEmpty);
     });
 
     test('revoked signing key is rejected', () async {
       final s = _Scenario();
-      s.mutateDomainKey = (k) => DomainPublicKey(
+      s.mutateDomainKey =
+          (k) => DomainPublicKey(
             keyId: k.keyId,
             publicKey: k.publicKey,
             fingerprint: k.fingerprint,
@@ -406,7 +503,6 @@ void main() {
             signedByKeyId: k.signedByKeyId,
             keySignature: k.keySignature,
           );
-      s.expectedRequests = 2;
       await expectLater(_runScenario(s), throwsA(isA<LocalRpError>()));
     });
 
@@ -419,9 +515,10 @@ void main() {
           final flipped = Uint8List.fromList(sig.signature);
           flipped[0] ^= 0xff;
           sigs[0] = ClaimSignature(
-              domain: sig.domain,
-              signedByKeyId: sig.signedByKeyId,
-              signature: flipped);
+            domain: sig.domain,
+            signedByKeyId: sig.signedByKeyId,
+            signature: flipped,
+          );
         }
         return c.copyWith(signatures: sigs);
       };
@@ -433,31 +530,37 @@ void main() {
     // FIX A.1: identity binding -- the ticket-redemption response carries
     // no signature of its own; it must never be trusted as-is against the
     // domain-signature-VERIFIED callback payload.
-    test('redemption user_id mismatch with signed payload is rejected',
-        () async {
-      final s = _Scenario();
-      s.mutateRedemption = (r) => LocalRpTicketRedemptionResponse(
-            userId: 'attacker-user',
-            userDomain: r.userDomain,
-            claims: r.claims,
-            ticketExpiresAt: r.ticketExpiresAt,
-          );
-      final err = await _expectFatal<LocalRpError>(_runScenario(s));
-      expect(err.kind, equals(LocalRpErrorKind.redemptionIdentityMismatch));
-    });
+    test(
+      'redemption user_id mismatch with signed payload is rejected',
+      () async {
+        final s = _Scenario();
+        s.mutateRedemption =
+            (r) => LocalRpTicketRedemptionResponse(
+              userId: 'attacker-user',
+              userDomain: r.userDomain,
+              claims: r.claims,
+              ticketExpiresAt: r.ticketExpiresAt,
+            );
+        final err = await _expectFatal<LocalRpError>(_runScenario(s));
+        expect(err.kind, equals(LocalRpErrorKind.redemptionIdentityMismatch));
+      },
+    );
 
-    test('redemption user_domain mismatch with signed payload is rejected',
-        () async {
-      final s = _Scenario();
-      s.mutateRedemption = (r) => LocalRpTicketRedemptionResponse(
-            userId: r.userId,
-            userDomain: 'attacker.test',
-            claims: r.claims,
-            ticketExpiresAt: r.ticketExpiresAt,
-          );
-      final err = await _expectFatal<LocalRpError>(_runScenario(s));
-      expect(err.kind, equals(LocalRpErrorKind.redemptionIdentityMismatch));
-    });
+    test(
+      'redemption user_domain mismatch with signed payload is rejected',
+      () async {
+        final s = _Scenario();
+        s.mutateRedemption =
+            (r) => LocalRpTicketRedemptionResponse(
+              userId: r.userId,
+              userDomain: 'attacker.test',
+              claims: r.claims,
+              ticketExpiresAt: r.ticketExpiresAt,
+            );
+        final err = await _expectFatal<LocalRpError>(_runScenario(s));
+        expect(err.kind, equals(LocalRpErrorKind.redemptionIdentityMismatch));
+      },
+    );
 
     // FIX A.1.c: a validly-signed claim naming a DIFFERENT subject than the
     // domain-signed payload vouches for must never be attributed to this
@@ -496,7 +599,6 @@ void main() {
       s.dropRevocationsResponse = true;
       // get-domain-keys succeeds, get-revocations errors -- redemption
       // must never be attempted on a "best effort" basis.
-      s.expectedRequests = 2;
       await expectLater(_runScenario(s), throwsA(isA<SdkException>()));
     });
 
@@ -505,15 +607,15 @@ void main() {
     // trusted for anything -- regardless of `recentRevocationsAvailable`.
     test('certificate-revoked signing key is rejected', () async {
       final now = DateTime.now().toUtc();
-      final sibling1 = await Crypto.generateEd25519KeyPair();
-      final sibling2 = await Crypto.generateEd25519KeyPair();
+      final sibling1 = await Crypto.generateMlDsa65KeyPair();
+      final sibling2 = await Crypto.generateMlDsa65KeyPair();
       const sibling1KeyId = 'sibling-key-1';
       const sibling2KeyId = 'sibling-key-2';
       final sibling1Key = DomainPublicKey(
         keyId: sibling1KeyId,
         publicKey: sibling1.publicKey,
         fingerprint: await Crypto.fingerprint(sibling1.publicKey),
-        algorithm: KeyAlgorithm.ed25519,
+        algorithm: KeyAlgorithm.mlDsa65,
         keyUsage: KeyUsage.sign,
         createdAt: Rfc3339.wholeSeconds(now.subtract(const Duration(days: 30))),
         expiresAt: Rfc3339.wholeSeconds(now.add(const Duration(days: 365))),
@@ -522,7 +624,7 @@ void main() {
         keyId: sibling2KeyId,
         publicKey: sibling2.publicKey,
         fingerprint: await Crypto.fingerprint(sibling2.publicKey),
-        algorithm: KeyAlgorithm.ed25519,
+        algorithm: KeyAlgorithm.mlDsa65,
         keyUsage: KeyUsage.sign,
         createdAt: Rfc3339.wholeSeconds(now.subtract(const Duration(days: 30))),
         expiresAt: Rfc3339.wholeSeconds(now.add(const Duration(days: 365))),
@@ -541,12 +643,13 @@ void main() {
       s.revocationsBuilder = (domainKey) async {
         final revokedAt = Rfc3339.wholeSeconds(now);
         final payload = revocation_impl.revocationPayload(
-            domainKey.keyId,
-            domainKey.fingerprint,
-            Rfc3339.signedSeconds(revokedAt)!,
-            _userDomain);
-        final sig1 = await Crypto.signEd25519(payload, sibling1.privateKeySeed);
-        final sig2 = await Crypto.signEd25519(payload, sibling2.privateKeySeed);
+          domainKey.keyId,
+          domainKey.fingerprint,
+          Rfc3339.signedSeconds(revokedAt)!,
+          _userDomain,
+        );
+        final sig1 = await Crypto.signMlDsa65(payload, sibling1.privateKeySeed);
+        final sig2 = await Crypto.signMlDsa65(payload, sibling2.privateKeySeed);
         return [
           RevocationCertificate(
             targetKeyId: domainKey.keyId,
@@ -554,20 +657,21 @@ void main() {
             revokedAt: revokedAt,
             signatures: [
               ClaimSignature(
-                  domain: _userDomain,
-                  signedByKeyId: sibling1KeyId,
-                  signature: sig1),
+                domain: _userDomain,
+                signedByKeyId: sibling1KeyId,
+                signature: sig1,
+              ),
               ClaimSignature(
-                  domain: _userDomain,
-                  signedByKeyId: sibling2KeyId,
-                  signature: sig2),
+                domain: _userDomain,
+                signedByKeyId: sibling2KeyId,
+                signature: sig2,
+              ),
             ],
           ),
         ];
       };
       // Fails at envelope verification (the signing key was just revoked
       // out of the trusted set) -- redemption is never attempted.
-      s.expectedRequests = 2;
       final err = await _expectFatal<LocalRpError>(_runScenario(s));
       expect(err.kind, equals(LocalRpErrorKind.keyNotFound));
     });

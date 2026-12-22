@@ -18,6 +18,7 @@ lrp_bytes t_hex_field(const json_value *obj, const char *key);
 void t_hex_field_fixed(const json_value *obj, const char *key, uint8_t *out, size_t want_len);
 
 int run_conformance_tests(void);
+int run_pq_tests(void);
 int run_flow_tests(void);
 int run_browser_tests(void);
 int run_act_as_tests(void);

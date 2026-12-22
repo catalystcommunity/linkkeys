@@ -292,7 +292,8 @@ let signed_time (s : string) : value = Int (Timeutil.whole_unix_seconds s)
    memory and writes the registered number on the wire. *)
 type wire_enum = { enum_name : string; members : (string * int) list }
 
-let key_algorithm = { enum_name = "KeyAlgorithm"; members = [ ("ed25519", 1); ("x25519", 2) ] }
+let key_algorithm =
+  { enum_name = "KeyAlgorithm"; members = [ ("ed25519", 1); ("x25519", 2); ("ml_dsa_65", 3); ("x_wing", 4) ] }
 let key_usage = { enum_name = "KeyUsage"; members = [ ("sign", 1); ("encrypt", 2); ("agree", 3) ] }
 
 (* Labelled by the suite text ids: the callback-box KDF context still binds

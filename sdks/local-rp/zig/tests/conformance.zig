@@ -6,7 +6,8 @@
 //! package's root, so `@embedFile` cannot reach it — robust regardless of
 //! the cwd `zig build test` happens to run with).
 //!
-//! Covers: keys.json, envelopes.json, callback_box.json, url_params.json,
+//! Covers: keys.json, envelopes.json, callback_box.json, channel_binding.json,
+//! url_params.json,
 //! dns.json, tickets.json, expirations.json, revocations.json, claims.json —
 //! every file in the conformance directory, positive and negative cases.
 
@@ -59,10 +60,84 @@ fn mustHex32(hex: []const u8) ![32]u8 {
 }
 
 // ---------------------------------------------------------------------
+// pq_known_answers.json (crates/liblinkkeys/tests/data): ML-DSA-65 NIST
+// ACVP keygen + sigver, and the X-Wing draft vectors. The X-Wing cases prove
+// the X-Wing construction this SDK builds from std ML-KEM-768 + X25519 +
+// SHA3-256.
+// ---------------------------------------------------------------------
+
+fn parseKnownAnswers(a: std.mem.Allocator) !std.json.Value {
+    const file = try std.fs.cwd().openFile(build_options.pq_known_answers, .{});
+    defer file.close();
+    const text = try file.readToEndAlloc(a, 16 * 1024 * 1024);
+    return std.json.parseFromSliceLeaky(std.json.Value, a, text, .{});
+}
+
+fn hexAnyCase(a: std.mem.Allocator, hex: []const u8) ![]u8 {
+    return mustHex(a, try std.ascii.allocLowerString(a, hex));
+}
+
+test "pq_known_answers.json: X-Wing draft vectors (keygen, encapsulate, decapsulate)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const root = try parseKnownAnswers(a);
+    const cases = arr(root.object.get("x_wing").?, "cases");
+    try std.testing.expect(cases.len >= 3);
+    for (cases) |c| {
+        const seed = try mustHex32(str(c, "seed"));
+        const kp = try lrp.crypto.xWingKeyPairFromSeed(seed);
+        try std.testing.expectEqualSlices(u8, try mustHex(a, str(c, "pk")), &kp.public_key);
+
+        const eseed = try lrp.crypto.hexDecodeFixed(64, str(c, "eseed"));
+        const enc = try lrp.crypto.xWingEncapsulateDerand(&kp.public_key, eseed);
+        try std.testing.expectEqualSlices(u8, try mustHex(a, str(c, "ct")), &enc.ciphertext);
+        try std.testing.expectEqualSlices(u8, try mustHex(a, str(c, "ss")), &enc.shared_secret);
+
+        const dec = try lrp.crypto.xWingDecapsulate(seed, &enc.ciphertext);
+        try std.testing.expectEqualSlices(u8, &enc.shared_secret, &dec.shared_secret);
+    }
+}
+
+test "pq_known_answers.json: ML-DSA-65 ACVP keygen and sigver (empty-context cases)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const root = try parseKnownAnswers(a);
+    for (arr(root.object.get("ml_dsa_65_keygen").?, "cases")) |c| {
+        const kp = try lrp.crypto.mlDsa65KeyPairFromSeed(try lrp.crypto.hexDecodeFixed(32, try std.ascii.allocLowerString(a, str(c, "seed"))));
+        try std.testing.expectEqualSlices(u8, try hexAnyCase(a, str(c, "pk")), &kp.public_key);
+    }
+    // Same counts as liblinkkeys' pq_known_answers.rs: 3 pass, 4 fail, and
+    // one case (tcId 40) has the empty context the protocol uses.
+    var passed: usize = 0;
+    var failed: usize = 0;
+    var empty_context: usize = 0;
+    for (arr(root.object.get("ml_dsa_65_sigver").?, "cases")) |c| {
+        const context = try hexAnyCase(a, strOpt(c, "context") orelse "");
+        const pk = try hexAnyCase(a, str(c, "pk"));
+        const msg = try hexAnyCase(a, str(c, "message"));
+        const sig = try hexAnyCase(a, str(c, "signature"));
+        const ok = lrp.crypto.verifyMlDsa65WithContext(pk, msg, context, sig);
+        try std.testing.expectEqual(boolean(c, "testPassed"), ok);
+        if (context.len == 0) {
+            try std.testing.expectEqual(ok, lrp.crypto.verifyMlDsa65(pk, msg, sig));
+            empty_context += 1;
+        }
+        if (ok) passed += 1 else failed += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 3), passed);
+    try std.testing.expectEqual(@as(usize, 4), failed);
+    try std.testing.expectEqual(@as(usize, 1), empty_context);
+}
+
+// ---------------------------------------------------------------------
 // keys.json
 // ---------------------------------------------------------------------
 
-test "keys.json: fingerprint matches and round-trips through SDK helpers" {
+test "keys.json: seeds derive the public keys; fingerprints match" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -73,15 +148,26 @@ test "keys.json: fingerprint matches and round-trips through SDK helpers" {
     const domain_signing = root.object.get("domain_signing_key").?;
 
     for ([_]std.json.Value{ signing, domain_signing }) |entry| {
+        try std.testing.expectEqualStrings("ml_dsa_65", str(entry, "algorithm"));
         const pub_bytes = try mustHex(a, str(entry, "public_key_hex"));
-        const expected_fp = str(entry, "fingerprint_hex");
+        try std.testing.expectEqual(@as(usize, lrp.crypto.ml_dsa_65_public_key_length), pub_bytes.len);
+        const kp = try lrp.crypto.mlDsa65KeyPairFromSeed(try mustHex32(str(entry, "seed_hex")));
+        try std.testing.expectEqualSlices(u8, pub_bytes, &kp.public_key);
+        try std.testing.expectEqualStrings(str(entry, "seed_hex"), str(entry, "private_key_hex"));
 
+        const expected_fp = str(entry, "fingerprint_hex");
         const fp = lrp.crypto.fingerprintHex(pub_bytes);
         try std.testing.expectEqualStrings(expected_fp, &fp);
 
         const s = lrp.fingerprintToString(expected_fp);
         const round_tripped = try lrp.fingerprintFromString(a, s);
         try std.testing.expectEqualStrings(expected_fp, round_tripped);
+    }
+
+    for ([_]std.json.Value{ local_rp_obj.object.get("encryption").?, root.object.get("domain_encryption_recipient").? }) |entry| {
+        try std.testing.expectEqualStrings("x_wing", str(entry, "algorithm"));
+        const kp = try lrp.crypto.xWingKeyPairFromSeed(try mustHex32(str(entry, "private_key_hex")));
+        try std.testing.expectEqualSlices(u8, try mustHex(a, str(entry, "public_key_hex")), &kp.public_key);
     }
 
     try std.testing.expectError(error.InvalidInput, lrp.fingerprintFromString(a, "deadbeef"));
@@ -102,7 +188,7 @@ fn checkEnvelopeCase(a: std.mem.Allocator, c: std.json.Value) !void {
     const computed = try lrp.local_rp.envelopeSignatureInput(a, context, payload);
     try std.testing.expectEqualSlices(u8, expected_sig_input, computed);
 
-    const valid = lrp.crypto.verifyEd25519(verify_key, computed, signature);
+    const valid = if (lrp.crypto.resolveAndVerify("ml_dsa_65", computed, signature, verify_key)) |_| true else |_| false;
     try std.testing.expectEqual(expected_valid, valid);
 }
 
@@ -112,11 +198,23 @@ test "envelopes.json: 4 positive cases verify" {
     const a = arena.allocator();
 
     const root = try parseFixture(a, "envelopes.json");
+    const keys = try parseFixture(a, "keys.json");
     const cases = arr(root, "cases");
     try std.testing.expectEqual(@as(usize, 4), cases.len);
     for (cases) |c| {
         try std.testing.expect(boolean(c, "expected_valid"));
         try checkEnvelopeCase(a, c);
+
+        // The vectors use the FIPS 204 deterministic variant: the same
+        // signer here gives the same bytes (proves seed handling + framing).
+        const structure = str(c, "structure");
+        const signer = if (std.mem.eql(u8, structure, "callback_payload"))
+            keys.object.get("domain_signing_key").?
+        else
+            keys.object.get("local_rp").?.object.get("signing").?;
+        const sig_input = try mustHex(a, str(c, "signature_input_cbor_hex"));
+        const sig = try lrp.crypto.signMlDsa65Deterministic(try mustHex32(str(signer, "seed_hex")), sig_input);
+        try std.testing.expectEqualStrings(str(c, "signature_hex"), try lrp.crypto.hexEncode(a, &sig));
     }
 }
 
@@ -147,7 +245,7 @@ fn parseAllowedSuites(a: std.mem.Allocator, ids: []std.json.Value) ![]lrp.crypto
     return out.toOwnedSlice();
 }
 
-test "callback_box.json: 2 positive cases open" {
+test "callback_box.json: 2 positive cases open, and KEM + KDF + seal reproduce the bytes" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -161,11 +259,24 @@ test "callback_box.json: 2 positive cases open" {
         const ciphertext = try mustHex(a, str(c, "ciphertext_hex"));
         const decrypt_key = try mustHex32(str(c, "decrypt_private_key_hex"));
         const allowed = try parseAllowedSuites(a, arr(c, "allowed_suites"));
+        const recipient_pub = try mustHex(a, str(c, "recipient_public_key_hex"));
+        const suite = lrp.crypto.parseAeadSuite(str(c, "suite")).?;
+
+        // KEM step alone.
+        const kem_randomness = try lrp.crypto.hexDecodeFixed(64, str(c, "kem_randomness_hex"));
+        const enc = try lrp.crypto.xWingEncapsulateDerand(recipient_pub, kem_randomness);
+        try std.testing.expectEqualStrings(str(c, "kem_ciphertext_hex"), try lrp.crypto.hexEncode(a, &enc.ciphertext));
+        try std.testing.expectEqualStrings(str(c, "kem_shared_secret_hex"), try lrp.crypto.hexEncode(a, &enc.shared_secret));
+
+        // KDF context alone.
+        const kdf = try lrp.crypto.kemBoxKdf(a, lrp.crypto.local_rp_callback_box_tag, suite, str(c, "kem"), &enc.ciphertext, recipient_pub, enc.shared_secret);
+        try std.testing.expectEqualStrings(str(c, "kdf_context_hex"), try lrp.crypto.hexEncode(a, kdf.context));
 
         const encrypted = lrp.types.LocalRpEncryptedCallback{ .header = header_bytes, .ciphertext = ciphertext };
         const opened = try lrp.local_rp.openLocalRpCallback(a, encrypted, decrypt_key, allowed);
 
         try std.testing.expectEqualStrings(str(c, "suite"), opened.header.suite);
+        try std.testing.expectEqualStrings("x_wing", opened.header.kem);
         try std.testing.expectEqualStrings(str(c, "fingerprint"), opened.header.fingerprint);
         try std.testing.expectEqualStrings(str(c, "nonce_hex"), try lrp.crypto.hexEncode(a, opened.header.nonce));
         try std.testing.expectEqualStrings(str(c, "state_hex"), try lrp.crypto.hexEncode(a, opened.header.state));
@@ -174,17 +285,35 @@ test "callback_box.json: 2 positive cases open" {
 
         const plaintext = try lrp.types.encodeSignedLocalRpCallbackPayload(a, opened.signed_payload);
         try std.testing.expectEqualStrings(str(c, "plaintext_cbor_hex"), try lrp.crypto.hexEncode(a, plaintext));
+
+        // Sealing with the same fixed randomness reproduces header and
+        // ciphertext byte for byte.
+        const resealed = try lrp.local_rp.sealLocalRpCallbackWithRandomness(
+            a,
+            opened.signed_payload,
+            suite,
+            recipient_pub,
+            opened.header.fingerprint,
+            opened.header.nonce,
+            opened.header.state,
+            opened.header.issued_at,
+            opened.header.expires_at,
+            kem_randomness,
+            try lrp.crypto.hexDecodeFixed(12, str(c, "aead_nonce_hex")),
+        );
+        try std.testing.expectEqualSlices(u8, header_bytes, resealed.header);
+        try std.testing.expectEqualSlices(u8, ciphertext, resealed.ciphertext);
     }
 }
 
-test "callback_box.json: 13 negative cases fail" {
+test "callback_box.json: 17 negative cases fail" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
 
     const root = try parseFixture(a, "callback_box.json");
     const cases = arr(root, "negative_cases");
-    try std.testing.expectEqual(@as(usize, 13), cases.len);
+    try std.testing.expectEqual(@as(usize, 17), cases.len);
 
     for (cases) |c| {
         const header_bytes = try mustHex(a, str(c, "header_cbor_hex"));
@@ -207,6 +336,71 @@ fn expectAnyError(result: anytype) !void {
     } else |_| {
         return;
     }
+}
+
+// ---------------------------------------------------------------------
+// channel_binding.json
+// ---------------------------------------------------------------------
+
+test "channel_binding.json: constants, payloads, bind frames, and the server proof" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const root = try parseFixture(a, "channel_binding.json");
+    const cb = lrp.channel_binding;
+    try std.testing.expectEqualStrings(cb.tag, str(root, "tag"));
+    try std.testing.expectEqual(@as(i64, cb.exporter_length), integer(root, "exporter_len"));
+    // The label as bytes; the context is null (NO context, not an empty one).
+    const label_json = arr(root, "exporter_label");
+    try std.testing.expectEqual(cb.exporter_label.len, label_json.len);
+    for (label_json, 0..) |b, i| try std.testing.expectEqual(@as(i64, cb.exporter_label[i]), b.integer);
+    try std.testing.expect(root.object.get("exporter_context").? == .null);
+    const roles = root.object.get("roles").?;
+    try std.testing.expectEqual(@as(i64, 1), integer(roles, cb.role_server));
+    try std.testing.expectEqual(@as(i64, 2), integer(roles, cb.role_client));
+
+    const domain = str(root, "domain");
+    const exporter = try lrp.crypto.hexDecodeFixed(32, str(root, "exporter_hex"));
+    const other_exporter = try lrp.crypto.hexDecodeFixed(32, root.object.get("negative").?.object.get("other_exporter_hex").?.string);
+
+    // Payload bytes, both roles.
+    try std.testing.expectEqualStrings(str(root, "server_payload_hex"), try lrp.crypto.hexEncode(a, try cb.bindingPayload(a, domain, cb.role_server, &exporter)));
+    try std.testing.expectEqualStrings(str(root, "client_payload_hex"), try lrp.crypto.hexEncode(a, try cb.bindingPayload(a, domain, cb.role_client, &exporter)));
+
+    // The bind request an SDK sends: no client proof.
+    try std.testing.expectEqualStrings(str(root, "bind_request_cbor_hex"), try lrp.crypto.hexEncode(a, try lrp.types.encodeChannelBindRequest(a, .{})));
+
+    // The bind response decodes, re-encodes byte-exactly, and its proof
+    // verifies with the vector's fingerprint set.
+    const resp_bytes = try mustHex(a, str(root, "bind_response_cbor_hex"));
+    const resp = try lrp.types.decodeChannelBindResponse(a, resp_bytes);
+    try std.testing.expectEqualSlices(u8, resp_bytes, try lrp.types.encodeChannelBindResponse(a, resp));
+    try std.testing.expect(resp.client_domain == null);
+    const proof = resp.server_proof;
+    try std.testing.expectEqualStrings(cb.role_server, proof.role);
+    try std.testing.expectEqualStrings("ml_dsa_65", proof.algorithm);
+    try std.testing.expectEqualStrings(domain, proof.domain);
+    try std.testing.expectEqualStrings(str(root, "server_public_key_hex"), try lrp.crypto.hexEncode(a, proof.public_key));
+    try std.testing.expectEqualStrings(str(root, "server_signature_hex"), try lrp.crypto.hexEncode(a, proof.signature));
+    const fp = lrp.crypto.fingerprintHex(proof.public_key);
+    try std.testing.expectEqualStrings(str(root, "server_fingerprint"), &fp);
+
+    const pinned = [_][]const u8{str(root, "server_fingerprint")};
+    try std.testing.expectEqualStrings(domain, try cb.verifyServerProof(a, proof, &exporter, &pinned));
+
+    // Negative: a relayed session (another exporter).
+    try std.testing.expectError(error.BindingBadSignature, cb.verifyServerProof(a, proof, &other_exporter, &pinned));
+    // Negative: the server signature is not a client proof (wrong role).
+    var as_client = proof;
+    as_client.role = cb.role_client;
+    try std.testing.expectError(error.BindingWrongRole, cb.verifyServerProof(a, as_client, &exporter, &pinned));
+    try std.testing.expect(!lrp.crypto.verifyMlDsa65(proof.public_key, try mustHex(a, str(root, "client_payload_hex")), proof.signature));
+    // Negative: a fingerprint set that lacks the server key.
+    const other_set = [_][]const u8{"ab" ** 32};
+    try std.testing.expectError(error.BindingKeyNotPinned, cb.verifyServerProof(a, proof, &exporter, &other_set));
+    const empty_set = [_][]const u8{};
+    try std.testing.expectError(error.BindingKeyNotPinned, cb.verifyServerProof(a, proof, &exporter, &empty_set));
 }
 
 // ---------------------------------------------------------------------
@@ -545,7 +739,7 @@ fn claimVerifyError(expected: []const u8) anyerror {
     unreachable;
 }
 
-test "claims.json: 3 positive cases — decode, sign-payload recompute, independent Ed25519 verify, SDK verify, byte-exact round trip" {
+test "claims.json: 3 positive cases — decode, sign-payload recompute, independent ML-DSA-65 verify, SDK verify, byte-exact round trip" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -603,8 +797,8 @@ test "claims.json: 3 positive cases — decode, sign-payload recompute, independ
             const expected_payload = try mustHex(a, str(es, "signed_payload_cbor_hex"));
             try std.testing.expectEqualSlices(u8, expected_payload, recomputed_payload);
 
-            // Independent Ed25519 verification via std.crypto (not routed
-            // through verifyClaim) of the exact wire signature over the
+            // Independent ML-DSA-65 verification (not routed through
+            // verifyClaim) of the exact wire signature over the
             // exact wire payload bytes, against the fixture's signer key.
             var signer_pub: ?[]const u8 = null;
             for (arr(root, "signer_keys")) |sk| {
@@ -614,7 +808,7 @@ test "claims.json: 3 positive cases — decode, sign-payload recompute, independ
                 }
             }
             const pub_key = signer_pub orelse return error.SignerKeyNotFoundInFixture;
-            try std.testing.expect(lrp.crypto.verifyEd25519(pub_key, expected_payload, expected_sig_bytes));
+            try std.testing.expect(lrp.crypto.verifyMlDsa65(pub_key, expected_payload, expected_sig_bytes));
         }
 
         // Byte-exact re-encode through the SDK's own codec.

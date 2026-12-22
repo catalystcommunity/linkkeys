@@ -10,7 +10,7 @@ a domain. See "local-RP vs regular-RP" near the end before you start
 copying code from here.
 
 Everything non-network below (CBOR envelope encode/decode, the CSIL type
-round-trips, redirect-URL construction, the HMAC-signed auth-state token,
+round-trips, authorize-form construction, the HMAC-signed auth-state token,
 nonce single-use, and the raw HTTP handler's request parsing/routing) was
 actually executed against system Elixir while writing this document — see
 "What actually ran" near the end. No file inside `linkkeys_local_rp/` was
@@ -35,12 +35,12 @@ picks up once that RP server is running and focuses on the Elixir side.
     |--- log in with ------->|                         |                         |
     |    you@idp.example     |-- Rp/sign-request ----->|                         |
     |                        |<--- signed_request ------|                         |
-    |<--- redirect to ------ |                         |                         |
-    |     idp /auth/authorize|                         |                         |
+    |<--- auto-submit form --|                         |                         |
+    |     POST idp /auth/authorize                     |                         |
     |------------------------------------ user authenticates at the IDP -------->|
-    |<-------------------------------------------- redirect to your /callback ---|
-    |    ?encrypted_token=...                           |                         |
-    |--- GET /callback ----->|                         |                         |
+    |<---------------------------------------- form POST to your /callback ------|
+    |    encrypted_token=... (form body)               |                         |
+    |--- POST /callback ---->|                         |                         |
     |                        |-- Rp/decrypt-token ----->|                         |
     |                        |<--- signed_assertion ----|                         |
     |                        |-- Rp/verify-assertion -->|-- verifies vs IDP's --->|
@@ -52,9 +52,11 @@ picks up once that RP server is running and focuses on the Elixir side.
 
 Your RP server is itself a full participant in the DNS-pinned trust model
 (it has its own `_linkkeys`/`_linkkeys_apis` TXT records), and your app's
-connection *to* it is pinned the same way every other LinkKeys TCP peer
-connection is: by the RP server's own DNS-published key fingerprints, not
-by a certificate authority.
+connection *to* it is trusted the same way every other LinkKeys TCP peer
+connection is: by the TCP channel binding, not by a certificate authority.
+The TLS certificate is a throwaway certificate. The RP server signs the TLS
+exporter of the connection with one of its DNS-published (`fp=`) domain
+keys, and your app verifies that signature before it sends the API key.
 
 ## Prerequisites
 
@@ -111,8 +113,7 @@ by a certificate authority.
    does not need to re-resolve DNS on every call, though it's free to.
 
 4. **Your app needs no DNS entries of its own** for this flow beyond a
-   reachable `callback_url` the identity provider's browser redirect can
-   reach.
+   reachable `callback_url` that the browser can reach.
 
 ## The login flow, wire-level
 
@@ -171,12 +172,15 @@ covered further here.)
    verbatim by `authenticate_tcp_request` in
    `crates/linkkeys/src/tcp/mod.rs`). Prefixing it with `"Bearer "` here
    authenticates as nothing and gets you `Forbidden`.
-2. **Redirect the browser** to
-   `https://<user's chosen domain>/auth/authorize?...&signed_request=<...>`
-   (`username=` is optional — a login-form-prefill hint, not a trust
-   input).
-3. The identity provider authenticates the user and redirects the browser
-   back to your `callback_url` with `?encrypted_token=<...>`.
+2. **Send the browser with a form POST** to
+   `https://<user's chosen domain>/auth/authorize` with the form field
+   `signed_request` (`username` is optional — a login-form-prefill hint,
+   not a trust input). An ML-DSA-65 signed request is too large for a
+   safe URL, so use a form POST, not a redirect with a query.
+3. The identity provider authenticates the user and sends the browser back
+   to your `callback_url` with a form POST. The form field is
+   `encrypted_token`. The IDP can still use `GET ?encrypted_token=` for one
+   release; accept both.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
    `{assertion, verified}`. `expected_domain` is the domain your app
@@ -598,8 +602,9 @@ defmodule RegularRp.Client do
   local-RP mode.
 
   Reused verbatim from the SDK (all public, protocol-mode-agnostic):
-  `LinkkeysLocalRp.Transport.dial/2` (TCP dial), `LinkkeysLocalRp.Tls.dial_tls_pinned/4`
-  + `extract_hostname/1` (fingerprint-pinned TLS, no client cert), and
+  `LinkkeysLocalRp.Transport.dial/2` (TCP dial), `LinkkeysLocalRp.Tls.dial_tls/3`
+  + `extract_hostname/1` (TLS 1.3, no client cert), `LinkkeysLocalRp.Rpc.bind/3`
+  (the `Handshake/bind` channel binding against the `fp=` set), and
   `LinkkeysLocalRp.Cbor` (the canonical CBOR codec). Inlined below:
   `LinkkeysLocalRp.Rpc`'s frame send/recv and envelope encode/decode are
   `defp` (private) and, more importantly, its envelope has no `auth` field
@@ -612,6 +617,7 @@ defmodule RegularRp.Client do
   alias LinkkeysLocalRp.Cbor
   alias LinkkeysLocalRp.Cbor.Tag
   alias LinkkeysLocalRp.Dns
+  alias LinkkeysLocalRp.Rpc
   alias LinkkeysLocalRp.Tls
   alias LinkkeysLocalRp.Transport
   alias RegularRp.Types
@@ -693,10 +699,11 @@ defmodule RegularRp.Client do
   end
 
   @doc """
-  Call one `Rp/<op>` on your own RP server: TLS-pinned to its published
+  Call one `Rp/<op>` on your own RP server: channel-bound to its published
   `fp=` fingerprints, authenticated with your app's API key. Presents no
   client certificate -- your app holds no domain key, only the RP server
-  does.
+  does. The API key is sent only after `Rpc.bind/3` verifies the server
+  proof; on a binding failure the connection closes with nothing sent.
   """
   @spec rp_call(RpConfig.t(), String.t(), binary) :: {:ok, String.t() | nil, binary} | {:error, term}
   def rp_call(%RpConfig{} = cfg, op, payload) do
@@ -704,12 +711,12 @@ defmodule RegularRp.Client do
       hostname = Tls.extract_hostname(cfg.tcp_addr)
 
       try do
-        tls_sock = Tls.dial_tls_pinned(raw_sock, hostname, cfg.fingerprints)
+        tls_sock = Tls.dial_tls(raw_sock, hostname)
 
         try do
-          send_frame(tls_sock, build_request_envelope(op, payload, cfg.api_key))
-
-          with {:ok, response_bytes} <- recv_frame(tls_sock) do
+          with {:ok, _bound_domain} <- Rpc.bind(tls_sock, cfg.fingerprints, DateTime.utc_now()),
+               :ok <- send_frame(tls_sock, build_request_envelope(op, payload, cfg.api_key)),
+               {:ok, response_bytes} <- recv_frame(tls_sock) do
             parse_response_envelope(response_bytes)
           end
         after
@@ -732,7 +739,7 @@ defmodule RegularRp.Client do
     end
   end
 
-  @doc "Step 1: sign an auth request before ever redirecting the browser."
+  @doc "Step 1: sign an auth request before the browser leaves for the IDP."
   @spec sign_request(RpConfig.t(), String.t(), String.t(), Types.ClaimRequest.t() | nil, Types.AuthFlowContext.t() | nil) ::
           {:ok, Types.RpSignResponse.t()} | {:error, term}
   def sign_request(cfg, callback_url, nonce, requested_claims \\ nil, flow_context \\ nil) do
@@ -804,38 +811,19 @@ defmodule RegularRp.Client do
     _ -> nil
   end
 
-  @doc "Percent-encode one query value (unreserved chars pass through, everything else is %XX)."
-  def url_encode(s) do
-    s
-    |> to_string()
-    |> :binary.bin_to_list()
-    |> Enum.map(fn
-      c when c in ?A..?Z or c in ?a..?z or c in ?0..?9 or c in [?-, ?_, ?., ?~] -> <<c>>
-      c -> "%" <> (Integer.to_string(c, 16) |> String.upcase() |> String.pad_leading(2, "0"))
-    end)
-    |> IO.iodata_to_binary()
-  end
-
   @doc """
-  Build the browser-redirect URL to the user's chosen LinkKeys domain.
-  `GET /auth/authorize` uses `signed_request` and optional `username`
-  (`AuthorizeQuery` in `crates/linkkeys/src/web/mod.rs`) -- `relying_party`
-  and `callback_url`/`nonce` are carried inside the signed request itself,
-  not re-read from the query string, but sending them too (as the Rust
-  reference `demoappsite` does) costs nothing and helps a human eyeballing
-  the redirect.
+  Build the form POST to the user's chosen LinkKeys domain: returns
+  `{action, fields}`. `POST /auth/authorize` reads `signed_request` and
+  optional `username` from the form body. `callback_url` and `nonce` are in
+  the signed request itself. Give the result to
+  `LinkkeysLocalRp.Browser.auto_submit_page/2` to make the page that sends
+  the browser.
   """
-  @spec build_authorize_redirect(String.t(), String.t(), String.t(), String.t(), String.t() | nil) :: String.t()
-  def build_authorize_redirect(api_base, callback_url, nonce, signed_request, username) do
-    params = [
-      {"callback_url", callback_url},
-      {"nonce", nonce},
-      {"username", username || ""},
-      {"signed_request", signed_request}
-    ]
-
-    query = params |> Enum.map(fn {k, v} -> "#{k}=#{url_encode(v)}" end) |> Enum.join("&")
-    "#{api_base}/auth/authorize?#{query}"
+  @spec build_authorize_form(String.t(), String.t(), String.t() | nil) ::
+          {String.t(), [{String.t(), String.t()}]}
+  def build_authorize_form(api_base, signed_request, username) do
+    fields = [{"signed_request", signed_request}] ++ if(username, do: [{"username", username}], else: [])
+    {"#{api_base}/auth/authorize", fields}
   end
 end
 ```
@@ -975,7 +963,7 @@ end
 defmodule RegularRp.Flow do
   @moduledoc """
   Wires `RegularRp.Client` + `RegularRp.AuthState` + `RegularRp.UsedNonces`
-  into the two calls a web handler needs: `begin_login/4` (redirect the
+  into the two calls a web handler needs: `begin_login/4` (send the
   browser to the IDP) and `handle_callback/4` (verify what comes back).
   Framework-agnostic on purpose -- see `RegularRp.PlainHandler` below for
   one way to hang these off plain `:gen_tcp` HTTP, and its note on the
@@ -988,13 +976,13 @@ defmodule RegularRp.Flow do
   alias RegularRp.UsedNonces
 
   @doc """
-  Step 1-2: sign an auth request for `user_domain` and build the browser
-  redirect. Returns `{:ok, redirect_url, state_token}` -- `state_token` is
+  Step 1-2: sign an auth request for `user_domain` and build the authorize
+  form. Returns `{:ok, {action, fields}, state_token}` -- `state_token` is
   what the caller must hand back to the browser (a cookie, typically) and
   feed into `handle_callback/4` unchanged.
   """
   @spec begin_login(Client.RpConfig.t(), Dns.resolver(), String.t(), keyword) ::
-          {:ok, String.t(), String.t()} | {:error, term}
+          {:ok, {String.t(), [{String.t(), String.t()}]}, String.t()} | {:error, term}
   def begin_login(cfg, dns, user_domain, opts \\ []) do
     nonce = generate_nonce()
     callback_url = Keyword.fetch!(opts, :callback_url)
@@ -1003,7 +991,7 @@ defmodule RegularRp.Flow do
 
     with {:ok, sign_resp} <- Client.sign_request(cfg, callback_url, nonce, requested_claims) do
       api_base = Client.resolve_api_base(dns, user_domain)
-      redirect_url = Client.build_authorize_redirect(api_base, callback_url, nonce, sign_resp.signed_request, username)
+      form = Client.build_authorize_form(api_base, sign_resp.signed_request, username)
 
       state_token =
         AuthState.sign(
@@ -1016,7 +1004,7 @@ defmodule RegularRp.Flow do
           Keyword.fetch!(opts, :state_secret)
         )
 
-      {:ok, redirect_url, state_token}
+      {:ok, form, state_token}
     end
   end
 
@@ -1081,7 +1069,9 @@ defmodule RegularRp.PlainHandler do
   @moduledoc """
   A tiny HTTP/1.1 handler over raw `:gen_tcp` -- proof that this doc's flow
   needs nothing Plug-shaped. Two routes: `GET /auth/login?domain=...` (starts
-  a login) and `GET /auth/callback?encrypted_token=...` (finishes one). If
+  a login with an auto-submit form) and `POST /auth/callback` with the form
+  field `encrypted_token` (finishes one; `GET ?encrypted_token=` is also
+  accepted for one release). If
   your app is a Phoenix app, this whole module is two `plug`-free
   `MyAppWeb.AuthController` actions instead -- `RegularRp.Flow.begin_login/4`
   and `.handle_callback/4` are exactly what the controller actions call;
@@ -1112,13 +1102,14 @@ defmodule RegularRp.PlainHandler do
     with {:ok, request_line} <- :gen_tcp.recv(sock, 0, 10_000),
          [method, target, _version] <- request_line |> String.trim() |> String.split(" ", parts: 3),
          :ok <- :inet.setopts(sock, packet: :httph_bin),
-         {headers, _} <- recv_headers(sock, %{}) do
-      :inet.setopts(sock, packet: :raw)
+         {headers, _} <- recv_headers(sock, %{}),
+         :ok <- :inet.setopts(sock, packet: :raw),
+         {:ok, body} <- recv_body(sock, headers) do
       %URI{path: path, query: query} = URI.parse(target)
-      params = if query, do: URI.decode_query(query), else: %{}
+      req = %{method: method, query: query || "", body: body}
       cookies = parse_cookies(Map.get(headers, "cookie", ""))
 
-      route(method, path, params, cookies, sock, ctx)
+      route(method, path, req, cookies, sock, ctx)
     end
   after
     :gen_tcp.close(sock)
@@ -1137,6 +1128,17 @@ defmodule RegularRp.PlainHandler do
     end
   end
 
+  # A login form body is small; refuse a large one.
+  @max_body 64 * 1024
+
+  defp recv_body(sock, headers) do
+    case Integer.parse(Map.get(headers, "content-length", "0")) do
+      {0, ""} -> {:ok, ""}
+      {n, ""} when n > 0 and n <= @max_body -> :gen_tcp.recv(sock, n, 10_000)
+      _ -> {:error, :bad_content_length}
+    end
+  end
+
   defp parse_cookies(""), do: %{}
 
   defp parse_cookies(header) do
@@ -1151,8 +1153,8 @@ defmodule RegularRp.PlainHandler do
     end)
   end
 
-  defp route("GET", "/auth/login", params, _cookies, sock, ctx) do
-    user_domain = Map.get(params, "domain", "")
+  defp route("GET", "/auth/login", req, _cookies, sock, ctx) do
+    user_domain = Map.get(URI.decode_query(req.query), "domain", "")
 
     if user_domain == "" do
       respond(sock, 400, "text/plain", "missing ?domain=")
@@ -1166,13 +1168,16 @@ defmodule RegularRp.PlainHandler do
              callback_url: callback_url,
              state_secret: ctx.state_secret
            ) do
-        {:ok, redirect_url, state_token} ->
+        {:ok, {action, fields}, state_token} ->
+          # The callback is a cross-site form POST from the IDP. A browser
+          # sends a SameSite=Lax cookie only with a top-level GET, so this
+          # cookie must be SameSite=None; Secure.
           headers = [
-            {"Location", redirect_url},
-            {"Set-Cookie", "lk_auth_state=#{state_token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600"}
+            {"Content-Type", "text/html; charset=utf-8"},
+            {"Set-Cookie", "lk_auth_state=#{state_token}; Path=/auth/callback; HttpOnly; Secure; SameSite=None; Max-Age=600"}
           ]
 
-          respond(sock, 302, headers, "")
+          respond(sock, 200, headers, LinkkeysLocalRp.Browser.auto_submit_page(action, fields))
 
         {:error, reason} ->
           respond(sock, 502, "text/plain", "could not start login: #{inspect(reason)}")
@@ -1180,21 +1185,23 @@ defmodule RegularRp.PlainHandler do
     end
   end
 
-  defp route("GET", "/auth/callback", params, cookies, sock, ctx) do
-    encrypted_token = Map.get(params, "encrypted_token", "")
+  defp route(method, "/auth/callback", req, cookies, sock, ctx) when method in ["POST", "GET"] do
+    token_result = LinkkeysLocalRp.encrypted_token_from_request(method, req.body, req.query)
     state_token = Map.get(cookies, "lk_auth_state")
 
     cond do
-      encrypted_token == "" ->
-        respond(sock, 400, "text/plain", "missing ?encrypted_token=")
+      not match?({:ok, _}, token_result) ->
+        respond(sock, 400, "text/plain", "missing encrypted_token")
 
       is_nil(state_token) ->
         respond(sock, 400, "text/plain", "no pending login found -- it may have expired")
 
       true ->
+        {:ok, encrypted_token} = token_result
+
         case Flow.handle_callback(ctx.rp_config, state_token, encrypted_token, ctx.state_secret) do
           {:ok, assertion} ->
-            clear_cookie = {"Set-Cookie", "lk_auth_state=; Path=/; Max-Age=0"}
+            clear_cookie = {"Set-Cookie", "lk_auth_state=; Path=/auth/callback; Secure; SameSite=None; Max-Age=0"}
             respond(sock, 200, [clear_cookie], "logged in as #{assertion.user_id}@#{assertion.domain}\n")
 
           {:error, reason} ->
@@ -1203,7 +1210,7 @@ defmodule RegularRp.PlainHandler do
     end
   end
 
-  defp route(_method, _path, _params, _cookies, sock, _ctx) do
+  defp route(_method, _path, _req, _cookies, sock, _ctx) do
     respond(sock, 404, "text/plain", "not found")
   end
 
@@ -1223,7 +1230,6 @@ defmodule RegularRp.PlainHandler do
   end
 
   defp status_text(200), do: "OK"
-  defp status_text(302), do: "Found"
   defp status_text(400), do: "Bad Request"
   defp status_text(403), do: "Forbidden"
   defp status_text(404), do: "Not Found"
@@ -1267,9 +1273,21 @@ script then did these checks: an `RpVerifyResponse` with an `application`
 round trip, a timestamp encodes as tag 0, `datatype` and `flow` encode as
 numbers, and an `RpError` payload decodes to `%RegularRp.Types.RpError{}`.
 
+After the post-quantum change (channel binding, form POST on both browser
+steps), the five modules above were compiled again with `elixirc
+--warnings-as-errors` against this SDK. A smoke script then did these
+checks: `build_authorize_form/3` gives the `/auth/authorize` action and the
+`signed_request` and `username` fields, `auto_submit_page/2` makes a POST
+form, and over a real socket the handler gives 400 for a callback POST
+without `encrypted_token`, "no pending login" for a callback POST with a
+token and no state cookie, and 400 for a login without `?domain=`. The
+transcripts below are from the earlier run (with the GET redirect and the
+GET callback). The channel binding itself is tested in this SDK's
+`test/flow_test.exs`.
+
 Everything that doesn't need a live RP server + IDP — CBOR envelope
 encode/decode, every CSIL type's round trip, the raw-API-key envelope
-check, redirect-URL construction, the `AuthState` sign/verify/tamper/expiry
+check, authorize-URL construction, the `AuthState` sign/verify/tamper/expiry
 paths, and nonce single-use — was executed for real:
 
 ```
@@ -1390,8 +1408,11 @@ app (see this package's own `README.md`, "App developer responsibilities"):
   for the connection to your own RP server. Rotate it whenever the RP
   server's signing keys rotate (re-run `linkkeys domain dns-check` and
   update your app's config) — an out-of-date fingerprint list means
-  `LinkkeysLocalRp.Tls.dial_tls_pinned/4` starts refusing the connection
-  outright (fails closed, not open).
+  `LinkkeysLocalRp.Rpc.bind/3` refuses the channel binding, and the
+  connection closes before the API key is sent (fails closed, not open).
+- **The state cookie.** The IDP returns the browser with a cross-site form
+  POST. Set the state cookie with `SameSite=None; Secure`, or the browser
+  does not send it with the callback.
 
 ## local-RP vs regular-RP
 
@@ -1405,7 +1426,7 @@ That's almost certainly what you want for a normal web app.
 different: **DNS-less local-RP identity** (see `dns-less-local-rp-design.md`
 at the repo root). That mode is for apps with **no public DNS at all** — a
 LAN jukebox, a desktop tool, a self-hosted service on a home network —
-where the app's identity is a locally-generated Ed25519 signing key
+where the app's identity is a locally-generated ML-DSA-65 signing key
 fingerprint (SSH-host-key style) rather than a domain, and it must be
 individually approved per LinkKeys IDP before it can redeem claim tickets.
 It needs no RP server of its own and never touches a domain key, but every
@@ -1415,7 +1436,7 @@ that IDP outright.
 
 | | Local RP (`LinkkeysLocalRp`, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint | A DNS domain your app owns |
+| App identity | A locally-generated ML-DSA-65 key fingerprint | A DNS domain your app owns |
 | DNS required | No | Yes — `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself | In a separate RP server process your app talks to over TCP |
 | Admission | Explicit per-domain approval, pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |

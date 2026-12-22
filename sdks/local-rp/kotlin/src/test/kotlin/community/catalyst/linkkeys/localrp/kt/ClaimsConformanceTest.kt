@@ -96,14 +96,14 @@ class ClaimsConformanceTest {
                 assertEquals(sigJson.get("signed_by_key_id").asString(), sig.signedByKeyId, name)
                 assertArrayEquals(Fixtures.hex(sigJson.get("signature_hex").asString()), sig.signature, name)
 
-                // Independent, lower-level cross-check: Ed25519-verify the
+                // Independent, lower-level cross-check: ML-DSA-65-verify the
                 // vector's own signed_payload_cbor_hex/signature_hex directly
                 // against the signer's public key, without going through
                 // Claims.verifyClaim at all.
                 val payload = Fixtures.hex(sigJson.get("signed_payload_cbor_hex").asString())
                 val signature = Fixtures.hex(sigJson.get("signature_hex").asString())
                 val publicKey = publicKeyOf(d.get("domain_keys"), sigJson.get("signed_by_key_id").asString())
-                assertTrue(Crypto.verifyEd25519(payload, signature, publicKey), "$name: raw Ed25519 verify of signed_payload_cbor_hex failed")
+                assertTrue(Crypto.verifyMlDsa65(payload, signature, publicKey), "$name: raw ML-DSA-65 verify of signed_payload_cbor_hex failed")
             }
 
             // Full verification (signature quorum + revocation/expiry) through

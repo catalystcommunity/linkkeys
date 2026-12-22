@@ -119,21 +119,113 @@ pub fn build_browser_endpoint(
     Ok(url.into())
 }
 
-/// The begin-flow composition: discover the identity domain's browser base
-/// and build the route URL, falling back to `https://<identity_domain>` when
-/// DNS lookup fails, no valid record carries `https=`, or the discovered base
-/// is invalid. The fallback preserves the pre-discovery behavior, so a domain
-/// that serves its browser routes at the apex keeps working without a
-/// `_linkkeys_apis` record.
-pub(crate) fn resolve_browser_endpoint(
-    dns: &dyn DnsResolver,
-    identity_domain: &str,
+/// The form field that carries the signed request in a browser POST.
+pub const SIGNED_REQUEST_FIELD: &str = "signed_request";
+/// The optional form field that carries the username hint.
+pub const USERNAME_FIELD: &str = "username";
+/// The form field that carries the sealed token in the IDP's POST to the
+/// app's callback URL.
+pub const ENCRYPTED_TOKEN_FIELD: &str = "encrypted_token";
+
+/// A browser form POST to an IDP route (docs/post-quantum-migration.md, D8).
+/// With post-quantum keys, a signed request is 10 KB or more. That is too
+/// large for many proxies in a URL, so the browser sends it in a form body:
+/// `POST <action>`, `application/x-www-form-urlencoded`, with `fields`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserForm {
+    /// The absolute `https` URL of the route, with no query.
+    pub action: String,
+    /// The form fields in order: `signed_request`, then `username` if set.
+    pub fields: Vec<(String, String)>,
+}
+
+impl BrowserForm {
+    /// A small HTML page that posts the form when it loads. Without
+    /// JavaScript (or when the page's Content-Security-Policy blocks inline
+    /// scripts), the person selects "Continue". Serve it with
+    /// `Cache-Control: no-store`: it holds a signed request.
+    pub fn auto_submit_html(&self) -> String {
+        let mut inputs = String::new();
+        for (name, value) in &self.fields {
+            inputs.push_str(&format!(
+                r#"<input type="hidden" name="{}" value="{}">"#,
+                html_escape(name),
+                html_escape(value)
+            ));
+        }
+        format!(
+            concat!(
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\">",
+                "<title>Continue to sign in</title></head><body>",
+                "<form id=\"linkkeys-post\" method=\"post\" action=\"{action}\">{inputs}",
+                "<button type=\"submit\">Continue</button></form>",
+                "<script>document.getElementById(\"linkkeys-post\").submit();</script>",
+                "</body></html>"
+            ),
+            action = html_escape(&self.action),
+            inputs = inputs
+        )
+    }
+}
+
+/// Escape text for an HTML attribute value or element content.
+fn html_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Builds the form POST for `route` under `browser_base` (the same base and
+/// path rules as [`build_browser_endpoint`]).
+pub fn build_browser_form(
+    browser_base: &str,
     route: &str,
     signed_request: &str,
-) -> Result<String, Error> {
-    let base = resolve_browser_base(dns, identity_domain)
-        .unwrap_or_else(|_| format!("https://{identity_domain}"));
-    build_browser_endpoint(&base, route, signed_request)
+    username: Option<&str>,
+) -> Result<BrowserForm, Error> {
+    let mut url = Url::parse(&build_browser_endpoint(
+        browser_base,
+        route,
+        signed_request,
+    )?)
+    .map_err(|e| Error::InvalidInput(format!("browser endpoint is not a valid URL: {e}")))?;
+    url.set_query(None);
+    let mut fields = vec![(SIGNED_REQUEST_FIELD.to_string(), signed_request.to_string())];
+    if let Some(username) = username.filter(|u| !u.is_empty()) {
+        fields.push((USERNAME_FIELD.to_string(), username.to_string()));
+    }
+    Ok(BrowserForm {
+        action: url.into(),
+        fields,
+    })
+}
+
+/// The value of `field` in an `application/x-www-form-urlencoded` body.
+/// Use it in the callback handler to read [`ENCRYPTED_TOKEN_FIELD`] from the
+/// IDP's POST body. Returns `None` when the field is not present.
+pub fn form_field(body: &str, field: &str) -> Option<String> {
+    url::form_urlencoded::parse(body.as_bytes())
+        .find(|(name, _)| name == field)
+        .map(|(_, value)| value.into_owned())
+}
+
+/// The begin-flow base: the identity domain's discovered browser base, or
+/// `https://<identity_domain>` when DNS lookup fails, no valid record
+/// carries `https=`, or the discovered base is invalid. The fallback keeps
+/// the pre-discovery behavior, so a domain that serves its browser routes at
+/// the apex keeps working without a `_linkkeys_apis` record.
+pub(crate) fn browser_base_or_apex(dns: &dyn DnsResolver, identity_domain: &str) -> String {
+    resolve_browser_base(dns, identity_domain)
+        .unwrap_or_else(|_| format!("https://{identity_domain}"))
 }
 
 #[cfg(test)]
@@ -279,11 +371,57 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn resolve_browser_endpoint_falls_back_to_identity_domain() {
+    fn browser_base_falls_back_to_identity_domain() {
         let dns = MapDnsResolver::failing("SERVFAIL");
         assert_eq!(
-            resolve_browser_endpoint(&dns, DOMAIN, BROWSER_ROUTE_LOCAL_RP, "s").unwrap(),
-            format!("https://{DOMAIN}/auth/local-rp?signed_request=s")
+            browser_base_or_apex(&dns, DOMAIN),
+            format!("https://{DOMAIN}")
         );
+    }
+
+    #[test]
+    fn build_browser_form_has_no_query_and_carries_fields() {
+        let form = build_browser_form(
+            "https://login.example.test/linkkeys",
+            BROWSER_ROUTE_LOCAL_RP,
+            "abc_-123",
+            Some("alice"),
+        )
+        .unwrap();
+        assert_eq!(
+            form.action,
+            "https://login.example.test/linkkeys/auth/local-rp"
+        );
+        assert_eq!(
+            form.fields,
+            vec![
+                ("signed_request".to_string(), "abc_-123".to_string()),
+                ("username".to_string(), "alice".to_string())
+            ]
+        );
+        let without = build_browser_form("https://x.test", "/auth/act-as", "v", None).unwrap();
+        assert_eq!(without.fields.len(), 1);
+    }
+
+    #[test]
+    fn auto_submit_html_escapes_values_and_has_a_no_js_button() {
+        let form = BrowserForm {
+            action: "https://x.test/auth/local-rp".to_string(),
+            fields: vec![("username".to_string(), "a\"><script>".to_string())],
+        };
+        let html = form.auto_submit_html();
+        assert!(html.contains(r#"value="a&quot;&gt;&lt;script&gt;""#));
+        assert!(html.contains(r#"method="post" action="https://x.test/auth/local-rp""#));
+        assert!(html.contains("<button type=\"submit\">Continue</button>"));
+    }
+
+    #[test]
+    fn form_field_reads_and_decodes_the_body() {
+        let body = "state=x&encrypted_token=ab%2Bc_-d&other=1";
+        assert_eq!(
+            form_field(body, ENCRYPTED_TOKEN_FIELD).as_deref(),
+            Some("ab+c_-d")
+        );
+        assert_eq!(form_field(body, "missing"), None);
     }
 }

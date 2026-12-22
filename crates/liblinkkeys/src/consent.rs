@@ -515,7 +515,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -529,7 +529,7 @@ mod tests {
         ClaimSigner {
             domain: HOME,
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn test_consent_sign_verify_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email", "display_name"]), RP);
         let grant = verify_consent(
             &signed,
@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn test_consent_wrong_audience_context_mismatch() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         // Verifier expects a different audience than the grant authorizes.
         assert!(matches!(
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn test_consent_bound_to_application() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let (issued_at, expires_at) = issued_and_expiry();
         let grafana = app("homegrafana");
         let signed = sign_consent(
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn test_consent_wrong_subject_domain_context_mismatch() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         assert!(matches!(
             verify_consent(
@@ -679,7 +679,7 @@ mod tests {
 
     #[test]
     fn test_consent_tampered_claim_types_fails() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         // Decode, widen the authorized set, re-encode the grant bytes. The
         // signature is over the original set, so verification must fail.
@@ -707,7 +707,7 @@ mod tests {
         // A grant authorizing RP cannot be re-presented to authorize another RP,
         // even by an attacker who also flips the grant's audience field: audience
         // is bound into the signature.
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         let mut grant = crate::generated::decode_consent_grant(&signed.grant[..]).unwrap();
         grant.audience = "other.example".to_string();
@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn test_consent_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let now = crate::timestamp::now_whole_seconds();
         let past = now - time::Duration::hours(1);
         let issued = now - time::Duration::hours(2);
@@ -764,7 +764,7 @@ mod tests {
 
     #[test]
     fn test_consent_revoked_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         let mut grant = crate::generated::decode_consent_grant(&signed.grant[..]).unwrap();
         grant.revoked_at = Some(crate::timestamp::now_whole_milliseconds());
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn test_consent_fractional_timestamp_refused() {
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let (issued_at, expires_at) = issued_and_expiry();
         let result = sign_consent(
             &ConsentSpec {
@@ -832,7 +832,7 @@ mod tests {
 
     #[test]
     fn test_consent_domain_keys_unavailable() {
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let signed = signed_grant("key-1", &sk, &types(&["email"]), RP);
         assert!(matches!(
             verify_consent(&signed, HOME, RP, None, &[]),

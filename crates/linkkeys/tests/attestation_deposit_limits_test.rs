@@ -143,7 +143,7 @@ fn request_signed_by(
         &[ClaimSigner {
             domain: OUR_DOMAIN,
             key_id: &home.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &home.private_key,
         }],
     )
@@ -200,7 +200,7 @@ impl DomainRpc for CountingRpc {
         addr: &str,
         hostname: &str,
         fingerprints: Vec<String>,
-        client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         payload: Vec<u8>,
@@ -229,8 +229,7 @@ struct Issuer {
 }
 
 fn issuer(name: &str) -> Issuer {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
+    let (public_key, private_key) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
     let now = liblinkkeys::timestamp::now_whole_seconds();
     Issuer {
         name: name.to_string(),
@@ -238,7 +237,7 @@ fn issuer(name: &str) -> Issuer {
             key_id: format!("{name}-sign-1"),
             fingerprint: crypto::fingerprint(&public_key),
             public_key,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -246,7 +245,7 @@ fn issuer(name: &str) -> Issuer {
             expires_at: now + Duration::days(365),
             revoked_at: None,
         },
-        private_key: sk.to_bytes().to_vec(),
+        private_key,
     }
 }
 
@@ -271,6 +270,7 @@ fn counting_net(issuer: &Issuer) -> (Net, Arc<AtomicUsize>) {
             domain: issuer.name.clone(),
             keys: vec![issuer.key.clone()],
             recent_revocations_available: None,
+            successions: None,
         })
         .unwrap(),
     );
@@ -307,7 +307,7 @@ fn signed_claim_of_type(issuer: &Issuer, subject_id: &str, claim_type: &str) -> 
         &[ClaimSigner {
             domain: &issuer.name,
             key_id: &issuer.key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &issuer.private_key,
         }],
     )
@@ -330,7 +330,7 @@ fn cosigned_claim(asked: &Issuer, cosigner: &Issuer, subject: &str) -> Claim {
         &[ClaimSigner {
             domain: &cosigner.name,
             key_id: &cosigner.key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &cosigner.private_key,
         }],
     )
@@ -344,7 +344,7 @@ fn cache_issuer_key(pool: &DbPool, issuer: &Issuer) {
         domain: issuer.name.clone(),
         key_id: issuer.key.key_id.clone(),
         public_key: issuer.key.public_key.clone(),
-        algorithm: "ed25519".to_string(),
+        algorithm: "ml_dsa_65".to_string(),
         fingerprint: issuer.key.fingerprint.clone(),
         key_usage: "sign".to_string(),
         expires_at: issuer.key.expires_at,
@@ -374,7 +374,7 @@ fn signature(domain: &str, key_id: &str) -> ClaimSignature {
     ClaimSignature {
         domain: domain.to_string(),
         signed_by_key_id: key_id.to_string(),
-        signature: vec![0_u8; 64],
+        signature: vec![0_u8; crypto::ML_DSA_65_SIGNATURE_LEN],
     }
 }
 
@@ -454,10 +454,10 @@ fn a_deposit_without_a_valid_request_gets_one_reply_for_real_and_missing_account
     pool.add_trusted_issuer(CLAIM_TYPE, &trusted.name).unwrap();
     cache_issuer_key(&pool, &trusted);
     // A key that is not a key of our domain.
-    let (_, stranger_sk) = crypto::generate_ed25519_keypair();
+    let (_, stranger_sk) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
     let stranger = Home {
         key_id: home.key_id.clone(),
-        private_key: stranger_sk.to_bytes().to_vec(),
+        private_key: stranger_sk,
     };
 
     type Variant = fn(&Home, &Home, &Issuer, &str, &str) -> SignedSigningRequest;
@@ -1209,7 +1209,7 @@ impl DomainRpc for LoopbackRpc {
         _addr: &str,
         _hostname: &str,
         _fingerprints: Vec<String>,
-        _client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        _client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         payload: Vec<u8>,
@@ -1279,6 +1279,7 @@ async fn a_same_domain_issue_deposits_with_the_request_once_per_claim_type() {
                 domain: OUR_DOMAIN.to_string(),
                 keys: our_keys,
                 recent_revocations_available: None,
+                successions: None,
             })
             .unwrap(),
             limits: Limits::new(),

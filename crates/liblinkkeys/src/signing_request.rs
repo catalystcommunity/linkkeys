@@ -236,7 +236,7 @@ pub fn verify_signing_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{fingerprint, generate_ed25519_keypair, SigningAlgorithm};
+    use crate::crypto::{fingerprint, generate_signing_keypair, SigningAlgorithm};
     use crate::generated::types::DomainPublicKey;
 
     fn keyset(domain: &str, key_id: &str, pk: &[u8]) -> DomainKeySet {
@@ -246,7 +246,7 @@ mod tests {
                 key_id: key_id.to_string(),
                 public_key: pk.to_vec(),
                 fingerprint: fingerprint(pk),
-                algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+                algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
                 key_usage: crate::generated::types::KeyUsage::Sign,
                 created_at: crate::timestamp::now_whole_milliseconds(),
                 expires_at: crate::timestamp::now_whole_milliseconds() + time::Duration::days(365),
@@ -258,8 +258,8 @@ mod tests {
     }
 
     fn spec_signed(expires_at: OffsetDateTime) -> (SignedSigningRequest, Vec<u8>, String) {
-        let (vk, sk) = generate_ed25519_keypair();
-        let pk = vk.as_bytes().to_vec();
+        let (vk, sk) = generate_signing_keypair();
+        let pk = vk.clone();
         let types = vec!["age_over_21".to_string()];
         let signed = sign_signing_request(
             &SigningRequestSpec {
@@ -276,8 +276,8 @@ mod tests {
             &[ClaimSigner {
                 domain: "home.test",
                 key_id: "k1",
-                algorithm: SigningAlgorithm::Ed25519,
-                private_key_bytes: &sk.to_bytes(),
+                algorithm: SigningAlgorithm::MlDsa65,
+                private_key_bytes: &sk,
             }],
         )
         .unwrap();

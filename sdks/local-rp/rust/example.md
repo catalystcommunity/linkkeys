@@ -106,11 +106,14 @@ would fail with `Forbidden` until you separately ran the `relation
 grant-local` command above. Use the one-step `--relation api_access` form
 above, or remember the follow-up grant.
 
-### 4. Get the RP server's TLS fingerprints (for pinning)
+### 4. Get the RP server's signing-key fingerprints (for channel binding)
 
-Your app connects to its own RP server as a TLS client and must pin its
-certificate the same way any LinkKeys peer would — this is not a CA-verified
-connection. List the RP server's active signing keys from inside the RP pod:
+Your app connects to its own RP server over TLS 1.3. The TLS certificate is
+throwaway, and no party pins it. After the handshake, the RP server signs the
+TLS exporter of the session with one of its domain signing keys (ML-DSA-65).
+`linkkeys-rpc-client` verifies that signature against the fingerprints you
+give it, and sends no request if it fails. List the RP server's active
+signing keys from inside the RP pod:
 
 ```sh
 linkkeys domain list-keys
@@ -158,15 +161,22 @@ HTTPS sends the same calls to `POST /csil/v1/rpc`; see "An application that
 can use only HTTPS" in `docs/DEPLOYING-RP.md`.
 
 1. **`Rp/sign-request`** — `{callback_url, nonce, ?requested_claims,
-   ?flow_context}` → `{signed_request}`. Redirect the user's browser to
-   `https://<user_domain>/auth/authorize?signed_request=<signed_request>`
-   (optionally `&username=<hint>`). Everything the IDP needs —
+   ?flow_context}` → `{signed_request}`. Send the user's browser to
+   `https://<user_domain>/auth/authorize` with a form POST
+   (`application/x-www-form-urlencoded`), fields `signed_request` and
+   optional `username`. A post-quantum signed request is about 10 KB or more,
+   which is too long for a URL on many proxies. The IDP still accepts
+   `GET /auth/authorize?signed_request=...` for small requests. Everything the IDP needs —
    `relying_party`, `callback_url`, `nonce` — travels signed inside
    `signed_request`; the IDP's `/auth/authorize` handler uses
    `signed_request` and the optional `username`. It also accepts `user_hint`
    from old integrations.
 2. The user authenticates at their own IDP and consents to the claims. The
-   browser is redirected to your `callback_url` with `?encrypted_token=<...>`.
+   IDP sends the browser with a form POST to your `callback_url`, exactly as
+   signed. The form field `encrypted_token` holds the token. This POST is a
+   cross-site navigation: the browser does not send `SameSite=Lax` or
+   `Strict` cookies with it. A cookie that holds the login state must be
+   `SameSite=None; Secure`.
 3. **`Rp/decrypt-token`** — `{encrypted_token}` → `{signed_assertion}`.
 4. **`Rp/verify-assertion`** — `{signed_assertion, expected_domain}` →
    `{assertion, verified}`. Pass the **domain the user originally typed**, not
@@ -213,6 +223,7 @@ Plain app-owned state — none of this comes from the protocol layer:
 
 ```rust
 use rocket::http::{Cookie, CookieJar, SameSite};
+use rocket::response::content::RawHtml;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -271,8 +282,8 @@ async fn rp_call<Req, Resp>(
     let reply = tokio::task::spawn_blocking(move || {
         linkkeys_rpc_client::send_request_reply(
             &addr,
-            fingerprints,
-            None, // no client cert: the app has no domain key, only an API key
+            &fingerprints,
+            None, // no client domain proof: the app has no domain key, only an API key
             "Rp",
             op,
             payload,
@@ -306,7 +317,7 @@ async fn rp_call<Req, Resp>(
 There are no hand-rolled mirror structs. `demoappsite/src/main.rs` uses the
 same approach.
 
-### `/login`: sign the request and redirect
+### `/login`: sign the request and post it to the IDP
 
 ```rust
 use liblinkkeys::generated::types as lk;
@@ -316,7 +327,7 @@ async fn login(
     cookies: &CookieJar<'_>,
     rp_config: &State<RpConfig>,
     form: rocket::form::Form<LoginForm>,
-) -> Result<Redirect, RawHtml<String>> {
+) -> Result<RawHtml<String>, RawHtml<String>> {
     let user_domain = form.domain.trim().to_string();
     if user_domain.is_empty() {
         return Err(error_page("Please enter a domain"));
@@ -349,41 +360,63 @@ async fn login(
 
     // Persist just enough to check the callback: the nonce we generated and
     // the domain the user chose. Here it's a signed, http-only cookie; a
-    // server-side session store works too.
+    // server-side session store works too. The IDP's callback is a
+    // cross-site POST, so the cookie must be `SameSite=None` (and `Secure`).
     let auth_state = AuthState { nonce, domain: user_domain };
     let mut state_cookie = Cookie::new(
         "auth_state",
         serde_json::to_string(&auth_state).expect("auth_state serializes"),
     );
-    state_cookie.set_same_site(SameSite::Lax);
+    state_cookie.set_same_site(SameSite::None);
     state_cookie.set_path("/");
     state_cookie.set_http_only(true);
     state_cookie.set_secure(true);
     cookies.add_private(state_cookie);
 
-    let redirect_url = format!(
-        "https://{}/auth/authorize?signed_request={}",
-        auth_state.domain, sign_result.signed_request
+    // An auto-submitted form POST. Without JavaScript, the person selects
+    // "Continue". `html_escape` is your template engine's attribute escape.
+    let page = format!(
+        concat!(
+            "<!DOCTYPE html><html><body>",
+            "<form id=\"lk\" method=\"post\" action=\"https://{}/auth/authorize\">",
+            "<input type=\"hidden\" name=\"signed_request\" value=\"{}\">",
+            "<button type=\"submit\">Continue</button></form>",
+            "<script>document.getElementById(\"lk\").submit();</script>",
+            "</body></html>"
+        ),
+        html_escape(&auth_state.domain),
+        html_escape(&sign_result.signed_request),
     );
-
-    Ok(Redirect::found(redirect_url))
+    Ok(RawHtml(page))
 }
 ```
 
-`sign_result.signed_request` is already the URL-param-encoded envelope the
+`sign_result.signed_request` is already the base64url-encoded envelope the
 IDP expects (`liblinkkeys::encoding::signed_auth_request_to_url_param` on the
-server side) — the app doesn't touch its bytes, only forwards it.
+server side) — the app doesn't touch its bytes, only forwards it. Serve the
+page with `Cache-Control: no-store`: it holds a signed request. The
+local-RP SDK in this directory has the same page as
+`BrowserForm::auto_submit_html`.
 
 ### `/callback`: decrypt, verify, and mint a session
 
 ```rust
-#[rocket::get("/callback?<encrypted_token>")]
+#[derive(rocket::FromForm)]
+struct CallbackForm {
+    encrypted_token: String,
+}
+
+// The IDP posts the token in the form body. (For one release an IDP can also
+// send `GET /callback?encrypted_token=...`; add a GET route with the same
+// body if you must accept it.)
+#[rocket::post("/callback", data = "<form>")]
 async fn callback(
     cookies: &CookieJar<'_>,
     rp_config: &State<RpConfig>,
     seen_nonces: &State<SeenNonces>,
-    encrypted_token: &str,
+    form: rocket::form::Form<CallbackForm>,
 ) -> Result<Redirect, RawHtml<String>> {
+    let encrypted_token = form.encrypted_token.as_str();
     let auth_state: AuthState = cookies
         .get_private("auth_state")
         .and_then(|c| serde_json::from_str(c.value()).ok())
@@ -534,12 +567,14 @@ The code in this document is a trimmed, renamed copy of a Rocket app that was
 built with `cargo build` (and `cargo clippy`, zero warnings) against this
 repo's real `liblinkkeys` and `linkkeys-rpc-client` crates via path
 dependencies, in a standalone scratch Cargo project **outside** this
-workspace (per this file's own guidance: this SDK crate is a workspace
-member, but a regular-mode app is not — it's an independent consumer). It was
+workspace (a regular-mode app is an independent consumer). It was
 not added to `Cargo.toml`'s `[workspace] members` and is not checked in
 anywhere; it exists only to prove the snippets above compile against the
 generated CSIL types and the real `linkkeys-rpc-client` API as they exist in
-this repo today. It does not run against a live server (no live RP/IDP pair
+this repo today. The form-POST changes (the `/login` page, the POST
+`/callback` route, `SameSite::None`) and the channel-binding text were made
+after that build, and that later edit was not compiled. It does not run
+against a live server (no live RP/IDP pair
 was stood up for this pass) — the wire-level behavior traced above is read
 directly from `crates/linkkeys/src/tcp/mod.rs`, `crates/linkkeys/src/web/rp.rs`,
 and `demoappsite/src/main.rs`, not exercised end-to-end.

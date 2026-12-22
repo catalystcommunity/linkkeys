@@ -79,7 +79,7 @@ fn issue_signal_serve_and_apply_roundtrip() {
         domain: domain.to_string(),
         key_id: revoked.id.clone(),
         public_key: target.public_key.clone(),
-        algorithm: "ed25519".to_string(),
+        algorithm: target.algorithm.clone(),
         fingerprint: revoked.fingerprint.clone(),
         key_usage: "sign".to_string(),
         expires_at: liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365),

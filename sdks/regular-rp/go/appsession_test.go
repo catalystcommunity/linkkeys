@@ -2,7 +2,6 @@ package regularrp
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"math"
@@ -35,11 +34,11 @@ var (
 	sessAudience  = api.ApplicationRef{SubjectUserId: "018f0000-0000-7000-8000-0000000000a1", SubjectDomain: "audience.example", ApplicationId: "audience-app"}
 )
 
-// seededKey is a fixed Ed25519 key from a one-byte seed, as in the Rust
+// seededKey is a fixed ML-DSA-65 key from a one-byte seed, as in the Rust
 // tests.
-func seededKey(seed byte) (ed25519.PublicKey, ApplicationSigner) {
-	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, 32))
-	return priv.Public().(ed25519.PublicKey), ApplicationSigner{KeyID: sessKeyID, Algorithm: AlgorithmEd25519, PrivateKeyBytes: priv.Seed()}
+func seededKey(seed byte) ([]byte, ApplicationSigner) {
+	pub, priv := seededMlDsaKey(seed)
+	return pub, ApplicationSigner{KeyID: sessKeyID, Algorithm: AlgorithmMlDsa65, PrivateKeyBytes: priv.Seed()}
 }
 
 func sessAttestation(keyID string, pub []byte) api.ApplicationKeyAttestation {
@@ -50,7 +49,7 @@ func sessAttestation(keyID string, pub []byte) api.ApplicationKeyAttestation {
 		InstanceId:           sessInstance,
 		KeyId:                keyID,
 		KeyUsage:             KeyUsageSign,
-		Algorithm:            AlgorithmEd25519,
+		Algorithm:            AlgorithmMlDsa65,
 		PublicKey:            pub,
 		Fingerprint:          Fingerprint(pub),
 		KeyCreatedAt:         time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -99,7 +98,7 @@ func signSessOpen(t *testing.T, open api.ApplicationSessionOpen) api.SignedAppli
 func signOpenRaw(t *testing.T, open api.ApplicationSessionOpen, tag, keyID string, signer ApplicationSigner) api.SignedApplicationSessionOpen {
 	t.Helper()
 	b := must[[]byte](t)(api.EncodeApplicationSessionOpen(open))
-	sig := must[[]byte](t)(signWithAlgorithm(AlgorithmEd25519, envelopeSignatureInput(tag, b), signer.PrivateKeyBytes))
+	sig := must[[]byte](t)(signWithAlgorithm(AlgorithmMlDsa65, envelopeSignatureInput(tag, b), signer.PrivateKeyBytes))
 	return api.SignedApplicationSessionOpen{Open: b, Signature: api.ApplicationKeySignature{SignedByKeyId: keyID, Signature: sig}}
 }
 
@@ -239,7 +238,7 @@ func TestSessionOpenRefusals(t *testing.T) {
 	// A key-agreement key.
 	pub, _ := seededKey(1)
 	agree := sessAttestation(sessKeyID, pub)
-	agree.KeyUsage, agree.Algorithm = KeyUsageAgree, AlgorithmX25519
+	agree.KeyUsage, agree.Algorithm = KeyUsageAgree, AlgorithmXWing
 	ctx = newSessCtx()
 	ctx.CallerKeys = sessKeySet(VerifiedApplicationKey{Attestation: agree})
 	_, err = ctx.verify(signSessOpen(t, sessOpen()))
@@ -313,14 +312,14 @@ func TestSessionLifetimeIsCapped(t *testing.T) {
 func TestSessionStorage(t *testing.T) {
 	s := testSession(t)
 	stored := s.ToAudienceStorage()
-	// The Rust stored form is a CBOR array of nine items that starts with
+	// The Rust stored form is a CBOR array of ten items that starts with
 	// the tag text.
-	if want := append([]byte{0x89}, cborText(storedSessionTag)...); !bytes.HasPrefix(stored, want) {
+	if want := append([]byte{0x8a}, cborText(storedSessionTag)...); !bytes.HasPrefix(stored, want) {
 		t.Fatalf("stored form starts with %x", stored[:8])
 	}
 	restored := must[VerifiedApplicationSession](t)(RestoreSessionFromAudienceStorage(stored))
 	if !SameApplication(restored.Caller(), s.Caller()) || restored.InstanceID() != s.InstanceID() ||
-		restored.KeyID() != s.KeyID() || !bytes.Equal(restored.PublicKey(), s.PublicKey()) ||
+		restored.KeyID() != s.KeyID() || restored.Algorithm() != AlgorithmMlDsa65 || !bytes.Equal(restored.PublicKey(), s.PublicKey()) ||
 		!bytes.Equal(restored.SessionID(), s.SessionID()) || !restored.ExpiresAt().Equal(s.ExpiresAt()) ||
 		restored.ReplayKey() != s.ReplayKey() {
 		t.Fatalf("restored %+v, want %+v", restored, s)
@@ -330,22 +329,28 @@ func TestSessionStorage(t *testing.T) {
 	}
 
 	pk := s.PublicKey()
-	storedWith := func(tag string, publicKey, sessionID []byte, expires int64, extra ...cborItem) []byte {
+	storedWithAlgorithm := func(tag string, algorithm int64, publicKey, sessionID []byte, expires int64, extra ...cborItem) []byte {
 		items := []cborItem{cborText(tag), cborText(sessCaller.SubjectUserId), cborText(sessCaller.SubjectDomain),
 			cborText(sessCaller.ApplicationId), cborText(sessInstance), cborText(sessKeyID),
-			cborBytesVal(publicKey), cborBytesVal(sessionID), cborInt(expires)}
+			cborInt(algorithm), cborBytesVal(publicKey), cborBytesVal(sessionID), cborInt(expires)}
 		return cborTuple(append(items, extra...)...)
+	}
+	storedWith := func(tag string, publicKey, sessionID []byte, expires int64, extra ...cborItem) []byte {
+		return storedWithAlgorithm(tag, AlgorithmMlDsa65.ToNumber(), publicKey, sessionID, expires, extra...)
 	}
 	exp := s.ExpiresAt().Unix()
 	for name, b := range map[string][]byte{
-		"junk":             []byte("junk"),
-		"empty":            nil,
-		"other tag":        storedWith("something-else", pk, sessID, exp),
-		"short key":        storedWith(storedSessionTag, pk[:31], sessID, exp),
-		"short session id": storedWith(storedSessionTag, pk, sessID[:15], exp),
-		"ten items":        storedWith(storedSessionTag, pk, sessID, exp, cborInt(1)),
-		"trailing bytes":   append(stored, 0x00),
-		"expiry too large": storedWith(storedSessionTag, pk, sessID, math.MaxInt64),
+		"junk":              []byte("junk"),
+		"empty":             nil,
+		"other tag":         storedWith("something-else", pk, sessID, exp),
+		"short key":         storedWith(storedSessionTag, pk[:31], sessID, exp),
+		"x-wing algorithm":  storedWithAlgorithm(storedSessionTag, AlgorithmXWing.ToNumber(), pk, sessID, exp),
+		"unknown algorithm": storedWithAlgorithm(storedSessionTag, 99, pk, sessID, exp),
+		"ed25519 length":    storedWithAlgorithm(storedSessionTag, AlgorithmEd25519.ToNumber(), pk, sessID, exp),
+		"short session id":  storedWith(storedSessionTag, pk, sessID[:15], exp),
+		"eleven items":      storedWith(storedSessionTag, pk, sessID, exp, cborInt(1)),
+		"trailing bytes":    append(stored, 0x00),
+		"expiry too large":  storedWith(storedSessionTag, pk, sessID, math.MaxInt64),
 	} {
 		if _, err := RestoreSessionFromAudienceStorage(b); err == nil {
 			t.Errorf("%s: restored", name)
@@ -385,7 +390,7 @@ func sessCall(t *testing.T, counter uint64, calledAt time.Time) api.SignedApplic
 func callRaw(t *testing.T, c api.ApplicationCall, tag, keyID string, signer ApplicationSigner) api.SignedApplicationCall {
 	t.Helper()
 	b := must[[]byte](t)(api.EncodeApplicationCall(c))
-	sig := must[[]byte](t)(signWithAlgorithm(AlgorithmEd25519, envelopeSignatureInput(tag, b), signer.PrivateKeyBytes))
+	sig := must[[]byte](t)(signWithAlgorithm(AlgorithmMlDsa65, envelopeSignatureInput(tag, b), signer.PrivateKeyBytes))
 	return api.SignedApplicationCall{Call: b, Signature: api.ApplicationKeySignature{SignedByKeyId: keyID, Signature: sig}}
 }
 

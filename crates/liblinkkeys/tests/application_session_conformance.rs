@@ -5,7 +5,14 @@
 //! input built from the JSON alone, the way another language's SDK must.
 //!
 //! Regenerate the vectors with
-//! `cargo run -p liblinkkeys --example generate_application_session_vectors`.
+//! `cargo run -p liblinkkeys --features deterministic-signatures --example
+//! generate_application_session_vectors -- sdks/regular-rp/conformance/`.
+//!
+//! ML-DSA-65 signs in hedged mode unless the `deterministic-signatures`
+//! feature is on, so a signature made here is compared with the vector's
+//! byte for byte only under that feature. Without it, both signatures must
+//! verify over the published signature input, and every other byte of the
+//! signed envelope must match.
 
 use liblinkkeys::application_claims as ac;
 use liblinkkeys::application_keys::{
@@ -13,7 +20,7 @@ use liblinkkeys::application_keys::{
 };
 use liblinkkeys::application_session as asn;
 use liblinkkeys::claims::DomainKeySet;
-use liblinkkeys::crypto::SigningAlgorithm;
+use liblinkkeys::crypto::{self, SigningAlgorithm};
 use liblinkkeys::generated::{
     self,
     types::{
@@ -40,6 +47,18 @@ fn unhex(v: &Value) -> Vec<u8> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
         .collect()
+}
+
+/// Check a signature this test made against the vector's signature over the
+/// same input. See the module doc for why the bytes may differ.
+fn check_signature(ours: &[u8], vector: &[u8], input: &[u8], public: &[u8]) {
+    crypto::verify_with_algorithm(SigningAlgorithm::MlDsa65, input, ours, public)
+        .expect("our signature verifies");
+    crypto::verify_with_algorithm(SigningAlgorithm::MlDsa65, input, vector, public)
+        .expect("the vector signature verifies");
+    if cfg!(feature = "deterministic-signatures") {
+        assert_eq!(ours, vector, "deterministic signature bytes");
+    }
 }
 
 fn s(v: &Value) -> String {
@@ -153,7 +172,7 @@ fn application_claim_signing() {
         &[liblinkkeys::claims::ClaimSigner {
             domain: inputs["signing_domain"].as_str().unwrap(),
             key_id: v["home_key"]["key_id"].as_str().unwrap(),
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &private,
         }],
     )
@@ -169,7 +188,15 @@ fn application_claim_signing() {
     );
     assert_eq!(payload, unhex(&sig["payload_cbor_hex"]));
     assert_ne!(payload, unhex(&sig["user_claim_payload_cbor_hex"]));
-    assert_eq!(claim.signatures[0].signature, unhex(&sig["signature_hex"]));
+    let mut claim = claim;
+    let vector_sig = unhex(&sig["signature_hex"]);
+    check_signature(
+        &claim.signatures[0].signature,
+        &vector_sig,
+        &payload,
+        &unhex(&v["home_key"]["public_key_hex"]),
+    );
+    claim.signatures[0].signature = vector_sig;
     assert_eq!(
         generated::encode_application_claim(&claim).unwrap(),
         unhex(&sig["claim_cbor_hex"])
@@ -252,16 +279,24 @@ fn application_claims_request() {
         &request,
         &ApplicationSigner {
             key_id: r["signer"]["key_id"].as_str().unwrap(),
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &private,
         },
     )
     .unwrap();
     assert_eq!(signed.request, unhex(&r["request_cbor_hex"]));
-    assert_eq!(
-        ac::application_claims_request_signature_input(&signed.request),
-        unhex(&r["signature_input_cbor_hex"])
+    let input = ac::application_claims_request_signature_input(&signed.request);
+    assert_eq!(input, unhex(&r["signature_input_cbor_hex"]));
+    let vector_signed =
+        generated::decode_signed_application_claims_request(&unhex(&r["signed_cbor_hex"])).unwrap();
+    check_signature(
+        &signed.signature.signature,
+        &vector_signed.signature.signature,
+        &input,
+        &unhex(&r["signer"]["public_key_hex"]),
     );
+    let mut signed = signed;
+    signed.signature.signature = vector_signed.signature.signature;
     assert_eq!(
         generated::encode_signed_application_claims_request(&signed).unwrap(),
         unhex(&r["signed_cbor_hex"])
@@ -436,17 +471,25 @@ fn session_open_signing() {
         &open,
         &ApplicationSigner {
             key_id: &key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &private,
         },
         vec![],
     )
     .unwrap();
     assert_eq!(signed.open, unhex(&o["open_cbor_hex"]));
-    assert_eq!(
-        asn::session_open_signature_input(&signed.open),
-        unhex(&o["signature_input_cbor_hex"])
+    let input = asn::session_open_signature_input(&signed.open);
+    assert_eq!(input, unhex(&o["signature_input_cbor_hex"]));
+    let vector_signed =
+        generated::decode_signed_application_session_open(&unhex(&o["signed_cbor_hex"])).unwrap();
+    check_signature(
+        &signed.signature.signature,
+        &vector_signed.signature.signature,
+        &input,
+        &unhex(&v["caller_signer"]["public_key_hex"]),
     );
+    let mut signed = signed;
+    signed.signature.signature = vector_signed.signature.signature;
     assert_eq!(
         generated::encode_signed_application_session_open(&signed).unwrap(),
         unhex(&o["signed_cbor_hex"])
@@ -489,16 +532,24 @@ fn call_signing() {
         time(&c["inputs"]["called_at"]),
         &ApplicationSigner {
             key_id: &key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &private,
         },
     )
     .unwrap();
     assert_eq!(signed.call, unhex(&c["call_cbor_hex"]));
-    assert_eq!(
-        asn::call_signature_input(&signed.call),
-        unhex(&c["signature_input_cbor_hex"])
+    let input = asn::call_signature_input(&signed.call);
+    assert_eq!(input, unhex(&c["signature_input_cbor_hex"]));
+    let vector_signed =
+        generated::decode_signed_application_call(&unhex(&c["signed_cbor_hex"])).unwrap();
+    check_signature(
+        &signed.signature.signature,
+        &vector_signed.signature.signature,
+        &input,
+        &unhex(&v["caller_signer"]["public_key_hex"]),
     );
+    let mut signed = signed;
+    signed.signature.signature = vector_signed.signature.signature;
     assert_eq!(
         generated::encode_signed_application_call(&signed).unwrap(),
         unhex(&c["signed_cbor_hex"])

@@ -274,6 +274,13 @@ class HandshakeClient
         return Codec::decodeHandshakeResponse($reply);
     }
 
+    public function bind($request)
+    {
+        $payload = Codec::encodeChannelBindRequest($request);
+        $reply = $this->transport->call('Handshake', 'bind', $payload);
+        return Codec::decodeChannelBindResponse($reply);
+    }
+
 }
 
 /**

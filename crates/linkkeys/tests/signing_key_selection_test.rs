@@ -1,10 +1,10 @@
-//! Regression test: signing paths must never select the X25519 encryption key.
+//! Regression test: signing paths must never select the X-Wing encryption key.
 //!
 //! Once a domain has an encryption key (required for sealed-box token delivery),
 //! the auth-request signer (`rp::sign_request_json`) and the assertion signer
 //! (`web::sign_assertion_for_user`) used to pick a key at random from *all*
 //! active keys. Landing on the encryption key made
-//! `SigningAlgorithm::parse_str("x25519")` return `None` → 500, intermittently.
+//! `SigningAlgorithm::parse_str` of the encryption key algorithm return `None` → 500, intermittently.
 //! Both now route through `web::pick_active_signing_key`, which filters to
 //! signing keys; this test guards that invariant at the shared choke point.
 
@@ -18,27 +18,25 @@ const TEST_PASSPHRASE: &[u8] = b"test-passphrase";
 
 /// Persist a signing key; returns its id and raw private bytes (for vouching).
 fn add_signing_key(pool: &linkkeys::db::DbPool) -> (String, Vec<u8>) {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let pk = vk.as_bytes().to_vec();
-    let sk_bytes = sk.to_bytes().to_vec();
+    let (pk, sk_bytes) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let encrypted = crypto::encrypt_private_key(&sk_bytes, TEST_PASSPHRASE).unwrap();
     let fp = crypto::fingerprint(&pk);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds() + Duration::days(365);
     let dk = pool
-        .create_domain_key(&pk, &encrypted, &fp, "ed25519", expires)
+        .create_domain_key(&pk, &encrypted, &fp, "ml_dsa_65", expires)
         .expect("create_domain_key");
     (dk.id, sk_bytes)
 }
 
-/// Persist an X25519 encryption key vouched by the given signing key — the
+/// Persist an X-Wing encryption key vouched by the given signing key — the
 /// "trap" a signing path must never select.
 fn add_encryption_key(pool: &linkkeys::db::DbPool, signer_id: &str, signer_sk: &[u8]) {
-    let (enc_pub, enc_priv) = crypto::generate_x25519_keypair();
+    let (enc_pub, enc_priv) = crypto::generate_kem_keypair();
     let enc_fp = crypto::fingerprint(&enc_pub);
     let enc_priv_encrypted = crypto::encrypt_private_key(&enc_priv, TEST_PASSPHRASE).unwrap();
     let expires = liblinkkeys::timestamp::now_whole_seconds() + Duration::days(365);
     let vouch =
-        liblinkkeys::dns::sign_key_vouch(&enc_fp, &expires, SigningAlgorithm::Ed25519, signer_sk)
+        liblinkkeys::dns::sign_key_vouch(&enc_fp, &expires, SigningAlgorithm::MlDsa65, signer_sk)
             .unwrap();
     pool.create_domain_encryption_key(
         &enc_pub,

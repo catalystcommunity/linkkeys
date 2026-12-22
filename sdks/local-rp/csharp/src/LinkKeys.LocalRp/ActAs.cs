@@ -66,7 +66,7 @@ public static class ActAs
 
     private static GranteeProof Prove(string tag, byte[] payload, Identity.LocalRpKeyMaterial keyMaterial)
     {
-        var signature = Crypto.Crypto.SignEd25519(LocalRp.EnvelopeSignatureInput(tag, payload), keyMaterial.SigningPrivateKey);
+        var signature = Crypto.Crypto.SignMlDsa65(LocalRp.EnvelopeSignatureInput(tag, payload), keyMaterial.SigningPrivateKey);
         return new GranteeProof(null, keyMaterial.Descriptor, new ApplicationKeySignature(keyMaterial.Fingerprint, signature));
     }
 
@@ -180,7 +180,12 @@ public static class ActAs
         }
     }
 
-    public sealed record BeginActAsResult(string RedirectUrl, PendingActAs Pending);
+    /// <summary>
+    /// <see cref="Form"/> is the normal path: an auto-submitted form POST to
+    /// <c>/auth/act-as</c>. <see cref="RedirectUrl"/> is the same request as a GET URL,
+    /// for a path to the IDP that accepts long URLs.
+    /// </summary>
+    public sealed record BeginActAsResult(string RedirectUrl, PendingActAs Pending, Browser.BrowserForm Form);
 
     /// <summary>
     /// Build and sign an <c>ActAsGrantRequest</c>, and return the browser redirect to the
@@ -231,8 +236,11 @@ public static class ActAs
         var signed = SignGrantRequest(request, config.KeyMaterial);
 
         var dns = config.Dns ?? LinkKeysLocalRp.DefaultDnsResolver();
-        var redirectUrl = Browser.ResolveBrowserEndpoint(dns, identity.Domain, Browser.BrowserRouteActAs, SignedGrantRequestToUrlParam(signed));
-        return new BeginActAsResult(redirectUrl, new PendingActAs(nonce, identity.Domain, config.CallbackUrl));
+        var encoded = SignedGrantRequestToUrlParam(signed);
+        var browserBase = Browser.ResolveBrowserBaseOrFallback(dns, identity.Domain);
+        var redirectUrl = Browser.BuildBrowserEndpoint(browserBase, Browser.BrowserRouteActAs, encoded);
+        var form = Browser.BuildBrowserForm(browserBase, Browser.BrowserRouteActAs, encoded);
+        return new BeginActAsResult(redirectUrl, new PendingActAs(nonce, identity.Domain, config.CallbackUrl), form);
     }
 
     // -----------------------------------------------------------------

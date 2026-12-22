@@ -24,8 +24,11 @@
 //! });
 //! const stored_bytes = try lrp.localRpIdentityToBytes(allocator, identity);
 //!
-//! // Later, per login attempt:
-//! const identity2 = try lrp.localRpIdentityFromBytes(allocator, stored_bytes);
+//! // Later, per login attempt (re-keys a classical identity; see
+//! // `loadLocalRpIdentity`):
+//! const loaded = try lrp.loadLocalRpIdentity(allocator, stored_bytes, .{ .now = std.time.timestamp() });
+//! if (loaded.rekeyed) try saveDurably(loaded.stored_bytes); // then delete the old bytes
+//! const identity2 = loaded.identity;
 //! const result = try lrp.beginLocalLogin(allocator, .{
 //!     .key_material = identity2,
 //!     .callback_url = "http://jukebox.lan:8080/auth/callback",
@@ -33,13 +36,15 @@
 //!     .now = std.time.timestamp(),
 //! });
 //! // App: persist `result.pending` (e.g. in a server-side session), then
-//! // redirect the browser to `result.redirect.redirect_url`.
+//! // send the browser `result.redirect.form.autoSubmitHtml(...)` (a form
+//! // POST; the signed request is too large for a URL on some browsers).
 //! // `beginLocalLogin` discovers the browser host from
 //! // `_linkkeys_apis.<domain>` (its `https=` endpoint) and falls back to
 //! // `https://<domain>`; set `.dns` to inject a resolver (see browser.zig).
 //!
-//! // On callback (app's HTTP handler received `arrived_url` with an
-//! // `encrypted_token=` query parameter whose value is `encrypted_token`):
+//! // On callback: the IDP POSTs a form to the callback URL with the field
+//! // `encrypted_token` (`parseCallbackForm` reads it). `arrived_url` is the
+//! // URL the POST arrived at.
 //! const verified = try lrp.completeLocalLogin(allocator, .{
 //!     .key_material = identity2,
 //!     .pending = result.pending,
@@ -47,7 +52,7 @@
 //!     .arrived_url = arrived_url,
 //!     .now = std.time.timestamp(),
 //!     .transport = lrp.defaultTransport(),
-//!     .dns = my_dns_resolver, // see README: pinned TLS is not implemented
+//!     .dns = my_dns_resolver,
 //! });
 //! // `verified` carries user id/domain, claims, domain keys used, the local
 //! // RP fingerprint, and expirations — session creation, local user
@@ -68,19 +73,20 @@
 //!   application storage, sessions, database writes, or local user
 //!   authorization").
 //!
-//! ## Security notes — READ ME: pinned TLS is not implemented
+//! ## Security notes
 //!
-//! `rpc.defaultSecureDial` always fails with `error.PinnedTlsUnavailable`.
-//! `std.crypto.tls.Client` (Zig 0.14.1) cannot expose the peer certificate
-//! after a handshake, so this SDK cannot perform the MANDATORY manual SPKI
-//! pin check the design doc requires for `fetchDomainKeys`/
-//! `redeemClaimTicket`. See `tls_pin.zig` and `rpc.zig`'s module docs, and
-//! this SDK's README, for the full evaluation and what would unblock a real
-//! implementation. Until a real pinned-TLS `SecureDial` is supplied (via
-//! `CompleteLocalLoginConfig.secure_dial`), `completeLocalLogin` cannot
-//! reach a real network peer — this is a deliberate fail-closed default,
-//! not an oversight.
-//!
+//! - Every TCP call (`fetchDomainKeys`, `redeemClaimTicket`, act-as
+//!   refresh) runs on TLS 1.3 through the system OpenSSL (`tls.zig`), with
+//!   channel binding (`channel_binding.zig`): the server signs the session's
+//!   TLS exporter value with a key in the domain's DNS `fp=` set. The SDK
+//!   verifies that proof before it sends any request. The TLS certificate
+//!   itself is not pinned.
+//! - Signatures are ML-DSA-65; callback encryption is X-Wing. Domain keys
+//!   that are still Ed25519 verify only before 2027-01-21
+//!   (`crypto.classical_sunset_unix`).
+//! - A stored classical identity (from an older SDK) is re-keyed by
+//!   `loadLocalRpIdentity`. Save the new bytes before you delete the old
+//!   ones. The new fingerprint needs operator approval again.
 //! - Revoking this local RP identity at the IDP kills future logins AND any
 //!   outstanding claim tickets immediately (redemption re-checks approval
 //!   status every time) — but it does **not** reach into sessions the app
@@ -119,7 +125,9 @@ pub const browser = @import("browser.zig");
 pub const complete = @import("complete.zig");
 pub const rpc = @import("rpc.zig");
 pub const transport = @import("transport.zig");
-pub const tls_pin = @import("tls_pin.zig");
+pub const tls = @import("tls.zig");
+pub const channel_binding = @import("channel_binding.zig");
+pub const ossl = @import("ossl.zig");
 pub const act_as = @import("act_as.zig");
 
 // ---------------------------------------------------------------------
@@ -132,6 +140,10 @@ pub const LocalRpKeyMaterial = identity.LocalRpKeyMaterial;
 
 pub const localRpIdentityToBytes = identity.localRpIdentityToBytes;
 pub const localRpIdentityFromBytes = identity.localRpIdentityFromBytes;
+pub const loadLocalRpIdentity = identity.loadLocalRpIdentity;
+pub const LoadLocalRpIdentityConfig = identity.LoadLocalRpIdentityConfig;
+pub const LoadedLocalRpIdentity = identity.LoadedLocalRpIdentity;
+pub const isClassicalIdentityBytes = identity.isClassicalIdentityBytes;
 pub const signingKeyToBytes = identity.signingKeyToBytes;
 pub const signingKeyFromBytes = identity.signingKeyFromBytes;
 pub const encryptionKeyToBytes = identity.encryptionKeyToBytes;
@@ -149,10 +161,14 @@ pub const buildBrowserEndpoint = browser.buildBrowserEndpoint;
 pub const browser_route_local_rp = browser.browser_route_local_rp;
 pub const browser_route_authorize = browser.browser_route_authorize;
 pub const browser_route_act_as = browser.browser_route_act_as;
+pub const FormPost = browser.FormPost;
+pub const FormField = browser.FormField;
+pub const buildBrowserForm = browser.buildBrowserForm;
 
 pub const completeLocalLogin = complete.completeLocalLogin;
 pub const CompleteLocalLoginConfig = complete.CompleteLocalLoginConfig;
 pub const VerifiedLocalLogin = complete.VerifiedLocalLogin;
+pub const parseCallbackForm = complete.parseCallbackForm;
 
 // Act-as grants, grantee side (act_as.zig).
 pub const beginActAs = act_as.beginActAs;

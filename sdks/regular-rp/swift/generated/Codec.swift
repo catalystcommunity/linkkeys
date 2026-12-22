@@ -1686,6 +1686,11 @@ extension GetDomainKeysResponse {
       (.text("keys"), CsilCborValue.array(try self.keys.map { try $0.toCborValue() }))
     )
     csilEntries.append((.text("domain"), .text(self.domain)))
+    if let csilV = self.successions {
+      csilEntries.append(
+        (.text("successions"), CsilCborValue.array(try csilV.map { try $0.toCborValue() }))
+      )
+    }
     if let csilV = self.recentRevocationsAvailable {
       csilEntries.append((.text("recent_revocations_available"), .bool(csilV)))
     }
@@ -1704,7 +1709,18 @@ extension GetDomainKeysResponse {
       } else {
         nil
       }
-    self.init(domain: domain, keys: keys, recentRevocationsAvailable: recentRevocationsAvailable)
+    let successions: [KeySuccession]? =
+      if let csilV = CsilCbor.mapGet(cborValue, "successions") {
+        try CsilCbor.asArray(csilV).map { try KeySuccession(cborValue: $0) }
+      } else {
+        nil
+      }
+    self.init(
+      domain: domain,
+      keys: keys,
+      recentRevocationsAvailable: recentRevocationsAvailable,
+      successions: successions
+    )
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -1713,6 +1729,194 @@ extension GetDomainKeysResponse {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> GetDomainKeysResponse {
     try GetDomainKeysResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension KeySuccession {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("at"), try CsilCbor.encodeTimestamp(self.at)))
+    csilEntries.append((.text("domain"), .text(self.domain)))
+    csilEntries.append(
+      (.text("signatures"), CsilCborValue.array(try self.signatures.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("new_fingerprint"), .text(self.newFingerprint)))
+    csilEntries.append((.text("retired_fingerprint"), .text(self.retiredFingerprint)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let domain = try CsilCbor.asText(try CsilCbor.require(cborValue, "domain"))
+    let newFingerprint = try CsilCbor.asText(try CsilCbor.require(cborValue, "new_fingerprint"))
+    let retiredFingerprint = try CsilCbor.asText(
+      try CsilCbor.require(cborValue, "retired_fingerprint")
+    )
+    let at = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "at"))
+    let signatures = try CsilCbor.asArray(try CsilCbor.require(cborValue, "signatures")).map {
+      try KeySuccessionSignature(cborValue: $0)
+    }
+    self.init(
+      domain: domain,
+      newFingerprint: newFingerprint,
+      retiredFingerprint: retiredFingerprint,
+      at: at,
+      signatures: signatures
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> KeySuccession {
+    try KeySuccession(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension KeySuccessionSignature {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("signature"), .bytes(self.signature)))
+    csilEntries.append((.text("signed_by_fingerprint"), .text(self.signedByFingerprint)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let signedByFingerprint = try CsilCbor.asText(
+      try CsilCbor.require(cborValue, "signed_by_fingerprint")
+    )
+    let signature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signature"))
+    self.init(signedByFingerprint: signedByFingerprint, signature: signature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> KeySuccessionSignature {
+    try KeySuccessionSignature(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ChannelBindingRole {
+  public func toCborValue() throws -> CsilCborValue {
+    wireNumber >= 0 ? .uint(UInt64(wireNumber)) : .int(wireNumber)
+  }
+
+  public init(cborValue: CsilCborValue) throws {
+    guard let value = Self(wireNumber: try CsilCbor.asI64(cborValue)) else {
+      throw CsilCborError.typeMismatch
+    }
+    self = value
+  }
+
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ChannelBindingRole {
+    try ChannelBindingRole(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ChannelBindingProof {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("role"), try self.role.toCborValue()))
+    csilEntries.append((.text("domain"), .text(self.domain)))
+    csilEntries.append((.text("algorithm"), try self.algorithm.toCborValue()))
+    csilEntries.append((.text("signature"), .bytes(self.signature)))
+    csilEntries.append((.text("public_key"), .bytes(self.publicKey)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let domain = try CsilCbor.asText(try CsilCbor.require(cborValue, "domain"))
+    let role = try ChannelBindingRole(cborValue: try CsilCbor.require(cborValue, "role"))
+    let algorithm = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "algorithm"))
+    let publicKey = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "public_key"))
+    let signature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signature"))
+    self.init(
+      domain: domain,
+      role: role,
+      algorithm: algorithm,
+      publicKey: publicKey,
+      signature: signature
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ChannelBindingProof {
+    try ChannelBindingProof(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ChannelBindRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.clientProof {
+      csilEntries.append((.text("client_proof"), try csilV.toCborValue()))
+    }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let clientProof: ChannelBindingProof? =
+      if let csilV = CsilCbor.mapGet(cborValue, "client_proof") {
+        try ChannelBindingProof(cborValue: csilV)
+      } else {
+        nil
+      }
+    self.init(clientProof: clientProof)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ChannelBindRequest {
+    try ChannelBindRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension ChannelBindResponse {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("server_proof"), try self.serverProof.toCborValue()))
+    if let csilV = self.clientDomain { csilEntries.append((.text("client_domain"), .text(csilV))) }
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let serverProof = try ChannelBindingProof(
+      cborValue: try CsilCbor.require(cborValue, "server_proof")
+    )
+    let clientDomain: String? =
+      if let csilV = CsilCbor.mapGet(cborValue, "client_domain") {
+        try CsilCbor.asText(csilV)
+      } else {
+        nil
+      }
+    self.init(serverProof: serverProof, clientDomain: clientDomain)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> ChannelBindResponse {
+    try ChannelBindResponse(cborValue: CsilCbor.decode(bytes))
   }
 }
 
@@ -2969,18 +3173,18 @@ extension EncryptedToken {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("kem"), try self.kem.toCborValue()))
     csilEntries.append((.text("nonce"), .bytes(self.nonce)))
     if let csilV = self.suite { csilEntries.append((.text("suite"), try csilV.toCborValue())) }
     csilEntries.append((.text("ciphertext"), .bytes(self.ciphertext)))
-    csilEntries.append((.text("ephemeral_public_key"), .bytes(self.ephemeralPublicKey)))
+    csilEntries.append((.text("kem_ciphertext"), .bytes(self.kemCiphertext)))
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
-    let ephemeralPublicKey = try CsilCbor.asBytes(
-      try CsilCbor.require(cborValue, "ephemeral_public_key")
-    )
+    let kem = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "kem"))
+    let kemCiphertext = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "kem_ciphertext"))
     let ciphertext = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "ciphertext"))
     let nonce = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "nonce"))
     let suite: AeadSuite? =
@@ -2990,7 +3194,8 @@ extension EncryptedToken {
         nil
       }
     self.init(
-      ephemeralPublicKey: ephemeralPublicKey,
+      kem: kem,
+      kemCiphertext: kemCiphertext,
       ciphertext: ciphertext,
       nonce: nonce,
       suite: suite
@@ -7450,14 +7655,16 @@ extension BrowserAuthorizationCompleteResponse {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
-    csilEntries.append((.text("redirect_url"), .text(self.redirectUrl)))
+    csilEntries.append((.text("callback_url"), .text(self.callbackUrl)))
+    csilEntries.append((.text("encrypted_token"), .text(self.encryptedToken)))
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
-    let redirectUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "redirect_url"))
-    self.init(redirectUrl: redirectUrl)
+    let callbackUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "callback_url"))
+    let encryptedToken = try CsilCbor.asText(try CsilCbor.require(cborValue, "encrypted_token"))
+    self.init(callbackUrl: callbackUrl, encryptedToken: encryptedToken)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -7649,14 +7856,16 @@ extension BrowserLocalRpCompleteResponse {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
-    csilEntries.append((.text("redirect_url"), .text(self.redirectUrl)))
+    csilEntries.append((.text("callback_url"), .text(self.callbackUrl)))
+    csilEntries.append((.text("encrypted_token"), .text(self.encryptedToken)))
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
-    let redirectUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "redirect_url"))
-    self.init(redirectUrl: redirectUrl)
+    let callbackUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "callback_url"))
+    let encryptedToken = try CsilCbor.asText(try CsilCbor.require(cborValue, "encrypted_token"))
+    self.init(callbackUrl: callbackUrl, encryptedToken: encryptedToken)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -8438,14 +8647,16 @@ extension AuthorizeFinalizeResponse {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
-    csilEntries.append((.text("redirect_url"), .text(self.redirectUrl)))
+    csilEntries.append((.text("callback_url"), .text(self.callbackUrl)))
+    csilEntries.append((.text("encrypted_token"), .text(self.encryptedToken)))
     return .map(csilEntries)
   }
 
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
-    let redirectUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "redirect_url"))
-    self.init(redirectUrl: redirectUrl)
+    let callbackUrl = try CsilCbor.asText(try CsilCbor.require(cborValue, "callback_url"))
+    let encryptedToken = try CsilCbor.asText(try CsilCbor.require(cborValue, "encrypted_token"))
+    self.init(callbackUrl: callbackUrl, encryptedToken: encryptedToken)
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -8518,7 +8729,9 @@ extension LocalRpDescriptor {
     if let csilV = self.localDomainHint {
       csilEntries.append((.text("local_domain_hint"), .text(csilV)))
     }
+    csilEntries.append((.text("signing_algorithm"), try self.signingAlgorithm.toCborValue()))
     csilEntries.append((.text("signing_public_key"), .bytes(self.signingPublicKey)))
+    csilEntries.append((.text("encryption_algorithm"), try self.encryptionAlgorithm.toCborValue()))
     csilEntries.append((.text("encryption_public_key"), .bytes(self.encryptionPublicKey)))
     return .map(csilEntries)
   }
@@ -8532,8 +8745,14 @@ extension LocalRpDescriptor {
       } else {
         nil
       }
+    let signingAlgorithm = try KeyAlgorithm(
+      cborValue: try CsilCbor.require(cborValue, "signing_algorithm")
+    )
     let signingPublicKey = try CsilCbor.asBytes(
       try CsilCbor.require(cborValue, "signing_public_key")
+    )
+    let encryptionAlgorithm = try KeyAlgorithm(
+      cborValue: try CsilCbor.require(cborValue, "encryption_algorithm")
     )
     let encryptionPublicKey = try CsilCbor.asBytes(
       try CsilCbor.require(cborValue, "encryption_public_key")
@@ -8549,7 +8768,9 @@ extension LocalRpDescriptor {
     self.init(
       appName: appName,
       localDomainHint: localDomainHint,
+      signingAlgorithm: signingAlgorithm,
       signingPublicKey: signingPublicKey,
+      encryptionAlgorithm: encryptionAlgorithm,
       encryptionPublicKey: encryptionPublicKey,
       fingerprint: fingerprint,
       supportedSuites: supportedSuites,
@@ -8701,6 +8922,7 @@ extension LocalRpCallbackHeader {
   /// The CBOR value tree for this record (deep, canonical key order).
   public func toCborValue() throws -> CsilCborValue {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("kem"), try self.kem.toCborValue()))
     csilEntries.append((.text("nonce"), .bytes(self.nonce)))
     csilEntries.append((.text("state"), .bytes(self.state)))
     csilEntries.append((.text("suite"), try self.suite.toCborValue()))
@@ -8708,7 +8930,7 @@ extension LocalRpCallbackHeader {
     csilEntries.append((.text("aead_nonce"), .bytes(self.aeadNonce)))
     csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
     csilEntries.append((.text("fingerprint"), .text(self.fingerprint)))
-    csilEntries.append((.text("ephemeral_public_key"), .bytes(self.ephemeralPublicKey)))
+    csilEntries.append((.text("kem_ciphertext"), .bytes(self.kemCiphertext)))
     return .map(csilEntries)
   }
 
@@ -8718,9 +8940,8 @@ extension LocalRpCallbackHeader {
     let nonce = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "nonce"))
     let state = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "state"))
     let suite = try AeadSuite(cborValue: try CsilCbor.require(cborValue, "suite"))
-    let ephemeralPublicKey = try CsilCbor.asBytes(
-      try CsilCbor.require(cborValue, "ephemeral_public_key")
-    )
+    let kem = try KeyAlgorithm(cborValue: try CsilCbor.require(cborValue, "kem"))
+    let kemCiphertext = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "kem_ciphertext"))
     let aeadNonce = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "aead_nonce"))
     let issuedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "issued_at"))
     let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
@@ -8729,7 +8950,8 @@ extension LocalRpCallbackHeader {
       nonce: nonce,
       state: state,
       suite: suite,
-      ephemeralPublicKey: ephemeralPublicKey,
+      kem: kem,
+      kemCiphertext: kemCiphertext,
       aeadNonce: aeadNonce,
       issuedAt: issuedAt,
       expiresAt: expiresAt
@@ -8961,7 +9183,9 @@ extension AdminLocalRp {
     if let csilV = self.localDomainHint {
       csilEntries.append((.text("local_domain_hint"), .text(csilV)))
     }
+    csilEntries.append((.text("signing_algorithm"), try self.signingAlgorithm.toCborValue()))
     csilEntries.append((.text("signing_public_key"), .bytes(self.signingPublicKey)))
+    csilEntries.append((.text("encryption_algorithm"), try self.encryptionAlgorithm.toCborValue()))
     csilEntries.append((.text("encryption_public_key"), .bytes(self.encryptionPublicKey)))
     return .map(csilEntries)
   }
@@ -8969,8 +9193,14 @@ extension AdminLocalRp {
   /// Reconstruct this record from a decoded CBOR value tree.
   public init(cborValue: CsilCborValue) throws {
     let fingerprint = try CsilCbor.asText(try CsilCbor.require(cborValue, "fingerprint"))
+    let signingAlgorithm = try KeyAlgorithm(
+      cborValue: try CsilCbor.require(cborValue, "signing_algorithm")
+    )
     let signingPublicKey = try CsilCbor.asBytes(
       try CsilCbor.require(cborValue, "signing_public_key")
+    )
+    let encryptionAlgorithm = try KeyAlgorithm(
+      cborValue: try CsilCbor.require(cborValue, "encryption_algorithm")
     )
     let encryptionPublicKey = try CsilCbor.asBytes(
       try CsilCbor.require(cborValue, "encryption_public_key")
@@ -9005,7 +9235,9 @@ extension AdminLocalRp {
       }
     self.init(
       fingerprint: fingerprint,
+      signingAlgorithm: signingAlgorithm,
       signingPublicKey: signingPublicKey,
+      encryptionAlgorithm: encryptionAlgorithm,
       encryptionPublicKey: encryptionPublicKey,
       appName: appName,
       localDomainHint: localDomainHint,

@@ -3,7 +3,6 @@ package regularrp
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"sync"
@@ -84,8 +83,8 @@ type rtWorld struct {
 	held      []api.ApplicationClaim
 	clock     *testClock
 	resolver  *CachedResolver
-	homePriv  ed25519.PrivateKey
-	otherPriv ed25519.PrivateKey
+	homePriv  mlDsaPrivateKey
+	otherPriv mlDsaPrivateKey
 }
 
 type testClock struct {
@@ -105,7 +104,7 @@ func (c *testClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-func signAppClaim(t *testing.T, claimType, value, domain, keyID string, priv ed25519.PrivateKey, now time.Time) api.ApplicationClaim {
+func signAppClaim(t *testing.T, claimType, value, domain, keyID string, priv mlDsaPrivateKey, now time.Time) api.ApplicationClaim {
 	t.Helper()
 	attested := ActAsTime(now.Add(-time.Minute))
 	expires := ActAsTime(now.Add(time.Hour))
@@ -115,7 +114,7 @@ func signAppClaim(t *testing.T, claimType, value, domain, keyID string, priv ed2
 		Application: rtCaller,
 		ClaimType:   claimType,
 		ClaimValue:  []byte(value),
-		Signatures:  []api.ClaimSignature{{Domain: domain, SignedByKeyId: keyID, Signature: ed25519.Sign(priv, payload)}},
+		Signatures:  []api.ClaimSignature{{Domain: domain, SignedByKeyId: keyID, Signature: testSign(priv, payload)}},
 		AttestedAt:  attested,
 		ExpiresAt:   expires,
 	}
@@ -135,7 +134,7 @@ func newRTWorld(t *testing.T) *rtWorld {
 		InstanceId:           rtInstance,
 		KeyId:                ref.KeyID,
 		KeyUsage:             KeyUsageSign,
-		Algorithm:            AlgorithmEd25519,
+		Algorithm:            AlgorithmMlDsa65,
 		PublicKey:            ref.PublicKey,
 		Fingerprint:          ref.Fingerprint,
 		KeyCreatedAt:         ActAsTime(now.Add(-time.Hour)),
@@ -155,7 +154,7 @@ func newRTWorld(t *testing.T) *rtWorld {
 				Signatures: []api.ClaimSignature{{
 					Domain:        rtHomeDomain,
 					SignedByKeyId: homeKey.KeyId,
-					Signature:     ed25519.Sign(homePriv, AttestationSignatureInput(attestationBytes)),
+					Signature:     testSign(homePriv, AttestationSignatureInput(attestationBytes)),
 				}},
 			}},
 			HomeDomainKeys:       []api.DomainPublicKey{homeKey},

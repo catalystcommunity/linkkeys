@@ -184,7 +184,9 @@ public static class Codec
         var e = new List<Cbor.Entry>();
         Cbor.PutText(e, "app_name", v.AppName);
         Cbor.PutOptText(e, "local_domain_hint", v.LocalDomainHint);
+        e.Add(Cbor.EntryOf("signing_algorithm", Cbor.KeyAlgorithm.Encode(v.SigningAlgorithm)));
         Cbor.PutBytes(e, "signing_public_key", v.SigningPublicKey);
+        e.Add(Cbor.EntryOf("encryption_algorithm", Cbor.KeyAlgorithm.Encode(v.EncryptionAlgorithm)));
         Cbor.PutBytes(e, "encryption_public_key", v.EncryptionPublicKey);
         Cbor.PutText(e, "fingerprint", v.Fingerprint);
         e.Add(Cbor.EntryOf("supported_suites", Cbor.VArrayOf(v.SupportedSuites.Select(Cbor.AeadSuite.Encode).ToList())));
@@ -199,7 +201,9 @@ public static class Codec
         return new LocalRpDescriptor(
             Cbor.RequireText(m, "app_name"),
             Cbor.OptText(m, "local_domain_hint"),
+            Cbor.KeyAlgorithm.Decode(Cbor.Require(m, "signing_algorithm")),
             Cbor.RequireBytes(m, "signing_public_key"),
+            Cbor.KeyAlgorithm.Decode(Cbor.Require(m, "encryption_algorithm")),
             Cbor.RequireBytes(m, "encryption_public_key"),
             Cbor.RequireText(m, "fingerprint"),
             suites.Select(Cbor.AeadSuite.Decode).ToList(),
@@ -285,7 +289,8 @@ public static class Codec
         Cbor.PutBytes(e, "nonce", v.Nonce);
         Cbor.PutBytes(e, "state", v.State);
         e.Add(Cbor.EntryOf("suite", Cbor.AeadSuite.Encode(v.Suite)));
-        Cbor.PutBytes(e, "ephemeral_public_key", v.EphemeralPublicKey);
+        e.Add(Cbor.EntryOf("kem", Cbor.KeyAlgorithm.Encode(v.Kem)));
+        Cbor.PutBytes(e, "kem_ciphertext", v.KemCiphertext);
         Cbor.PutBytes(e, "aead_nonce", v.AeadNonce);
         Cbor.PutTimestamp(e, "issued_at", v.IssuedAt);
         Cbor.PutTimestamp(e, "expires_at", v.ExpiresAt);
@@ -297,7 +302,8 @@ public static class Codec
         Cbor.RequireBytes(m, "nonce"),
         Cbor.RequireBytes(m, "state"),
         Cbor.AeadSuite.Decode(Cbor.Require(m, "suite")),
-        Cbor.RequireBytes(m, "ephemeral_public_key"),
+        Cbor.KeyAlgorithm.Decode(Cbor.Require(m, "kem")),
+        Cbor.RequireBytes(m, "kem_ciphertext"),
         Cbor.RequireBytes(m, "aead_nonce"),
         Cbor.RequireTimestamp(m, "issued_at"),
         Cbor.RequireTimestamp(m, "expires_at"));
@@ -321,6 +327,61 @@ public static class Codec
 
     public static LocalRpEncryptedCallback DecodeLocalRpEncryptedCallback(byte[] data) =>
         DecLocalRpEncryptedCallback(Cbor.Decode(data));
+
+    // -----------------------------------------------------------------
+    // Channel binding
+    // -----------------------------------------------------------------
+
+    public static readonly Cbor.WireEnum ChannelBindingRole = new("ChannelBindingRole", ("server", 1), ("client", 2));
+
+    private static Cbor.Value EncChannelBindingProof(ChannelBindingProof v)
+    {
+        var e = new List<Cbor.Entry>();
+        Cbor.PutText(e, "domain", v.Domain);
+        e.Add(Cbor.EntryOf("role", ChannelBindingRole.Encode(v.Role)));
+        e.Add(Cbor.EntryOf("algorithm", Cbor.KeyAlgorithm.Encode(v.Algorithm)));
+        Cbor.PutBytes(e, "public_key", v.PublicKey);
+        Cbor.PutBytes(e, "signature", v.Signature);
+        return Cbor.VMapOf(e);
+    }
+
+    private static ChannelBindingProof DecChannelBindingProof(Cbor.Value m) => new(
+        Cbor.RequireText(m, "domain"),
+        ChannelBindingRole.Decode(Cbor.Require(m, "role")),
+        Cbor.KeyAlgorithm.Decode(Cbor.Require(m, "algorithm")),
+        Cbor.RequireBytes(m, "public_key"),
+        Cbor.RequireBytes(m, "signature"));
+
+    public static byte[] EncodeChannelBindRequest(ChannelBindRequest v)
+    {
+        var e = new List<Cbor.Entry>();
+        if (v.ClientProof is not null)
+        {
+            e.Add(Cbor.EntryOf("client_proof", EncChannelBindingProof(v.ClientProof)));
+        }
+
+        return Cbor.Encode(Cbor.VMapOf(e));
+    }
+
+    public static ChannelBindRequest DecodeChannelBindRequest(byte[] data)
+    {
+        var m = Cbor.Decode(data);
+        var proof = Cbor.MapGet(m, "client_proof");
+        return new ChannelBindRequest(proof is null ? null : DecChannelBindingProof(proof));
+    }
+
+    public static byte[] EncodeChannelBindResponse(ChannelBindResponse v)
+    {
+        var e = new List<Cbor.Entry> { Cbor.EntryOf("server_proof", EncChannelBindingProof(v.ServerProof)) };
+        Cbor.PutOptText(e, "client_domain", v.ClientDomain);
+        return Cbor.Encode(Cbor.VMapOf(e));
+    }
+
+    public static ChannelBindResponse DecodeChannelBindResponse(byte[] data)
+    {
+        var m = Cbor.Decode(data);
+        return new ChannelBindResponse(DecChannelBindingProof(Cbor.Require(m, "server_proof")), Cbor.OptText(m, "client_domain"));
+    }
 
     // -----------------------------------------------------------------
     // LocalRpCallbackPayload / SignedLocalRpCallbackPayload

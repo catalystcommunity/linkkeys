@@ -107,6 +107,75 @@ module LinkkeysLocalRp
       uri.to_s
     end
 
+    # The form field that carries the signed request in a browser POST.
+    SIGNED_REQUEST_FIELD = 'signed_request'
+    # The optional form field that carries the username hint.
+    USERNAME_FIELD = 'username'
+    # The form field that carries the sealed token in the IDP's POST to the
+    # app's callback URL.
+    ENCRYPTED_TOKEN_FIELD = 'encrypted_token'
+
+    # A browser form POST to an IDP route (docs/post-quantum-migration.md,
+    # D8). With post-quantum keys, a signed request is 10 KB or more. That
+    # is too large for a URL on many proxies, so the browser sends it in a
+    # form body: `POST <action>`, `application/x-www-form-urlencoded`, with
+    # `fields` (an Array of [name, value] pairs, in order).
+    BrowserForm = Struct.new(:action, :fields, keyword_init: true) do
+      # A small HTML page that posts the form when it loads. Without
+      # JavaScript (or when the page's Content-Security-Policy blocks inline
+      # scripts), the person selects "Continue". Serve it with
+      # `Cache-Control: no-store`: it holds a signed request.
+      def auto_submit_html
+        inputs = fields.map do |name, value|
+          %(<input type="hidden" name="#{Browser.html_escape(name)}" value="#{Browser.html_escape(value)}">)
+        end.join
+        form = %(<form id="linkkeys-post" method="post" action="#{Browser.html_escape(action)}">)
+        '<!DOCTYPE html><html><head><meta charset="utf-8">' \
+          '<title>Continue to sign in</title></head><body>' +
+          form + inputs +
+          '<button type="submit">Continue</button></form>' \
+          '<script>document.getElementById("linkkeys-post").submit();</script>' \
+          '</body></html>'
+      end
+    end
+
+    # Escape text for an HTML attribute value or element content.
+    def html_escape(value)
+      value.to_s.gsub(/[&<>"']/, '&' => '&amp;', '<' => '&lt;', '>' => '&gt;', '"' => '&quot;', "'" => '&#39;')
+    end
+
+    # The form POST for `route` under `browser_base` (the same base and
+    # path rules as build_browser_endpoint). `fields` is `signed_request`,
+    # then `username` when it is set and not empty.
+    def build_browser_form(browser_base, route, signed_request, username = nil)
+      uri = URI.parse(build_browser_endpoint(browser_base, route, signed_request))
+      uri.query = nil
+      fields = [[SIGNED_REQUEST_FIELD, signed_request]]
+      fields << [USERNAME_FIELD, username] unless username.nil? || username.empty?
+      BrowserForm.new(action: uri.to_s, fields: fields)
+    end
+
+    # The value of `field` in an `application/x-www-form-urlencoded` body,
+    # or nil when the field is not present. Use it in the callback handler
+    # to read ENCRYPTED_TOKEN_FIELD from the IDP's POST body. A repeated
+    # field is ambiguous and raises Error.
+    def form_field(body, field)
+      values = URI.decode_www_form(body.to_s).select { |name, _| name == field }.map(&:last)
+      raise Error, "form body repeats the #{field} field" if values.size > 1
+
+      values.first
+    rescue ArgumentError => e
+      raise Error, "form body is not valid application/x-www-form-urlencoded: #{e.message}"
+    end
+
+    # [resolve_browser_base] with the `https://<identity_domain>` fallback.
+    def browser_base_or_apex(dns, identity_domain)
+      resolve_browser_base(dns, identity_domain)
+    rescue StandardError
+      # Any lookup/selection failure falls back, as in Go.
+      "https://#{identity_domain}"
+    end
+
     # The begin-flow composition: discover the identity domain's browser
     # base and build the route URL, falling back to
     # `https://<identity_domain>` when DNS lookup fails, no valid record
@@ -115,13 +184,7 @@ module LinkkeysLocalRp
     # browser routes at the apex keeps working without a `_linkkeys_apis`
     # record.
     def resolve_browser_endpoint(dns, identity_domain, route, signed_request)
-      base = begin
-        resolve_browser_base(dns, identity_domain)
-      rescue StandardError
-        # Any lookup/selection failure falls back, as in Go.
-        "https://#{identity_domain}"
-      end
-      build_browser_endpoint(base, route, signed_request)
+      build_browser_endpoint(browser_base_or_apex(dns, identity_domain), route, signed_request)
     end
   end
 end

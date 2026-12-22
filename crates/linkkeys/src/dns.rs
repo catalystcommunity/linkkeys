@@ -59,14 +59,12 @@ pub fn resolve_fingerprints(domain: &str) -> Result<Vec<String>, DnsFingerprintE
 /// Same ambient-runtime-aware resolution as [`resolve_fingerprints`], but
 /// through an injected resolver rather than always the production one.
 ///
-/// This is the seam `tcp::tls::FingerprintClientCertVerifier`'s bounded
-/// synchronous DNS fallback uses (see that module's docs): it needs exactly
-/// this runtime-detection dance — it may be invoked from `verify_client_cert`,
-/// a synchronous rustls callback running on an async connection task inside
-/// `#[rocket::main]`'s multi-thread runtime — but must resolve through
-/// whatever `DnsResolver` the verifier was constructed with (a static fake in
-/// tests, the real resolver in production), not always the hard-coded
-/// production one `resolve_fingerprints` uses. `dns` is `Arc`, not a plain
+/// This is the seam for a synchronous caller that must resolve through an
+/// injected `DnsResolver` (a static fake in tests, the real resolver in
+/// production) and that can run inside `#[rocket::main]`'s multi-thread
+/// runtime. [`resolve_fingerprints`] calls it with the production resolver.
+/// The inbound TCP channel binding (`tcp::binding`) is async and calls
+/// [`resolve_fingerprints_async`] directly. `dns` is `Arc`, not a plain
 /// reference, because the current-thread/no-runtime branches below move it
 /// onto a different OS thread.
 pub fn resolve_fingerprints_via(
@@ -116,17 +114,12 @@ fn resolve_fingerprints_blocking(
 /// result — today that's `cli/tcp_client.rs`'s callers via
 /// [`resolve_fingerprints`] above. Fails closed.
 ///
-/// (The TLS client-cert verifier — `tcp::tls::FingerprintClientCertVerifier`
-/// — used to call this directly from inside a synchronous rustls callback via
-/// its own dedicated runtime. Since the TCP server moved to an async
-/// connection model, that callback runs on a Tokio task's own thread, where
-/// blocking on a fresh runtime here would stall that worker for every other
-/// task scheduled on it. The verifier now consults a small in-memory cache
-/// (`tcp::dns_pin_cache::DnsPinCache`) instead and never calls into this
-/// module at all; a cache miss fails that one handshake attempt closed and
-/// fires a background `tokio::spawn` refresh using
-/// [`resolve_fingerprints_async`] directly, with no runtime-nesting concern
-/// since it already runs on an ambient Tokio task.)
+/// (The inbound TCP path does not call this. The TLS certificate carries no
+/// trust, and no rustls callback resolves DNS. The channel binding
+/// (`tcp::binding`) runs on an async Tokio task: it reads the in-memory
+/// cache (`tcp::dns_pin_cache::DnsPinCache`), and on a miss it does one
+/// bounded [`resolve_fingerprints_async`] lookup, or fails that bind closed
+/// and starts a background refresh when no lookup slot is free.)
 pub fn resolve_fingerprints_with(
     runtime: &tokio::runtime::Runtime,
     dns: &dyn crate::net::DnsResolver,

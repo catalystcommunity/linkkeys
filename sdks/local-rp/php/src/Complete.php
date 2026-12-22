@@ -13,7 +13,9 @@ use Csilgen\Generated\DomainPublicKey;
  * This is the SDK's full verification chain, run in the exact order the
  * pure {@see LocalRp} helpers require:
  *
- * 1. decode the callback ciphertext from its URL-param encoding
+ * 1. decode the callback ciphertext from its base64url encoding (the POST
+ *    form field `encrypted_token` or, for one release, the GET query
+ *    parameter)
  * 2. open it (decrypt) — only with a suite this identity's own descriptor
  *    advertises
  * 3. fetch the pending domain's public keys + revocations, DNS-`fp=`-pinned,
@@ -47,7 +49,7 @@ final class Complete
     {
         $skew = $config->clockSkewSeconds ?? LocalRp::DEFAULT_CLOCK_SKEW_SECONDS;
 
-        // 1. Decode the callback's URL-param encoding.
+        // 1. Decode the callback's base64url encoding.
         $encrypted = Encoding::localRpEncryptedCallbackFromUrlParam($config->encryptedToken);
 
         // 2. Open it, restricted to suites THIS identity's own descriptor
@@ -199,7 +201,20 @@ final class CompleteLocalLoginConfig
 {
     public LocalRpKeyMaterial $keyMaterial;
     public PendingLogin $pending;
+    /**
+     * The raw callback data (base64url CBOR `LocalRpEncryptedCallback`).
+     * The IDP posts it to the callback URL as the form field
+     * `encrypted_token` (D8): read `$_POST['encrypted_token']` or use
+     * {@see Browser::formField}. For one release an IDP can also send it as
+     * the `?encrypted_token=` query parameter of a GET.
+     */
     public string $encryptedToken;
+    /**
+     * The URL the callback arrived at (the app's own request URL). For a
+     * POST callback it has no token. For a GET callback it includes the
+     * `encrypted_token` query parameter, which the SDK strips before it
+     * compares the URL with the signed `callback_url`.
+     */
     public string $arrivedUrl;
     public \DateTimeImmutable $now;
     public ?int $clockSkewSeconds;

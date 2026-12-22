@@ -229,6 +229,7 @@ type VerifiedApplicationSession struct {
 	caller     api.ApplicationRef
 	instanceID string
 	keyID      string
+	algorithm  api.KeyAlgorithm
 	publicKey  []byte
 	sessionID  []byte
 	expiresAt  time.Time
@@ -245,7 +246,12 @@ func (s VerifiedApplicationSession) InstanceID() string { return s.instanceID }
 // signed by this key.
 func (s VerifiedApplicationSession) KeyID() string { return s.keyID }
 
-// PublicKey is the Ed25519 public key of KeyID.
+// Algorithm is the algorithm of KeyID: ML-DSA-65, or Ed25519 for a key from
+// before the post-quantum migration (accepted only until the classical
+// sunset).
+func (s VerifiedApplicationSession) Algorithm() api.KeyAlgorithm { return s.algorithm }
+
+// PublicKey is the public key of KeyID.
 func (s VerifiedApplicationSession) PublicKey() []byte { return append([]byte(nil), s.publicKey...) }
 
 // SessionID is the session id that the caller chose.
@@ -297,6 +303,7 @@ func (s VerifiedApplicationSession) ToAudienceStorage() []byte {
 		cborText(s.caller.ApplicationId),
 		cborText(s.instanceID),
 		cborText(s.keyID),
+		cborInt(s.algorithm.ToNumber()),
 		cborBytesVal(s.publicKey),
 		cborBytesVal(s.sessionID),
 		cborInt(s.expiresAt.Unix()),
@@ -325,7 +332,7 @@ func RestoreSessionFromAudienceStorage(stored []byte) (VerifiedApplicationSessio
 	if err != nil {
 		return bad(err.Error())
 	}
-	if count != 9 {
+	if count != 10 {
 		return bad("not a stored application session")
 	}
 	var text [6]string
@@ -333,6 +340,10 @@ func RestoreSessionFromAudienceStorage(stored []byte) (VerifiedApplicationSessio
 		if text[i], rest, err = cborReadText(rest); err != nil {
 			return bad(err.Error())
 		}
+	}
+	algorithmNumber, rest, err := cborReadInt(rest)
+	if err != nil {
+		return bad(err.Error())
 	}
 	publicKey, rest, err := cborReadBytes(rest)
 	if err != nil {
@@ -352,7 +363,11 @@ func RestoreSessionFromAudienceStorage(stored []byte) (VerifiedApplicationSessio
 	if text[0] != storedSessionTag {
 		return bad("not a stored application session")
 	}
-	if len(publicKey) != 32 {
+	algorithm, err := api.KeyAlgorithmFromNumber(algorithmNumber)
+	if err != nil || !isSigningAlgorithm(algorithm) {
+		return bad("stored key algorithm cannot sign")
+	}
+	if len(publicKey) != PublicKeyLen(algorithm) {
 		return bad("stored public key has the wrong length")
 	}
 	if !sessionIDOK(sessionID) {
@@ -365,6 +380,7 @@ func RestoreSessionFromAudienceStorage(stored []byte) (VerifiedApplicationSessio
 		caller:     api.ApplicationRef{SubjectUserId: text[1], SubjectDomain: text[2], ApplicationId: text[3]},
 		instanceID: text[4],
 		keyID:      text[5],
+		algorithm:  algorithm,
 		publicKey:  publicKey,
 		sessionID:  sessionID,
 		expiresAt:  time.Unix(expires, 0).UTC(),
@@ -393,7 +409,7 @@ func callerSigningKey(keys VerifiedApplicationKeySet, open api.ApplicationSessio
 	untrusted := func(cause error) (api.ApplicationKeyAttestation, error) {
 		return api.ApplicationKeyAttestation{}, &ApplicationSessionError{Kind: ErrAppSessionUntrustedKey, Cause: cause}
 	}
-	attestation, err := keys.KeyForUse(keyID, KeyUsageSign, AlgorithmEd25519)
+	attestation, err := keys.SigningKeyForUse(keyID)
 	if err != nil {
 		return untrusted(err)
 	}
@@ -426,7 +442,7 @@ func callerSigningKey(keys VerifiedApplicationKeySet, open api.ApplicationSessio
 //  4. expires_at is after opened_at. The session expiry is the earlier of
 //     expires_at and opened_at + MaxLifetimeSeconds, and is after now.
 //  5. session_id is 16 to 32 bytes.
-//  6. The signing key is a usable Ed25519 signing key of the caller instance
+//  6. The signing key is a usable signing key of the caller instance
 //     in CallerKeys: attested for that application and instance, not
 //     revoked, and neither the key nor its attestation expired at now.
 //  7. The signature verifies under SessionOpenTag.
@@ -477,13 +493,14 @@ func VerifySessionOpen(signed api.SignedApplicationSessionOpen, ctx SessionOpenC
 		return VerifiedApplicationSession{}, err
 	}
 	// 7
-	if !verifyEd25519(key.PublicKey, SessionOpenSignatureInput(signed.Open), signed.Signature.Signature) {
+	if resolveAndVerify(key.Algorithm, SessionOpenSignatureInput(signed.Open), signed.Signature.Signature, key.PublicKey) != nil {
 		return VerifiedApplicationSession{}, sessionErr(ErrAppSessionBadSignature, "")
 	}
 	return VerifiedApplicationSession{
 		caller:     open.Caller,
 		instanceID: open.InstanceId,
 		keyID:      key.KeyId,
+		algorithm:  key.Algorithm,
 		publicKey:  append([]byte(nil), key.PublicKey...),
 		sessionID:  open.SessionId,
 		expiresAt:  expiresAt,
@@ -528,7 +545,7 @@ func VerifyCall(session VerifiedApplicationSession, signed api.SignedApplication
 	if signed.Signature.SignedByKeyId != session.keyID {
 		return VerifiedApplicationCall{}, sessionMismatch("signed_by_key_id")
 	}
-	if !verifyEd25519(session.publicKey, CallSignatureInput(signed.Call), signed.Signature.Signature) {
+	if resolveAndVerify(session.algorithm, CallSignatureInput(signed.Call), signed.Signature.Signature, session.publicKey) != nil {
 		return VerifiedApplicationCall{}, sessionErr(ErrAppSessionBadSignature, "")
 	}
 	// ConstantTimeCompare is 1 for two empty slices, as is the Rust ct_eq.

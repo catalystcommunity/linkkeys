@@ -2,6 +2,7 @@ package regularrp
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -550,7 +551,7 @@ func TestConformanceActAsGranteeSigning(t *testing.T) {
 
 	appSigner := NewApplicationGranteeSigner(v.ApplicationGrantee.InstanceID, ApplicationSigner{
 		KeyID:           v.ApplicationGrantee.Key.KeyID,
-		Algorithm:       AlgorithmEd25519,
+		Algorithm:       AlgorithmMlDsa65,
 		PrivateKeyBytes: mustHex(t, v.ApplicationGrantee.Key.PrivateKeyHex),
 	})
 	descriptor, err := api.DecodeSignedLocalRpDescriptor(mustHex(t, v.LocalRpGrantee.SignedDescriptorCborHex))
@@ -565,8 +566,10 @@ func TestConformanceActAsGranteeSigning(t *testing.T) {
 	for _, c := range v.Cases {
 		grantee := c.Grantee.toRef()
 		signer := localSigner
+		seed := mustHex(t, v.LocalRpGrantee.SigningPrivateKeyHex)
 		if grantee.Application != nil {
 			signer = appSigner
+			seed = mustHex(t, v.ApplicationGrantee.Key.PrivateKeyHex)
 		}
 
 		in := c.GrantRequest.Inputs
@@ -593,15 +596,28 @@ func TestConformanceActAsGranteeSigning(t *testing.T) {
 		if !bytes.Equal(envelopeSignatureInput(GrantRequestTag, signedRequest.Request), mustHex(t, c.GrantRequest.SignatureInputCborHex)) {
 			t.Errorf("%s: grant request signature input differs", c.Name)
 		}
-		if !bytes.Equal(must[[]byte](t)(api.EncodeSignedActAsGrantRequest(signedRequest)), mustHex(t, c.GrantRequest.SignedCborHex)) {
-			t.Errorf("%s: signed grant request differs", c.Name)
-		}
+		hedgedRequest := signedRequest
+		hedgedRequest.Proof.Signature.Signature = append([]byte(nil), signedRequest.Proof.Signature.Signature...)
+		assertHedgedSignature(t, c.Name+": signed grant request", &signedRequest.Proof.Signature.Signature,
+			envelopeSignatureInput(GrantRequestTag, signedRequest.Request), seed,
+			func() ([]byte, error) { return api.EncodeSignedActAsGrantRequest(signedRequest) }, mustHex(t, c.GrantRequest.SignedCborHex))
 		link, err := GrantRequestURL("https://home.example/prefix/", signedRequest)
 		if err != nil {
 			t.Fatalf("%s: grant request URL: %v", c.Name, err)
 		}
 		if want := "https://home.example/prefix/auth/act-as?signed_request=" + c.GrantRequest.URLParam; link != want {
 			t.Errorf("%s: grant request URL\n got  %s\n want %s", c.Name, link, want)
+		}
+		form, err := GrantRequestForm("https://home.example/prefix/", hedgedRequest)
+		if err != nil {
+			t.Fatalf("%s: grant request form: %v", c.Name, err)
+		}
+		if form.Action != "https://home.example/prefix/auth/act-as" || len(form.Fields) != 1 {
+			t.Errorf("%s: grant request form %s %v", c.Name, form.Action, form.Fields)
+		}
+		posted, err := base64.RawURLEncoding.DecodeString(form.Fields.Get("signed_request"))
+		if err != nil || !bytes.Equal(posted, must[[]byte](t)(api.EncodeSignedActAsGrantRequest(hedgedRequest))) {
+			t.Errorf("%s: the form field is not base64url(CBOR(signed request))", c.Name)
 		}
 
 		rin := c.RefreshRequest.Inputs
@@ -618,9 +634,9 @@ func TestConformanceActAsGranteeSigning(t *testing.T) {
 		if !bytes.Equal(signedRefresh.Request, mustHex(t, c.RefreshRequest.RequestCborHex)) {
 			t.Errorf("%s: refresh request bytes differ", c.Name)
 		}
-		if !bytes.Equal(must[[]byte](t)(api.EncodeSignedActAsRefreshRequest(signedRefresh)), mustHex(t, c.RefreshRequest.SignedCborHex)) {
-			t.Errorf("%s: signed refresh request differs", c.Name)
-		}
+		assertHedgedSignature(t, c.Name+": signed refresh request", &signedRefresh.Proof.Signature.Signature,
+			envelopeSignatureInput(RefreshRequestTag, signedRefresh.Request), seed,
+			func() ([]byte, error) { return api.EncodeSignedActAsRefreshRequest(signedRefresh) }, mustHex(t, c.RefreshRequest.SignedCborHex))
 
 		pin := c.Presentation.Inputs
 		grant, err := api.DecodeSignedActAsGrant(mustHex(t, pin.GrantSignedCborHex))
@@ -637,8 +653,8 @@ func TestConformanceActAsGranteeSigning(t *testing.T) {
 		if !bytes.Equal(credential.Presentation.Presentation, mustHex(t, c.Presentation.PresentationCborHex)) {
 			t.Errorf("%s: presentation bytes differ", c.Name)
 		}
-		if !bytes.Equal(must[[]byte](t)(api.EncodeActAsCredential(credential)), mustHex(t, c.Presentation.CredentialCborHex)) {
-			t.Errorf("%s: credential differs", c.Name)
-		}
+		assertHedgedSignature(t, c.Name+": credential", &credential.Presentation.Proof.Signature.Signature,
+			envelopeSignatureInput(PresentationTag, credential.Presentation.Presentation), seed,
+			func() ([]byte, error) { return api.EncodeActAsCredential(credential) }, mustHex(t, c.Presentation.CredentialCborHex))
 	}
 }

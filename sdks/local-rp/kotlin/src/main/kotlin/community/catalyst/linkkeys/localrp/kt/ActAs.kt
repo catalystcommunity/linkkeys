@@ -115,7 +115,7 @@ data class PendingActAs(val nonce: String, val userDomain: String, val callbackU
 }
 
 /** What [beginActAs] returns: the browser redirect and the state to persist. */
-data class BeginActAsResult(val redirectUrl: String, val pending: PendingActAs)
+data class BeginActAsResult(val redirectUrl: String, val form: FormPost, val pending: PendingActAs)
 
 /**
  * Build and sign an `ActAsGrantRequest`, and return the browser redirect to
@@ -149,7 +149,7 @@ fun beginActAs(
     config.dns = dns
     val result = runCatchingSdk { JActAs.beginActAs(config) }
     val p = result.pending()
-    return BeginActAsResult(result.redirectUrl(), PendingActAs(p.nonce(), p.userDomain(), p.callbackUrl()))
+    return BeginActAsResult(result.redirectUrl(), result.form().toKotlin(), PendingActAs(p.nonce(), p.userDomain(), p.callbackUrl()))
 }
 
 /**

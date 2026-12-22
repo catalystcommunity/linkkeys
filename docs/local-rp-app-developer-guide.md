@@ -4,7 +4,8 @@ This is the app-developer guide for LinkKeys' DNS-less local RP mode: how a
 locally installed app (a LAN jukebox, a desktop tool, a self-hosted service
 with no public DNS) uses a LinkKeys domain for login without running its own
 DNS-pinned relying party. The app's identity is the fingerprint of a
-locally-generated Ed25519 signing key — SSH-host-key style — not a domain.
+locally-generated ML-DSA-65 signing key — SSH-host-key style — not a domain.
+The app also has one X-Wing encryption key. Both keys are post-quantum.
 
 This guide covers the generic flow and the responsibilities every SDK
 deliberately leaves to your app. It does not duplicate any SDK's quickstart
@@ -30,17 +31,25 @@ root. For what your domain admin will see and decide, see
    key — see "What the SDK deliberately does not own" below.
 3. **Begin a login** (`begin_local_login`) when a user wants to log in and
    has entered a LinkKeys login or domain. This builds and signs a
-   login request and returns two things: a redirect URL, and a
-   `PendingLogin` state object your app must persist (see below).
-4. **Redirect the user's browser** to that URL. What "redirect" means is
-   entirely up to your app — an HTTP 302, a link, an embedded webview, a
-   desktop app opening the system browser. The SDK never opens a browser
-   itself; it only builds the URL (design doc: "Opening a browser is a UX
-   decision outside the LinkKeys SDK").
+   login request and returns two things: the login request for the IDP, and
+   a `PendingLogin` state object your app must persist (see below).
+4. **Send the user's browser** to the IDP. A post-quantum login request is
+   several kilobytes. Use a form `POST` to `https://<idp>/auth/local-rp`
+   with the fields `signed_request` and `username`, and submit the form
+   automatically. A `GET` URL with the same fields works only while the
+   request is small: many proxies refuse a request line longer than 8 KiB.
+   How you open the browser is your decision — a page, an embedded webview,
+   a desktop app that opens the system browser. The SDK never opens a
+   browser itself (design doc: "Opening a browser is a UX decision outside
+   the LinkKeys SDK").
 5. **Complete the login** (`complete_local_login`) when the browser arrives
-   back at your callback URL carrying an `encrypted_token=` query
-   parameter. Pass the SDK: your key material, the `PendingLogin` from step
-   3, the raw callback data, the full URL the request actually arrived at,
+   back at your callback URL. The IDP sends an HTTP `POST` with an
+   `application/x-www-form-urlencoded` body. The body has the field
+   `encrypted_token`. Your callback route must accept `POST`. A
+   `SameSite=Lax` cookie does not come with this cross-site `POST`, so do
+   not keep `PendingLogin` in a Lax cookie. Pass the SDK: your key material,
+   the `PendingLogin` from step 3, the `encrypted_token` value, the full URL
+   the request actually arrived at (the callback URL, with no added query),
    and the current time. The SDK verifies everything (signatures, issuer
    binding, audience, expiry, nonce/state, revocations) and, as part of
    completion, redeems the embedded claim ticket directly with the user's
@@ -53,13 +62,13 @@ The `user_domain` or `userDomain` input accepts two forms. Use
 username hint. The SDK stores only `example.com` in `PendingLogin`. The field
 keeps its existing name for API compatibility.
 
-The SDK rejects malformed input before it creates a redirect. The input must
+The SDK rejects malformed input before it creates a login request. The input must
 have a valid DNS name. A numeric port is optional for development. The input
 must not have a URL scheme, path, internal space, empty DNS label, invalid
 port, or more than one `@` character.
 
 The callback carries a **claim-get ticket**, not the claims themselves — the
-browser round-trip stays small (fits in a GET redirect query parameter), and
+browser round-trip stays smaller, and
 claims move over a direct RP↔IDP channel your SDK opens itself, over TCP.
 The SDKs redeem tickets only over TCP. The server also answers
 `LocalRp/redeem-claim-ticket` on `POST /csil/v1/rpc` when it is not
@@ -139,14 +148,13 @@ just the defaults.
 
 ## Platform caveats
 
-Read the language matrix in the design doc's "Language Crypto Matrix"
-section for the full research; the two production-relevant blockers and one
-explicit non-target are:
+The design doc's "Language Crypto Matrix" section has the first research,
+for the classical algorithms. These platforms need attention:
 
 | Platform | Status | Why |
 |---|---|---|
-| **Dart** | Client TLS blocked | `dart:io`'s BoringSSL-backed TLS client refuses to negotiate a handshake against a server presenting an Ed25519 certificate (`NO_COMMON_SIGNATURE_ALGORITHMS`) — and LinkKeys domain TLS certs are Ed25519. The Dart SDK is fully implemented and vector-conformant, but cannot reach a real IDP over the pinned TCP path until Dart's TLS stack supports Ed25519 certs, or LinkKeys offers an alternate-key certificate. See the Dart README's "Known limitations" for the empirical error and detail. |
-| **Zig** | Supply your own pinned dial | `std.crypto.tls.Client` (as of the pinned toolchain version) exposes no peer-certificate hook, so SPKI pin verification is impossible with stdlib TLS alone. The Zig SDK fails closed (`error.PinnedTlsUnavailable`) rather than connecting unpinned; you must inject a pinning-capable `SecureDial` (e.g. shelling out to a system TLS library) before this SDK can reach a real network peer. The pin-extraction logic itself is implemented and tested, ready to slot into a real implementation once one exists. |
+| **Dart** | See the Dart README | The old blocker is gone: the server TLS certificate was Ed25519, and `dart:io` refused it. The certificate is now a throwaway ECDSA P-256 certificate, and no party pins it. The SDK must read the TLS 1.3 exporter for the channel binding (`Handshake/bind`). The Dart README's "Known limitations" gives the current state. |
+| **Zig** | See the Zig README | The old blocker was the SPKI pin: `std.crypto.tls.Client` has no peer-certificate hook. There is no certificate pin now. The SDK must read the TLS 1.3 exporter for the channel binding (`Handshake/bind`). The Zig README gives the current state of its `SecureDial`. |
 | **TypeScript / browser** | Never a target, by design | The TypeScript SDK is Node-only. A browser-resident local RP identity would mean the RP's private signing key lives in browser storage — the design doc calls this out directly as something to never do. If you need a local RP identity compiled to WASM, compile `liblinkkeys` itself and own the consequences; this is explicitly out of scope for the TypeScript SDK. |
 
 ## Network access your app needs

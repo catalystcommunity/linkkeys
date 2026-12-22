@@ -13,9 +13,9 @@ packaged client" below); this document shows you the glue you write yourself,
 reusing the pieces of this local-RP SDK that are already `public` and safe to
 depend on from outside the SDK's own assembly.
 
-Everything below was built with `dotnet build` (0 warnings, 0 errors) as a
-real external project referencing this SDK, and exercised end-to-end against
-a live ASP.NET Core process — see "What was compiled and run" at the end.
+The code below was built with `dotnet build` (0 warnings, 0 errors) as an
+external project that references this SDK, and run as an ASP.NET Core
+process. See "What was compiled and run" at the end.
 
 ## Architecture
 
@@ -33,11 +33,11 @@ CSIL-RPC and asks it to do the crypto.
 │                                                            │
 │   ┌──────────────┐  TCP CSIL-RPC   ┌────────────────────┐ │
 │   │ C#/.NET App  │  (API-key auth, │  LinkKeys RP Server │ │
-│   │              │  TLS pinned to  │  (same linkkeys     │ │
+│   │              │  TLS bound to   │  (same linkkeys     │ │
 │   │  This doc's  │──DNS `fp=`────►│   image, RP config)  │ │
 │   │  glue code   │                 │  Holds domain keys  │ │
 │   └──────┬───────┘                 └──────────┬──────────┘ │
-│          │ HTTP redirect                       │ TCP CSIL-RPC
+│          │ form POST                           │ TCP CSIL-RPC
 └──────────┼──────────────────────────────────────┼──────────┘
            ▼                                       ▼
      user's browser                    the *user's* LinkKeys domain
@@ -85,16 +85,19 @@ CSIL-RPC and asks it to do the crypto.
    `api_access`, `issue_claims`. Grant only `api_access` — least privilege for
    a pure RP delegate.
 
-3. **Know your RP server's TCP address and pinned fingerprints.** Your app
-   pins its TLS connection to the RP server the same way any LinkKeys peer
-   pins a domain: to the SHA-256 fingerprints in that domain's `_linkkeys`
-   DNS TXT record (`linkkeys domain dns-check` on the RP prints the exact
-   value to publish, and you can read it back the same way). Configure your
-   app with:
+3. **Know the TCP address, the domain and the fingerprints of your RP server.**
+   Your app binds each TCP connection to the RP domain in the same way that
+   all LinkKeys peers do. After the TLS 1.3 handshake, the RP server signs the
+   TLS exporter value with a domain signing key. The SHA-256 fingerprint of
+   that key must be in the `fp=` set of the `_linkkeys` DNS TXT record of the
+   domain (`linkkeys domain dns-check` on the RP shows the value). The TLS
+   certificate is not pinned. Configure your app with:
    - `RP_TCP_ADDR` — `host:port` for the RP server's CSIL-RPC listener
      (default TCP port is `4987`, `LinkKeys.LocalRp.Dns.Dns.DefaultTcpPort`).
-   - `RP_FINGERPRINTS` — comma-separated fingerprint set, pinned to the RP's
-     own `_linkkeys` record.
+   - `RP_DOMAIN` — the LinkKeys domain of the RP server. The binding proof
+     must name this domain.
+   - `RP_FINGERPRINTS` — the comma-separated `fp=` set from the `_linkkeys`
+     record of `RP_DOMAIN`.
    - `RP_API_KEY` — the key from step 2.
    - `APP_BASE_URL` — this app's own public origin (used to build the
      callback URL it hands the RP server).
@@ -114,19 +117,24 @@ server-to-server calls to the IDP on your behalf):
    `nonce` and its own callback URL; the RP server signs an auth request with
    your domain key. Omit `requested_claims` to fall back to the RP server's
    own `RP_CLAIMS_CONFIG`-configured defaults.
-2. **Redirect the browser** to
-   `https://<user_domain>/auth/authorize?signed_request=<signed_request>`
-   (optionally `&username=<hint>`) — or, more precisely, to the user's
-   domain's *published* HTTPS API base (its `_linkkeys_apis` TXT record's
-   `https=` field), which normally equals `https://<user_domain>` but can be
-   overridden. `user_domain` is whatever LinkKeys domain the *user* chose to
-   log in with (e.g. from an `alice@example.com`-shaped identity string) —
-   this is **not** your RP's own domain. The IDP's `GET /auth/authorize`
-   route uses `signed_request` and the optional `username`. It also accepts
-   `user_hint` from old integrations. No other query parameters have an
-   effect.
-3. The user authenticates and consents at their IDP, which redirects back to
-   your `callback_url` with `?encrypted_token=<...>`.
+2. **Send the browser to the IDP with a form POST** to
+   `<api base>/auth/authorize`. The api base is the `https=` field of the
+   `_linkkeys_apis` TXT record of the user domain. When there is no such
+   field, it is `https://<user_domain>`. The user domain is the LinkKeys
+   domain that the *user* typed (for example, from `alice@example.com`). It
+   is **not** the domain of your RP. The form fields are `signed_request`
+   and, optionally, `username`. A signed request with ML-DSA-65 signatures is
+   about 13 KB, which is too large for a URL in many browsers and proxies.
+   Thus, use a POST. `Browser.BuildBrowserForm` builds the form and
+   `AutoSubmitHtml()` gives a page that posts it. Without JavaScript, the user
+   clicks Continue. The IDP still accepts `GET /auth/authorize` with the same
+   query parameters.
+3. The user authenticates and consents at the IDP. The IDP then sends the
+   browser with a `POST` to your `callback_url`, with the form field
+   `encrypted_token`. For one release, an older IDP can still use
+   `GET ...?encrypted_token=`, so accept both. This is a cross-site POST, so
+   the browser sends your auth-state cookie only when it has
+   `SameSite=None; Secure`.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`. Only
    your RP server (holder of your domain's private key) can decrypt this.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
@@ -176,10 +184,13 @@ or otherwise — this example hand-writes the same way, for the same reason.
 This example reuses several things from the SDK, all **already `public`**
 and safe for an external app to depend on:
 
-- **`LinkKeys.LocalRp.Rpc.TlsPinning.ConnectPinned`** — the DNS-`fp=`-pinned
-  TLS handshake. Exactly the trust construction the RP server itself expects
-  a peer to use; reimplementing it would be both wasted effort and a
-  correctness risk.
+- **`LinkKeys.LocalRp.Rpc.BoundConnection`** — the TLS 1.3 handshake
+  (X25519MLKEM768 first), the exporter, the `Handshake/bind` exchange, and
+  the check of the server proof against the DNS `fp=` set. It sends nothing
+  else until the proof verifies. This is the trust construction that the RP
+  server expects from all peers. Do not write it again.
+- **`LinkKeys.LocalRp.Browser.BuildBrowserForm`** — the form POST to
+  `/auth/authorize`, with an HTML-escaped auto-submit page.
 - **`LinkKeys.LocalRp.Rpc.StdTransport`**/`ITransport` — the TCP dial seam
   (permissive address policy by default, matching a co-located RP server that
   is routinely on a private address).
@@ -196,12 +207,7 @@ and safe for an external app to depend on:
   `_linkkeys_apis` TXT record parser and the zero-dependency DNS TXT client,
   reused to resolve the user's domain's HTTPS API base.
 
-**What it does *not* reuse, and why:** `Rpc/StreamFraming.cs` (the 4-byte
-length-prefix frame I/O) is `internal` to the SDK assembly — visible only to
-the SDK's own test project via `InternalsVisibleTo`. Rather than changing the
-SDK to export it, this example **inlines** an equivalent ~20-line routine
-(`RpClient.SendFrame`/`ReadFrame` below), built from nothing but `Stream`.
-Likewise, `Wire/Codec.cs`'s per-type `Enc*`/`Dec*` helpers (e.g. `EncClaim`)
+**What it does *not* reuse, and why:** `Wire/Codec.cs`'s per-type `Enc*`/`Dec*` helpers (e.g. `EncClaim`)
 are `private` — only the top-level `EncodeClaim`/`DecodeClaim` (which
 round-trip a *standalone* `Claim` to/from its own byte string) are `public`.
 Embedding a `Claim` as one entry in `UserInfo.claims`'s array needs the
@@ -514,44 +520,34 @@ namespace RegularRpDemo.Rp;
 
 /// <summary>
 /// This app's connection to its own co-located RP server (see
-/// <c>docs/DEPLOYING-RP.md</c>): a TCP CSIL-RPC address, the RP server's DNS-pinned TLS
-/// fingerprints, and the API key minted for this app (see example.md's Prerequisites —
+/// <c>docs/DEPLOYING-RP.md</c>): a TCP CSIL-RPC address, the RP domain and its DNS
+/// <c>fp=</c> set, and the API key minted for this app (see example.md's Prerequisites —
 /// <c>linkkeys user create ... --relation api_access</c>).
 /// </summary>
-public sealed record RpConfig(string TcpAddr, IReadOnlyList<string> Fingerprints, string ApiKey)
+public sealed record RpConfig(string TcpAddr, string Domain, IReadOnlyList<string> Fingerprints, string ApiKey)
 {
     public static RpConfig FromEnvironment()
     {
         var tcpAddr = Environment.GetEnvironmentVariable("RP_TCP_ADDR");
+        var domain = Environment.GetEnvironmentVariable("RP_DOMAIN");
         var fingerprintsRaw = Environment.GetEnvironmentVariable("RP_FINGERPRINTS");
         var apiKey = Environment.GetEnvironmentVariable("RP_API_KEY");
 
-        if (string.IsNullOrWhiteSpace(tcpAddr) || string.IsNullOrWhiteSpace(fingerprintsRaw) || string.IsNullOrWhiteSpace(apiKey))
+        if (string.IsNullOrWhiteSpace(tcpAddr) || string.IsNullOrWhiteSpace(domain)
+            || string.IsNullOrWhiteSpace(fingerprintsRaw) || string.IsNullOrWhiteSpace(apiKey))
         {
-            throw new InvalidOperationException("RP_TCP_ADDR, RP_FINGERPRINTS, and RP_API_KEY must all be set");
+            throw new InvalidOperationException("RP_TCP_ADDR, RP_DOMAIN, RP_FINGERPRINTS, and RP_API_KEY must all be set");
         }
 
         var fingerprints = fingerprintsRaw
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToList();
 
-        return new RpConfig(tcpAddr, fingerprints, apiKey);
+        return new RpConfig(tcpAddr, domain, fingerprints, apiKey);
     }
 }
 
 /// <summary>
-/// Calls the RP server's <c>Rp</c> service over CSIL-RPC/TCP, TLS-pinned to
-/// <see cref="RpConfig.Fingerprints"/>. This is this app's own glue, not part of the
-/// local-RP SDK — the SDK's <c>RpcClient</c> only calls the <c>DomainKeys</c>/<c>LocalRp</c>
-/// services its own DNS-less mode needs. It reuses what the SDK exports for exactly this
-/// purpose: <see cref="TlsPinning.ConnectPinned"/> for the pinned handshake,
-/// <see cref="StdTransport"/> for the dial, and <see cref="RpcEnvelope"/> for the
-/// envelope shape. The one piece it cannot reuse is frame I/O
-/// (<c>Rpc/StreamFraming.cs</c> is `internal` to the SDK assembly — visible only to its
-/// own test project via <c>InternalsVisibleTo</c>), so <see cref="SendFrame"/>/
-/// <see cref="ReadFrame"/> below inline the same ~20-line 4-byte-length-prefix routine,
-/// built from nothing but <see cref="Stream"/>.
-/// </summary>
 /// <summary>
 /// The RP server refused the call with a typed <c>RpError</c> (status 0, variant
 /// <c>RpError</c>). <see cref="Code"/> is an <c>RpErrorCode</c> label, for example
@@ -563,49 +559,15 @@ public sealed class RpRefusedException(string op, string code, string message)
     public string Code { get; } = code;
 }
 
+/// <summary>
+/// Calls the RP server's <c>Rp</c> service over CSIL-RPC/TCP on a connection that is
+/// bound to <see cref="RpConfig.Domain"/> and its DNS <c>fp=</c> set. This is the glue of
+/// this app, not part of the local-RP SDK. It uses <see cref="StdTransport"/> for the
+/// dial, <see cref="BoundConnection"/> for the TLS 1.3 handshake and channel binding,
+/// and <see cref="RpcEnvelope"/> for the envelope.
+/// </summary>
 public static class RpClient
 {
-    /// <summary>Mirrors the SDK's own frame cap (<c>Rpc/StreamFraming.cs</c>'s <c>MaxFrameSize</c>) so a forged length prefix can't drive an unbounded allocation.</summary>
-    private const int MaxFrameSize = 1024 * 1024;
-
-    private static void SendFrame(Stream stream, byte[] data)
-    {
-        int len = data.Length;
-        stream.Write([(byte)(len >> 24), (byte)(len >> 16), (byte)(len >> 8), (byte)len]);
-        stream.Write(data);
-        stream.Flush();
-    }
-
-    private static byte[] ReadFrame(Stream stream)
-    {
-        var lenBuf = ReadExact(stream, 4);
-        int len = (lenBuf[0] << 24) | (lenBuf[1] << 16) | (lenBuf[2] << 8) | lenBuf[3];
-        if (len < 0 || len > MaxFrameSize)
-        {
-            throw new InvalidOperationException($"peer frame too large ({len} bytes, max {MaxFrameSize})");
-        }
-
-        return ReadExact(stream, len);
-    }
-
-    private static byte[] ReadExact(Stream stream, int n)
-    {
-        var buf = new byte[n];
-        int off = 0;
-        while (off < n)
-        {
-            int read = stream.Read(buf, off, n - off);
-            if (read <= 0)
-            {
-                throw new InvalidOperationException("connection closed before expected bytes arrived");
-            }
-
-            off += read;
-        }
-
-        return buf;
-    }
-
     private static string ExtractHostname(string hostPort)
     {
         int idx = hostPort.LastIndexOf(':');
@@ -626,12 +588,12 @@ public static class RpClient
         var transport = new StdTransport();
         var raw = transport.Dial(cfg.TcpAddr);
         var hostname = ExtractHostname(cfg.TcpAddr);
-        using var tls = TlsPinning.ConnectPinned(raw, hostname, cfg.Fingerprints);
+        // Open sends nothing but the bind request until the RP server proves, over this
+        // TLS session, that it holds a key in the fp= set of cfg.Domain.
+        using var conn = BoundConnection.Open(raw, hostname, cfg.Domain, cfg.Fingerprints);
 
         var request = new RpcEnvelope.Request("Rp", op, null, payload, cfg.ApiKey);
-        SendFrame(tls, request.Encode());
-        var respBytes = ReadFrame(tls);
-        var resp = RpcEnvelope.DecodeResponse(respBytes);
+        var resp = conn.Send(request);
 
         if (!resp.IsOk)
         {
@@ -793,6 +755,7 @@ public sealed class AuthStateCookieSigner(byte[] key)
 ```csharp
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using LinkKeys.LocalRp;
 using LinkKeys.LocalRp.Dns;
 using RegularRpDemo.Rp;
 
@@ -800,7 +763,7 @@ var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 
 // ---------------------------------------------------------------------
-// Wiring — see example.md's Prerequisites for RP_TCP_ADDR/RP_FINGERPRINTS/RP_API_KEY.
+// Wiring — see example.md's Prerequisites for RP_TCP_ADDR/RP_DOMAIN/RP_FINGERPRINTS/RP_API_KEY.
 // ---------------------------------------------------------------------
 
 var rpConfig = RpConfig.FromEnvironment();
@@ -876,20 +839,41 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
     {
         HttpOnly = true,
         Secure = true,
-        SameSite = SameSiteMode.Lax,
+        // The IDP sends the browser back with a cross-site POST. Browsers send a Lax or
+        // Strict cookie only with a top-level GET, so this cookie must be SameSite=None.
+        // The HMAC and the 10-minute life protect it.
+        SameSite = SameSiteMode.None,
         Path = "/",
         MaxAge = TimeSpan.FromMinutes(10),
     });
 
-    var redirectUrl = $"{apiBase}/auth/authorize" +
-        $"?signed_request={Uri.EscapeDataString(signResult.SignedRequest)}" +
-        (userHint is not null ? $"&username={Uri.EscapeDataString(userHint)}" : "");
-
-    return Results.Redirect(redirectUrl);
+    // A form POST, not a redirect: the signed request is about 13 KB.
+    var idpForm = Browser.BuildBrowserForm(apiBase, Browser.BrowserRouteAuthorize, signResult.SignedRequest, userHint);
+    return Results.Content(idpForm.AutoSubmitHtml(), "text/html");
 });
 
-app.MapGet("/auth/callback", (HttpContext ctx, string? encrypted_token) =>
+// The IDP posts the form field encrypted_token. For one release an older IDP can still
+// send GET ?encrypted_token=, so both methods go to the same handler.
+app.MapMethods("/auth/callback", ["GET", "POST"], async (HttpContext ctx) =>
 {
+    string? encrypted_token;
+    if (HttpMethods.IsPost(ctx.Request.Method))
+    {
+        if (!ctx.Request.HasFormContentType)
+        {
+            return Results.Content(ErrorHtml("The callback must be a form POST"), "text/html");
+        }
+
+        var callbackForm = await ctx.Request.ReadFormAsync();
+        var values = callbackForm["encrypted_token"];
+        encrypted_token = values.Count == 1 ? values[0] : null;
+    }
+    else
+    {
+        var values = ctx.Request.Query["encrypted_token"];
+        encrypted_token = values.Count == 1 ? values[0] : null;
+    }
+
     if (string.IsNullOrEmpty(encrypted_token))
     {
         return Results.Content(ErrorHtml("Missing encrypted_token"), "text/html");
@@ -1151,10 +1135,10 @@ SDK:
 
 | | Local RP (`LinkKeys.LocalRp`, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint (SSH-host-key style) | A DNS domain your app owns |
+| App identity | The fingerprint of a local ML-DSA-65 key (SSH-host-key style) | A DNS domain your app owns |
 | DNS required | No | Yes — `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself (`Identity.LocalRpIdentityToBytes`) | In a separate RP server process your app talks to over TCP |
-| Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |
+| Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS `fp=` trust, same as any LinkKeys peer |
 | C# SDK | This package (`Begin.BeginLocalLogin`/`Complete.CompleteLocalLogin`) | None packaged — hand-write the glue this document shows, reusing `Wire`/`Rpc`/`Dns` from this SDK |
 | Best for | LAN tools, self-hosted apps with no public DNS, desktop apps | Any app that already has (or can get) a domain |
 
@@ -1163,32 +1147,31 @@ jukebox, a local dev tool), see this package's own `README.md` instead.
 
 ## What was compiled and run
 
-`RpWire.cs`, `RpClient.cs`, `AuthStateCookie.cs`, and `Program.cs` above are
-copied verbatim from a real `dotnet new web` project built in a scratch
-directory outside this repo, with a `ProjectReference` pointing at this
-checkout's `sdks/local-rp/csharp/src/LinkKeys.LocalRp`:
+`RpWire.cs`, `RpClient.cs`, `AuthStateCookie.cs` and `Program.cs` above are
+copied without change into a `Microsoft.NET.Sdk.Web` project in a scratch
+directory outside this repo. The project has a `ProjectReference` to
+`sdks/local-rp/csharp/src/LinkKeys.LocalRp` in this checkout and sets
+`TreatWarningsAsErrors`:
 
 ```sh
-source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"   # dotnet 8.0.422
-dotnet build   # Build succeeded. 0 Warning(s), 0 Error(s)
+source "${CATALYST_TOOLS:-$HOME/.local/catalyst-tools}/env.sh"   # dotnet 8
+dotnet build   # Build succeeded, 0 warnings, 0 errors
 ```
 
-After the wire format change (tag-0 timestamps, number enums, the required
-`IdentityAssertion.application`, and the `RpError` response arm), the four
-files were built again against this checkout. The build had no warnings and no
-errors. The run below is from before that change.
+After the post-quantum change (`BoundConnection`, `RP_DOMAIN`, the form POST to
+`/auth/authorize` and the POST callback), the app was built again and run with
+`dotnet run`. It used dummy `RP_TCP_ADDR`/`RP_DOMAIN`/`RP_FINGERPRINTS`/`RP_API_KEY`
+values. These HTTP requests were sent:
 
-It was then actually **run** (`dotnet run`) with dummy
-`RP_TCP_ADDR`/`RP_FINGERPRINTS`/`RP_API_KEY` values, and exercised over HTTP:
-
-- `GET /` returned `200` and the login form.
 - `POST /auth/login` with `identity=alice@example.com` resolved
-  `_linkkeys_apis.example.com` over real DNS (no record published, so it fell
-  back to `https://example.com` as designed), attempted `Rp/sign-request`
-  against the dummy RP address, and — since nothing was listening there —
-  cleanly rendered `Failed to contact RP service: 127.0.0.1:4987: Connection
-  refused` rather than throwing an unhandled exception, confirming the
-  TLS-pinned dial, error propagation, and error-page rendering all work
-  end-to-end. (Verifying a full successful round trip additionally requires a
-  live RP server and IDP, which is what `docs/DEPLOYING-RP.md` and
-  `demoappsite/` provide for manual/staging verification.)
+  `_linkkeys_apis.example.com` over real DNS and tried `Rp/sign-request` on the
+  dummy RP address. Nothing listened there, so the page showed
+  `Failed to contact RP service: 127.0.0.1:4987: Connection refused`. The app did
+  not throw an unhandled exception.
+- `POST /auth/callback` with the form field `encrypted_token` and no auth-state
+  cookie showed `No auth state found`.
+- `POST /auth/callback` with a JSON body showed `The callback must be a form POST`.
+- `GET /auth/callback?encrypted_token=x` (the old form) showed `No auth state found`.
+
+A full successful round trip needs a live RP server and IDP. `docs/DEPLOYING-RP.md`
+and `demoappsite/` supply them for manual and staging checks.

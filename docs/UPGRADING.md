@@ -4,6 +4,130 @@ This file collects the steps an operator must do when they upgrade across the
 named versions. Put the applicable entries in the release notes of each
 release.
 
+## Post-quantum cryptography (the release after 0.16.15)
+
+This release changes all asymmetric keys and signatures to post-quantum
+algorithms. See [Post-quantum migration plan](post-quantum-migration.md).
+
+| Purpose | Before | After |
+| --- | --- | --- |
+| Signatures | Ed25519 | ML-DSA-65 (`ml_dsa_65`) |
+| Encryption | X25519 | X-Wing (`x_wing`) |
+| TCP key exchange | X25519 | X25519MLKEM768 |
+| TCP peer authentication | TLS certificate key pinned to DNS | ML-DSA signature over the TLS exporter (`Handshake/bind`) |
+
+The server migrates its keys when it starts. You must do two DNS edits for
+each domain: first add the new fingerprints, then remove the old ones.
+
+### Before you upgrade
+
+- Make a database backup. After the cutover the old keys are revoked, and a
+  restore is the only rollback. `linkkeys backup` supports SQLite only. For
+  Postgres, use `pg_dump`.
+- Upgrade all deployments that talk to each other before you edit DNS for a
+  domain. A server of an earlier release cannot decode the new key
+  algorithms.
+- Do all DNS edits before 2027-01-21 (`CLASSICAL_SUNSET_UNIX`). After that
+  date, no verifier accepts an Ed25519 signature, and a domain that did not
+  edit DNS cannot sign anything that a peer accepts.
+
+### Migrations
+
+| Migration | Change |
+| --- | --- |
+| `2026-12-21-000001_pq_migration` | Adds the tables `pending_domain_keys` and `key_successions`. |
+
+### What the server does
+
+1. At the first start, the server makes 3 ML-DSA-65 signing keys and keeps
+   them pending. It signs one succession step for each old key with the
+   current key set. It replaces the X25519 encryption key with an X-Wing key.
+   The pending keys do not sign yet.
+2. The server writes the two DNS records to publish to the log at level
+   `warn`. It writes them again each hour until the switch.
+3. Each minute, the server reads the `_linkkeys` TXT record. When the record
+   lists the old keys and all pending keys (the transition record), the
+   server waits 60 minutes, then activates the pending keys in one
+   transaction: the ML-DSA keys sign, and the Ed25519 keys are revoked. When
+   the record lists only the pending keys, the server activates them at once.
+4. After activation, the server re-keys the users (3 ML-DSA-65 keys for each
+   user) and re-signs the stored records (claims, consent grants, act-as
+   grants, attestations, revocations, application claims).
+
+The wait gives each peer time to see the transition record. A peer with an
+older DNS view still trusts only the old keys, and the server proves its
+identity with an old key until the switch. While DNS lists both sets, a peer
+accepts a proof by either set.
+
+Peers that pinned the old keys (or the transition record) follow the signed
+succession chain and accept the new keys. They need no manual step.
+
+### Operator steps
+
+1. Deploy the release.
+2. Get the record to publish. Do one of these steps:
+   - Read the `warn` log line that starts with `POST-QUANTUM MIGRATION PENDING`.
+   - Run `linkkeys domain pq-status`.
+3. Set the `_linkkeys.<domain>` TXT record to the step 1 record (the
+   transition record). It has the old and the new `fp=` values. Use a TTL of
+   less than 60 minutes.
+4. Wait for the switch. The server logs `POST-QUANTUM MIGRATION ACTIVE` 60
+   minutes after it first sees the transition record. To switch sooner, wait
+   until the TTL of the old record has passed, then run
+   `linkkeys domain pq-status --advance`.
+5. Set the TXT record to the step 2 record (the new `fp=` values only). The
+   `POST-QUANTUM MIGRATION ACTIVE` log line and `linkkeys domain pq-status`
+   show it.
+6. Run `linkkeys domain pq-status` again. It must show `active`.
+
+If you publish only the new keys in one edit (no transition record), the
+server switches at once. A peer that still has the old record refuses the new
+proofs until its DNS view changes (up to the old TTL plus 5 minutes).
+
+Do the test domain first. Do a cross-domain login before you do the other
+domains.
+
+### Client keys
+
+- Device clients (`linkkeys device`) re-key automatically on their first use
+  after the upgrade. The old key gets a one-time enrollment token, and the
+  new key enrolls with it. Pass the passphrase again when the key file is
+  encrypted.
+- Local RPs make new keys and register again on their first start.
+- Applications on the regular RP SDKs add ML-DSA keys with their current
+  Ed25519 keys before the sunset. After the sunset, an application with only
+  Ed25519 keys needs a new registration.
+
+### Relying parties and browser flows
+
+Signed requests and sealed tokens are now too large for URLs. They go in form
+bodies:
+
+- The IDP sends the browser to the RP callback with `POST`. The form field
+  `encrypted_token` holds the token. Update each RP callback handler to read
+  the form body. An RP that reads only the `encrypted_token` query parameter
+  fails at the first login after the upgrade.
+- The callback POST is a cross-site navigation. The browser does not send
+  `SameSite=Lax` or `SameSite=Strict` cookies with it. Set the pending-login
+  cookie to `SameSite=None; Secure`, or keep the login state without a cookie.
+- An RP starts a login with an auto-submitted form:
+  `POST /auth/authorize` (also `/auth/local-rp` and `/auth/act-as`) with the
+  fields `signed_request` and `username`. `GET` continues to work for small
+  requests.
+- `/rp/authorize/finalize` returns `callback_url` and `encrypted_token` in
+  place of `redirect_url`.
+- A replacement web UI must read the `#linkkeys-handoff` data block and post
+  to `/auth/return`. See [Runtime web UI](developing/runtime-web-ui.md).
+
+### Wire changes
+
+- `KeyAlgorithm` has the new values `ml_dsa_65` (3) and `x_wing` (4).
+- `EncryptedToken` has the fields `kem` and `kem_ciphertext`. A token sealed
+  to an X25519 key does not open.
+- `GetDomainKeysResponse` has the optional field `successions`.
+- The first frame of a TCP connection is `Handshake/bind`. A connection
+  without a verified binding can call only `GetDomainKeys`.
+
 ## Application claims, device sign-in, and the HTTPS carrier (the release after 0.16.14)
 
 This release adds three features:

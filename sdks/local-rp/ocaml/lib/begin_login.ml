@@ -44,9 +44,15 @@ let make_config ~key_material ~callback_url ~user_domain ~now ?requested_claims 
     config =
   { key_material; callback_url; user_domain; now; requested_claims; required_claims; request_lifetime; dns }
 
-(* The redirect URL the app should send the user's browser to. The SDK
-   never performs the redirect itself (design doc: "Browser-only Flow"). *)
-type local_login_redirect = { redirect_url : string }
+(* Where the app sends the user's browser. The SDK never performs the
+   redirect itself (design doc: "Browser-only Flow").
+
+   - [form]: the form POST to [/auth/local-rp] (docs/post-quantum-migration.md,
+     D8). Use it: render [Browser.auto_submit_html form]. A post-quantum
+     signed request is several kilobytes, which can be too long for a URL.
+   - [redirect_url]: the same request as a GET URL. It works for a small
+     request only. *)
+type local_login_redirect = { redirect_url : string; form : Browser.form_post }
 
 (* The state [begin_local_login] returns for the app to persist (e.g. in a
    server-side session tied to the browser) and pass unchanged to
@@ -193,12 +199,14 @@ let begin_local_login_exn (config : config) : local_login_redirect * pending_log
      shape. The host comes from [_linkkeys_apis.<domain>] discovery (with a
      fallback to the identity domain itself). *)
   let dns = match config.dns with Some d -> d | None -> Dns.default_resolver in
-  let redirect_url = Browser.resolve_browser_endpoint_exn dns domain Browser.browser_route_local_rp encoded in
+  let base = match Browser.resolve_browser_base dns domain with Ok b -> b | Error _ -> "https://" ^ domain in
+  let redirect_url = Browser.build_browser_endpoint_exn base Browser.browser_route_local_rp encoded in
   let redirect_url = match username with
     | Some username -> redirect_url ^ "&username=" ^ Browser.percent_encode_query_value username
     | None -> redirect_url
   in
-  ( { redirect_url },
+  let form = Browser.build_browser_form_post_exn ?username base Browser.browser_route_local_rp encoded in
+  ( { redirect_url; form },
     { nonce; state; user_domain = domain; callback_url = config.callback_url; required_claims } )
 
 let begin_local_login (config : config) : (local_login_redirect * pending_login, Error.t) result =

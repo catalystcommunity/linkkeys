@@ -46,7 +46,8 @@ pub fn revocationPayload(allocator: std.mem.Allocator, target_key_id: []const u8
 ///  2. For the rest, recompute the payload from the signature's WIRE
 ///     `domain` field (never from the `domain` parameter — this is what
 ///     makes a signature computed over another domain's payload fail even
-///     when its wire domain claims this one) and Ed25519-verify.
+///     when its wire domain claims this one) and verify it with the key's
+///     algorithm (ML-DSA-65; Ed25519 only before the classical sunset).
 ///  3. Count distinct `signed_by_key_id` values that verified.
 pub fn countRevocationSigners(allocator: std.mem.Allocator, cert: types.RevocationCertificate, domain_keys: []const types.DomainPublicKey, domain: []const u8) usize {
     var valid_signers = std.StringHashMap(void).init(allocator);
@@ -67,9 +68,8 @@ pub fn countRevocationSigners(allocator: std.mem.Allocator, cert: types.Revocati
         local_rp.checkSigningKeyValid(resolved) catch continue;
 
         const payload = revocationPayload(allocator, cert.target_key_id, cert.target_fingerprint, cert.revoked_at, sig.domain) catch continue;
-        if (std.mem.eql(u8, resolved.algorithm, "ed25519") and xcrypto.verifyEd25519(resolved.public_key, payload, sig.signature)) {
-            valid_signers.put(sig.signed_by_key_id, {}) catch continue;
-        }
+        xcrypto.resolveAndVerify(resolved.algorithm, payload, sig.signature, resolved.public_key) catch continue;
+        valid_signers.put(sig.signed_by_key_id, {}) catch continue;
     }
     return valid_signers.count();
 }
@@ -92,10 +92,10 @@ test "revocation quorum: two valid siblings pass, one is insufficient" {
 
     const seed1 = [_]u8{10} ** 32;
     const seed2 = [_]u8{11} ** 32;
-    const kp1 = try xcrypto.Ed25519.KeyPair.generateDeterministic(seed1);
-    const kp2 = try xcrypto.Ed25519.KeyPair.generateDeterministic(seed2);
-    const pub1 = kp1.public_key.toBytes();
-    const pub2 = kp2.public_key.toBytes();
+    const kp1 = try xcrypto.mlDsa65KeyPairFromSeed(seed1);
+    const kp2 = try xcrypto.mlDsa65KeyPairFromSeed(seed2);
+    const pub1 = kp1.public_key;
+    const pub2 = kp2.public_key;
 
     const domain = "example.test";
     const target_key_id = "target-key";
@@ -103,12 +103,12 @@ test "revocation quorum: two valid siblings pass, one is insufficient" {
     const revoked_at = "2026-01-01T00:00:00Z";
 
     const payload = try revocationPayload(a, target_key_id, target_fp, revoked_at, domain);
-    const sig1 = try xcrypto.signEd25519(seed1, payload);
-    const sig2 = try xcrypto.signEd25519(seed2, payload);
+    const sig1 = try xcrypto.signMlDsa65(seed1, payload);
+    const sig2 = try xcrypto.signMlDsa65(seed2, payload);
 
     const domain_keys = [_]types.DomainPublicKey{
-        .{ .key_id = "sibling-1", .public_key = &pub1, .fingerprint = "x1", .algorithm = "ed25519", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
-        .{ .key_id = "sibling-2", .public_key = &pub2, .fingerprint = "x2", .algorithm = "ed25519", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
+        .{ .key_id = "sibling-1", .public_key = &pub1, .fingerprint = "x1", .algorithm = "ml_dsa_65", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
+        .{ .key_id = "sibling-2", .public_key = &pub2, .fingerprint = "x2", .algorithm = "ml_dsa_65", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
     };
 
     const cert_both = types.RevocationCertificate{
@@ -141,17 +141,17 @@ test "cross-domain signature reuse fails: wire domain lies but payload recompute
     const a = arena.allocator();
 
     const seed1 = [_]u8{10} ** 32;
-    const kp1 = try xcrypto.Ed25519.KeyPair.generateDeterministic(seed1);
-    const pub1 = kp1.public_key.toBytes();
+    const kp1 = try xcrypto.mlDsa65KeyPairFromSeed(seed1);
+    const pub1 = kp1.public_key;
 
     const domain_keys = [_]types.DomainPublicKey{
-        .{ .key_id = "sibling-1", .public_key = &pub1, .fingerprint = "x1", .algorithm = "ed25519", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
+        .{ .key_id = "sibling-1", .public_key = &pub1, .fingerprint = "x1", .algorithm = "ml_dsa_65", .key_usage = "sign", .created_at = "2020-01-01T00:00:00Z", .expires_at = "2099-01-01T00:00:00Z" },
     };
 
     // Signature computed over evil.example's payload, but wire `domain`
     // field claims the real domain.
     const evil_payload = try revocationPayload(a, "target-key", "fp", "2026-01-01T00:00:00Z", "evil.example");
-    const sig = try xcrypto.signEd25519(seed1, evil_payload);
+    const sig = try xcrypto.signMlDsa65(seed1, evil_payload);
 
     const cert = types.RevocationCertificate{
         .target_key_id = "target-key",

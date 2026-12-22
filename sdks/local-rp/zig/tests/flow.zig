@@ -1,31 +1,23 @@
 //! Flow tests: `completeLocalLogin`'s full verification chain, end to end,
 //! against a fake IDP spun up as a real local TCP server. Mirrors
-//! `sdks/local-rp/go/flow_test.go` / `sdks/local-rp/rust/tests/flow.rs> with
-//! one deliberate difference: **no TLS**. `rpc.zig`'s and `tls_pin.zig`'s
-//! module docs (and this SDK's README) explain why pinned TLS cannot be
-//! implemented on `std.crypto.tls.Client` in Zig 0.14.1 (it never exposes
-//! the peer certificate needed for the mandatory SPKI pin check). This is
-//! exactly the design doc's sanctioned fallback for a toolchain that can't
-//! do pinned TLS: exercise the full CSIL-RPC + protocol verification chain
-//! over a fake **plaintext** transport injected at the `Transport`/
-//! `SecureDial` seam, while `tls_pin.zig`'s own tests cover the SPKI
-//! pin-extraction logic in isolation against a real openssl-minted fixture.
+//! `sdks/local-rp/go/flow_test.go` / `sdks/local-rp/rust/tests/flow.rs`.
 //!
-//! What IS real here: DNS TXT parsing/pinning, the CSIL-RPC request/response
-//! envelope + 4-byte length-prefix stream framing, and the entire local-RP
-//! protocol verification chain (envelope signatures, sealed-box open,
+//! The socket is plaintext: `support.plaintextSecureDial` reports a fixed
+//! exporter value in place of the TLS exporter. Everything above the TLS
+//! layer is real: the `Handshake/bind` first frame and the server-proof
+//! verification (channel binding), DNS TXT parsing/pinning, the CSIL-RPC
+//! envelope + 4-byte length-prefix framing, and the entire local-RP
+//! verification chain (envelope signatures, X-Wing callback box open,
 //! header/payload cross-check, audience/issuer/callback-url/nonce-state,
-//! claim signature verification). Only "how do I get a secure byte stream
-//! to the peer" is faked (skipped straight to plaintext), and the DNS
-//! answers are canned rather than real lookups.
+//! claim signature verification). `tests/tls.zig` covers the real OpenSSL
+//! TLS dialer.
 //!
 //! Canned callback/ticket-redemption/domain-keys responses are built with
-//! this package directly (the same package app code uses), using the same
-//! fixed, publicly-known test key seeds as
-//! `sdks/local-rp/conformance/keys.json` (local_rp.signing = 0x01 repeated,
-//! local_rp.encryption = 0x02 repeated, domain_signing_key = 0x03 repeated)
-//! so this test suite and the conformance vectors describe the same
-//! identities.
+//! this package directly, using the same fixed, publicly-known test key
+//! seeds as `sdks/local-rp/conformance/keys.json` (local_rp.signing = 0x01
+//! repeated, local_rp.encryption = 0x02 repeated, domain_signing_key = 0x03
+//! repeated) so this test suite and the conformance vectors describe the
+//! same identities.
 
 const std = @import("std");
 const lrp = @import("linkkeys_local_rp");
@@ -38,12 +30,7 @@ const domain_key_id = "test-domain-key-1";
 const user_domain = "example.test";
 const callback_url = "http://localhost/callback";
 
-/// Bypasses pinned TLS entirely: just dials the raw transport and hands
-/// back the plaintext stream. See this file's module docs for why.
-fn plaintextSecureDial(transport: lrp.Transport, allocator: std.mem.Allocator, endpoint: lrp.rpc.DomainEndpoint) anyerror!std.net.Stream {
-    _ = allocator;
-    return transport.dial(endpoint.tcp_addr);
-}
+const support = @import("support.zig");
 
 /// Canned DNS answers for exactly one domain.
 const FakeDnsResolver = struct {
@@ -69,9 +56,8 @@ const FakeDnsResolver = struct {
 };
 
 fn fixedKeyMaterial(a: std.mem.Allocator, now: i64) !lrp.LocalRpKeyMaterial {
-    const signing_kp = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(local_rp_signing_seed);
-    const signing_pub = signing_kp.public_key.toBytes();
-    const enc_pub = try lrp.crypto.X25519.recoverPublicKey(local_rp_encryption_private);
+    const signing_kp = try lrp.crypto.mlDsa65KeyPairFromSeed(local_rp_signing_seed);
+    const enc_kp = try lrp.crypto.xWingKeyPairFromSeed(local_rp_encryption_private);
 
     var created_buf: [32]u8 = undefined;
     var expires_buf: [32]u8 = undefined;
@@ -79,23 +65,23 @@ fn fixedKeyMaterial(a: std.mem.Allocator, now: i64) !lrp.LocalRpKeyMaterial {
     const expires_at = try a.dupe(u8, try lrp.local_rp.formatTimestamp(&expires_buf, now + 3650 * 24 * 3600));
 
     const suites = [_][]const u8{ "aes-256-gcm", "chacha20-poly1305" };
-    const descriptor = try lrp.local_rp.buildLocalRpDescriptor(a, "Flow Test App", null, signing_pub, enc_pub, &suites, created_at, expires_at);
+    const descriptor = try lrp.local_rp.buildLocalRpDescriptor(a, "Flow Test App", null, &signing_kp.public_key, &enc_kp.public_key, &suites, created_at, expires_at);
     const fingerprint = descriptor.fingerprint;
     const signed_descriptor = try lrp.local_rp.signLocalRpDescriptor(a, descriptor, local_rp_signing_seed);
 
     return .{
         .signing_private_key = local_rp_signing_seed,
-        .signing_public_key = signing_pub,
+        .signing_public_key = descriptor.signing_public_key,
         .encryption_private_key = local_rp_encryption_private,
-        .encryption_public_key = enc_pub,
+        .encryption_public_key = descriptor.encryption_public_key,
         .descriptor = signed_descriptor,
         .fingerprint = fingerprint,
     };
 }
 
 fn domainPublicKeyFlowTest(a: std.mem.Allocator, now: i64) !lrp.types.DomainPublicKey {
-    const kp = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(domain_signing_seed);
-    const pub_bytes = kp.public_key.toBytes();
+    const kp = try lrp.crypto.mlDsa65KeyPairFromSeed(domain_signing_seed);
+    const pub_bytes = kp.public_key;
     const fp = lrp.crypto.fingerprintHex(&pub_bytes);
     var created_buf: [32]u8 = undefined;
     var expires_buf: [32]u8 = undefined;
@@ -103,7 +89,7 @@ fn domainPublicKeyFlowTest(a: std.mem.Allocator, now: i64) !lrp.types.DomainPubl
         .key_id = domain_key_id,
         .public_key = try a.dupe(u8, &pub_bytes),
         .fingerprint = try a.dupe(u8, &fp),
-        .algorithm = "ed25519",
+        .algorithm = "ml_dsa_65",
         .key_usage = "sign",
         .created_at = try a.dupe(u8, try lrp.local_rp.formatTimestamp(&created_buf, now - 30 * 24 * 3600)),
         .expires_at = try a.dupe(u8, try lrp.local_rp.formatTimestamp(&expires_buf, now + 365 * 24 * 3600)),
@@ -111,7 +97,8 @@ fn domainPublicKeyFlowTest(a: std.mem.Allocator, now: i64) !lrp.types.DomainPubl
 }
 
 // ---------------------------------------------------------------------
-// Fake IDP: a real plaintext TCP server for exactly N requests.
+// Fake IDP: a real plaintext TCP server for exactly N connections. Each
+// connection is one bind frame plus one request.
 // ---------------------------------------------------------------------
 
 const FakeIdpCtx = struct {
@@ -127,6 +114,11 @@ const FakeIdpCtx = struct {
     /// error instead of a payload — simulates a hostile/broken IDP so tests
     /// can prove the fetch is FATAL (fail closed), never silently swallowed.
     fail_get_revocations: bool = false,
+    /// How the server answers the bind frame.
+    bind: support.BindBehavior,
+    /// Requests (after the bind frame) the server received. A failed
+    /// channel binding must leave this at zero.
+    requests_seen: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
 };
 
 fn serveFakeIdp(ctx: *FakeIdpCtx) void {
@@ -139,8 +131,11 @@ fn serveFakeIdp(ctx: *FakeIdpCtx) void {
         defer arena.deinit();
         const a = arena.allocator();
 
+        const bound = support.serveBind(a, conn.stream, ctx.bind) catch continue;
+        if (!bound) continue;
         const frame = lrp.rpc.readLengthPrefixed(a, conn.stream, lrp.rpc.max_frame_size) catch continue orelse continue;
         const req = lrp.rpc.decodeRpcRequest(a, frame) catch continue;
+        _ = ctx.requests_seen.fetchAdd(1, .seq_cst);
 
         var resp_bytes: []const u8 = undefined;
         if (std.mem.eql(u8, req.service, "DomainKeys") and std.mem.eql(u8, req.op, "get-domain-keys")) {
@@ -225,6 +220,16 @@ const Mutators = struct {
     revocations: []const lrp.types.RevocationCertificate = &.{},
     /// Makes the fake IDP's `get-revocations` respond with an RPC error.
     fail_get_revocations: bool = false,
+    /// Bind-frame overrides (null = the honest default).
+    bind_signed_exporter: ?[32]u8 = null,
+    bind_role: ?[]const u8 = null,
+    bind_signing_seed: ?[32]u8 = null,
+    bind_client_domain: ?[]const u8 = null,
+    /// Receives the count of requests the fake IDP got after a bind frame.
+    requests_seen: ?*usize = null,
+    /// How the IDP delivers the callback: a form POST (current) or the
+    /// deprecated `?encrypted_token=` GET.
+    callback_method: enum { post, get } = .post,
 };
 
 fn noOpPayload(_: *lrp.types.LocalRpCallbackPayload) void {}
@@ -289,8 +294,23 @@ fn runScenario(a: std.mem.Allocator, sc: Mutators) !lrp.VerifiedLocalLogin {
     const signed_payload = try lrp.local_rp.signLocalRpCallbackPayload(a, payload, domain_key_id, domain_signing_seed);
 
     const encrypted = try lrp.local_rp.sealLocalRpCallback(a, signed_payload, .aes_256_gcm, key_material.encryption_public_key, payload.audience_fingerprint, payload.nonce, payload.state, payload.issued_at, payload.expires_at);
-    const encrypted_token = try lrp.encoding.localRpEncryptedCallbackToUrlParam(a, encrypted);
-    const arrived_url = try std.fmt.allocPrint(a, "{s}?encrypted_token={s}", .{ callback_url, encrypted_token });
+    const token_value = try lrp.encoding.localRpEncryptedCallbackToUrlParam(a, encrypted);
+    // POST: the IDP posts the form field `encrypted_token` to the callback
+    // URL exactly as signed. GET (one more release): the token rides the
+    // query, and the SDK strips it before it compares the URL.
+    var encrypted_token: []const u8 = undefined;
+    var arrived_url: []const u8 = undefined;
+    switch (sc.callback_method) {
+        .post => {
+            const body = try std.fmt.allocPrint(a, "encrypted_token={s}", .{token_value});
+            encrypted_token = try lrp.parseCallbackForm(a, body);
+            arrived_url = callback_url;
+        },
+        .get => {
+            encrypted_token = token_value;
+            arrived_url = try std.fmt.allocPrint(a, "{s}?encrypted_token={s}", .{ callback_url, token_value });
+        },
+    }
 
     var attested_buf: [32]u8 = undefined;
     var claim = try lrp.claims.signClaim(a, .{
@@ -326,8 +346,18 @@ fn runScenario(a: std.mem.Allocator, sc: Mutators) !lrp.VerifiedLocalLogin {
         .redemption = redemption,
         .revocations = sc.revocations,
         .fail_get_revocations = sc.fail_get_revocations,
+        .bind = .{
+            .domain = user_domain,
+            .signing_seed = sc.bind_signing_seed orelse domain_signing_seed,
+            .signed_exporter = sc.bind_signed_exporter orelse support.test_exporter,
+            .role = sc.bind_role orelse lrp.channel_binding.role_server,
+            .client_domain = sc.bind_client_domain,
+        },
     };
     const thread = try std.Thread.spawn(.{}, serveFakeIdp, .{&ctx});
+    defer if (sc.requests_seen) |out| {
+        out.* = ctx.requests_seen.load(.seq_cst);
+    };
     defer thread.join();
     defer server.deinit();
 
@@ -366,7 +396,7 @@ fn runScenario(a: std.mem.Allocator, sc: Mutators) !lrp.VerifiedLocalLogin {
         .arrived_url = arrived_url,
         .now = now,
         .transport = std_transport.transport(),
-        .secure_dial = plaintextSecureDial,
+        .secure_dial = support.plaintextSecureDial,
         .dns = dns_resolver.resolver(),
     });
 }
@@ -465,10 +495,10 @@ test "DNS fingerprint pin mismatch is rejected" {
     var sc = defaultScenario();
     sc.dns_fingerprint_override = &bad_fingerprint_c;
     sc.expected_requests = 1;
-    // Fails during trust establishment (the fake IDP's real key fingerprint
-    // no longer matches the pinned set) — must never reach a verified
-    // result.
-    try std.testing.expectError(error.NoTrustedDomainKeys, runScenario(a, sc));
+    // The server's channel-binding key is no longer in the pinned set, so
+    // the first connection fails at the bind frame — it must never reach a
+    // verified result. (`dns.trustKeys` would also drop the key.)
+    try std.testing.expectError(error.BindingKeyNotPinned, runScenario(a, sc));
 }
 
 test "revoked signing key is rejected" {
@@ -608,10 +638,10 @@ test "hostile IDP: a quorum-revoked signing key is rejected even though it origi
 
     const sibling_seed_1 = [_]u8{20} ** 32;
     const sibling_seed_2 = [_]u8{21} ** 32;
-    const sib_kp1 = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(sibling_seed_1);
-    const sib_kp2 = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(sibling_seed_2);
-    const sib_pub1 = sib_kp1.public_key.toBytes();
-    const sib_pub2 = sib_kp2.public_key.toBytes();
+    const sib_kp1 = try lrp.crypto.mlDsa65KeyPairFromSeed(sibling_seed_1);
+    const sib_kp2 = try lrp.crypto.mlDsa65KeyPairFromSeed(sibling_seed_2);
+    const sib_pub1 = sib_kp1.public_key;
+    const sib_pub2 = sib_kp2.public_key;
     const sib_fp1 = lrp.crypto.fingerprintHex(&sib_pub1);
     const sib_fp2 = lrp.crypto.fingerprintHex(&sib_pub2);
 
@@ -619,7 +649,7 @@ test "hostile IDP: a quorum-revoked signing key is rejected even though it origi
         .key_id = "sibling-1",
         .public_key = &sib_pub1,
         .fingerprint = &sib_fp1,
-        .algorithm = "ed25519",
+        .algorithm = "ml_dsa_65",
         .key_usage = "sign",
         .created_at = "2020-01-01T00:00:00Z",
         .expires_at = "2099-01-01T00:00:00Z",
@@ -628,7 +658,7 @@ test "hostile IDP: a quorum-revoked signing key is rejected even though it origi
         .key_id = "sibling-2",
         .public_key = &sib_pub2,
         .fingerprint = &sib_fp2,
-        .algorithm = "ed25519",
+        .algorithm = "ml_dsa_65",
         .key_usage = "sign",
         .created_at = "2020-01-01T00:00:00Z",
         .expires_at = "2099-01-01T00:00:00Z",
@@ -640,13 +670,13 @@ test "hostile IDP: a quorum-revoked signing key is rejected even though it origi
 
     // Recompute the primary domain signing key's real fingerprint the same
     // way domainPublicKeyFlowTest does, to target it precisely.
-    const target_kp = try lrp.crypto.Ed25519.KeyPair.generateDeterministic(domain_signing_seed);
-    const target_pub = target_kp.public_key.toBytes();
+    const target_kp = try lrp.crypto.mlDsa65KeyPairFromSeed(domain_signing_seed);
+    const target_pub = target_kp.public_key;
     const target_fp = lrp.crypto.fingerprintHex(&target_pub);
 
     const payload = try lrp.revocation.revocationPayload(a, domain_key_id, &target_fp, revoked_at, user_domain);
-    const sig1 = try lrp.crypto.signEd25519(sibling_seed_1, payload);
-    const sig2 = try lrp.crypto.signEd25519(sibling_seed_2, payload);
+    const sig1 = try lrp.crypto.signMlDsa65(sibling_seed_1, payload);
+    const sig2 = try lrp.crypto.signMlDsa65(sibling_seed_2, payload);
 
     const cert = lrp.types.RevocationCertificate{
         .target_key_id = domain_key_id,
@@ -667,4 +697,108 @@ test "hostile IDP: a quorum-revoked signing key is rejected even though it origi
     // never reach redeem-claim-ticket.
     sc.expected_requests = 2;
     try std.testing.expectError(error.KeyNotFound, runScenario(a, sc));
+}
+
+// ---------------------------------------------------------------------
+// Callback delivery: form POST (current) and query GET (one more release)
+// ---------------------------------------------------------------------
+
+test "the deprecated GET callback (?encrypted_token=) still verifies" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var sc = defaultScenario();
+    sc.callback_method = .get;
+    const verified = try runScenario(a, sc);
+    try std.testing.expectEqualStrings("user-1", verified.user_id);
+}
+
+test "a POST callback that arrived at another URL is rejected" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var sc = defaultScenario();
+    sc.mutate_payload = struct {
+        fn f(p: *lrp.types.LocalRpCallbackPayload) void {
+            p.callback_url = "http://localhost/other-callback";
+        }
+    }.f;
+    sc.expected_requests = 2;
+    try std.testing.expectError(error.CallbackUrlMismatch, runScenario(a, sc));
+}
+
+// ---------------------------------------------------------------------
+// Channel binding: every failure closes the connection before any request.
+// ---------------------------------------------------------------------
+
+test "channel binding: the honest server proof lets every request through" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var seen: usize = 99;
+    var sc = defaultScenario();
+    sc.requests_seen = &seen;
+    _ = try runScenario(a, sc);
+    try std.testing.expectEqual(@as(usize, 3), seen);
+}
+
+test "channel binding: a relayed proof (signed over another exporter) sends no request" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var seen: usize = 99;
+    var sc = defaultScenario();
+    sc.bind_signed_exporter = [_]u8{0x5b} ** 32;
+    sc.requests_seen = &seen;
+    sc.expected_requests = 1;
+    try std.testing.expectError(error.BindingBadSignature, runScenario(a, sc));
+    try std.testing.expectEqual(@as(usize, 0), seen);
+}
+
+test "channel binding: a proof with the client role sends no request" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var seen: usize = 99;
+    var sc = defaultScenario();
+    sc.bind_role = lrp.channel_binding.role_client;
+    sc.requests_seen = &seen;
+    sc.expected_requests = 1;
+    try std.testing.expectError(error.BindingWrongRole, runScenario(a, sc));
+    try std.testing.expectEqual(@as(usize, 0), seen);
+}
+
+test "channel binding: a proof key that is not in the DNS fp= set sends no request" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var seen: usize = 99;
+    var sc = defaultScenario();
+    // A valid ML-DSA-65 key and a valid signature, but DNS pins only the
+    // domain signing key.
+    sc.bind_signing_seed = [_]u8{0x66} ** 32;
+    sc.requests_seen = &seen;
+    sc.expected_requests = 1;
+    try std.testing.expectError(error.BindingKeyNotPinned, runScenario(a, sc));
+    try std.testing.expectEqual(@as(usize, 0), seen);
+}
+
+test "channel binding: a server that names a client domain for an anonymous client sends no request" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var seen: usize = 99;
+    var sc = defaultScenario();
+    sc.bind_client_domain = "someone.example";
+    sc.requests_seen = &seen;
+    sc.expected_requests = 1;
+    try std.testing.expectError(error.BindingUnexpectedClientDomain, runScenario(a, sc));
+    try std.testing.expectEqual(@as(usize, 0), seen);
 }

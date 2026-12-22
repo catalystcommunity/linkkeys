@@ -62,6 +62,8 @@ type t =
   | Revocation_insufficient of int * int
   | Identity_mismatch of string
   | Required_claims_not_satisfied of string list
+  | Classical_identity
+  | Channel_binding_failed of string
 
 let to_string = function
   | Invalid_config s -> Printf.sprintf "invalid configuration: %s" s
@@ -77,7 +79,7 @@ let to_string = function
   | Issuer_mismatch -> "issuing domain does not match"
   | Callback_url_mismatch -> "callback URL does not match"
   | Header_payload_mismatch field -> Printf.sprintf "callback header does not match signed payload field: %s" field
-  | Unsupported_algorithm alg -> Printf.sprintf "unsupported signing algorithm: %s" alg
+  | Unsupported_algorithm alg -> Printf.sprintf "unsupported algorithm: %s" alg
   | Unsupported_suite s -> Printf.sprintf "unsupported AEAD suite: %s" s
   | Suite_not_advertised s -> Printf.sprintf "AEAD suite was not advertised/allowed: %s" s
   | Signature_invalid s -> Printf.sprintf "signature invalid: %s" s
@@ -104,6 +106,8 @@ let to_string = function
   | Identity_mismatch s -> Printf.sprintf "identity binding mismatch: %s" s
   | Required_claims_not_satisfied missing ->
     Printf.sprintf "required claims not satisfied: %s" (String.concat ", " missing)
+  | Classical_identity -> "stored local RP identity has classical keys; make a new identity"
+  | Channel_binding_failed s -> Printf.sprintf "TCP channel binding failed: %s" s
 
 exception Sdk_error of t
 

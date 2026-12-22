@@ -165,4 +165,53 @@ defmodule LinkkeysLocalRp.Browser do
 
     build_browser_endpoint(base, route, signed_request)
   end
+
+  @doc """
+  The form POST target of a browser URL from `resolve_browser_endpoint/4`:
+  the same URL without its query (docs/post-quantum-migration.md D8). A
+  post-quantum signed request is large (an ML-DSA-65 signature is 3309
+  bytes, and the request carries the descriptor), so the app sends it in a
+  form body, not in the URL.
+  """
+  def form_action(url) when is_binary(url) do
+    url |> URI.parse() |> Map.put(:query, nil) |> URI.to_string()
+  end
+
+  @doc """
+  An HTML page that sends the browser to `action` with a form POST
+  (`application/x-www-form-urlencoded`) of `fields` (a list of
+  `{name, value}`). A script submits the form at once. A Continue button
+  submits it when the browser runs no script. Every value is HTML-escaped.
+  Serve it with `Content-Type: text/html; charset=utf-8`.
+  """
+  def auto_submit_page(action, fields) when is_binary(action) and is_list(fields) do
+    inputs =
+      Enum.map_join(fields, "\n", fn {name, value} ->
+        ~s(    <input type="hidden" name="#{html_escape(name)}" value="#{html_escape(value)}">)
+      end)
+
+    """
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"><title>Continue to sign in</title></head>
+    <body onload="document.forms[0].submit()">
+    <form method="post" action="#{html_escape(action)}" enctype="application/x-www-form-urlencoded">
+    #{inputs}
+      <noscript><p>Select Continue to sign in.</p></noscript>
+      <button type="submit">Continue</button>
+    </form>
+    </body>
+    </html>
+    """
+  end
+
+  defp html_escape(value) do
+    value
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+    |> String.replace("'", "&#39;")
+  end
 end

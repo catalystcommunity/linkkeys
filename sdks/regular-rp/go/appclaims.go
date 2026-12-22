@@ -436,7 +436,7 @@ func PeekApplicationClaimsRequest(signed api.SignedApplicationClaimsRequest) (ap
 //
 // instanceKeys are the keys of the instance that the request names, from the
 // home domain's own records. The rules: the request has a valid shape;
-// requested_at is within skewSeconds of now; the signing key is an Ed25519
+// requested_at is within skewSeconds of now; the signing key is a
 // signing key of the instance that is valid at now; the signature verifies.
 // The caller still owns the single-use nonce check.
 func VerifyApplicationClaimsRequest(signed api.SignedApplicationClaimsRequest, instanceKeys []ApplicationKeyRef, now time.Time, skewSeconds int64) (api.ApplicationClaimsRequest, error) {
@@ -456,8 +456,8 @@ func VerifyApplicationClaimsRequest(signed api.SignedApplicationClaimsRequest, i
 	if key == nil {
 		return api.ApplicationClaimsRequest{}, appClaimErr(ErrAppClaimUntrustedKey, keyID+": unknown key")
 	}
-	if key.KeyUsage != KeyUsageSign || key.Algorithm != AlgorithmEd25519 {
-		return api.ApplicationClaimsRequest{}, appClaimErr(ErrAppClaimUntrustedKey, keyID+": not an Ed25519 signing key")
+	if key.KeyUsage != KeyUsageSign || !isSigningAlgorithm(key.Algorithm) {
+		return api.ApplicationClaimsRequest{}, appClaimErr(ErrAppClaimUntrustedKey, keyID+": not a signing key")
 	}
 	if !key.IsValidSigningKey(now) {
 		return api.ApplicationClaimsRequest{}, appClaimErr(ErrAppClaimUntrustedKey, keyID+": revoked or expired")

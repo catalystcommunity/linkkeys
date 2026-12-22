@@ -70,7 +70,7 @@ final class ActAs
     private static function prove(LocalRpKeyMaterial $keyMaterial, string $tag, string $payload): GranteeProof
     {
         $signature = Crypto::signWithAlgorithm(
-            Crypto::ALGORITHM_ED25519,
+            LocalRp::LOCAL_RP_SIGNING_ALGORITHM,
             LocalRp::envelopeSignatureInput($tag, $payload),
             $keyMaterial->signingPrivateKey
         );
@@ -124,7 +124,7 @@ final class ActAs
     /**
      * Sign an `ActAsGrantRequest` and return `[ActAsRedirect, PendingActAs]`.
      * The redirect sends the browser to the user's home domain
-     * (`/auth/act-as`). Browser endpoint discovery and fallback are the same
+     * (`/auth/act-as`, a form POST or a GET). Browser endpoint discovery and fallback are the same
      * as {@see Begin::beginLocalLogin}.
      *
      * @return array{0: ActAsRedirect, 1: PendingActAs}
@@ -159,8 +159,11 @@ final class ActAs
         ]);
         $signed = self::signGrantRequest($request, $config->keyMaterial);
         $dns = $config->dns ?? new SystemDnsResolver();
-        $redirectUrl = Browser::resolveBrowserEndpoint($dns, $domain, Browser::ROUTE_ACT_AS, self::signedGrantRequestToUrlParam($signed));
-        return [new ActAsRedirect($redirectUrl), new PendingActAs($nonce, $domain, $config->callbackUrl)];
+        $param = self::signedGrantRequestToUrlParam($signed);
+        $base = Browser::browserBaseOrApex($dns, $domain);
+        $redirectUrl = Browser::buildBrowserEndpoint($base, Browser::ROUTE_ACT_AS, $param);
+        $form = Browser::buildBrowserForm($base, Browser::ROUTE_ACT_AS, $param);
+        return [new ActAsRedirect($redirectUrl, $form), new PendingActAs($nonce, $domain, $config->callbackUrl)];
     }
 
     /**
@@ -203,7 +206,7 @@ final class ActAs
     /**
      * Fetch the grant, or a renewed grant, with `ActAs/refresh-grant` on the
      * user's home domain ({@see PendingActAs::$userDomain}). Uses the same
-     * discovery and pinned TCP path as claim-ticket redemption.
+     * discovery and channel-bound TCP path as claim-ticket redemption.
      */
     public static function refreshActAsGrant(
         LocalRpKeyMaterial $keyMaterial,
@@ -334,13 +337,20 @@ final class BeginActAsConfig
     }
 }
 
+/**
+ * The browser hand-off to the home domain's act-as consent route. Use
+ * `form` (a POST with `signed_request`, D8); `redirectUrl` is the same
+ * request as a GET URL.
+ */
 final class ActAsRedirect
 {
     public string $redirectUrl;
+    public BrowserForm $form;
 
-    public function __construct(string $redirectUrl)
+    public function __construct(string $redirectUrl, BrowserForm $form)
     {
         $this->redirectUrl = $redirectUrl;
+        $this->form = $form;
     }
 }
 

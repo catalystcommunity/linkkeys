@@ -8,6 +8,10 @@ use LinkKeys for login without running its own DNS-pinned relying party. The
 app's identity is the fingerprint of a locally-generated signing key
 (SSH-host-key style), not a domain.
 
+All keys and signatures are post-quantum (docs/post-quantum-migration.md):
+ML-DSA-65 (FIPS 204) signs, and the X-Wing hybrid KEM (ML-KEM-768 + X25519)
+encrypts the callback. Each private key is a 32-byte seed.
+
 Mirrors the Rust reference SDK (`sdks/local-rp/rust/`) and the Python SDK
 (`sdks/local-rp/python/`) module-for-module — read those first if you want
 the fullest picture; this one notes only where Elixir differs.
@@ -15,16 +19,23 @@ the fullest picture; this one notes only where Elixir differs.
 ## Requirements
 
 - **Elixir 1.17+** (developed/tested against Elixir 1.20.2)
-- **Erlang/OTP 29** — specifically requires:
-  - `:crypto` with `:eddsa`/`:ed25519`, `:ecdh`/`:x25519`, and
-    `:crypto_one_time_aead` support for `:aes_256_gcm` and
-    `:chacha20_poly1305` (all standard since OTP 24+; nothing unusual here)
-  - `:ssl` for TLS client (and, in the flow tests only, TLS server) sockets
+- **Erlang/OTP 28.1 or later, linked to OpenSSL 3.5 or later**
+  (developed and tested on OTP 29 with OpenSSL 4.1.1). The SDK uses:
+  - `:crypto` with `:mldsa65` (sign and verify), `:mlkem768` (encapsulate
+    and decapsulate), `:x25519`, `:sha3_256`, `:sha3_512`, `:shake128`,
+    `:shake256`, and `:crypto_one_time_aead` for `:aes_256_gcm` and
+    `:chacha20_poly1305`. Make sure that
+    `:crypto.supports(:public_keys)` contains `:mldsa65` and
+    `:crypto.supports(:kems)` contains `:mlkem768`.
+  - `:ssl` for TLS 1.3, the `x25519mlkem768` key exchange group, and
+    `:ssl.export_key_materials/4` (the TLS exporter for the channel
+    binding).
   - `:inet_res` for DNS TXT lookups
-  - OTP 27+'s built-in `:json` module (test-support only — see "Testing"
-    below)
+  - OTP 27+'s built-in `:json` module (test-support only)
 - **Zero hex dependencies.** Everything above ships in the Erlang/OTP
-  standard distribution; `mix.exs` declares no runtime deps.
+  standard distribution; `mix.exs` declares no runtime deps. The
+  post-quantum decision D11 allows a dependency for PQ crypto or the TLS
+  exporter. This SDK does not need one.
 
 ## Package layout
 
@@ -36,7 +47,10 @@ sdks/local-rp/elixir/
     linkkeys_local_rp/
       cbor.ex          # hand-written canonical CBOR codec (RFC 8949 §4.2.1)
       types.ex          # hand-written CSIL wire types + to_cbor/from_cbor
-      crypto.ex           # Ed25519/X25519/AEAD/HKDF/fingerprint over :crypto
+      crypto.ex           # sign/verify (ML-DSA-65; Ed25519 verify until the
+                          # classical sunset), AEAD, HKDF, fingerprint
+      pq.ex               # ML-DSA-65 and ML-KEM-768 public keys from seeds,
+                          # X-Wing KEM over :crypto
       local_rp.ex           # pure protocol helpers (envelope sign/verify,
                             # callback seal/open, timestamp/expiration checks)
                             # -- mirrors crates/liblinkkeys/src/local_rp.rs
@@ -47,7 +61,8 @@ sdks/local-rp/elixir/
                             # -- mirrors crates/liblinkkeys/src/revocation.rs
       dns.ex                     # _linkkeys/_linkkeys_apis TXT parsing, key
                             # pinning, the DNS resolver seam + system default
-      tls.ex                      # SPKI-fingerprint TLS pinning
+      tls.ex                      # TLS 1.3 client, X25519MLKEM768, exporter
+      channel_binding.ex          # Handshake/bind proof payload + verify
       transport.ex                  # the TCP dial seam + address policy
       rpc.ex                          # CSIL-RPC framing + fetch_domain_keys /
                             # redeem_claim_ticket
@@ -71,6 +86,10 @@ sdks/local-rp/elixir/
     browser_test.exs           # browser endpoint discovery (fake resolver)
     wire_types_test.exs        # tag 0 timestamps and enum numbers
     act_as_test.exs            # act-as vectors, begin URL, callback nonce
+    pq_test.exs                # ML-DSA-65 ACVP and X-Wing known answers
+    identity_test.exs          # identity bytes, re-key of a classical identity
+    callback_form_test.exs     # begin form POST and callback form body
+    tls_test.exs               # TLS 1.3, exporter (OpenSSL interop)
 ```
 
 ## No csilgen Elixir target (yet)
@@ -104,7 +123,8 @@ portion of `rpc.ex`) can be dropped in favor of generated output.
   cannot be signed. Verification of such a claim or certificate fails. The
   SDK does not round the time.
 - Each closed vocabulary is a CSIL named-number enum. On the wire it is a
-  CBOR unsigned integer: `KeyAlgorithm` (`ed25519` 1, `x25519` 2),
+  CBOR unsigned integer: `KeyAlgorithm` (`ed25519` 1, `x25519` 2,
+  `ml_dsa_65` 3, `x_wing` 4), `ChannelBindingRole` (`server` 1, `client` 2),
   `KeyUsage` (`sign` 1, `encrypt` 2, `agree` 3), and `AeadSuite`
   (`aes-256-gcm` 1, `chacha20-poly1305` 2). The structs keep the text id
   (for example `"aes-256-gcm"`). The decoder rejects a number that is not
@@ -123,99 +143,89 @@ That's the exact command — no setup step, no dependency install, no
 environment variables required (`mix.exs` declares zero deps, and OTP's
 `:ssl` application is started automatically by `test/test_helper.exs`).
 
-Test count now: **91 passed**. The breakdown below is from the first release (**67 passed**) — 29 conformance-vector tests
-(one file per `sdks/local-rp/conformance/*.json`, positive and negative
-cases) + 16 flow tests (happy path + 8 single-step failure modes + 7
-hostile-IDP identity/revocation-binding tests) + 9 TLS pin-extraction tests
-(`test/tls_test.exs`, fixture-based, `openssl`-independent) + 2 begin
-identity-input tests + 11 browser endpoint discovery tests
-(`test/browser_test.exs`, fake resolver, no live DNS). No skips, no
-`@tag :skip` triggered, as long as `openssl` is on `PATH` (see "Flow tests
-and openssl" below) — and even without it, only the 16 flow tests skip;
-everything else (including TLS pin extraction) still runs.
+Test count: **125 passed, 0 skipped** (OTP 29, OpenSSL 4.1.1, with the
+`openssl` CLI on `PATH`). The suite has:
+
+- One conformance test file for each file in `sdks/local-rp/conformance/`,
+  including `channel_binding.json`. Each file runs every positive and
+  every negative case.
+- `pq_test.exs`: the NIST ACVP ML-DSA-65 key generation and signature
+  verification cases and the X-Wing draft vectors
+  (`crates/liblinkkeys/tests/data/pq_known_answers.json`).
+- `flow_test.exs`: a fake IDP on a loopback TLS 1.3 socket. It does the
+  real channel binding. Hostile binding cases (wrong exporter, wrong role,
+  key not in the DNS set, a confirmed client domain, a bind error) prove
+  that the SDK sends no request.
+- `tls_test.exs`: the exporter against `openssl s_server -keymatexport`
+  (skipped when the `openssl` CLI is not on `PATH`), the selected
+  `x25519mlkem768` group, and a server whose key does not match its
+  certificate (the handshake signature check).
+- `identity_test.exs`: the re-key of a classical identity.
+- `callback_form_test.exs`: the form POST on both sides.
 
 ## Crypto and CBOR verification
 
-Every non-trivial cryptographic and wire-format claim in this SDK was
-verified directly against fixed test vectors *before* being relied on, per
-this task's own instructions — not assumed from documentation:
+The SDK checks each primitive against fixed vectors:
 
-- **Ed25519 sign/verify**: `:crypto.generate_key(:eddsa, :ed25519, seed)` and
-  `:crypto.sign(:eddsa, :none, msg, [seed, :ed25519])` /
-  `:crypto.verify(:eddsa, :none, msg, sig, [pub, :ed25519])` were checked
-  against `conformance/keys.json`'s fixed seed and `conformance/envelopes.json`'s
-  real descriptor-envelope signature — byte-exact match.
-- **X25519 ECDH**: `:crypto.generate_key(:ecdh, :x25519, priv)` (derive
-  public from private) and `:crypto.compute_key(:ecdh, peer_pub, priv,
-  :x25519)` were checked against `keys.json`'s `local_rp.encryption`
-  fixture and cross-verified both directions (A's shared secret == B's).
-  **Important OTP-specific finding**: calling `compute_key` with an
-  all-zero (low-order) public key does **not** return an all-zero shared
-  secret on OTP 29 — it *raises* an `ErlangError` from the underlying
-  `EVP_PKEY_derive` call (`{:error, {~c"evp.c", 189}, ~c"Can't
-  EVP_PKEY_derive"}`). `LinkkeysLocalRp.Crypto.x25519_dh/2` normalizes this
-  (and, defensively, an actual all-zero result, in case some other
-  non-contributory point isn't rejected at the EVP layer) into a single
-  `{:error, :low_order_key}` return — verified against
-  `callback_box.json`'s `low_order_ephemeral_key_rejected` case.
-- **HKDF-SHA256**: the hand-rolled extract/expand over
-  `:crypto.mac(:hmac, :sha256, ...)` was checked end-to-end (ECDH -> HKDF ->
-  AES-256-GCM decrypt) against `callback_box.json`'s first `aes-256-gcm`
-  positive case, reproducing the published `plaintext_cbor_hex` byte-for-byte.
-- **AEAD**: `:crypto.crypto_one_time_aead(:aes_256_gcm | :chacha20_poly1305,
-  key, iv, plaintext, aad, true)` for encrypt (returns `{ciphertext, tag}`)
-  and the 6-arity form with `false` for decrypt (returns the plaintext, or
-  the atom `:error` on tag mismatch — not an exception) were both exercised
-  directly before use.
+- **ML-DSA-65**: `:crypto.sign(:mldsa65, :none, msg, {:seed, seed})` signs
+  (hedged: OpenSSL adds fresh randomness to each signature).
+  `:crypto.verify(:mldsa65, :none, msg, sig, public_key)` verifies (pure
+  mode, empty context). The conformance vectors use deterministic
+  signatures, so tests that build a signed envelope check that the fresh
+  signature verifies, then put the vector signature in its place and
+  compare the bytes.
+- **Public keys from seeds**: on OTP 29 with OpenSSL 4.1,
+  `:crypto.generate_key(:mldsa65, [], {:seed, seed})` and the ML-KEM
+  equivalent fail. Thus `LinkkeysLocalRp.Pq` runs the FIPS 204 and FIPS
+  203 key generation in Elixir, only to get the public key (and the
+  expanded ML-KEM decapsulation key) from the seed. The ACVP key
+  generation cases and the X-Wing vectors prove it. OpenSSL then does
+  every signature, encapsulation and decapsulation.
+- **X-Wing**: built from ML-KEM-768 (OpenSSL), X25519 (OpenSSL) and
+  SHA3-256, exactly per draft-connolly-cfrg-xwing-kem-06. Decapsulation
+  rejects an all-zero X25519 shared secret and a ciphertext that is not
+  1120 bytes.
+- **HKDF-SHA256**: hand-rolled over `:crypto.mac(:hmac, :sha256, ...)`.
+  `conformance_callback_box_test.exs` checks the KEM shared secret, the
+  KDF context and the AAD of each vector separately, then the full open.
+- **AEAD**: `:crypto.crypto_one_time_aead/6,7` for `aes-256-gcm` and
+  `chacha20-poly1305`.
+- **TLS exporter**: `:ssl.export_key_materials(sock, ["EXPORTER-linkkeys-binding"],
+  [:no_context], [32])`. `tls_test.exs` compares it with OpenSSL's
+  `SSL_export_keying_material` without a context. Note: OTP consumes the
+  exporter secret on the first call, so the SDK reads the exporter one
+  time for each connection.
 - **Canonical CBOR map-key ordering**: `LinkkeysLocalRp.Cbor`'s map encoder
   sorts entries by the bytewise lexicographic order of each key's own
-  encoded bytes (RFC 8949 §4.2.1), implemented with an explicit
-  byte-by-byte comparator (`compare_bytes/2`) rather than any assumption
-  about Erlang/Elixir binary term ordering. Constructing a
-  `LocalRpDescriptor` from the raw field values in `envelopes.json`'s
-  `descriptor` case and encoding it with this codec reproduces the
-  published `payload_cbor_hex` byte-for-byte.
-- **OTP's `:json` module**: probed directly (`:json.decode/1`) and used for
-  all conformance-vector/test-fixture JSON parsing — no hex dependency, no
-  hand-rolled JSON parser needed. One nuance recorded and normalized in
-  `test/support/vectors.ex`: `:json.decode/1` maps JSON `null` to the atom
-  `:null`, **not** Elixir's `nil`; `Vectors.load/1` recursively normalizes
-  `:null` -> `nil` across the decoded tree so ordinary `nil`-based Elixir
-  pattern matching works in every test.
+  encoded bytes (RFC 8949 §4.2.1).
+- **OTP's `:json` module** parses the vector files. `:json.decode/1` maps
+  JSON `null` to `:null`; `test/support/vectors.ex` changes it to `nil`.
 
-## Flow tests and `openssl`
+## TCP channel binding
 
-`test/flow_test.exs` spins up a real fake IDP: a loopback TCP+TLS+CSIL-RPC
-server presenting a certificate derived from a fixed Ed25519 domain-signing
-seed, so the SDK's real `LinkkeysLocalRp.Tls` pin-checking code (not a
-stand-in) verifies it against the test's DNS answer. **Confirmed working**:
-OTP's `:ssl` accepts and correctly serves/consumes an Ed25519 leaf
-certificate on both the server and client sides — verified directly with a
-hand-built loopback `:ssl.listen`/`:ssl.connect` pair before writing the
-full flow-test harness.
+The TLS certificate of a LinkKeys TCP endpoint is a throwaway certificate.
+The SDK does not pin it and does not check its path. OTP `:ssl` still
+checks the handshake signature. For each RPC call, the SDK:
 
-The one piece OTP's `:public_key` doesn't provide as a single call is
-"build and self-sign an X.509 certificate" the way `openssl req -x509`
-does, so — matching what the task instructions note the TypeScript and Java
-SDKs did — this test suite shells out to the `openssl` CLI to mint the
-fake IDP's certificate deterministically from a fixed 32-byte seed (via a
-hand-built, RFC 8410, 16-byte-fixed-prefix PKCS8 DER wrapper around the raw
-seed — verified byte-for-byte against `openssl genpkey -algorithm
-ed25519`'s own DER output before relying on it). If `openssl` is not on
-`PATH`, every test in `flow_test.exs` is skipped (via `@moduletag skip:
-"..."`, computed once at compile time) with a clear reason rather than
-failing — the conformance-vector suite (29 tests, including
-`LinkkeysLocalRp.LocalRp.open_local_rp_callback/3`'s full sealed-box
-decrypt path) and `test/tls_test.exs`'s 9 tests do not depend on `openssl`
-at all. `test/tls_test.exs` exercises
-`LinkkeysLocalRp.Tls.leaf_public_key_fingerprint/1` (the pin-extraction
-logic) directly against real, `openssl`-minted certificate DER bytes
-captured once and hardcoded as fixtures in that file — so the ASN.1 walk
-and SPKI-fingerprint logic stay covered by real certificate bytes on any
-box, with zero `openssl`/live-TLS dependency at test time. This closes what
-would otherwise be a real gap: without it, a box lacking `openssl` would
-have **zero** coverage of the single most pitfall-prone check in this SDK
-(a wrong TLS pin silently accepting an attacker's certificate).
+1. Opens TLS 1.3 and offers `x25519mlkem768` first, then `x25519`.
+2. Reads 32 bytes of TLS exporter output (label
+   `EXPORTER-linkkeys-binding`, no context).
+3. Sends `Handshake/bind` with an empty `ChannelBindRequest` as the first
+   frame.
+4. Verifies the server proof: role `server`, the key fingerprint is in
+   the DNS `fp=` set, a signing algorithm, and a signature over
+   `["linkkeys-tls-binding-v1alpha", domain, 1, exporter]`. The response
+   must confirm no client domain.
+5. Sends the request only when step 4 succeeds. Otherwise it closes the
+   connection and returns `{:error, %LinkkeysLocalRp.Rpc.BindingError{}}`.
+
+## Flow tests
+
+`test/flow_test.exs` runs a fake IDP on a loopback TLS 1.3 socket. The
+throwaway certificate comes from `:public_key.pkix_test_root_cert/2`, so the
+flow tests do not need the `openssl` CLI. The fake IDP signs the channel
+binding with the fixed test domain key and answers one request on each
+connection.
 
 ## Code generation
 
@@ -240,25 +250,35 @@ database, or manages local user authorization:
   at the app boundary is your job.
 - **Sessions, local user records, authorization decisions**: entirely
   yours, using the verified facts `complete_local_login/1` returns.
-- **The redirect itself**: `begin_local_login/1` returns a URL; this
-  package never issues an HTTP redirect or opens a browser (a UX decision
-  outside its scope — see the design doc's "Browser-only Flow").
+- **The browser step itself**: `begin_local_login/1` returns a form target
+  and fields. This package never sends the browser (a UX decision outside
+  its scope — see the design doc's "Browser-only Flow").
+- **The callback cookie**: the IDP sends the browser to your callback URL
+  with a cross-site form POST. The browser does not send `SameSite=Lax` or
+  `SameSite=Strict` cookies with it. If you keep `PendingLogin` in a
+  session that a cookie selects, set that cookie with `SameSite=None;
+  Secure`. Or, keep `PendingLogin` in a server-side store and find it by
+  its `state` value.
+- **Registration after a new identity**: when
+  `load_or_create_identity_file/2` returns `:created` or `:rekeyed`, the
+  fingerprint is new. Show it to the operator. The operator approves it at
+  each LinkKeys domain.
 
 ### Quickstart
 
 ```elixir
 alias LinkkeysLocalRp, as: LocalRp
 
-# Once, at install/setup time -- persist the returned bytes with ordinary
-# application-secret care.
+# At each start: load the identity file, or make it (file mode 0600).
+config = [app_name: "My LAN Jukebox", now: DateTime.utc_now()]
+
 identity =
-  LocalRp.generate_local_rp_identity(app_name: "My LAN Jukebox", now: DateTime.utc_now())
-
-stored_bytes = LocalRp.local_rp_identity_to_bytes(identity)
-# ... write stored_bytes to your app's secret/config store ...
-
-# Later, per login attempt:
-identity = LocalRp.local_rp_identity_from_bytes(stored_bytes)
+  case LocalRp.load_or_create_identity_file("/var/lib/jukebox/linkkeys-identity", config) do
+    {:current, identity} -> identity
+    # A new fingerprint: the operator must approve it at the LinkKeys domain.
+    {:created, identity} -> identity
+    {:rekeyed, identity, _old_fingerprint} -> identity
+  end
 
 {redirect, pending} =
   LocalRp.begin_local_login(
@@ -269,24 +289,72 @@ identity = LocalRp.local_rp_identity_from_bytes(stored_bytes)
   )
 
 # Persist LinkkeysLocalRp.Begin.PendingLogin.to_map(pending) (e.g. in a
-# server-side session tied to the browser), then redirect the user's
-# browser to redirect.redirect_url.
+# server-side session tied to the browser). Then send this HTML page to the
+# browser (Content-Type: text/html). It does a form POST of
+# redirect.form_fields to redirect.form_action:
+page = LinkkeysLocalRp.Begin.LocalLoginRedirect.auto_submit_page(redirect)
 
-# On callback, your app's HTTP handler receives a request whose query
-# string carries `encrypted_token=<...>`. Pass the request's full URL and
-# that parameter's raw value to complete_local_login:
+# The IDP sends the browser back with a form POST to the callback URL.
+# Read the `encrypted_token` field of the form body:
+{:ok, encrypted_token} = LocalRp.encrypted_token_from_request("POST", body, query_string)
+
 {:ok, verified} =
   LocalRp.complete_local_login(
     key_material: identity,
     pending: pending,
     encrypted_token: encrypted_token,
-    arrived_url: arrived_url,
+    arrived_url: "http://jukebox.lan:8080/auth/callback",
     now: DateTime.utc_now()
   )
 
 # verified.user_id, verified.user_domain, verified.claims, ... -- session
 # creation, local user records, and authorization are all your app's job.
 ```
+
+## Form POST (browser steps)
+
+A post-quantum signed request is large: an ML-DSA-65 signature is 3309
+bytes, and the login request carries the signed descriptor. Thus the
+browser steps use a form POST (`application/x-www-form-urlencoded`), not a
+URL query.
+
+- **Begin**: `LocalLoginRedirect` (and `ActAsRedirect`) has `form_action`
+  (for example `https://example.com/auth/local-rp`) and `form_fields`
+  (`signed_request`, and `username` when the input had one).
+  `auto_submit_page/1` makes an HTML page that a script submits at once,
+  with a Continue button for a browser that runs no script. The IDP still
+  accepts a GET of `redirect_url` for a small request.
+- **Callback**: the IDP sends the browser with a POST to `callback_url`
+  exactly as signed. The form field is `encrypted_token`.
+  `encrypted_token_from_request/3` reads it. For one release it also reads
+  `?encrypted_token=` from a GET. Give `complete_local_login/1` the
+  callback URL as `arrived_url`.
+- **Act-as callback**: no change. It is still a GET with
+  `?act_as_grant_id=&nonce=`.
+
+## Re-key on upgrade
+
+Releases before the post-quantum release stored a classical identity: an
+Ed25519 signing key and an X25519 encryption key. LinkKeys domains refuse
+that identity now. The SDK makes a new identity in its place
+(docs/post-quantum-migration.md, decision D14):
+
+1. Call `load_or_create_identity_file/2` (or `load_identity/2` if your app
+   stores the bytes itself) at each start.
+2. When the stored identity is classical, the SDK makes new ML-DSA-65 and
+   X-Wing keys. The new descriptor keeps `app_name`, `local_domain_hint`
+   and `supported_suites`. The function returns
+   `{:rekeyed, identity, old_fingerprint}`.
+3. `load_or_create_identity_file/2` writes the new identity to a temporary
+   file and then renames it over the old file. Thus the old identity stays
+   on disk until the new one is fully saved. If you call `load_identity/2`,
+   save the new bytes before you remove the old bytes.
+4. The fingerprint is new. Register the new descriptor at each LinkKeys
+   domain again. The operator approves it again. The old approval does not
+   move to the new key.
+
+`local_rp_identity_from_bytes/1` raises `ClassicalIdentityError` for a
+classical identity. It does not re-key.
 
 ## Browser endpoint discovery
 
@@ -329,8 +397,9 @@ end
   )
 ```
 
-Redirect the browser to `redirect.redirect_url` as returned. Do not parse
-or rewrite it.
+Send the browser to `redirect.form_action` with a form POST of
+`redirect.form_fields` (see "Form POST" above), or to `redirect.redirect_url`
+with a GET. Do not parse or rewrite them.
 
 The helpers are public in `LinkkeysLocalRp.Browser`:
 `resolve_browser_base/2`, `build_browser_endpoint/3`,
@@ -368,8 +437,9 @@ alias LinkkeysLocalRp.ActAs.PendingActAs
     now: DateTime.utc_now()
   )
 
-# 2. Persist PendingActAs.to_map(pending). Send the browser to
-#    redirect.redirect_url (route /auth/act-as).
+# 2. Persist PendingActAs.to_map(pending). Send the browser with a form
+#    POST to redirect.form_action (route /auth/act-as):
+#    LinkkeysLocalRp.ActAs.ActAsRedirect.auto_submit_page(redirect).
 
 # 3. On the callback, check the nonce and read the grant id.
 {:ok, grant_id} = LinkkeysLocalRp.complete_act_as(pending, arrived_url)
@@ -404,7 +474,7 @@ Rules:
   of its query parameters. It compares the nonce in constant time. Use the
   pending state one time only.
 - `refresh_act_as_grant/1` calls `ActAs/refresh-grant` on the home domain.
-  It uses the same DNS-pinned TCP CSIL-RPC path as the claim-ticket
+  It uses the same channel-bound TCP CSIL-RPC path as the claim-ticket
   redemption. The home domain renews a grant only when less than one half
   of its life remains. Refresh at that time.
 - `present_act_as/1` binds the SHA-256 of the grant bytes, the audience,
@@ -447,18 +517,18 @@ are the OTP-backed defaults.
 - **No key continuity / rotation**: generating a new identity means a new
   fingerprint and re-approval at every LinkKeys domain that should allow
   the app. There is no "same app, new key" continuity story in this
-  protocol version.
+  protocol version. The post-quantum re-key is such a new identity.
+- **Algorithms**: every key that this SDK makes is ML-DSA-65 or X-Wing.
+  A domain's classical Ed25519 key verifies only before
+  2027-01-21T00:00:00Z (`Crypto.classical_sunset_unix/0`), the same rule
+  as liblinkkeys.
 - **Network trust anchor**: domain public keys fetched over the network
   (`LinkkeysLocalRp.Rpc`) are only ever trusted after DNS `fp=` pinning —
   an unpinned/unauthenticated key can never reach the verification chain.
-  TLS pinning (`LinkkeysLocalRp.Tls`) verifies the peer certificate's SPKI
-  public-key SHA-256 fingerprint against that pinned set — **not** WebPKI
-  validity — exactly mirroring `crates/linkkeys/src/tcp/tls.rs`. Every
-  LinkKeys domain TLS certificate is generated from an Ed25519 domain
-  signing key, so this SDK only ever needs to accept Ed25519 leaf
-  certificates; an unexpected key type is rejected outright
-  (`LinkkeysLocalRp.Tls.UnsupportedCertificateKeyType`) rather than
-  silently trusted.
+  The TLS connection itself is trusted only after the channel binding (see
+  "TCP channel binding"): a DNS-pinned domain key signs the TLS exporter of
+  this connection. The TLS certificate carries no trust, and the SDK sends
+  no request before the binding verifies.
 - **No client TLS certificate**: this SDK never presents a client
   certificate — public domain-key fetch and ticket redemption must not
   require mutual TLS (the redemption request's own signature is the
@@ -488,8 +558,8 @@ are the OTP-backed defaults.
   DNS/TCP calls (an SSRF/DoS amplification vector).
 - **Redemption/claim identity binding**: the ticket-redemption response and
   every returned claim carry no signature of their own — they are trusted
-  only because they were fetched over the DNS-pinned TLS channel for the
-  domain the SIGNED callback payload named. `complete_local_login/1`
+  only because they were fetched over the TLS channel that a DNS-pinned key
+  of the domain the SIGNED callback payload named bound to itself. `complete_local_login/1`
   cross-checks the redemption's `user_id`/`user_domain` and each claim's
   `user_id` against the signature-verified payload's, unconditionally, and
   treats any mismatch as fatal — never a success return. The identity
@@ -546,6 +616,9 @@ lets a verifier learn a key it would otherwise trust has been compromised.
   `LinkkeysLocalRp.Rpc.NoTrustedDomainKeys` are implemented and reachable
   but not independently unit-tested in this pass (the flow tests exercise
   the default `:permissive` policy and the DNS-pin-mismatch path, which
-  fails earlier at the TLS layer before that particular error path is
+  fails earlier in the channel binding before that particular error path is
   reached); the underlying protocol properties they exist to enforce are
   covered.
+- **Key succession**: the SDK does not walk `GetDomainKeysResponse.successions`.
+  It keeps no pins between logins: it reads the DNS `fp=` set for each
+  login, so it never holds an old pin that a succession chain would move.

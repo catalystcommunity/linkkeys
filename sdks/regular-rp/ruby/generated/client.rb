@@ -168,6 +168,11 @@ class HandshakeClient
   def handshake(req)
     HandshakeResponse.from_cbor(@transport.call("Handshake", "handshake", req.to_cbor))
   end
+
+  # bind: -> ChannelBindResponse
+  def bind(req)
+    ChannelBindResponse.from_cbor(@transport.call("Handshake", "bind", req.to_cbor))
+  end
 end
 
 # Typed client for the I18n service.

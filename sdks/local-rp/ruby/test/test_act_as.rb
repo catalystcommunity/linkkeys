@@ -31,6 +31,9 @@ class TestActAs < Minitest::Test
   end
 
   def hex(str) = [str].pack('H*')
+
+  # The vectors use FIPS 204 deterministic ML-DSA signatures.
+  def deterministic(&) = LinkkeysLocalRp::Crypto.with_deterministic_signatures(&)
   def to_hex(bytes) = bytes.unpack1('H*')
   def parse_time(str) = Time.iso8601(str)
 
@@ -51,19 +54,21 @@ class TestActAs < Minitest::Test
 
   def test_vector_grant_request
     inputs = CASE['grant_request']['inputs']
-    signed = ActAs.sign_grant_request(
-      T::ActAsGrantRequest.new(
-        grantee: T::GranteeRef.new(local_rp_descriptor_fingerprint: key_material.fingerprint),
-        scope_set: T::SignedActAsScopeSet.from_cbor(scope_set_bytes),
-        requested_lifetime_seconds: inputs['requested_lifetime_seconds'],
-        requested_renewal_window_seconds: inputs['requested_renewal_window_seconds'],
-        callback_url: inputs['callback_url'],
-        nonce: inputs['nonce'],
-        requested_at: inputs['requested_at'],
-        expires_at: inputs['expires_at']
-      ),
-      key_material
-    )
+    signed = deterministic do
+      ActAs.sign_grant_request(
+        T::ActAsGrantRequest.new(
+          grantee: T::GranteeRef.new(local_rp_descriptor_fingerprint: key_material.fingerprint),
+          scope_set: T::SignedActAsScopeSet.from_cbor(scope_set_bytes),
+          requested_lifetime_seconds: inputs['requested_lifetime_seconds'],
+          requested_renewal_window_seconds: inputs['requested_renewal_window_seconds'],
+          callback_url: inputs['callback_url'],
+          nonce: inputs['nonce'],
+          requested_at: inputs['requested_at'],
+          expires_at: inputs['expires_at']
+        ),
+        key_material
+      )
+    end
     assert_equal CASE['grant_request']['request_cbor_hex'], to_hex(signed.request)
     assert_equal CASE['grant_request']['signature_input_cbor_hex'],
                  to_hex(LinkkeysLocalRp::LocalRp.envelope_signature_input(ActAs::GRANT_REQUEST_TAG, signed.request))
@@ -73,16 +78,18 @@ class TestActAs < Minitest::Test
 
   def test_vector_refresh_request
     inputs = CASE['refresh_request']['inputs']
-    signed = ActAs.sign_refresh_request(
-      T::ActAsRefreshRequest.new(
-        grant_id: inputs['grant_id'],
-        grantee: T::GranteeRef.new(local_rp_descriptor_fingerprint: key_material.fingerprint),
-        requested_at: inputs['requested_at'],
-        expires_at: inputs['expires_at'],
-        nonce: inputs['nonce']
-      ),
-      key_material
-    )
+    signed = deterministic do
+      ActAs.sign_refresh_request(
+        T::ActAsRefreshRequest.new(
+          grant_id: inputs['grant_id'],
+          grantee: T::GranteeRef.new(local_rp_descriptor_fingerprint: key_material.fingerprint),
+          requested_at: inputs['requested_at'],
+          expires_at: inputs['expires_at'],
+          nonce: inputs['nonce']
+        ),
+        key_material
+      )
+    end
     assert_equal CASE['refresh_request']['request_cbor_hex'], to_hex(signed.request)
     assert_equal CASE['refresh_request']['signed_cbor_hex'], to_hex(signed.to_cbor)
   end
@@ -92,10 +99,12 @@ class TestActAs < Minitest::Test
     grant = T::SignedActAsGrant.from_cbor(hex(inputs['grant_signed_cbor_hex']))
     assert_equal CASE['presentation']['grant_hash_hex'], to_hex(ActAs.grant_hash(grant.grant))
     audience = T::ApplicationRef.new(**inputs['audience'].transform_keys(&:to_sym))
-    result = ActAs.present(
-      grant, audience, hex(inputs['request_digest_hex']), parse_time(inputs['presented_at']),
-      hex(inputs['nonce_hex']), key_material
-    )
+    result = deterministic do
+      ActAs.present(
+        grant, audience, hex(inputs['request_digest_hex']), parse_time(inputs['presented_at']),
+        hex(inputs['nonce_hex']), key_material
+      )
+    end
     assert_equal CASE['presentation']['presentation_cbor_hex'], to_hex(result.credential.presentation.presentation)
     assert_equal CASE['presentation']['credential_cbor_hex'], to_hex(result.credential_cbor)
   end
@@ -147,7 +156,7 @@ class TestActAs < Minitest::Test
     assert_equal GRANTEE['signed_descriptor_cbor_hex'], to_hex(signed.proof.local_rp_descriptor.to_cbor)
     public_key = T::LocalRpDescriptor.from_cbor(key_material.descriptor.descriptor).signing_public_key
     LinkkeysLocalRp::Crypto.verify_with_algorithm(
-      LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519,
+      LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65,
       LinkkeysLocalRp::LocalRp.envelope_signature_input(ActAs::GRANT_REQUEST_TAG, signed.request),
       signed.proof.signature.signature,
       public_key
@@ -159,6 +168,13 @@ class TestActAs < Minitest::Test
     param = URI.decode_www_form(URI.parse(redirect.redirect_url).query).first.last
     signed = T::SignedActAsGrantRequest.from_cbor(LinkkeysLocalRp::UrlParams.b64url_decode(param))
     assert_equal CALLBACK, T::ActAsGrantRequest.from_cbor(signed.request).callback_url
+  end
+
+  def test_begin_returns_a_post_form
+    redirect, = begin_act_as(MapDns.new("_linkkeys_apis.#{IDENTITY_DOMAIN}" => ['v=lk1 https=login.example.test/linkkeys']))
+    assert_equal 'https://login.example.test/linkkeys/auth/act-as', redirect.form.action
+    assert_equal ['signed_request'], redirect.form.fields.map(&:first)
+    assert_equal URI.decode_www_form(URI.parse(redirect.redirect_url).query).first.last, redirect.form.fields.first.last
   end
 
   def test_begin_falls_back_to_identity_domain

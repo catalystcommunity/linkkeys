@@ -46,6 +46,11 @@ func decodeAddition(signed api.SignedApplicationKeyAddition, instance InstanceRe
 	if err := CheckKeyShape(addition.KeyUsage, addition.Algorithm, addition.PublicKey, addition.Fingerprint); err != nil {
 		return api.ApplicationKeyAddition{}, err
 	}
+	// A new key is always post-quantum. Only existing keys keep a classical
+	// algorithm, and only until the sunset.
+	if expected, _ := ExpectedAlgorithm(addition.KeyUsage); addition.Algorithm != expected {
+		return api.ApplicationKeyAddition{}, &ApplicationKeyError{Kind: ErrUsageMismatch, Detail: "a new key must be " + enumLabel(expected) + ", got " + enumLabel(addition.Algorithm)}
+	}
 	if err := checkWindow(addition.RequestedAt, addition.ExpiresAt, now, skewSeconds); err != nil {
 		return api.ApplicationKeyAddition{}, err
 	}
@@ -67,7 +72,7 @@ func checkAdditionPossession(signed api.SignedApplicationKeyAddition, addition a
 		}
 		return nil
 	case KeyUsageAgree:
-		// An X25519 key cannot sign, so a signature here proves nothing
+		// An X-Wing key cannot sign, so a signature here proves nothing
 		// about it and must not be accepted as if it did. Possession is
 		// proven by the sealed-challenge plaintext the server checks
 		// separately.

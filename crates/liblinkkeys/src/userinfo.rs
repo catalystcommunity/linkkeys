@@ -125,7 +125,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -137,13 +137,13 @@ mod tests {
 
     #[test]
     fn test_user_info_request_sign_verify_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let key = make_signing_key("rp-key-1", &pk);
 
         let request =
             build_user_info_request(b"token-bytes".to_vec(), "app.example.com", "nonce-123");
         let signed =
-            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::Ed25519, &sk, None)
+            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::MlDsa65, &sk, None)
                 .unwrap();
 
         let verified = verify_user_info_request(&signed, &[key], 300).unwrap();
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn test_user_info_request_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let key = make_signing_key("rp-key-1", &pk);
 
         let request = UserInfoRequest {
@@ -164,7 +164,7 @@ mod tests {
             nonce: "nonce".to_string(),
         };
         let signed =
-            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::Ed25519, &sk, None)
+            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::MlDsa65, &sk, None)
                 .unwrap();
 
         let result = verify_user_info_request(&signed, &[key], 60);
@@ -173,13 +173,13 @@ mod tests {
 
     #[test]
     fn test_user_info_request_wrong_key_rejected() {
-        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         let key = make_signing_key("rp-key-2", &pk2);
 
         let request = build_user_info_request(b"token".to_vec(), "app.example.com", "nonce");
         let signed =
-            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::Ed25519, &sk1, None)
+            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::MlDsa65, &sk1, None)
                 .unwrap();
 
         let result = verify_user_info_request(&signed, &[key], 300);
@@ -188,12 +188,12 @@ mod tests {
 
     #[test]
     fn test_user_info_request_tampered_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let key = make_signing_key("rp-key-1", &pk);
 
         let request = build_user_info_request(b"token".to_vec(), "app.example.com", "nonce");
         let mut signed =
-            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::Ed25519, &sk, None)
+            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::MlDsa65, &sk, None)
                 .unwrap();
 
         if let Some(byte) = signed.request.first_mut() {
@@ -208,13 +208,13 @@ mod tests {
     fn test_user_info_request_encryption_key_rejected() {
         // A key with the right id but key_usage="encrypt" must not be accepted
         // as a PoP key, even though the bytes are a valid Ed25519 verifier.
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_signing_key("rp-key-1", &pk);
         key.key_usage = crate::generated::types::KeyUsage::Encrypt;
 
         let request = build_user_info_request(b"token".to_vec(), "app.example.com", "nonce");
         let signed =
-            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::Ed25519, &sk, None)
+            sign_user_info_request(&request, "rp-key-1", SigningAlgorithm::MlDsa65, &sk, None)
                 .unwrap();
 
         let result = verify_user_info_request(&signed, &[key], 300);

@@ -63,6 +63,12 @@ public final class LocalRp {
 
     private static final String LOCAL_RP_CALLBACK_BOX_TAG = "linkkeys-local-rp-callback-box-v1alpha";
 
+    /** The one signing algorithm of a local RP identity key. A local RP is PQ only (D14). */
+    public static final String LOCAL_RP_SIGNING_ALGORITHM = Crypto.ML_DSA_65;
+
+    /** The one KEM of a local RP encryption key and of the callback box. */
+    public static final String LOCAL_RP_KEM = Crypto.X_WING;
+
     // -----------------------------------------------------------------
     // Envelope signature input
     // -----------------------------------------------------------------
@@ -185,6 +191,18 @@ public final class LocalRp {
         }
     }
 
+    /**
+     * Rejects a domain-key algorithm that cannot sign now: a KEM key, or
+     * Ed25519 after {@link Crypto#CLASSICAL_SUNSET} (wall clock, like
+     * {@code liblinkkeys::crypto::verify_with_algorithm}).
+     */
+    static void requireUsableSigningAlgorithm(String algorithm) {
+        if (!Crypto.isSigningAlgorithm(algorithm)
+                || (Crypto.ED25519.equals(algorithm) && !Crypto.classicalAcceptedAt(Instant.now()))) {
+            throw new LocalRpError(LocalRpError.Kind.UNSUPPORTED_ALGORITHM, algorithm);
+        }
+    }
+
     // -----------------------------------------------------------------
     // Descriptor
     // -----------------------------------------------------------------
@@ -200,7 +218,9 @@ public final class LocalRp {
         return new LocalRpDescriptor(
                 appName,
                 localDomainHint,
+                LOCAL_RP_SIGNING_ALGORITHM,
                 signingPublicKey.clone(),
+                LOCAL_RP_KEM,
                 encryptionPublicKey.clone(),
                 Crypto.fingerprint(signingPublicKey),
                 supportedSuites,
@@ -211,7 +231,7 @@ public final class LocalRp {
     public static SignedLocalRpDescriptor signLocalRpDescriptor(LocalRpDescriptor descriptor, byte[] privateKeySeed) {
         byte[] descriptorBytes = Codec.encodeLocalRpDescriptor(descriptor);
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_DESCRIPTOR, descriptorBytes);
-        byte[] signature = Crypto.signEd25519(sigInput, privateKeySeed);
+        byte[] signature = Crypto.signMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpDescriptor(descriptorBytes, signature);
     }
 
@@ -223,7 +243,17 @@ public final class LocalRp {
         } catch (RuntimeException e) {
             throw new LocalRpError(LocalRpError.Kind.DECODE, e.getMessage(), e);
         }
-        if (descriptor.signingPublicKey().length != 32) {
+        // A local RP is PQ only: an ML-DSA-65 identity key and an X-Wing
+        // encryption key. A classical descriptor is refused; the SDK makes
+        // new keys on upgrade (docs/post-quantum-migration.md, D14).
+        if (!LOCAL_RP_SIGNING_ALGORITHM.equals(descriptor.signingAlgorithm())
+                || !LOCAL_RP_KEM.equals(descriptor.encryptionAlgorithm())) {
+            throw new LocalRpError(
+                    LocalRpError.Kind.UNSUPPORTED_ALGORITHM,
+                    "local RP keys must be " + LOCAL_RP_SIGNING_ALGORITHM + " and " + LOCAL_RP_KEM);
+        }
+        if (descriptor.signingPublicKey().length != Crypto.ML_DSA_65_PUBLIC_KEY_LEN
+                || descriptor.encryptionPublicKey().length != Crypto.X_WING_PUBLIC_KEY_LEN) {
             throw new LocalRpError(LocalRpError.Kind.INVALID_KEY_LENGTH, null);
         }
         String expectedFingerprint = Crypto.fingerprint(descriptor.signingPublicKey());
@@ -231,7 +261,7 @@ public final class LocalRp {
             throw new LocalRpError(LocalRpError.Kind.FINGERPRINT_MISMATCH, null);
         }
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_DESCRIPTOR, signed.descriptor());
-        if (!Crypto.verifyEd25519(sigInput, signed.signature(), descriptor.signingPublicKey())) {
+        if (!Crypto.verifyMlDsa65(sigInput, signed.signature(), descriptor.signingPublicKey())) {
             throw new LocalRpError(LocalRpError.Kind.SIGNATURE_INVALID, null);
         }
         checkTimestamps(descriptor.createdAt(), descriptor.expiresAt(), now, skewSeconds);
@@ -259,7 +289,7 @@ public final class LocalRp {
             LocalRpLoginRequest request, byte[] privateKeySeed) {
         byte[] requestBytes = Codec.encodeLocalRpLoginRequest(request);
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_LOGIN_REQUEST, requestBytes);
-        byte[] signature = Crypto.signEd25519(sigInput, privateKeySeed);
+        byte[] signature = Crypto.signMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpLoginRequest(requestBytes, signature);
     }
 
@@ -274,7 +304,7 @@ public final class LocalRp {
         LocalRpDescriptor descriptor = verifyLocalRpDescriptor(request.descriptor(), now, skewSeconds);
 
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_LOGIN_REQUEST, signed.request());
-        if (!Crypto.verifyEd25519(sigInput, signed.signature(), descriptor.signingPublicKey())) {
+        if (!Crypto.verifyMlDsa65(sigInput, signed.signature(), descriptor.signingPublicKey())) {
             throw new LocalRpError(LocalRpError.Kind.SIGNATURE_INVALID, null);
         }
         checkTimestamps(request.issuedAt(), request.expiresAt(), now, skewSeconds);
@@ -294,7 +324,7 @@ public final class LocalRp {
             LocalRpTicketRedemptionRequest request, byte[] privateKeySeed) {
         byte[] requestBytes = Codec.encodeLocalRpTicketRedemptionRequest(request);
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_TICKET_REDEMPTION, requestBytes);
-        byte[] signature = Crypto.signEd25519(sigInput, privateKeySeed);
+        byte[] signature = Crypto.signMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpTicketRedemptionRequest(requestBytes, signature);
     }
 
@@ -308,7 +338,7 @@ public final class LocalRp {
     public static LocalRpTicketRedemptionRequest verifyLocalRpTicketRedemptionRequest(
             SignedLocalRpTicketRedemptionRequest signed, byte[] signingPublicKey, String expectedFingerprint) {
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_TICKET_REDEMPTION, signed.request());
-        if (!Crypto.verifyEd25519(sigInput, signed.signature(), signingPublicKey)) {
+        if (!Crypto.verifyMlDsa65(sigInput, signed.signature(), signingPublicKey)) {
             throw new LocalRpError(LocalRpError.Kind.SIGNATURE_INVALID, null);
         }
         LocalRpTicketRedemptionRequest request;
@@ -352,7 +382,7 @@ public final class LocalRp {
             LocalRpCallbackPayload payload, String keyId, byte[] privateKeySeed) {
         byte[] payloadBytes = Codec.encodeLocalRpCallbackPayload(payload);
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_CALLBACK, payloadBytes);
-        byte[] signature = Crypto.signEd25519(sigInput, privateKeySeed);
+        byte[] signature = Crypto.signMlDsa65(sigInput, privateKeySeed);
         return new SignedLocalRpCallbackPayload(payloadBytes, keyId, signature);
     }
 
@@ -371,11 +401,9 @@ public final class LocalRp {
 
         checkSigningKeyValid(key);
 
-        if (!"ed25519".equals(key.algorithm())) {
-            throw new LocalRpError(LocalRpError.Kind.UNSUPPORTED_ALGORITHM, key.algorithm());
-        }
+        requireUsableSigningAlgorithm(key.algorithm());
         byte[] sigInput = envelopeSignatureInput(CTX_LOCAL_RP_CALLBACK, signed.payload());
-        if (!Crypto.verifyEd25519(sigInput, signed.signature(), key.publicKey())) {
+        if (!Crypto.verifySignature(key.algorithm(), sigInput, signed.signature(), key.publicKey())) {
             throw new LocalRpError(LocalRpError.Kind.SIGNATURE_INVALID, null);
         }
 
@@ -474,34 +502,29 @@ public final class LocalRp {
     private record KdfResult(byte[] key, byte[] context) {}
 
     /**
-     * Derive the AEAD key and construct the KDF {@code info}/AAD-prefix
-     * context for the local-RP callback sealed box:
-     * {@code tag || suite_id_utf8 || ephemeral_public(32) || recipient_public(32)},
-     * raw concatenation. HKDF-SHA256 with no salt, expanded to 32 bytes.
+     * {@code crypto::kem_box_kdf} with the callback-box tag: the KDF
+     * {@code info} and AAD prefix is
+     * {@code tag || suite_id_utf8 || kem_id_utf8 || kem_ciphertext(1120) || recipient_public(1216)},
+     * raw concatenation. The AEAD key is HKDF-SHA256 (no salt) of the KEM
+     * shared secret, expanded to 32 bytes.
      */
     private static KdfResult localRpCallbackKdf(
-            AeadSuite suite, byte[] ephemeralPublic, byte[] recipientPublic, byte[] sharedSecret) {
-        byte[] tag = LOCAL_RP_CALLBACK_BOX_TAG.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        byte[] suiteId = suite.wireId().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        byte[] context = new byte[tag.length + suiteId.length + 32 + 32];
-        int pos = 0;
-        System.arraycopy(tag, 0, context, pos, tag.length);
-        pos += tag.length;
-        System.arraycopy(suiteId, 0, context, pos, suiteId.length);
-        pos += suiteId.length;
-        System.arraycopy(ephemeralPublic, 0, context, pos, 32);
-        pos += 32;
-        System.arraycopy(recipientPublic, 0, context, pos, 32);
-
-        byte[] key = Crypto.hkdfSha256(sharedSecret, context, 32);
-        return new KdfResult(key, context);
+            AeadSuite suite, String kem, byte[] kemCiphertext, byte[] recipientPublic, byte[] sharedSecret) {
+        byte[] context = Crypto.concat(
+                LOCAL_RP_CALLBACK_BOX_TAG.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                suite.wireId().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                kem.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                kemCiphertext,
+                recipientPublic);
+        return new KdfResult(Crypto.hkdfSha256(sharedSecret, context, 32), context);
     }
 
     /**
      * Seal a {@link SignedLocalRpCallbackPayload} into a
-     * {@link LocalRpEncryptedCallback} for {@code recipientEncryptionPublicKey},
-     * using {@code suite}. Production path: fresh random ephemeral X25519
-     * keypair and AEAD nonce.
+     * {@link LocalRpEncryptedCallback} for the X-Wing key
+     * {@code recipientEncryptionPublicKey}, using {@code suite}. Production
+     * path: fresh KEM randomness and AEAD nonce. The IDP does this; this SDK
+     * has it for fake-IDP tests.
      */
     public static LocalRpEncryptedCallback sealLocalRpCallback(
             SignedLocalRpCallbackPayload signedPayload,
@@ -512,9 +535,7 @@ public final class LocalRp {
             byte[] state,
             Instant issuedAt,
             Instant expiresAt) {
-        Crypto.X25519KeyPair ephemeral = Crypto.generateX25519KeyPair();
-        byte[] aeadNonce = Crypto.randomBytes(12);
-        return sealLocalRpCallbackInner(
+        return sealLocalRpCallbackWithRandomness(
                 signedPayload,
                 suite,
                 recipientEncryptionPublicKey,
@@ -523,17 +544,14 @@ public final class LocalRp {
                 state,
                 issuedAt,
                 expiresAt,
-                ephemeral.privateKey(),
-                ephemeral.publicKey(),
-                aeadNonce);
+                Crypto.randomBytes(64),
+                Crypto.randomBytes(12));
     }
 
     /**
      * Deterministic variant of {@link #sealLocalRpCallback}: the caller
-     * supplies the ephemeral X25519 private key and AEAD nonce instead of
-     * sourcing them from {@link SecureRandom}. Production code must always
-     * use {@link #sealLocalRpCallback}; this variant exists solely so tests
-     * can reproduce the checked-in conformance vectors' exact ciphertexts.
+     * supplies the 64 bytes of X-Wing encapsulation randomness and the AEAD
+     * nonce. Only tests use it, to reproduce the conformance vectors.
      */
     public static LocalRpEncryptedCallback sealLocalRpCallbackWithRandomness(
             SignedLocalRpCallbackPayload signedPayload,
@@ -544,49 +562,18 @@ public final class LocalRp {
             byte[] state,
             Instant issuedAt,
             Instant expiresAt,
-            byte[] ephemeralPrivateKey,
-            byte[] aeadNonce) {
-        byte[] ephemeralPublic = Crypto.derivePublicFromX25519Private(ephemeralPrivateKey);
-        return sealLocalRpCallbackInner(
-                signedPayload,
-                suite,
-                recipientEncryptionPublicKey,
-                fingerprint,
-                nonce,
-                state,
-                issuedAt,
-                expiresAt,
-                ephemeralPrivateKey,
-                ephemeralPublic,
-                aeadNonce);
-    }
-
-    private static LocalRpEncryptedCallback sealLocalRpCallbackInner(
-            SignedLocalRpCallbackPayload signedPayload,
-            AeadSuite suite,
-            byte[] recipientEncryptionPublicKey,
-            String fingerprint,
-            byte[] nonce,
-            byte[] state,
-            Instant issuedAt,
-            Instant expiresAt,
-            byte[] ephemeralPrivateKey,
-            byte[] ephemeralPublicKey,
+            byte[] kemRandomness,
             byte[] aeadNonce) {
         byte[] plaintext = Codec.encodeSignedLocalRpCallbackPayload(signedPayload);
-
-        byte[] sharedSecret = Crypto.x25519DiffieHellman(ephemeralPrivateKey, recipientEncryptionPublicKey);
+        Crypto.KemEncapsulation kem = Crypto.xWingEncapsulateWithRandomness(recipientEncryptionPublicKey, kemRandomness);
 
         LocalRpCallbackHeader header = new LocalRpCallbackHeader(
-                fingerprint, nonce, state, suite.wireId(), ephemeralPublicKey, aeadNonce, issuedAt, expiresAt);
+                fingerprint, nonce, state, suite.wireId(), LOCAL_RP_KEM, kem.ciphertext(), aeadNonce, issuedAt, expiresAt);
         byte[] headerBytes = Codec.encodeLocalRpCallbackHeader(header);
 
-        KdfResult kdf = localRpCallbackKdf(suite, ephemeralPublicKey, recipientEncryptionPublicKey, sharedSecret);
-
-        byte[] aad = new byte[kdf.context().length + headerBytes.length];
-        System.arraycopy(kdf.context(), 0, aad, 0, kdf.context().length);
-        System.arraycopy(headerBytes, 0, aad, kdf.context().length, headerBytes.length);
-
+        KdfResult kdf = localRpCallbackKdf(
+                suite, LOCAL_RP_KEM, kem.ciphertext(), recipientEncryptionPublicKey, kem.sharedSecret());
+        byte[] aad = Crypto.concat(kdf.context(), headerBytes);
         byte[] ciphertext = Crypto.aeadEncrypt(suite, kdf.key(), aeadNonce, aad, plaintext);
         return new LocalRpEncryptedCallback(headerBytes, ciphertext);
     }
@@ -623,27 +610,27 @@ public final class LocalRp {
             throw new LocalRpError(LocalRpError.Kind.SUITE_NOT_ADVERTISED, header.suite());
         }
 
-        if (header.ephemeralPublicKey().length != 32) {
+        if (!LOCAL_RP_KEM.equals(header.kem())) {
+            throw new LocalRpError(LocalRpError.Kind.UNSUPPORTED_ALGORITHM, header.kem());
+        }
+        if (header.kemCiphertext().length != Crypto.X_WING_CIPHERTEXT_LEN) {
             throw new LocalRpError(LocalRpError.Kind.INVALID_KEY_LENGTH, null);
         }
         if (header.aeadNonce().length != 12) {
             throw new LocalRpError(LocalRpError.Kind.INVALID_KEY_LENGTH, null);
         }
 
-        byte[] recipientPublic = Crypto.derivePublicFromX25519Private(recipientEncryptionPrivateKey);
-
+        byte[] recipientPublic;
         byte[] sharedSecret;
         try {
-            sharedSecret = Crypto.x25519DiffieHellman(recipientEncryptionPrivateKey, header.ephemeralPublicKey());
+            recipientPublic = Crypto.xWingPublicKey(recipientEncryptionPrivateKey);
+            sharedSecret = Crypto.xWingDecapsulate(header.kemCiphertext(), recipientEncryptionPrivateKey);
         } catch (community.catalyst.linkkeys.localrp.crypto.CryptoException e) {
-            throw new LocalRpError(LocalRpError.Kind.CRYPTO, "non-contributory ephemeral key", e);
+            throw new LocalRpError(LocalRpError.Kind.CRYPTO, "KEM decapsulation failed", e);
         }
 
-        KdfResult kdf = localRpCallbackKdf(suite, header.ephemeralPublicKey(), recipientPublic, sharedSecret);
-
-        byte[] aad = new byte[kdf.context().length + encrypted.header().length];
-        System.arraycopy(kdf.context(), 0, aad, 0, kdf.context().length);
-        System.arraycopy(encrypted.header(), 0, aad, kdf.context().length, encrypted.header().length);
+        KdfResult kdf = localRpCallbackKdf(suite, header.kem(), header.kemCiphertext(), recipientPublic, sharedSecret);
+        byte[] aad = Crypto.concat(kdf.context(), encrypted.header());
 
         byte[] plaintext;
         try {

@@ -38,8 +38,7 @@ struct Remote {
 }
 
 fn remote(name: &str) -> Remote {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
+    let (public_key, sk) = crypto::generate_keypair(crypto::SigningAlgorithm::MlDsa65);
     let now = liblinkkeys::timestamp::now_whole_seconds();
     Remote {
         name: name.to_string(),
@@ -47,7 +46,7 @@ fn remote(name: &str) -> Remote {
             key_id: format!("{name}-sign-1"),
             fingerprint: crypto::fingerprint(&public_key),
             public_key,
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             key_usage: KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -55,7 +54,7 @@ fn remote(name: &str) -> Remote {
             expires_at: now + Duration::days(365),
             revoked_at: None,
         },
-        private_key: sk.to_bytes().to_vec(),
+        private_key: sk.clone(),
     }
 }
 
@@ -78,6 +77,7 @@ fn net_for(remote: &Remote) -> Net {
             domain: remote.name.clone(),
             keys: vec![remote.key.clone()],
             recent_revocations_available: None,
+            successions: None,
         })
         .unwrap(),
     );
@@ -98,7 +98,7 @@ fn signed_claim(remote: &Remote) -> Claim {
         &[ClaimSigner {
             domain: &remote.name,
             key_id: &remote.key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &remote.private_key,
         }],
     )

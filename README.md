@@ -66,10 +66,11 @@ not complete application SDKs. See the [regular-RP SDK status](sdks/regular-rp/R
    });
    response.json({ redirectUrl: login.redirectUrl });
 
-   // In the callback route:
+   // In the callback route. The IDP sends a form POST: lk_state stays in
+   // the callback URL query, and encrypted_token is in the form body.
    const user = await linkkeys.completeLogin({
      state: request.query.lk_state,
-     encryptedToken: request.query.encrypted_token,
+     encryptedToken: request.body.encrypted_token,
      sessionBinding: request.session.id,
    });
    await createSession(user.userId, user.domain, user.claims);

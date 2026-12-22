@@ -42,20 +42,24 @@ Uint8List claimSignPayload(
       expiresAt == null ? null : Rfc3339.signedSeconds(expiresAt);
   final attestedSecs = Rfc3339.signedSeconds(attestedAt);
   if ((expiresAt != null && expiresSecs == null) || attestedSecs == null) {
-    throw ClaimError(ClaimErrorKind.badTimestamp,
-        'a signed timestamp must be a whole number of seconds');
+    throw ClaimError(
+      ClaimErrorKind.badTimestamp,
+      'a signed timestamp must be a whole number of seconds',
+    );
   }
   final subject = '$userId@$subjectDomain';
-  return Cbor.encode(Cbor.tuple([
-    Cbor.vtext(_claimPayloadTag),
-    Cbor.vtext(claimId),
-    Cbor.vtext(claimType),
-    Cbor.vbytes(claimValue),
-    Cbor.vtext(subject),
-    Cbor.vtext(signingDomain),
-    expiresSecs == null ? Cbor.vnull() : Cbor.vint(expiresSecs),
-    Cbor.vint(attestedSecs),
-  ]));
+  return Cbor.encode(
+    Cbor.tuple([
+      Cbor.vtext(_claimPayloadTag),
+      Cbor.vtext(claimId),
+      Cbor.vtext(claimType),
+      Cbor.vbytes(claimValue),
+      Cbor.vtext(subject),
+      Cbor.vtext(signingDomain),
+      expiresSecs == null ? Cbor.vnull() : Cbor.vint(expiresSecs),
+      Cbor.vint(attestedSecs),
+    ]),
+  );
 }
 
 /// What is being claimed, independent of who signs it. Mirrors
@@ -85,10 +89,11 @@ class ClaimSigner {
   final String domain;
   final String keyId;
   final Uint8List privateKeySeed;
-  const ClaimSigner(
-      {required this.domain,
-      required this.keyId,
-      required this.privateKeySeed});
+  const ClaimSigner({
+    required this.domain,
+    required this.keyId,
+    required this.privateKeySeed,
+  });
 }
 
 /// Sign a claim with one or more keys (test-fixture helper; see this
@@ -107,9 +112,14 @@ Future<Claim> signClaim(ClaimSpec spec, List<ClaimSigner> signers) async {
       spec.expiresAt,
       spec.attestedAt,
     );
-    final sig = await Crypto.signEd25519(payload, signer.privateKeySeed);
-    signatures.add(ClaimSignature(
-        domain: signer.domain, signedByKeyId: signer.keyId, signature: sig));
+    final sig = await Crypto.signMlDsa65(payload, signer.privateKeySeed);
+    signatures.add(
+      ClaimSignature(
+        domain: signer.domain,
+        signedByKeyId: signer.keyId,
+        signature: sig,
+      ),
+    );
   }
   return Claim(
     claimId: spec.claimId,
@@ -133,7 +143,10 @@ class DomainKeySet {
 }
 
 Future<void> _verifyOneClaimSignature(
-    ClaimSignature sig, Uint8List payload, List<DomainPublicKey> keys) async {
+  ClaimSignature sig,
+  Uint8List payload,
+  List<DomainPublicKey> keys,
+) async {
   DomainPublicKey? key;
   for (final k in keys) {
     if (k.keyId == sig.signedByKeyId) {
@@ -147,7 +160,9 @@ Future<void> _verifyOneClaimSignature(
 
   if (key.keyUsage != KeyUsage.sign) {
     throw ClaimError(
-        ClaimErrorKind.signatureInvalid, 'key is not a signing key');
+      ClaimErrorKind.signatureInvalid,
+      'key is not a signing key',
+    );
   }
   if (key.revokedAt != null) {
     throw ClaimError(ClaimErrorKind.keyRevoked, key.keyId);
@@ -155,10 +170,20 @@ Future<void> _verifyOneClaimSignature(
   if (DateTime.now().toUtc().isAfter(key.expiresAt)) {
     throw ClaimError(ClaimErrorKind.keyExpired, key.keyId);
   }
-  if (key.algorithm != KeyAlgorithm.ed25519) {
-    throw ClaimError(ClaimErrorKind.unsupportedAlgorithm, key.algorithm.label);
+  // liblinkkeys `resolve_and_verify`: ML-DSA-65, or Ed25519 before the
+  // classical sunset.
+  final bool ok;
+  try {
+    ok = await Crypto.verifyWithAlgorithm(
+      key.algorithm,
+      payload,
+      sig.signature,
+      key.publicKey,
+    );
+  } on UnsupportedAlgorithmException catch (e) {
+    throw ClaimError(ClaimErrorKind.unsupportedAlgorithm, e.algorithm);
   }
-  if (!await Crypto.verifyEd25519(payload, sig.signature, key.publicKey)) {
+  if (!ok) {
     throw ClaimError(ClaimErrorKind.signatureInvalid, null);
   }
 }
@@ -194,8 +219,10 @@ Future<void> _verifySignatureQuorum(
 
     final payload = payloadFor(signingDomain);
 
-    ClaimError lastErr =
-        ClaimError(ClaimErrorKind.domainUnverified, signingDomain);
+    ClaimError lastErr = ClaimError(
+      ClaimErrorKind.domainUnverified,
+      signingDomain,
+    );
     var satisfied = false;
     for (final sig in signatures) {
       if (sig.domain != signingDomain) continue;
@@ -217,7 +244,10 @@ Future<void> _verifySignatureQuorum(
 /// [subjectDomain] is the subject's home domain, supplied from authoritative
 /// context (never attacker-controlled input).
 Future<void> verifyClaimSignatures(
-    Claim claim, String subjectDomain, List<DomainKeySet> domainKeys) async {
+  Claim claim,
+  String subjectDomain,
+  List<DomainKeySet> domainKeys,
+) async {
   await _verifySignatureQuorum(
     claim.signatures,
     domainKeys,
@@ -237,7 +267,10 @@ Future<void> verifyClaimSignatures(
 /// Full claim verification: the cryptographic per-domain quorum plus the
 /// claim's own revocation and expiry.
 Future<void> verifyClaim(
-    Claim claim, String subjectDomain, List<DomainKeySet> domainKeys) async {
+  Claim claim,
+  String subjectDomain,
+  List<DomainKeySet> domainKeys,
+) async {
   await verifyClaimSignatures(claim, subjectDomain, domainKeys);
 
   if (claim.revokedAt != null) {

@@ -152,8 +152,9 @@ Application ──HTTPS /csil/v1/rpc──► RP server ──TCP CSIL-RPC──
   headless RP server, send `Admin/recheck-pins` over TCP.
 - The RP server makes the server-to-server calls. Server-to-server traffic
   stays on TCP. The RP server itself must have outbound TCP to other domains.
-- `Identity/get-user-info` still needs the TCP carrier with mutual TLS,
-  because HTTPS cannot prove the domain of the caller. An application uses
+- `Identity/get-user-info` still needs the TCP carrier with a client proof in
+  the channel binding (`Handshake/bind`), because HTTPS cannot prove the
+  domain of the caller. An application uses
   `Rp/userinfo-fetch` instead.
 - On a headless RP server, set `server.headlessApplicationRpc: true` (see
   "A relying party shared by many applications").
@@ -183,17 +184,31 @@ claim that the application stored. A claim is verified by a domain when its
 `claim_status` is `valid` and the `signing_domains` entry of that domain is
 `valid`.
 
-When the app redirects the browser, it can add the user's local username:
+The app sends the browser to the IDP with a form `POST`. The page that the
+app sends submits this form when it loads:
 
-```text
-https://<user-domain>/auth/authorize?username=alice&signed_request=<signed-request>
+```html
+<form method="post" action="https://<user-domain>/auth/authorize">
+  <input type="hidden" name="signed_request" value="<signed-request>">
+  <input type="hidden" name="username" value="alice">
+  <button type="submit">Continue</button>
+</form>
 ```
 
-The `username` parameter is optional. The IDP uses it only to fill the
+Do not put `signed_request` in a URL. With post-quantum keys it is larger than
+the 8 KB request-line limit of many proxies. The IDP still accepts the old
+`GET /auth/authorize?signed_request=...` form for small requests.
+
+The `username` field is optional. The IDP uses it only to fill the
 Username field. The IDP still verifies `signed_request`, and the user must
-still authenticate. URL-encode the username before you add it to the URL. The
-IDP also accepts `user_hint` from old integrations, but new integrations must
-use `username`.
+still authenticate. HTML-escape the values in the form. The IDP also accepts
+`user_hint` from old integrations, but new integrations must use `username`.
+
+The IDP returns the browser to the callback URL with a form `POST`. The body
+is `application/x-www-form-urlencoded` and has the field `encrypted_token`.
+The callback route must accept `POST`. This `POST` is a cross-site
+navigation, so the browser does not send a `SameSite=Lax` cookie with it. Set
+the pending-login cookie with `SameSite=None; Secure`.
 
 The user can sign in with a bare username, such as `alice`. The user can also
 sign in with a full name, such as `alice@example.com`, when the suffix matches
@@ -267,9 +282,13 @@ on either carrier; see "An application that can use only HTTPS".
 
 ## Gateway: TLS passthrough for the protocol port
 
-The LinkKeys TCP protocol does its own mutual TLS, authenticating both ends
-against their DNS-published key fingerprints. A gateway must therefore **not**
-terminate TLS on the protocol port — it must pass the connection through.
+The LinkKeys TCP protocol does its own TLS 1.3. After the handshake, each side
+that speaks for a domain signs the TLS exporter value of that session with a
+domain signing key (`Handshake/bind`). The peer checks the key against the
+DNS-published key fingerprints. A gateway that terminates TLS makes two TLS
+sessions with two different exporter values, so the binding fails. A gateway
+must therefore **not** terminate TLS on the protocol port — it must pass the
+connection through.
 
 With the Gateway API, enable the chart's `gateway.tlsRoute` (SNI-routed
 passthrough). It requires a Gateway listener with `protocol: TLS` and

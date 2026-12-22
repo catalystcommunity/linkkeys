@@ -43,6 +43,8 @@ pub struct CheckResult {
 pub enum KeyAlgorithm {
     Ed25519,
     X25519,
+    MlDsa65,
+    XWing,
 }
 
 impl KeyAlgorithm {
@@ -50,6 +52,8 @@ impl KeyAlgorithm {
         match self {
             Self::Ed25519 => "ed25519",
             Self::X25519 => "x25519",
+            Self::MlDsa65 => "ml_dsa_65",
+            Self::XWing => "x_wing",
         }
     }
 
@@ -57,6 +61,8 @@ impl KeyAlgorithm {
         match label {
             "ed25519" => Some(Self::Ed25519),
             "x25519" => Some(Self::X25519),
+            "ml_dsa_65" => Some(Self::MlDsa65),
+            "x_wing" => Some(Self::XWing),
             _ => None,
         }
     }
@@ -65,6 +71,8 @@ impl KeyAlgorithm {
         match self {
             Self::Ed25519 => 1,
             Self::X25519 => 2,
+            Self::MlDsa65 => 3,
+            Self::XWing => 4,
         }
     }
 
@@ -72,6 +80,8 @@ impl KeyAlgorithm {
         match number {
             1 => Some(Self::Ed25519),
             2 => Some(Self::X25519),
+            3 => Some(Self::MlDsa65),
+            4 => Some(Self::XWing),
             _ => None,
         }
     }
@@ -1514,6 +1524,81 @@ pub struct GetDomainKeysResponse {
     pub domain: String,
     pub keys: Vec<DomainPublicKey>,
     pub recent_revocations_available: Option<bool>,
+    pub successions: Option<Vec<KeySuccession>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeySuccession {
+    pub domain: String,
+    pub new_fingerprint: String,
+    pub retired_fingerprint: String,
+    pub at: time::OffsetDateTime,
+    pub signatures: Vec<KeySuccessionSignature>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeySuccessionSignature {
+    pub signed_by_fingerprint: String,
+    pub signature: Vec<u8>,
+}
+
+/// ChannelBindingRole variants
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChannelBindingRole {
+    Server,
+    Client,
+}
+
+impl ChannelBindingRole {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Client => "client",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "server" => Some(Self::Server),
+            "client" => Some(Self::Client),
+            _ => None,
+        }
+    }
+
+    pub fn to_number(self) -> i64 {
+        match self {
+            Self::Server => 1,
+            Self::Client => 2,
+        }
+    }
+
+    pub fn from_number(number: i64) -> Option<Self> {
+        match number {
+            1 => Some(Self::Server),
+            2 => Some(Self::Client),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelBindingProof {
+    pub domain: String,
+    pub role: ChannelBindingRole,
+    pub algorithm: KeyAlgorithm,
+    pub public_key: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelBindRequest {
+    pub client_proof: Option<ChannelBindingProof>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelBindResponse {
+    pub server_proof: ChannelBindingProof,
+    pub client_domain: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1806,7 +1891,8 @@ pub struct SignedAuthRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncryptedToken {
-    pub ephemeral_public_key: Vec<u8>,
+    pub kem: KeyAlgorithm,
+    pub kem_ciphertext: Vec<u8>,
     pub ciphertext: Vec<u8>,
     pub nonce: Vec<u8>,
     pub suite: Option<AeadSuite>,
@@ -2743,7 +2829,8 @@ pub struct BrowserAuthorizationCompleteRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BrowserAuthorizationCompleteResponse {
-    pub redirect_url: String,
+    pub callback_url: String,
+    pub encrypted_token: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2776,7 +2863,8 @@ pub struct BrowserLocalRpCompleteRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BrowserLocalRpCompleteResponse {
-    pub redirect_url: String,
+    pub callback_url: String,
+    pub encrypted_token: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3002,7 +3090,8 @@ pub struct AuthorizeFinalizeRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AuthorizeFinalizeResponse {
-    pub redirect_url: String,
+    pub callback_url: String,
+    pub encrypted_token: String,
 }
 
 /// ApiErrorCode variants
@@ -3094,39 +3183,14 @@ pub struct ApiError {
 pub struct LocalRpDescriptor {
     pub app_name: String,
     pub local_domain_hint: Option<String>,
-    /// constraint: size == 32
+    pub signing_algorithm: KeyAlgorithm,
     pub signing_public_key: Vec<u8>,
-    /// constraint: size == 32
+    pub encryption_algorithm: KeyAlgorithm,
     pub encryption_public_key: Vec<u8>,
     pub fingerprint: String,
     pub supported_suites: Vec<AeadSuite>,
     pub created_at: time::OffsetDateTime,
     pub expires_at: time::OffsetDateTime,
-}
-
-impl LocalRpDescriptor {
-    /// Validate this value against the constraints declared in the CSIL spec.
-    pub fn validate(&self) -> Result<(), ValidationError> {
-        {
-            let v = &self.signing_public_key;
-            if v.len() != 32usize {
-                return Err(ValidationError {
-                    field: "signing_public_key".to_string(),
-                    message: "length must equal 32".to_string(),
-                });
-            }
-        }
-        {
-            let v = &self.encryption_public_key;
-            if v.len() != 32usize {
-                return Err(ValidationError {
-                    field: "encryption_public_key".to_string(),
-                    message: "length must equal 32".to_string(),
-                });
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3161,8 +3225,8 @@ pub struct LocalRpCallbackHeader {
     pub nonce: Vec<u8>,
     pub state: Vec<u8>,
     pub suite: AeadSuite,
-    /// constraint: size == 32
-    pub ephemeral_public_key: Vec<u8>,
+    pub kem: KeyAlgorithm,
+    pub kem_ciphertext: Vec<u8>,
     /// constraint: size == 12
     pub aead_nonce: Vec<u8>,
     pub issued_at: time::OffsetDateTime,
@@ -3172,15 +3236,6 @@ pub struct LocalRpCallbackHeader {
 impl LocalRpCallbackHeader {
     /// Validate this value against the constraints declared in the CSIL spec.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        {
-            let v = &self.ephemeral_public_key;
-            if v.len() != 32usize {
-                return Err(ValidationError {
-                    field: "ephemeral_public_key".to_string(),
-                    message: "length must equal 32".to_string(),
-                });
-            }
-        }
         {
             let v = &self.aead_nonce;
             if v.len() != 12usize {
@@ -3244,9 +3299,9 @@ pub struct LocalRpTicketRedemptionResponse {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdminLocalRp {
     pub fingerprint: String,
-    /// constraint: size == 32
+    pub signing_algorithm: KeyAlgorithm,
     pub signing_public_key: Vec<u8>,
-    /// constraint: size == 32
+    pub encryption_algorithm: KeyAlgorithm,
     pub encryption_public_key: Vec<u8>,
     pub app_name: String,
     pub local_domain_hint: Option<String>,
@@ -3256,31 +3311,6 @@ pub struct AdminLocalRp {
     pub expires_at: Option<time::OffsetDateTime>,
     pub last_seen_at: Option<time::OffsetDateTime>,
     pub admin_notes: Option<String>,
-}
-
-impl AdminLocalRp {
-    /// Validate this value against the constraints declared in the CSIL spec.
-    pub fn validate(&self) -> Result<(), ValidationError> {
-        {
-            let v = &self.signing_public_key;
-            if v.len() != 32usize {
-                return Err(ValidationError {
-                    field: "signing_public_key".to_string(),
-                    message: "length must equal 32".to_string(),
-                });
-            }
-        }
-        {
-            let v = &self.encryption_public_key;
-            if v.len() != 32usize {
-                return Err(ValidationError {
-                    field: "encryption_public_key".to_string(),
-                    message: "length must equal 32".to_string(),
-                });
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

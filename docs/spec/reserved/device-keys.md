@@ -4,7 +4,7 @@
 > MUST NOT rely on anything here for interoperability, and no conformance level
 > includes it.
 >
-> The reference implementation has a first part of device keys: Ed25519
+> The reference implementation has a first part of device keys: ML-DSA-65
 > software keys, enrollment with a one-time token, device proofs, sign-in at
 > an application without a browser, unenrollment, and a signed status lookup.
 > Conformance vectors for those structures are in

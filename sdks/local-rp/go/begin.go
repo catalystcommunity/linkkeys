@@ -69,12 +69,17 @@ type BeginLocalLoginConfig struct {
 	DNS DnsResolver
 }
 
-// LocalLoginRedirect is the redirect URL the app should send the user's
-// browser to. The SDK never performs the redirect itself (design doc:
-// "Browser-only Flow" — opening a browser is a UX decision outside the
-// LinkKeys SDK).
+// LocalLoginRedirect is where the app sends the user's browser. The SDK
+// never does the hand-off itself (design doc: "Browser-only Flow" — opening
+// a browser is a UX decision outside the LinkKeys SDK).
+//
+// Use Form (docs/post-quantum-migration.md, D8): serve Form.AutoSubmitHTML(),
+// or post Form.Fields from your own page. A post-quantum signed request is
+// about 13 KB, which is too long for a URL on many proxies. RedirectURL is
+// the same request as a GET URL, for clients that cannot post a form.
 type LocalLoginRedirect struct {
 	RedirectURL string
+	Form        BrowserForm
 }
 
 // PendingLogin is the state BeginLocalLogin returns for the app to persist
@@ -157,8 +162,9 @@ func BeginLocalLogin(config BeginLocalLoginConfig) (*LocalLoginRedirect, *Pendin
 		return nil, nil, err
 	}
 
-	// Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-	// — mirrors the existing GET /auth/authorize?signed_request=... shape.
+	// Begin route: `POST /auth/local-rp` with the form fields
+	// `signed_request` and optional `username` (D8); the GET form
+	// `/auth/local-rp?signed_request=<...>` still works for small requests.
 	// The host comes from `_linkkeys_apis.<UserDomain>` discovery (with a
 	// fallback to the identity domain itself); PendingLogin.UserDomain
 	// stays the identity domain — verification is bound to it, never to
@@ -167,7 +173,12 @@ func BeginLocalLogin(config BeginLocalLoginConfig) (*LocalLoginRedirect, *Pendin
 	if dns == nil {
 		dns = DefaultDNSResolver()
 	}
-	redirectURL, err := resolveBrowserEndpoint(dns, identity.domain, BrowserRouteLocalRp, encoded)
+	base := browserBaseOrApex(dns, identity.domain)
+	form, err := BuildBrowserForm(base, BrowserRouteLocalRp, encoded, identity.username)
+	if err != nil {
+		return nil, nil, err
+	}
+	redirectURL, err := BuildBrowserEndpoint(base, BrowserRouteLocalRp, encoded)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -182,7 +193,7 @@ func BeginLocalLogin(config BeginLocalLoginConfig) (*LocalLoginRedirect, *Pendin
 		redirectURL = parsedRedirect.String()
 	}
 
-	return &LocalLoginRedirect{RedirectURL: redirectURL}, &PendingLogin{
+	return &LocalLoginRedirect{RedirectURL: redirectURL, Form: *form}, &PendingLogin{
 			Nonce:          nonce,
 			State:          state,
 			UserDomain:     identity.domain,

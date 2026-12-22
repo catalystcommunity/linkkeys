@@ -21,10 +21,19 @@ void main() {
         final expectedPublic = hex(node['public_key_hex'] as String);
         final expectedFp = node['fingerprint_hex'] as String;
 
+        expect(node['algorithm'], 'ml_dsa_65');
+        final kp = await Crypto.mlDsa65KeyPairFromSeed(seed);
+        expect(kp.publicKey, equals(expectedPublic));
+        if (node.containsKey('private_key_hex')) {
+          expect(node['private_key_hex'], node['seed_hex']);
+        }
+
         final message = utf8.encode('conformance-check');
-        final sig = await Crypto.signEd25519(message, seed);
+        final sig = await Crypto.signMlDsa65(message, seed);
         expect(
-            await Crypto.verifyEd25519(message, sig, expectedPublic), isTrue);
+          await Crypto.verifyMlDsa65(message, sig, expectedPublic),
+          isTrue,
+        );
 
         final computed = await Crypto.fingerprint(expectedPublic);
         expect(computed, equals(expectedFp));
@@ -35,11 +44,13 @@ void main() {
         expect(seed.length, equals(32));
       }
 
-      expect(() => fingerprintFromString('deadbeef'),
-          throwsA(isA<SdkException>()));
+      expect(
+        () => fingerprintFromString('deadbeef'),
+        throwsA(isA<SdkException>()),
+      );
     });
 
-    test('X25519 public keys derive from private keys', () async {
+    test('X-Wing public keys derive from private seeds', () async {
       final d = loadJson('keys.json') as Map<String, dynamic>;
       final nodes = [
         (d['local_rp'] as Map<String, dynamic>)['encryption']
@@ -49,8 +60,10 @@ void main() {
       for (final node in nodes) {
         final priv = hex(node['private_key_hex'] as String);
         final expectedPublic = hex(node['public_key_hex'] as String);
-        final got = await Crypto.derivePublicFromX25519Private(priv);
-        expect(got, equals(expectedPublic));
+        expect(node['algorithm'], 'x_wing');
+        final got = await Crypto.xWingKeyPairFromSeed(priv);
+        expect(got.publicKey, equals(expectedPublic));
+        expect(expectedPublic.length, xWingPublicKeyLen);
       }
     });
   });

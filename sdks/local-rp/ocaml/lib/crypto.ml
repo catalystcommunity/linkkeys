@@ -1,14 +1,12 @@
 (* Crypto primitives for the local-RP SDK.
 
-   Backed by the MirageOS ecosystem per the design doc's OCaml language-
-   matrix row: [mirage-crypto-ec] (Ed25519 + X25519), [mirage-crypto]
-   (AES-256-GCM + ChaCha20-Poly1305), the [hkdf] package (RFC 5869
-   HKDF-SHA256), [digestif] (SHA-256 for fingerprints). All four are
-   actively maintained MirageOS-project packages; no vendored-C route or
-   libsodium dependency is used (libsodium's AES-256-GCM is
-   AES-NI-hardware-gated and not portable -- the whole reason the design
-   doc rules out a libsodium-centric route for every SDK language in this
-   project).
+   Signing is ML-DSA-65 and encryption is the X-Wing KEM ([Pq]: OpenSSL
+   3.5+ libcrypto for ML-DSA-65, ML-KEM-768 and SHA-3, plus the X25519 of
+   [mirage-crypto-ec]). The MirageOS packages supply the rest:
+   [mirage-crypto] (AES-256-GCM + ChaCha20-Poly1305), [hkdf] (RFC 5869
+   HKDF-SHA256), [digestif] (SHA-256 for fingerprints), and
+   [mirage-crypto-ec] Ed25519 for the classical migration path, which
+   verifies only before [classical_sunset_unix].
 
    Every function here is pure with respect to protocol state: no network,
    no filesystem, no implicit "current time" reads (see
@@ -47,10 +45,31 @@ let random_bytes (n : int) : string =
 (* Signing algorithm registry (mirrors liblinkkeys's [SigningAlgorithm]) *)
 (* ------------------------------------------------------------------ *)
 
+(* End of the classical migration window, 2027-01-21T00:00:00Z
+   (docs/post-quantum-migration.md, decision D13). From this instant no
+   verifier accepts an Ed25519 signature. *)
+let classical_sunset_unix = 1_800_489_600.0
+
+let classical_accepted_at (now : float) : bool = now < classical_sunset_unix
+
 module SigningAlgorithm = struct
+  let ml_dsa_65 = "ml_dsa_65"
   let ed25519 = "ed25519"
-  let parse_str s = if s = ed25519 then Some ed25519 else None
-  let all_supported = [ ed25519 ]
+
+  (* The algorithm of every new key. *)
+  let current = ml_dsa_65
+  let parse_str s = if s = ml_dsa_65 then Some ml_dsa_65 else if s = ed25519 then Some ed25519 else None
+
+  (* The key algorithms this SDK verifies at [now], in preference order. *)
+  let all_supported_at (now : float) = if classical_accepted_at now then [ ml_dsa_65; ed25519 ] else [ ml_dsa_65 ]
+end
+
+(* KEM algorithm labels ([KeyAlgorithm] text ids). [x_wing] is the only KEM
+   this SDK seals and opens with; the label is bound into KDF contexts, so it
+   is an exact string. *)
+module KemAlgorithm = struct
+  let x_wing = "x_wing"
+  let x25519 = "x25519"
 end
 
 (* ------------------------------------------------------------------ *)
@@ -86,13 +105,11 @@ module AeadSuite = struct
 end
 
 (* ------------------------------------------------------------------ *)
-(* Ed25519                                                              *)
+(* Ed25519 (classical: verification only before the sunset)            *)
 (* ------------------------------------------------------------------ *)
 
-(* Returns (public_key_bytes, private_key_bytes) -- private is the raw
-   32-byte seed (RFC 8032), matching every [private_key_hex]/[seed_hex]
-   pair in the conformance vectors, which are always identical for
-   Ed25519. *)
+(* Test fixtures and the migration paths use Ed25519 keys. New keys are
+   ML-DSA-65 ([generate_signing_keypair]). Returns (public, 32-byte seed). *)
 let generate_ed25519_keypair () : string * string =
   ensure_rng ();
   let priv, pub = Mirage_crypto_ec.Ed25519.generate () in
@@ -106,95 +123,91 @@ let sign_ed25519 (private_key : string) (message : string) : string =
   | Ok priv -> string_of_cs (Mirage_crypto_ec.Ed25519.sign ~key:priv (cs_of_string message))
 
 let verify_ed25519 (public_key : string) (message : string) (signature : string) : bool =
-  if String.length public_key <> 32 then raise (Error "Ed25519 public key must be 32 bytes");
-  match Mirage_crypto_ec.Ed25519.pub_of_cstruct (cs_of_string public_key) with
-  | Error _ -> false
-  | Ok pub ->
-    (try
-       Mirage_crypto_ec.Ed25519.verify ~key:pub (cs_of_string signature) ~msg:(cs_of_string message)
-     with _ -> false)
+  if String.length public_key <> 32 then false
+  else
+    match Mirage_crypto_ec.Ed25519.pub_of_cstruct (cs_of_string public_key) with
+    | Error _ -> false
+    | Ok pub -> (
+      try Mirage_crypto_ec.Ed25519.verify ~key:pub (cs_of_string signature) ~msg:(cs_of_string message) with _ -> false)
+
+(* ------------------------------------------------------------------ *)
+(* ML-DSA-65 (FIPS 204) -- the signing algorithm of every new key       *)
+(* ------------------------------------------------------------------ *)
+
+(* Returns (public_key (1952 bytes), private_key (the 32-byte seed)). *)
+let generate_ml_dsa_65_keypair () : string * string =
+  let seed = random_bytes Pq.seed_len in
+  (Pq.ml_dsa_65_public_key seed, seed)
+
+let generate_signing_keypair = generate_ml_dsa_65_keypair
 
 exception Unsupported_algorithm of string
 
-let sign_with_algorithm (algorithm : string) (message : string) (private_key : string) : string =
-  if algorithm <> SigningAlgorithm.ed25519 then raise (Unsupported_algorithm algorithm);
-  sign_ed25519 private_key message
+(* The public key of a signing seed. *)
+let signing_public_key (algorithm : string) (private_key : string) : string =
+  try
+    if algorithm = SigningAlgorithm.ml_dsa_65 then Pq.ml_dsa_65_public_key private_key
+    else raise (Unsupported_algorithm algorithm)
+  with Pq.Error msg -> raise (Error msg)
 
-(* Raises on failure (mirroring the Ruby reference's
-   [verify_with_algorithm]/[resolve_and_verify] split, folded into one
-   function here since OCaml callers pattern-match on exceptions rather
-   than rescuing a class hierarchy). *)
+(* Sign [message]. ML-DSA-65 signs in hedged (randomized) mode. Ed25519
+   signs only for test fixtures of the classical migration path. *)
+let sign_with_algorithm (algorithm : string) (message : string) (private_key : string) : string =
+  if algorithm = SigningAlgorithm.ml_dsa_65 then (try Pq.ml_dsa_65_sign private_key message with Pq.Error msg -> raise (Error msg))
+  else if algorithm = SigningAlgorithm.ed25519 then sign_ed25519 private_key message
+  else raise (Unsupported_algorithm algorithm)
+
 exception Verification_failed of string
 
-let resolve_and_verify (algorithm : string) (message : string) (signature : string) (public_key : string) : unit =
-  if algorithm <> SigningAlgorithm.ed25519 then raise (Unsupported_algorithm algorithm);
-  if not (verify_ed25519 public_key message signature) then
-    raise (Verification_failed "signature verification failed")
-
-(* ------------------------------------------------------------------ *)
-(* X25519                                                               *)
-(* ------------------------------------------------------------------ *)
-
-(* Returns (public_key_bytes, private_key_bytes), both 32 bytes. A
-   dedicated encryption keypair -- NEVER derived from an Ed25519 signing
-   key (design doc: "Encryption Key Is Separate, Not Derived"). We
-   generate our own 32 raw random bytes and feed them through
-   [X25519.secret_of_cs] rather than [X25519.gen_key]: the [Dh] module
-   type (which [X25519] implements) exposes no "secret -> raw bytes"
-   accessor, only [secret_of_cs] (raw bytes -> secret * public) and
-   [gen_key] (-> secret * public, no raw private access at all) -- so
-   generating the raw bytes ourselves is the only way to get a private
-   key this SDK can actually export (design doc: "Byte Storage Helpers"
-   requires exactly that). [secret_of_cs] on 32 bytes only fails for
-   wrong length, which can't happen here, so the internal retry loop below
-   is unreachable in practice; it exists purely so this function has no
-   partial-match hazard rather than asserting a "cannot happen". *)
-let generate_x25519_keypair () : string * string =
-  ensure_rng ();
-  let rec go () =
-    let raw = random_bytes 32 in
-    match Mirage_crypto_ec.X25519.secret_of_cs (cs_of_string raw) with
-    | Ok (_secret, pub) -> (string_of_cs pub, raw)
-    | Error _ -> go ()
+(* Verify a signature at the explicit instant [now]. Refuses a key
+   algorithm that cannot sign, and an Ed25519 signature at or after the
+   classical sunset ([Unsupported_algorithm]). Raises [Verification_failed]
+   for a bad signature or a malformed key. *)
+let resolve_and_verify ~(now : float) (algorithm : string) (message : string) (signature : string) (public_key : string) : unit =
+  let ok =
+    if algorithm = SigningAlgorithm.ml_dsa_65 then Pq.ml_dsa_65_verify public_key message signature
+    else if algorithm = SigningAlgorithm.ed25519 then begin
+      if not (classical_accepted_at now) then raise (Unsupported_algorithm "ed25519 (classical sunset passed)");
+      verify_ed25519 public_key message signature
+    end
+    else raise (Unsupported_algorithm algorithm)
   in
-  go ()
+  if not ok then raise (Verification_failed "signature verification failed")
 
-let x25519_public_from_private (private_key : string) : string =
-  if String.length private_key <> 32 then raise (Error "X25519 private key must be 32 bytes");
-  match Mirage_crypto_ec.X25519.secret_of_cs (cs_of_string private_key) with
-  | Ok (_secret, pub) -> string_of_cs pub
-  | Error _ -> raise (Error "invalid X25519 private key")
+(* ------------------------------------------------------------------ *)
+(* X-Wing KEM -- the encryption algorithm of every new key             *)
+(* ------------------------------------------------------------------ *)
 
-(* Reject an all-zero ECDH output -- the signal a low-order/non-
-   contributory X25519 public key forces regardless of the other party's
-   private key. [mirage-crypto-ec]'s own [key_exchange] already detects
-   this (it returns [Error `Low_order] for exactly this condition -- see
-   its [is_zero] check in [mirage_crypto_ec.ml]) and [x25519_diffie_hellman]
-   below maps that to this same exception, so this standalone helper is
-   redundant there; it is kept and exported as defense-in-depth for any
-   future call site that computes a shared secret through a different
-   path. *)
-let reject_low_order (shared_secret : string) : unit =
-  if shared_secret = String.make 32 '\000' then
-    raise (Error "non-contributory (low-order) public key rejected")
+(* Returns (public_key (1216 bytes), private_key (the 32-byte seed)). A
+   dedicated encryption key, never derived from a signing key. *)
+let generate_kem_keypair () : string * string =
+  let seed = random_bytes Pq.seed_len in
+  (Pq.x_wing_public_key seed, seed)
 
-let x25519_diffie_hellman (private_key : string) (peer_public_key : string) : string =
-  if String.length private_key <> 32 then raise (Error "X25519 private key must be 32 bytes");
-  if String.length peer_public_key <> 32 then raise (Error "X25519 public key must be 32 bytes");
-  match Mirage_crypto_ec.X25519.secret_of_cs (cs_of_string private_key) with
-  | Error _ -> raise (Error "invalid X25519 private key")
-  | Ok (secret, _pub) -> (
-    match Mirage_crypto_ec.X25519.key_exchange secret (cs_of_string peer_public_key) with
-    | Ok shared -> string_of_cs shared
-    | Error `Low_order -> raise (Error "non-contributory (low-order) public key rejected")
-    | Error _ -> raise (Error "X25519 key exchange failed"))
+let kem_public_key (algorithm : string) (private_key : string) : string =
+  if algorithm <> KemAlgorithm.x_wing then raise (Unsupported_algorithm algorithm);
+  try Pq.x_wing_public_key private_key with Pq.Error msg -> raise (Error msg)
+
+(* Encapsulate to [recipient_public]. [?randomness] (64 bytes) is a
+   deterministic-test hook; production callers leave it out. Returns
+   (kem_ciphertext, shared_secret). *)
+let kem_encapsulate ?randomness (algorithm : string) (recipient_public : string) : string * string =
+  if algorithm <> KemAlgorithm.x_wing then raise (Unsupported_algorithm algorithm);
+  let eseed = match randomness with Some r -> r | None -> random_bytes 64 in
+  try Pq.x_wing_encapsulate_derand recipient_public eseed with Pq.Error msg -> raise (Error msg)
+
+(* Decapsulate. Returns (shared_secret, recipient_public_key). Refuses a
+   non-contributory X25519 part. *)
+let kem_decapsulate (algorithm : string) (kem_ciphertext : string) (recipient_private : string) : string * string =
+  if algorithm <> KemAlgorithm.x_wing then raise (Unsupported_algorithm algorithm);
+  try Pq.x_wing_decapsulate recipient_private kem_ciphertext with Pq.Error msg -> raise (Error msg)
 
 (* ------------------------------------------------------------------ *)
 (* Fingerprint                                                         *)
 (* ------------------------------------------------------------------ *)
 
 (* sha256(public_key_bytes) lowercase hex -- the canonical LinkKeys
-   fingerprint format used everywhere (DNS fp=, TLS SPKI pinning, local RP
+   fingerprint format used everywhere (DNS fp=, channel binding keys, local RP
    identity). Uses [digestif] directly on OCaml strings (rather than
    [Mirage_crypto.Hash.SHA256] via a Cstruct round-trip) since this is the
    hottest, most-called primitive in the SDK and digestif's string-native

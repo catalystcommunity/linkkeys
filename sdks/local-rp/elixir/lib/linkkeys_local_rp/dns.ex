@@ -135,8 +135,11 @@ defmodule LinkkeysLocalRp.Dns do
         recomputed_fp = Crypto.fingerprint(enc_key.public_key)
 
         case key_vouch_payload(recomputed_fp, enc_key.expires_at) do
-          {:ok, payload} -> Crypto.ed25519_verify(payload, enc_key.key_signature, signing_key.public_key)
-          :error -> false
+          {:ok, payload} ->
+            Crypto.verify(signing_key.algorithm, payload, enc_key.key_signature, signing_key.public_key, now)
+
+          :error ->
+            false
         end
     end
   end

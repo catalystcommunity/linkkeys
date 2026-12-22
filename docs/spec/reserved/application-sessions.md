@@ -94,7 +94,8 @@ is the protocol epoch (invariant I-8).
    `ApplicationRef` and 32 random bytes. It stores the challenge.
 2. The caller MUST check that the `audience` of the challenge is the
    application that it intends to call. It signs an `ApplicationSessionOpen`
-   with an Ed25519 `sign` key of its instance. It attaches the application
+   with a `sign` key of its instance (`ml_dsa_65`; `ed25519` only before the
+   classical sunset, [`../keys.md`](../keys.md) §3.1). It attaches the application
    claims that it gives.
 3. The audience reads `caller` and `instance_id` without trust, resolves the
    attested keys of that instance, and verifies the open (see "Verifying an
@@ -122,13 +123,15 @@ the open.
 5. `session_id` is 16 to 32 bytes.
 6. The key named by `signed_by_key_id` is in the verified key set of the
    caller instance ([`../application-keys.md`](../application-keys.md) §3.1).
-   It is an Ed25519 `sign` key. Its attestation names `caller` and
+   It is a `sign` key with a signing algorithm (`ml_dsa_65`, or `ed25519`
+   before the classical sunset). Its attestation names `caller` and
    `instance_id`. It is not revoked. The key and its attestation are not
    expired at the current time.
 7. The signature verifies under the session-open tag.
 
-The verified session holds the caller, the instance, the key ID, the public
-key, the session ID, and the session expiry.
+The verified session holds the caller, the instance, the key ID, the
+algorithm of the key, the public key, the session ID, and the session expiry.
+Each call verifies with that algorithm.
 
 The caller MUST refuse an `ApplicationSessionAccepted` whose `expires_at` is
 later than it asked for.

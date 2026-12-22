@@ -156,6 +156,12 @@ pub trait Handshake {
         ctx: &Self::Context,
         input: HandshakeRequest,
     ) -> Result<HandshakeResponse, ServiceError>;
+    /// bind (request/response).
+    fn bind(
+        &self,
+        ctx: &Self::Context,
+        input: ChannelBindRequest,
+    ) -> Result<ChannelBindResponse, ServiceError>;
 }
 
 /// I18n service trait

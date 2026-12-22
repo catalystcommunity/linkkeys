@@ -45,6 +45,7 @@ defmodule LinkkeysLocalRp.ConformanceClaimsTest do
   defp key_entry_from_json(k) do
     %{
       key_id: k["key_id"],
+      algorithm: k["algorithm"] || "ml_dsa_65",
       public_key: Vectors.hex(k["public_key_hex"]),
       key_usage: k["key_usage"],
       expires_at: Vectors.ts(k["expires_at"]),
@@ -111,7 +112,7 @@ defmodule LinkkeysLocalRp.ConformanceClaimsTest do
     end
   end
 
-  # -- positive cases: independent Ed25519 verification --------------------
+  # -- positive cases: independent ML-DSA-65 verification --------------------
 
   test "positive cases: every signed_payload_cbor_hex/signature independently verifies via :crypto" do
     for case_ <- @claims["cases"] do
@@ -122,7 +123,7 @@ defmodule LinkkeysLocalRp.ConformanceClaimsTest do
         signature = Vectors.hex(sig["signature_hex"])
         public_key = pubkey_for(sig["signed_by_key_id"])
 
-        assert Crypto.ed25519_verify(payload, signature, public_key),
+        assert Crypto.verify("ml_dsa_65", payload, signature, public_key),
                "#{case_["name"]} / #{sig["signed_by_key_id"]}: signature did not verify"
       end
     end

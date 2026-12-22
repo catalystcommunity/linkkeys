@@ -37,11 +37,15 @@ public struct CheckResult: Equatable, Sendable {
 public enum KeyAlgorithm: String, Equatable, Sendable, CaseIterable, Codable {
   case ed25519 = "ed25519"
   case x25519 = "x25519"
+  case mlDsa65 = "ml_dsa_65"
+  case xWing = "x_wing"
 
   public var wireNumber: Int64 {
     switch self {
     case .ed25519: return 1
     case .x25519: return 2
+    case .mlDsa65: return 3
+    case .xWing: return 4
     }
   }
 
@@ -49,6 +53,8 @@ public enum KeyAlgorithm: String, Equatable, Sendable, CaseIterable, Codable {
     switch wireNumber {
     case 1: self = .ed25519
     case 2: self = .x25519
+    case 3: self = .mlDsa65
+    case 4: self = .xWing
     default: return nil
     }
   }
@@ -1017,11 +1023,18 @@ public struct GetDomainKeysResponse: Equatable, Sendable {
   public let keys: [DomainPublicKey]
   /// wire key: recent_revocations_available
   public let recentRevocationsAvailable: Bool?
+  public let successions: [KeySuccession]?
 
-  public init(domain: String, keys: [DomainPublicKey], recentRevocationsAvailable: Bool? = nil) {
+  public init(
+    domain: String,
+    keys: [DomainPublicKey],
+    recentRevocationsAvailable: Bool? = nil,
+    successions: [KeySuccession]? = nil
+  ) {
     self.domain = domain
     self.keys = keys
     self.recentRevocationsAvailable = recentRevocationsAvailable
+    self.successions = successions
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -1029,6 +1042,147 @@ public struct GetDomainKeysResponse: Equatable, Sendable {
     "domain": "domain",
     "keys": "keys",
     "recentRevocationsAvailable": "recent_revocations_available",
+    "successions": "successions",
+  ]
+}
+
+/// KeySuccession is a generated CSIL record type.
+public struct KeySuccession: Equatable, Sendable {
+  public let domain: String
+  /// wire key: new_fingerprint
+  public let newFingerprint: String
+  /// wire key: retired_fingerprint
+  public let retiredFingerprint: String
+  public let at: String
+  public let signatures: [KeySuccessionSignature]
+
+  public init(
+    domain: String,
+    newFingerprint: String,
+    retiredFingerprint: String,
+    at: String,
+    signatures: [KeySuccessionSignature]
+  ) {
+    self.domain = domain
+    self.newFingerprint = newFingerprint
+    self.retiredFingerprint = retiredFingerprint
+    self.at = at
+    self.signatures = signatures
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "domain": "domain",
+    "newFingerprint": "new_fingerprint",
+    "retiredFingerprint": "retired_fingerprint",
+    "at": "at",
+    "signatures": "signatures",
+  ]
+}
+
+/// KeySuccessionSignature is a generated CSIL record type.
+public struct KeySuccessionSignature: Equatable, Sendable {
+  /// wire key: signed_by_fingerprint
+  public let signedByFingerprint: String
+  public let signature: [UInt8]
+
+  public init(signedByFingerprint: String, signature: [UInt8]) {
+    self.signedByFingerprint = signedByFingerprint
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "signedByFingerprint": "signed_by_fingerprint",
+    "signature": "signature",
+  ]
+}
+
+/// ChannelBindingRole is a generated CSIL string enum (a closed set of wire values).
+public enum ChannelBindingRole: String, Equatable, Sendable, CaseIterable, Codable {
+  case server = "server"
+  case client = "client"
+
+  public var wireNumber: Int64 {
+    switch self {
+    case .server: return 1
+    case .client: return 2
+    }
+  }
+
+  public init?(wireNumber: Int64) {
+    switch wireNumber {
+    case 1: self = .server
+    case 2: self = .client
+    default: return nil
+    }
+  }
+}
+
+/// ChannelBindingProof is a generated CSIL record type.
+public struct ChannelBindingProof: Equatable, Sendable {
+  public let domain: String
+  public let role: ChannelBindingRole
+  public let algorithm: KeyAlgorithm
+  /// wire key: public_key
+  public let publicKey: [UInt8]
+  public let signature: [UInt8]
+
+  public init(
+    domain: String,
+    role: ChannelBindingRole,
+    algorithm: KeyAlgorithm,
+    publicKey: [UInt8],
+    signature: [UInt8]
+  ) {
+    self.domain = domain
+    self.role = role
+    self.algorithm = algorithm
+    self.publicKey = publicKey
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "domain": "domain",
+    "role": "role",
+    "algorithm": "algorithm",
+    "publicKey": "public_key",
+    "signature": "signature",
+  ]
+}
+
+/// ChannelBindRequest is a generated CSIL record type.
+public struct ChannelBindRequest: Equatable, Sendable {
+  /// wire key: client_proof
+  public let clientProof: ChannelBindingProof?
+
+  public init(clientProof: ChannelBindingProof? = nil) {
+    self.clientProof = clientProof
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "clientProof": "client_proof"
+  ]
+}
+
+/// ChannelBindResponse is a generated CSIL record type.
+public struct ChannelBindResponse: Equatable, Sendable {
+  /// wire key: server_proof
+  public let serverProof: ChannelBindingProof
+  /// wire key: client_domain
+  public let clientDomain: String?
+
+  public init(serverProof: ChannelBindingProof, clientDomain: String? = nil) {
+    self.serverProof = serverProof
+    self.clientDomain = clientDomain
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "serverProof": "server_proof",
+    "clientDomain": "client_domain",
   ]
 }
 
@@ -1929,19 +2083,22 @@ public struct SignedAuthRequest: Equatable, Sendable {
 
 /// EncryptedToken is a generated CSIL record type.
 public struct EncryptedToken: Equatable, Sendable {
-  /// wire key: ephemeral_public_key
-  public let ephemeralPublicKey: [UInt8]
+  public let kem: KeyAlgorithm
+  /// wire key: kem_ciphertext
+  public let kemCiphertext: [UInt8]
   public let ciphertext: [UInt8]
   public let nonce: [UInt8]
   public let suite: AeadSuite?
 
   public init(
-    ephemeralPublicKey: [UInt8],
+    kem: KeyAlgorithm,
+    kemCiphertext: [UInt8],
     ciphertext: [UInt8],
     nonce: [UInt8],
     suite: AeadSuite? = nil
   ) {
-    self.ephemeralPublicKey = ephemeralPublicKey
+    self.kem = kem
+    self.kemCiphertext = kemCiphertext
     self.ciphertext = ciphertext
     self.nonce = nonce
     self.suite = suite
@@ -1949,7 +2106,8 @@ public struct EncryptedToken: Equatable, Sendable {
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "ephemeralPublicKey": "ephemeral_public_key",
+    "kem": "kem",
+    "kemCiphertext": "kem_ciphertext",
     "ciphertext": "ciphertext",
     "nonce": "nonce",
     "suite": "suite",
@@ -4973,16 +5131,20 @@ public struct BrowserAuthorizationCompleteRequest: Equatable, Sendable {
 
 /// BrowserAuthorizationCompleteResponse is a generated CSIL record type.
 public struct BrowserAuthorizationCompleteResponse: Equatable, Sendable {
-  /// wire key: redirect_url
-  public let redirectUrl: String
+  /// wire key: callback_url
+  public let callbackUrl: String
+  /// wire key: encrypted_token
+  public let encryptedToken: String
 
-  public init(redirectUrl: String) {
-    self.redirectUrl = redirectUrl
+  public init(callbackUrl: String, encryptedToken: String) {
+    self.callbackUrl = callbackUrl
+    self.encryptedToken = encryptedToken
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "redirectUrl": "redirect_url"
+    "callbackUrl": "callback_url",
+    "encryptedToken": "encrypted_token",
   ]
 }
 
@@ -5099,16 +5261,20 @@ public struct BrowserLocalRpCompleteRequest: Equatable, Sendable {
 
 /// BrowserLocalRpCompleteResponse is a generated CSIL record type.
 public struct BrowserLocalRpCompleteResponse: Equatable, Sendable {
-  /// wire key: redirect_url
-  public let redirectUrl: String
+  /// wire key: callback_url
+  public let callbackUrl: String
+  /// wire key: encrypted_token
+  public let encryptedToken: String
 
-  public init(redirectUrl: String) {
-    self.redirectUrl = redirectUrl
+  public init(callbackUrl: String, encryptedToken: String) {
+    self.callbackUrl = callbackUrl
+    self.encryptedToken = encryptedToken
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "redirectUrl": "redirect_url"
+    "callbackUrl": "callback_url",
+    "encryptedToken": "encrypted_token",
   ]
 }
 
@@ -5648,16 +5814,20 @@ public struct AuthorizeFinalizeRequest: Equatable, Sendable {
 
 /// AuthorizeFinalizeResponse is a generated CSIL record type.
 public struct AuthorizeFinalizeResponse: Equatable, Sendable {
-  /// wire key: redirect_url
-  public let redirectUrl: String
+  /// wire key: callback_url
+  public let callbackUrl: String
+  /// wire key: encrypted_token
+  public let encryptedToken: String
 
-  public init(redirectUrl: String) {
-    self.redirectUrl = redirectUrl
+  public init(callbackUrl: String, encryptedToken: String) {
+    self.callbackUrl = callbackUrl
+    self.encryptedToken = encryptedToken
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
-    "redirectUrl": "redirect_url"
+    "callbackUrl": "callback_url",
+    "encryptedToken": "encrypted_token",
   ]
 }
 
@@ -5729,8 +5899,12 @@ public struct LocalRpDescriptor: Equatable, Sendable {
   public let appName: String
   /// wire key: local_domain_hint
   public let localDomainHint: String?
+  /// wire key: signing_algorithm
+  public let signingAlgorithm: KeyAlgorithm
   /// wire key: signing_public_key
   public let signingPublicKey: [UInt8]
+  /// wire key: encryption_algorithm
+  public let encryptionAlgorithm: KeyAlgorithm
   /// wire key: encryption_public_key
   public let encryptionPublicKey: [UInt8]
   public let fingerprint: String
@@ -5744,7 +5918,9 @@ public struct LocalRpDescriptor: Equatable, Sendable {
   public init(
     appName: String,
     localDomainHint: String? = nil,
+    signingAlgorithm: KeyAlgorithm,
     signingPublicKey: [UInt8],
+    encryptionAlgorithm: KeyAlgorithm,
     encryptionPublicKey: [UInt8],
     fingerprint: String,
     supportedSuites: [AeadSuite],
@@ -5753,7 +5929,9 @@ public struct LocalRpDescriptor: Equatable, Sendable {
   ) {
     self.appName = appName
     self.localDomainHint = localDomainHint
+    self.signingAlgorithm = signingAlgorithm
     self.signingPublicKey = signingPublicKey
+    self.encryptionAlgorithm = encryptionAlgorithm
     self.encryptionPublicKey = encryptionPublicKey
     self.fingerprint = fingerprint
     self.supportedSuites = supportedSuites
@@ -5761,21 +5939,13 @@ public struct LocalRpDescriptor: Equatable, Sendable {
     self.expiresAt = expiresAt
   }
 
-  /// Validate field constraints, throwing CsilValidationError on the first failure.
-  public func validate() throws {
-    if self.signingPublicKey.count != 32 {
-      throw CsilValidationError("field 'signingPublicKey' must have exactly 32 elements")
-    }
-    if self.encryptionPublicKey.count != 32 {
-      throw CsilValidationError("field 'encryptionPublicKey' must have exactly 32 elements")
-    }
-  }
-
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
     "appName": "app_name",
     "localDomainHint": "local_domain_hint",
+    "signingAlgorithm": "signing_algorithm",
     "signingPublicKey": "signing_public_key",
+    "encryptionAlgorithm": "encryption_algorithm",
     "encryptionPublicKey": "encryption_public_key",
     "fingerprint": "fingerprint",
     "supportedSuites": "supported_suites",
@@ -5883,8 +6053,9 @@ public struct LocalRpCallbackHeader: Equatable, Sendable {
   public let nonce: [UInt8]
   public let state: [UInt8]
   public let suite: AeadSuite
-  /// wire key: ephemeral_public_key
-  public let ephemeralPublicKey: [UInt8]
+  public let kem: KeyAlgorithm
+  /// wire key: kem_ciphertext
+  public let kemCiphertext: [UInt8]
   /// wire key: aead_nonce
   public let aeadNonce: [UInt8]
   /// wire key: issued_at
@@ -5897,7 +6068,8 @@ public struct LocalRpCallbackHeader: Equatable, Sendable {
     nonce: [UInt8],
     state: [UInt8],
     suite: AeadSuite,
-    ephemeralPublicKey: [UInt8],
+    kem: KeyAlgorithm,
+    kemCiphertext: [UInt8],
     aeadNonce: [UInt8],
     issuedAt: String,
     expiresAt: String
@@ -5906,7 +6078,8 @@ public struct LocalRpCallbackHeader: Equatable, Sendable {
     self.nonce = nonce
     self.state = state
     self.suite = suite
-    self.ephemeralPublicKey = ephemeralPublicKey
+    self.kem = kem
+    self.kemCiphertext = kemCiphertext
     self.aeadNonce = aeadNonce
     self.issuedAt = issuedAt
     self.expiresAt = expiresAt
@@ -5914,9 +6087,6 @@ public struct LocalRpCallbackHeader: Equatable, Sendable {
 
   /// Validate field constraints, throwing CsilValidationError on the first failure.
   public func validate() throws {
-    if self.ephemeralPublicKey.count != 32 {
-      throw CsilValidationError("field 'ephemeralPublicKey' must have exactly 32 elements")
-    }
     if self.aeadNonce.count != 12 {
       throw CsilValidationError("field 'aeadNonce' must have exactly 12 elements")
     }
@@ -5928,7 +6098,8 @@ public struct LocalRpCallbackHeader: Equatable, Sendable {
     "nonce": "nonce",
     "state": "state",
     "suite": "suite",
-    "ephemeralPublicKey": "ephemeral_public_key",
+    "kem": "kem",
+    "kemCiphertext": "kem_ciphertext",
     "aeadNonce": "aead_nonce",
     "issuedAt": "issued_at",
     "expiresAt": "expires_at",
@@ -6096,8 +6267,12 @@ public struct LocalRpTicketRedemptionResponse: Equatable, Sendable {
 /// AdminLocalRp is a generated CSIL record type.
 public struct AdminLocalRp: Equatable, Sendable {
   public let fingerprint: String
+  /// wire key: signing_algorithm
+  public let signingAlgorithm: KeyAlgorithm
   /// wire key: signing_public_key
   public let signingPublicKey: [UInt8]
+  /// wire key: encryption_algorithm
+  public let encryptionAlgorithm: KeyAlgorithm
   /// wire key: encryption_public_key
   public let encryptionPublicKey: [UInt8]
   /// wire key: app_name
@@ -6118,7 +6293,9 @@ public struct AdminLocalRp: Equatable, Sendable {
 
   public init(
     fingerprint: String,
+    signingAlgorithm: KeyAlgorithm,
     signingPublicKey: [UInt8],
+    encryptionAlgorithm: KeyAlgorithm,
     encryptionPublicKey: [UInt8],
     appName: String,
     localDomainHint: String? = nil,
@@ -6130,7 +6307,9 @@ public struct AdminLocalRp: Equatable, Sendable {
     adminNotes: String? = nil
   ) {
     self.fingerprint = fingerprint
+    self.signingAlgorithm = signingAlgorithm
     self.signingPublicKey = signingPublicKey
+    self.encryptionAlgorithm = encryptionAlgorithm
     self.encryptionPublicKey = encryptionPublicKey
     self.appName = appName
     self.localDomainHint = localDomainHint
@@ -6142,20 +6321,12 @@ public struct AdminLocalRp: Equatable, Sendable {
     self.adminNotes = adminNotes
   }
 
-  /// Validate field constraints, throwing CsilValidationError on the first failure.
-  public func validate() throws {
-    if self.signingPublicKey.count != 32 {
-      throw CsilValidationError("field 'signingPublicKey' must have exactly 32 elements")
-    }
-    if self.encryptionPublicKey.count != 32 {
-      throw CsilValidationError("field 'encryptionPublicKey' must have exactly 32 elements")
-    }
-  }
-
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
     "fingerprint": "fingerprint",
+    "signingAlgorithm": "signing_algorithm",
     "signingPublicKey": "signing_public_key",
+    "encryptionAlgorithm": "encryption_algorithm",
     "encryptionPublicKey": "encryption_public_key",
     "appName": "app_name",
     "localDomainHint": "local_domain_hint",

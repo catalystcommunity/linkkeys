@@ -98,11 +98,13 @@ local database from inside the RP pod:
 linkkeys relation grant-local my-webapp api_access
 ```
 
-### 4. Get the RP server's TLS fingerprints (for pinning)
+### 4. Get the RP server's signing key fingerprints (for channel binding)
 
-Your OCaml app connects to its own RP server as a TLS client and pins its
-certificate the same way any LinkKeys peer would — this is not a CA-verified
-connection. List the RP server's active signing keys from inside the RP pod:
+Your OCaml app connects to its own RP server over TLS 1.3. The TLS certificate is a
+throwaway, and no party pins it. After the handshake, the RP server signs the TLS
+exporter with its ML-DSA-65 domain signing key (channel binding). The app accepts the
+proof only from a key in a fixed fingerprint set. List the RP server's active signing
+keys from inside the RP pod:
 
 ```sh
 linkkeys domain list-keys
@@ -153,12 +155,14 @@ scope here):
 1. **`Rp/sign-request`** — `{callback_url, nonce, ?requested_claims,
    ?flow_context}` → `{signed_request}`. The request has no
    `application_id`: the RP server finds the application from your API key.
-2. Redirect the browser to
-   `https://<user_domain>/auth/authorize?signed_request=<signed_request>`
-   (optionally `&username=<hint>`). `user_domain` is whatever LinkKeys
-   domain the user chose — not your RP server's own domain.
-3. The user authenticates and consents at their IDP, which redirects back to
-   your `callback_url` with `?encrypted_token=<...>`.
+2. Send the browser to `https://<user_domain>/auth/authorize` with a form
+   POST. The fields are `signed_request` and, optionally, `username`. A
+   post-quantum signed request can be too long for a URL (decision D8).
+   `user_domain` is whatever LinkKeys domain the user chose — not your RP
+   server's own domain.
+3. The user authenticates and consents at their IDP. The IDP sends the
+   browser to your `callback_url` with a form POST. The body field is
+   `encrypted_token`.
 4. **`Rp/decrypt-token`** — `{encrypted_token}` → `{signed_assertion}`.
 5. **`Rp/verify-assertion`** — `{signed_assertion, expected_domain}` →
    `{assertion, verified}`, plus your own explicit nonce and domain equality
@@ -224,8 +228,10 @@ implementation detail):
   default; this app dials its own sidecar RP server, not a LAN box of
   unknown trust, but the seam is the same one).
 - **`Tls_client.connect`/`extract_hostname`/`write`/`read_exact`/`close`** —
-  the SPKI-Ed25519-pin TLS client, unchanged. See "TLS caveat carried
-  forward" below.
+  the TLS 1.3 client. See "TLS caveat carried forward" below.
+- **`Rpc.bind`** — the `Handshake/bind` step. It verifies the server's
+  channel binding proof against a fingerprint set and fails before any
+  request is sent.
 - **`Rpc.send_frame`/`Rpc.read_frame`/`Rpc.decode_response_with_variant`** — the 4-byte
   length-prefix framing and response-envelope decoder (with the reply
   `variant`). Reused as-is:
@@ -628,9 +634,10 @@ end
    (DNS-less local-RP identity). This app is a thin, key-less client of its
    own RP server, exactly like `demoappsite`: it holds no domain key of its
    own, authenticates every call with a bare API key riding the CSIL-RPC
-   envelope's `auth` field, and pins the RP server's TLS certificate to a
-   static, operator-configured fingerprint set (`RP_FINGERPRINTS`) rather
-   than resolving it per call via DNS -- this app's RP server is a
+   envelope's `auth` field, and accepts the RP server's channel binding
+   proof only from a key in a static, operator-configured fingerprint set
+   (`RP_FINGERPRINTS`) rather than resolving it per call via DNS -- this
+   app's RP server is a
    co-located sidecar whose address and fingerprints an operator already
    knows from "Prerequisites" in example.md, not something to rediscover
    over the network on every login. *)
@@ -669,9 +676,9 @@ let encode_request_with_auth ~(api_key : string) (service : string) (op : string
          (Text "auth", Text api_key);
        ])
 
-(* One request/response over a fresh, pinned TLS connection to this app's
-   RP server. The dial/TLS/framing steps are reused verbatim from the SDK
-   (`Transport.default_transport`, `Tls_client.connect`,
+(* One request/response over a fresh, bound TLS 1.3 connection to this
+   app's RP server. The dial/TLS/bind/framing steps are reused verbatim from
+   the SDK (`Transport.default_transport`, `Tls_client.connect`, `Rpc.bind`,
    `Rpc.send_frame`/`Rpc.read_frame`/`Rpc.decode_response`); only the
    envelope encoder above is new, because the SDK's own `Rpc.call` hard-
    codes the no-`auth` `Rpc.encode_request` for its two ops. No client
@@ -688,8 +695,7 @@ let call (cfg : config) (op : string) ~(expected_variant : string) (payload : st
   | Ok raw -> (
     let hostname = Tls_client.extract_hostname cfg.tcp_addr in
     let tls_result =
-      try Ok (Tls_client.connect ~server_hostname:hostname ~expected_fingerprints:cfg.fingerprints ~now:(Unix.gettimeofday ()) raw)
-      with Tls_client.Error msg | Tls_client.Pin_mismatch msg -> Error (Rp_call_failed msg)
+      try Ok (Tls_client.connect ~server_hostname:hostname raw) with Tls_client.Error msg -> Error (Rp_call_failed msg)
     in
     match tls_result with
     | Error e ->
@@ -700,6 +706,9 @@ let call (cfg : config) (op : string) ~(expected_variant : string) (payload : st
         ~finally:(fun () -> try Tls_client.close tls with _ -> ())
         (fun () ->
           try
+            (* Channel binding first: on a bad proof this raises, and no
+               request (and no API key) goes to the peer. *)
+            ignore (Rpc.bind ~now:(Unix.gettimeofday ()) tls cfg.fingerprints : string);
             let request_bytes = encode_request_with_auth ~api_key:cfg.api_key "Rp" op payload in
             Rpc.send_frame (Tls_client.write tls) request_bytes;
             let response_bytes = Rpc.read_frame (Tls_client.read_exact tls) in
@@ -830,8 +839,8 @@ let of_signed_string ~(hmac_key : string) (s : string) : (t, string) result =
 These two functions are the whole app-facing surface. Neither takes or
 returns anything HTTP-framework-specific — a Dream route calls them exactly
 the same way a Rocket route or a bare `Unix`-socket handler would, reading
-`encrypted_token` out of whatever the framework calls its query-parameter
-accessor and writing the resulting cookie with whatever the framework calls
+`encrypted_token` out of the POST body (`Browser.form_field body
+"encrypted_token"` parses an `application/x-www-form-urlencoded` body) and writing the resulting cookie with whatever the framework calls
 its cookie setter:
 
 ```ocaml
@@ -849,7 +858,10 @@ open Linkkeys_local_rp
 
 let new_nonce () : string = Hex.encode (Crypto.random_bytes 16)
 
-type begin_login_result = { redirect_url : string; auth_state : string }
+(* [form] is what the browser must POST: answer with
+   [Browser.auto_submit_html form]. [redirect_url] is the same request as a
+   GET URL, for a small request only. *)
+type begin_login_result = { redirect_url : string; form : Browser.form_post; auth_state : string }
 
 (* Steps 1-2 of the flow (example.md, "The flow, over TCP CSIL-RPC"):
    `Rp/sign-request` against THIS app's own RP server, then the browser
@@ -870,7 +882,10 @@ let begin_login (rp : Rp_client.config) ~(hmac_key : string) ~(callback_url : st
        (base64url-unpadded CBOR) -- forward it verbatim, as
        `demoappsite/src/main.rs` does; no extra percent-encoding needed. *)
     let redirect_url = Printf.sprintf "https://%s/auth/authorize?signed_request=%s" user_domain resp.signed_request in
-    Ok { redirect_url; auth_state }
+    let form =
+      Browser.build_browser_form_post_exn ("https://" ^ user_domain) Browser.browser_route_authorize resp.signed_request
+    in
+    Ok { redirect_url; form; auth_state }
 
 type verified_login = {
   user_id : string;
@@ -955,12 +970,16 @@ let () =
                Login_flow.begin_login rp_config ~hmac_key ~callback_url:"https://app.example.com/callback" ~user_domain ()
              with
              | Error msg -> Dream.html ~status:`Bad_Gateway (Printf.sprintf "login failed: %s" msg)
-             | Ok { redirect_url; auth_state } ->
-               let%lwt response = Dream.redirect request redirect_url in
-               Dream.set_cookie response request "auth_state" auth_state ~http_only:true ~secure:true;
+             | Ok { form; auth_state; _ } ->
+               (* An auto-submit page POSTs the signed request to the IDP. *)
+               let%lwt response = Dream.html (Browser.auto_submit_html form) in
+               (* The IDP POSTs back cross-site: a Lax or Strict cookie is
+                  not sent with that request. Use SameSite=None; Secure. *)
+               Dream.set_cookie response request "auth_state" auth_state ~http_only:true ~secure:true ~same_site:(Some `None);
                Lwt.return response);
-         Dream.get "/callback" (fun request ->
-             match (Dream.cookie request "auth_state", Dream.query request "encrypted_token") with
+         Dream.post "/callback" (fun request ->
+             let%lwt body = Dream.body request in
+             match (Dream.cookie request "auth_state", Result.to_option (Browser.form_field body "encrypted_token")) with
              | None, _ | _, None -> Dream.html ~status:`Bad_Request "missing auth_state or encrypted_token"
              | Some auth_state, Some encrypted_token -> (
                match Login_flow.handle_callback rp_config ~hmac_key ~auth_state ~encrypted_token ~fetch_userinfo:true with
@@ -1002,24 +1021,18 @@ returns verified facts, and everything below is on your app:
 
 ## TLS caveat carried forward
 
-`rp_client.ml`'s `Rp_client.call` above reuses `Tls_client.connect` exactly
-as this SDK's own `Rpc.call` does. This SDK's `README.md` documents that
-module's blocking `Tls.Engine` driver as real, reviewed TLS 1.2/1.3 client
-code — not a stub — but **never exercised against a live LinkKeys server in
-this environment** (none was reachable to test against), so it is
-field-untested rather than merely unit-tested. That caveat applies with
-exactly the same force to this document's `Rp_client.call`: it is the
-identical TLS client code, now additionally carrying the `auth` field this
-walkthrough adds. What *is* tested (both by the SDK's own `dune runtest` and
-by this document's own run, see below) is everything up to and around that
-byte stream — pin-extraction against a real certificate, the frame codec,
-and the CBOR envelope/payload codecs — not the live handshake itself.
+`rp_client.ml`'s `Rp_client.call` above uses the same `Tls_client.connect` and
+`Rpc.bind` as this SDK's own `Rpc.call`. The SDK tests run that code against a fake
+TLS 1.3 server (`test/fake_server.ml`): a good proof, a relayed proof, the wrong role,
+and a key that is not in the fingerprint set. The exporter value was also compared with
+`openssl s_server`. The code has not run against a live LinkKeys server in this
+environment. This caveat applies also to `Rp_client.call`.
 
 ## Local-RP vs regular-RP: which one?
 
 | | Local RP (`Linkkeys_local_rp`, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint (SSH-host-key style) | A DNS domain your RP server owns |
+| App identity | A locally-generated ML-DSA-65 key fingerprint (SSH-host-key style) | A DNS domain your RP server owns |
 | DNS required | No | Yes — `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself (`Identity.local_rp_identity_to_bytes`) | In a separate RP server process your app talks to over TCP |
 | Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) — pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |
@@ -1060,6 +1073,11 @@ files were built again against this checkout (`dune build`, dev profile, no
 warnings). A new check program decoded an assertion with its `application`,
 an `RpError`, a number `datatype`, and a reply `variant`. All five checks
 passed. The list below is from the run before that change.
+
+After the post-quantum change (no certificate pin, `Rpc.bind` channel binding, the
+form POST begin and the POST callback), the four files were built again against this
+checkout. `dune build` (dev profile) and `dune build --profile release` gave no errors
+and no warnings. The Dream wiring is still not compiled.
 
 The scratch project's `bin/main.ml` (not reproduced in full above — it's a
 test harness, not app code) ran 18 assertions, all passing, covering exactly

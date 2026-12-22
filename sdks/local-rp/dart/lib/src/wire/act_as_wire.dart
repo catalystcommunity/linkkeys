@@ -42,8 +42,10 @@ class GranteeRef {
 class ApplicationKeySignature {
   final String signedByKeyId;
   final Uint8List signature;
-  const ApplicationKeySignature(
-      {required this.signedByKeyId, required this.signature});
+  const ApplicationKeySignature({
+    required this.signedByKeyId,
+    required this.signature,
+  });
 }
 
 /// Proof that a grantee key signed something.
@@ -164,8 +166,10 @@ class ActAsPresentation {
 class SignedActAsPresentation {
   final Uint8List presentation;
   final GranteeProof proof;
-  const SignedActAsPresentation(
-      {required this.presentation, required this.proof});
+  const SignedActAsPresentation({
+    required this.presentation,
+    required this.proof,
+  });
 }
 
 /// What the grantee sends the audience with each call.
@@ -190,10 +194,10 @@ class ActAsCodec {
   }
 
   static ApplicationRef _decApplicationRef(CborValue m) => ApplicationRef(
-        subjectUserId: Cbor.requireText(m, 'subject_user_id'),
-        subjectDomain: Cbor.requireText(m, 'subject_domain'),
-        applicationId: Cbor.requireText(m, 'application_id'),
-      );
+    subjectUserId: Cbor.requireText(m, 'subject_user_id'),
+    subjectDomain: Cbor.requireText(m, 'subject_domain'),
+    applicationId: Cbor.requireText(m, 'application_id'),
+  );
 
   static CborValue _encGranteeRef(GranteeRef v) {
     final e = <CborMapEntry>[];
@@ -201,7 +205,10 @@ class ActAsCodec {
       e.add(Cbor.entry('application', _encApplicationRef(v.application!)));
     }
     Cbor.putOptText(
-        e, 'local_rp_descriptor_fingerprint', v.localRpDescriptorFingerprint);
+      e,
+      'local_rp_descriptor_fingerprint',
+      v.localRpDescriptorFingerprint,
+    );
     return Cbor.vmap(e);
   }
 
@@ -209,8 +216,10 @@ class ActAsCodec {
     final app = Cbor.mapGet(m, 'application');
     return GranteeRef(
       application: app == null ? null : _decApplicationRef(app),
-      localRpDescriptorFingerprint:
-          Cbor.optText(m, 'local_rp_descriptor_fingerprint'),
+      localRpDescriptorFingerprint: Cbor.optText(
+        m,
+        'local_rp_descriptor_fingerprint',
+      ),
     );
   }
 
@@ -233,10 +242,14 @@ class ActAsCodec {
     if (v.localRpDescriptor != null) {
       // Re-use the main codec's encoding of the descriptor envelope so the
       // two can never drift apart.
-      e.add(Cbor.entry(
+      e.add(
+        Cbor.entry(
           'local_rp_descriptor',
           Cbor.decode(
-              Codec.encodeSignedLocalRpDescriptor(v.localRpDescriptor!))));
+            Codec.encodeSignedLocalRpDescriptor(v.localRpDescriptor!),
+          ),
+        ),
+      );
     }
     e.add(Cbor.entry('signature', _encApplicationKeySignature(v.signature)));
     return Cbor.vmap(e);
@@ -246,9 +259,10 @@ class ActAsCodec {
     final desc = Cbor.mapGet(m, 'local_rp_descriptor');
     return GranteeProof(
       applicationInstanceId: Cbor.optText(m, 'application_instance_id'),
-      localRpDescriptor: desc == null
-          ? null
-          : Codec.decodeSignedLocalRpDescriptor(Cbor.encode(desc)),
+      localRpDescriptor:
+          desc == null
+              ? null
+              : Codec.decodeSignedLocalRpDescriptor(Cbor.encode(desc)),
       signature: _decApplicationKeySignature(Cbor.require(m, 'signature')),
     );
   }
@@ -262,10 +276,10 @@ class ActAsCodec {
   }
 
   static ClaimSignature _decClaimSignature(CborValue m) => ClaimSignature(
-        domain: Cbor.requireText(m, 'domain'),
-        signedByKeyId: Cbor.requireText(m, 'signed_by_key_id'),
-        signature: Cbor.requireBytes(m, 'signature'),
-      );
+    domain: Cbor.requireText(m, 'domain'),
+    signedByKeyId: Cbor.requireText(m, 'signed_by_key_id'),
+    signature: Cbor.requireBytes(m, 'signature'),
+  );
 
   // -- SignedActAsScopeSet --------------------------------------------
 
@@ -273,15 +287,20 @@ class ActAsCodec {
     final e = <CborMapEntry>[];
     Cbor.putBytes(e, 'scope_set', v.scopeSet);
     Cbor.putText(e, 'signer_instance_id', v.signerInstanceId);
-    e.add(Cbor.entry('signatures',
-        Cbor.varray(v.signatures.map(_encApplicationKeySignature).toList())));
+    e.add(
+      Cbor.entry(
+        'signatures',
+        Cbor.varray(v.signatures.map(_encApplicationKeySignature).toList()),
+      ),
+    );
     return Cbor.vmap(e);
   }
 
   static SignedActAsScopeSet _decSignedActAsScopeSet(CborValue m) {
-    final signatures = Cbor.asArray(Cbor.require(m, 'signatures'))
-        .map(_decApplicationKeySignature)
-        .toList();
+    final signatures =
+        Cbor.asArray(
+          Cbor.require(m, 'signatures'),
+        ).map(_decApplicationKeySignature).toList();
     if (signatures.isEmpty) {
       throw CborDecodeException('SignedActAsScopeSet.signatures is empty');
     }
@@ -305,12 +324,20 @@ class ActAsCodec {
     e.add(Cbor.entry('grantee', _encGranteeRef(v.grantee)));
     e.add(Cbor.entry('scope_set', _encSignedActAsScopeSet(v.scopeSet)));
     if (v.requestedLifetimeSeconds != null) {
-      e.add(Cbor.entry('requested_lifetime_seconds',
-          Cbor.vint(v.requestedLifetimeSeconds!)));
+      e.add(
+        Cbor.entry(
+          'requested_lifetime_seconds',
+          Cbor.vint(v.requestedLifetimeSeconds!),
+        ),
+      );
     }
     if (v.requestedRenewalWindowSeconds != null) {
-      e.add(Cbor.entry('requested_renewal_window_seconds',
-          Cbor.vint(v.requestedRenewalWindowSeconds!)));
+      e.add(
+        Cbor.entry(
+          'requested_renewal_window_seconds',
+          Cbor.vint(v.requestedRenewalWindowSeconds!),
+        ),
+      );
     }
     Cbor.putText(e, 'callback_url', v.callbackUrl);
     Cbor.putText(e, 'nonce', v.nonce);
@@ -383,25 +410,31 @@ class ActAsCodec {
       );
 
   static Uint8List encodeSignedActAsRefreshRequest(
-          SignedActAsRefreshRequest v) =>
-      Cbor.encode(_encSignedRequest(v.request, v.proof));
+    SignedActAsRefreshRequest v,
+  ) => Cbor.encode(_encSignedRequest(v.request, v.proof));
 
   static SignedActAsRefreshRequest decodeSignedActAsRefreshRequest(
-          Uint8List data) =>
-      _decSignedActAsRefreshRequest(Cbor.decode(data));
+    Uint8List data,
+  ) => _decSignedActAsRefreshRequest(Cbor.decode(data));
 
   static Uint8List encodeRefreshActAsGrantRequest(RefreshActAsGrantRequest v) {
     final e = <CborMapEntry>[];
-    e.add(Cbor.entry(
-        'request', _encSignedRequest(v.request.request, v.request.proof)));
+    e.add(
+      Cbor.entry(
+        'request',
+        _encSignedRequest(v.request.request, v.request.proof),
+      ),
+    );
     return Cbor.encode(Cbor.vmap(e));
   }
 
   static RefreshActAsGrantRequest decodeRefreshActAsGrantRequest(
-      Uint8List data) {
+    Uint8List data,
+  ) {
     final m = Cbor.decode(data);
     return RefreshActAsGrantRequest(
-        _decSignedActAsRefreshRequest(Cbor.require(m, 'request')));
+      _decSignedActAsRefreshRequest(Cbor.require(m, 'request')),
+    );
   }
 
   // -- SignedActAsGrant / RefreshActAsGrantResponse -------------------
@@ -409,17 +442,22 @@ class ActAsCodec {
   static CborValue _encSignedActAsGrant(SignedActAsGrant v) {
     final e = <CborMapEntry>[];
     Cbor.putBytes(e, 'grant', v.grant);
-    e.add(Cbor.entry('signatures',
-        Cbor.varray(v.signatures.map(_encClaimSignature).toList())));
+    e.add(
+      Cbor.entry(
+        'signatures',
+        Cbor.varray(v.signatures.map(_encClaimSignature).toList()),
+      ),
+    );
     return Cbor.vmap(e);
   }
 
   static SignedActAsGrant _decSignedActAsGrant(CborValue m) => SignedActAsGrant(
-        grant: Cbor.requireBytes(m, 'grant'),
-        signatures: Cbor.asArray(Cbor.require(m, 'signatures'))
-            .map(_decClaimSignature)
-            .toList(),
-      );
+    grant: Cbor.requireBytes(m, 'grant'),
+    signatures:
+        Cbor.asArray(
+          Cbor.require(m, 'signatures'),
+        ).map(_decClaimSignature).toList(),
+  );
 
   static Uint8List encodeSignedActAsGrant(SignedActAsGrant v) =>
       Cbor.encode(_encSignedActAsGrant(v));
@@ -430,7 +468,7 @@ class ActAsCodec {
   /// The fields of an `ActAsGrant` that name it: its id, its grantee, and its
   /// home domain. The rest of the grant is not decoded.
   static ({String grantId, GranteeRef grantee, String subjectDomain})
-      decodeGrantIdentity(Uint8List data) {
+  decodeGrantIdentity(Uint8List data) {
     final m = Cbor.decode(data);
     return (
       grantId: Cbor.requireText(m, 'grant_id'),
@@ -440,7 +478,8 @@ class ActAsCodec {
   }
 
   static Uint8List encodeRefreshActAsGrantResponse(
-      RefreshActAsGrantResponse v) {
+    RefreshActAsGrantResponse v,
+  ) {
     final e = <CborMapEntry>[];
     e.add(Cbor.entry('grant', _encSignedActAsGrant(v.grant)));
     Cbor.putBool(e, 'signed', v.signed);
@@ -448,7 +487,8 @@ class ActAsCodec {
   }
 
   static RefreshActAsGrantResponse decodeRefreshActAsGrantResponse(
-      Uint8List data) {
+    Uint8List data,
+  ) {
     final m = Cbor.decode(data);
     return RefreshActAsGrantResponse(
       grant: _decSignedActAsGrant(Cbor.require(m, 'grant')),

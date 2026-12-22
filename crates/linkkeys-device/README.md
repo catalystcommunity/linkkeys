@@ -7,7 +7,8 @@ with that key. The `linkkeys` binary uses it for `linkkeys device ...`.
 
 ## Scope
 
-- Software Ed25519 keys only (`protection = software`).
+- Software ML-DSA-65 keys only (`protection = software`). An Ed25519 key
+  from before the post-quantum release still loads, so that it can re-key.
 - A library only. There is no device agent and no hardware key store.
 - No network code. The caller gives a `Transport` that sends one CSIL-RPC
   call to the home domain.
@@ -50,3 +51,20 @@ let enrollment = linkkeys_device::enroll(&store, &transport, EnrollOptions {
 let device = enrollment.unlock(Some(passphrase.as_bytes()))?;
 let proof = device.prove("app.example", &challenge)?;
 ```
+
+## Re-key a classical key
+
+An enrollment from before the post-quantum release has an Ed25519 key.
+`UnlockedDevice::needs_rekey` is true for it. Call `UnlockedDevice::rekey`
+to replace it with a new ML-DSA-65 key:
+
+1. The old key makes a one-time enrollment token for its own account.
+2. A new ML-DSA-65 key enrolls with that token.
+3. The store replaces the files of the old enrollment.
+4. The old key ends the old enrollment at the home domain.
+
+Give the same `KeyProtection` as the old key file. When step 4 fails, the
+new enrollment stays, and the old enrollment stays live at the home domain
+until it is revoked or until the classical sunset (2027-01-21). The
+`linkkeys device token` and `linkkeys device authorize` commands do this
+automatically.

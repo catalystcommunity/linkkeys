@@ -85,10 +85,11 @@ func verifyOneClaimSignature(sig api.ClaimSignature, payload []byte, keys []api.
 	if err := claimKeyValidAt(*key, attestedAt); err != nil {
 		return err
 	}
-	if key.Algorithm != algorithmEd25519 {
-		return &ClaimSignatureError{Kind: ClaimSigUnsupportedAlgorithm, Subject: enumLabel(key.Algorithm)}
-	}
-	if resolveAndVerify(key.Algorithm, payload, sig.Signature, key.PublicKey) != nil {
+	if err := resolveAndVerify(key.Algorithm, payload, sig.Signature, key.PublicKey); err != nil {
+		var unsupported *unsupportedAlgorithmError
+		if errors.As(err, &unsupported) {
+			return &ClaimSignatureError{Kind: ClaimSigUnsupportedAlgorithm, Subject: unsupported.label}
+		}
 		return &ClaimSignatureError{Kind: ClaimSigInvalid}
 	}
 	return nil

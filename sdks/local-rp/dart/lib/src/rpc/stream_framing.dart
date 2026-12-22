@@ -13,15 +13,20 @@ import '../errors.dart';
 /// prefix cannot drive an unbounded allocation.
 const int maxFrameSize = 1024 * 1024;
 
-Future<void> sendFrame(Socket out, List<int> data) async {
+/// [data] with its 4-byte big-endian length prefix.
+Uint8List encodeFrame(List<int> data) {
   final len = data.length;
-  final header = Uint8List(4);
-  header[0] = (len >> 24) & 0xff;
-  header[1] = (len >> 16) & 0xff;
-  header[2] = (len >> 8) & 0xff;
-  header[3] = len & 0xff;
-  out.add(header);
-  out.add(data);
+  final out = Uint8List(4 + len);
+  out[0] = (len >> 24) & 0xff;
+  out[1] = (len >> 16) & 0xff;
+  out[2] = (len >> 8) & 0xff;
+  out[3] = len & 0xff;
+  out.setAll(4, data);
+  return out;
+}
+
+Future<void> sendFrame(Socket out, List<int> data) async {
+  out.add(encodeFrame(data));
   await out.flush();
 }
 
@@ -39,8 +44,10 @@ class FrameReader {
     _iter ??= StreamIterator(_stream);
     while (_buffer.length < n) {
       if (!await _iter!.moveNext()) {
-        throw SdkException(SdkExceptionKind.transport,
-            'connection closed before expected bytes arrived');
+        throw SdkException(
+          SdkExceptionKind.transport,
+          'connection closed before expected bytes arrived',
+        );
       }
       final chunk = _iter!.current;
       final combined = Uint8List(_buffer.length + chunk.length);
@@ -58,8 +65,10 @@ class FrameReader {
     final len =
         (lenBuf[0] << 24) | (lenBuf[1] << 16) | (lenBuf[2] << 8) | lenBuf[3];
     if (len < 0 || len > maxFrameSize) {
-      throw SdkException(SdkExceptionKind.protocol,
-          'peer frame too large ($len bytes, max $maxFrameSize)');
+      throw SdkException(
+        SdkExceptionKind.protocol,
+        'peer frame too large ($len bytes, max $maxFrameSize)',
+      );
     }
     return _readExact(len);
   }

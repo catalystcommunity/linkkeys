@@ -10,10 +10,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import community.catalyst.linkkeys.localrp.crypto.AeadSuite;
+import community.catalyst.linkkeys.localrp.crypto.Crypto;
+import community.catalyst.linkkeys.localrp.crypto.Hex;
 import community.catalyst.linkkeys.localrp.testutil.Fixtures;
 import community.catalyst.linkkeys.localrp.testutil.MiniJson.JsonValue;
 import community.catalyst.linkkeys.localrp.wire.Codec;
 import community.catalyst.linkkeys.localrp.wire.Types.LocalRpEncryptedCallback;
+import community.catalyst.linkkeys.localrp.wire.Types.SignedLocalRpCallbackPayload;
 
 /** Conformance vectors: {@code callback_box.json}. */
 class CallbackBoxConformanceTest {
@@ -52,8 +55,42 @@ class CallbackBoxConformanceTest {
             assertEquals(Fixtures.time(c.get("issued_at").asString()), opened.header().issuedAt());
             assertEquals(Fixtures.time(c.get("expires_at").asString()), opened.header().expiresAt());
 
+            assertEquals(c.get("kem").asString(), opened.header().kem());
+            assertArrayEquals(Fixtures.hex(c.get("kem_ciphertext_hex").asString()), opened.header().kemCiphertext());
+            assertArrayEquals(Fixtures.hex(c.get("aead_nonce_hex").asString()), opened.header().aeadNonce());
+
             byte[] plaintext = Codec.encodeSignedLocalRpCallbackPayload(opened.signedPayload());
             assertArrayEquals(Fixtures.hex(c.get("plaintext_cbor_hex").asString()), plaintext);
+
+            // The KEM step alone: decapsulation gives the published shared secret.
+            assertArrayEquals(
+                    Fixtures.hex(c.get("kem_shared_secret_hex").asString()),
+                    Crypto.xWingDecapsulate(Fixtures.hex(c.get("kem_ciphertext_hex").asString()), decryptKey));
+        }
+    }
+
+    @Test
+    void sealingWithTheVectorRandomnessReproducesTheVectorBytes() {
+        JsonValue d = Fixtures.load("callback_box.json");
+        for (JsonValue c : d.get("positive_cases").asArray()) {
+            SignedLocalRpCallbackPayload plaintext =
+                    Codec.decodeSignedLocalRpCallbackPayload(Fixtures.hex(c.get("plaintext_cbor_hex").asString()));
+            LocalRpEncryptedCallback sealed = LocalRp.sealLocalRpCallbackWithRandomness(
+                    plaintext,
+                    AeadSuite.parse(c.get("suite").asString()),
+                    Fixtures.hex(c.get("recipient_public_key_hex").asString()),
+                    c.get("fingerprint").asString(),
+                    Fixtures.hex(c.get("nonce_hex").asString()),
+                    Fixtures.hex(c.get("state_hex").asString()),
+                    Fixtures.time(c.get("issued_at").asString()),
+                    Fixtures.time(c.get("expires_at").asString()),
+                    Fixtures.hex(c.get("kem_randomness_hex").asString()),
+                    Fixtures.hex(c.get("aead_nonce_hex").asString()));
+            assertEquals(c.get("header_cbor_hex").asString(), Hex.encode(sealed.header()));
+            assertEquals(c.get("ciphertext_hex").asString(), Hex.encode(sealed.ciphertext()));
+            byte[] aad = Fixtures.hex(c.get("aad_hex").asString());
+            byte[] kdfContext = Fixtures.hex(c.get("kdf_context_hex").asString());
+            assertArrayEquals(Crypto.concat(kdfContext, sealed.header()), aad);
         }
     }
 
@@ -61,7 +98,7 @@ class CallbackBoxConformanceTest {
     void negativeCasesFail() {
         JsonValue d = Fixtures.load("callback_box.json");
         List<JsonValue> cases = d.get("negative_cases").asArray();
-        assertEquals(13, cases.size());
+        assertEquals(17, cases.size());
 
         for (JsonValue c : cases) {
             byte[] headerBytes = Fixtures.hex(c.get("header_cbor_hex").asString());

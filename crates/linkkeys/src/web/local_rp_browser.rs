@@ -1,8 +1,10 @@
 //! DNS-less local RP sign-in through the browser app
 //! (`dns-less-local-rp-design.md` at the repo root).
 //!
-//! `GET /auth/local-rp` verifies the local app's signed request and hands it
-//! to the browser app in the URL fragment. The app signs the person in, then
+//! `GET /auth/local-rp` and `POST /auth/local-rp` verify the local app's
+//! signed request and hand it to the browser app (in the URL fragment for a
+//! GET, in the page for a POST; see `browser_post`). The app signs the person
+//! in, then
 //! calls `BrowserAuthorization/inspect-local-rp` and `complete-local-rp`.
 //! Every check runs again on each call; nothing from an earlier step is
 //! trusted.
@@ -18,7 +20,8 @@
 //! - The callback carries a claim-get ticket, not claims: on approval this
 //!   module issues a ticket (`crate::services::local_rp::issue_ticket`),
 //!   builds and domain-signs a `LocalRpCallbackPayload`, seals it with the
-//!   negotiated AEAD suite, and redirects with `encrypted_token=`.
+//!   negotiated AEAD suite, and returns it as `encrypted_token`. The browser
+//!   app posts it to the callback URL in a form body.
 //! - A missing or declined required claim is an error here (no redirect),
 //!   unlike the DNS flow, which narrows the authorized set and lets the RP
 //!   decide.
@@ -44,6 +47,7 @@ use liblinkkeys::generated::types::{
 use liblinkkeys::local_rp::LocalRpError;
 
 use super::approval_renewal::{ApprovalKey, ReadApproval, Renewal, RenewalError};
+use super::browser_post::{AppEntry, AppHandoffPage as HandoffPage};
 use super::nonce_store;
 
 /// Lifetime of the encrypted callback payload (Wire Precision: "callback
@@ -641,7 +645,7 @@ pub(super) fn complete(
         .map_err(|message| ServiceError { code: 400, message })?;
         (authorized, LocalApproval::Store)
     };
-    let redirect_url = finalize_local_rp_login(
+    let callback = finalize_local_rp_login(
         pool,
         nonces,
         &user,
@@ -653,7 +657,10 @@ pub(super) fn complete(
         &authorized,
         approval,
     )?;
-    Ok(BrowserLocalRpCompleteResponse { redirect_url })
+    Ok(BrowserLocalRpCompleteResponse {
+        callback_url: callback.callback_url,
+        encrypted_token: callback.encrypted_token,
+    })
 }
 
 /// Complete an approved local-RP sign-in: enforce the required-claims gate
@@ -662,7 +669,7 @@ pub(super) fn complete(
 /// the local RP fingerprint, so a repeat sign-in can skip consent) or renew
 /// the saved approval that a silent completion used (`approval`), issue a
 /// claim-get ticket, build and sign the callback payload, seal it with the
-/// negotiated AEAD suite, and produce the callback redirect URL.
+/// negotiated AEAD suite, and return the callback URL and the sealed token.
 #[allow(clippy::too_many_arguments)]
 fn finalize_local_rp_login(
     pool: &DbPool,
@@ -675,7 +682,7 @@ fn finalize_local_rp_login(
     req: &ClaimRequest,
     authorized_claims: &[String],
     approval: LocalApproval,
-) -> Result<String, ServiceError> {
+) -> Result<super::browser_post::RpCallback, ServiceError> {
     let internal = |_| refused(500, reason::INTERNAL);
     if !request
         .required_claims
@@ -812,15 +819,11 @@ fn finalize_local_rp_login(
     )
     .map_err(|_| refused(500, reason::INTERNAL))?;
 
-    let enc_pk: [u8; 32] = descriptor
-        .encryption_public_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| refused(500, reason::INTERNAL))?;
     let encrypted = liblinkkeys::local_rp::seal_local_rp_callback(
         &signed_payload,
         &suite,
-        &enc_pk,
+        &descriptor.encryption_algorithm,
+        &descriptor.encryption_public_key,
         &descriptor.fingerprint,
         request.nonce.clone(),
         request.state.clone(),
@@ -831,20 +834,40 @@ fn finalize_local_rp_login(
     let encoded = liblinkkeys::encoding::local_rp_encrypted_callback_to_url_param(&encrypted)
         .map_err(|_| refused(500, reason::INTERNAL))?;
 
-    let separator = if request.callback_url.contains('?') {
-        "&"
-    } else {
-        "?"
-    };
-    Ok(format!(
-        "{}{}encrypted_token={}",
-        request.callback_url, separator, encoded
-    ))
+    Ok(super::browser_post::RpCallback {
+        callback_url: request.callback_url.clone(),
+        encrypted_token: encoded,
+    })
 }
 
 // ---------------------------------------------------------------------
 // Entry route
 // ---------------------------------------------------------------------
+
+/// Check a local app's entry request. `Err` is the reason code for the
+/// app's error page. Never trusts the request's (unverified) callback URL.
+fn local_rp_entry(
+    pool: &DbPool,
+    signed_request: Option<&str>,
+    username: Option<&str>,
+) -> Result<AppEntry, &'static str> {
+    let sr = signed_request.ok_or(reason::MALFORMED)?;
+    let (request, descriptor, _) =
+        validate_signed_local_rp_request(sr, liblinkkeys::timestamp::now_whole_milliseconds())?;
+    precheck_local_rp_gate(pool, &descriptor.fingerprint)?;
+    match crate::services::auth::resolve_assurance_requirement(
+        request.authentication_requirements.as_ref(),
+        1,
+    ) {
+        Ok(requirement) if crate::services::auth::provider_can_satisfy(requirement) => {}
+        _ => return Err(reason::ASSURANCE),
+    }
+    Ok(AppEntry::new("/app/local-rp", username, sr))
+}
+
+fn entry_error(reason: &str) -> Redirect {
+    Redirect::found(format!("/app/error?reason={reason}"))
+}
 
 /// The local app's entry link. Verifies the request and the pre-sign-in
 /// gate, then hands the request to the browser app in the URL fragment (never
@@ -857,33 +880,32 @@ pub(super) fn auth_local_rp_get(
     signed_request: Option<&str>,
     username: Option<&str>,
 ) -> Redirect {
-    let error = |r: &str| Redirect::found(format!("/app/error?reason={r}"));
-    let Some(sr) = signed_request else {
-        return error(reason::MALFORMED);
-    };
-    let (request, descriptor, _) = match validate_signed_local_rp_request(
-        sr,
-        liblinkkeys::timestamp::now_whole_milliseconds(),
-    ) {
-        Ok(v) => v,
-        Err(r) => return error(r),
-    };
-    if let Err(r) = precheck_local_rp_gate(pool, &descriptor.fingerprint) {
-        return error(r);
+    match local_rp_entry(pool, signed_request, username) {
+        Ok(entry) => entry.fragment_redirect(),
+        Err(r) => entry_error(r),
     }
-    match crate::services::auth::resolve_assurance_requirement(
-        request.authentication_requirements.as_ref(),
-        1,
+}
+
+#[derive(rocket::FromForm)]
+pub(super) struct LocalRpEntryForm {
+    signed_request: Option<String>,
+    username: Option<String>,
+}
+
+/// The POST form of the entry link: the same fields in a form body. The
+/// signed request goes to the browser app in the page, never in a URL.
+#[rocket::post("/auth/local-rp", data = "<form>")]
+pub(super) async fn auth_local_rp_post(
+    pool: &State<DbPool>,
+    ui: &State<crate::services::ui::LoadedUiConfiguration>,
+    form: rocket::form::Form<LocalRpEntryForm>,
+) -> Result<Result<HandoffPage, Redirect>, rocket::http::Status> {
+    match local_rp_entry(
+        pool,
+        form.signed_request.as_deref(),
+        form.username.as_deref(),
     ) {
-        Ok(requirement) if crate::services::auth::provider_can_satisfy(requirement) => {}
-        _ => return error(reason::ASSURANCE),
+        Ok(entry) => entry.handoff_page(ui).await.map(Ok),
+        Err(r) => Ok(Err(entry_error(r))),
     }
-    let username_query = username
-        .filter(|value| !value.is_empty())
-        .map(|value| format!("?username={}", urlencoding::encode(value)))
-        .unwrap_or_default();
-    Redirect::found(format!(
-        "/app/local-rp{username_query}#request={}",
-        urlencoding::encode(sr)
-    ))
 }

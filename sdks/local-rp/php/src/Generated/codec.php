@@ -1520,6 +1520,10 @@ class Codec
         if ($field !== null) {
             $out['recent_revocations_available'] = $field;
         }
+        $field = $value instanceof GetDomainKeysResponse ? $value->successions : (is_array($value) && array_key_exists('successions', $value) ? $value['successions'] : null);
+        if ($field !== null) {
+            $out['successions'] = array_map(function ($item) { return self::toCborKeySuccession($item); }, $field === null ? array() : $field);
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -1530,6 +1534,193 @@ class Codec
             'domain' => array_key_exists('domain', $value) ? $value['domain'] : null,
             'keys' => array_key_exists('keys', $value) ? array_map(function ($item) { return self::fromCborDomainPublicKey($item); }, self::csilList($value['keys'])) : null,
             'recent_revocations_available' => array_key_exists('recent_revocations_available', $value) ? $value['recent_revocations_available'] : null,
+            'successions' => array_key_exists('successions', $value) ? array_map(function ($item) { return self::fromCborKeySuccession($item); }, self::csilList($value['successions'])) : null,
+        ));
+    }
+
+    public static function encodeKeySuccession($value)
+    {
+        return CBOR::encode(self::toCborKeySuccession($value));
+    }
+
+    public static function decodeKeySuccession($bytes)
+    {
+        return self::fromCborKeySuccession(self::csilDecode($bytes));
+    }
+
+    public static function toCborKeySuccession($value)
+    {
+        $out = array();
+        $field = $value instanceof KeySuccession ? $value->domain : (is_array($value) && array_key_exists('domain', $value) ? $value['domain'] : null);
+        $out['domain'] = $field;
+        $field = $value instanceof KeySuccession ? $value->newFingerprint : (is_array($value) && array_key_exists('new_fingerprint', $value) ? $value['new_fingerprint'] : null);
+        $out['new_fingerprint'] = $field;
+        $field = $value instanceof KeySuccession ? $value->retiredFingerprint : (is_array($value) && array_key_exists('retired_fingerprint', $value) ? $value['retired_fingerprint'] : null);
+        $out['retired_fingerprint'] = $field;
+        $field = $value instanceof KeySuccession ? $value->at : (is_array($value) && array_key_exists('at', $value) ? $value['at'] : null);
+        $out['at'] = self::timestampToCbor($field);
+        $field = $value instanceof KeySuccession ? $value->signatures : (is_array($value) && array_key_exists('signatures', $value) ? $value['signatures'] : null);
+        $out['signatures'] = array_map(function ($item) { return self::toCborKeySuccessionSignature($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborKeySuccession($value)
+    {
+        $value = self::csilRecord($value, 'KeySuccession', array('domain', 'new_fingerprint', 'retired_fingerprint', 'at', 'signatures'));
+        return new KeySuccession(array(
+            'domain' => array_key_exists('domain', $value) ? $value['domain'] : null,
+            'new_fingerprint' => array_key_exists('new_fingerprint', $value) ? $value['new_fingerprint'] : null,
+            'retired_fingerprint' => array_key_exists('retired_fingerprint', $value) ? $value['retired_fingerprint'] : null,
+            'at' => array_key_exists('at', $value) ? self::timestampFromCbor($value['at']) : null,
+            'signatures' => array_key_exists('signatures', $value) ? array_map(function ($item) { return self::fromCborKeySuccessionSignature($item); }, self::csilList($value['signatures'])) : null,
+        ));
+    }
+
+    public static function encodeKeySuccessionSignature($value)
+    {
+        return CBOR::encode(self::toCborKeySuccessionSignature($value));
+    }
+
+    public static function decodeKeySuccessionSignature($bytes)
+    {
+        return self::fromCborKeySuccessionSignature(self::csilDecode($bytes));
+    }
+
+    public static function toCborKeySuccessionSignature($value)
+    {
+        $out = array();
+        $field = $value instanceof KeySuccessionSignature ? $value->signedByFingerprint : (is_array($value) && array_key_exists('signed_by_fingerprint', $value) ? $value['signed_by_fingerprint'] : null);
+        $out['signed_by_fingerprint'] = $field;
+        $field = $value instanceof KeySuccessionSignature ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborKeySuccessionSignature($value)
+    {
+        $value = self::csilRecord($value, 'KeySuccessionSignature', array('signed_by_fingerprint', 'signature'));
+        return new KeySuccessionSignature(array(
+            'signed_by_fingerprint' => array_key_exists('signed_by_fingerprint', $value) ? $value['signed_by_fingerprint'] : null,
+            'signature' => array_key_exists('signature', $value) ? $value['signature'] : null,
+        ));
+    }
+
+    public static function encodeChannelBindingRole($value)
+    {
+        return CBOR::encode(self::toCborChannelBindingRole($value));
+    }
+
+    public static function decodeChannelBindingRole($bytes)
+    {
+        return self::fromCborChannelBindingRole(self::csilDecode($bytes));
+    }
+
+    public static function toCborChannelBindingRole($value)
+    {
+        try { return ChannelBindingRole::toNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function fromCborChannelBindingRole($value)
+    {
+        try { return ChannelBindingRole::fromNumber($value); }
+        catch (\InvalidArgumentException $e) { throw new CodecException($e->getMessage()); }
+    }
+
+    public static function encodeChannelBindingProof($value)
+    {
+        return CBOR::encode(self::toCborChannelBindingProof($value));
+    }
+
+    public static function decodeChannelBindingProof($bytes)
+    {
+        return self::fromCborChannelBindingProof(self::csilDecode($bytes));
+    }
+
+    public static function toCborChannelBindingProof($value)
+    {
+        $out = array();
+        $field = $value instanceof ChannelBindingProof ? $value->domain : (is_array($value) && array_key_exists('domain', $value) ? $value['domain'] : null);
+        $out['domain'] = $field;
+        $field = $value instanceof ChannelBindingProof ? $value->role : (is_array($value) && array_key_exists('role', $value) ? $value['role'] : null);
+        $out['role'] = self::toCborChannelBindingRole($field);
+        $field = $value instanceof ChannelBindingProof ? $value->algorithm : (is_array($value) && array_key_exists('algorithm', $value) ? $value['algorithm'] : null);
+        $out['algorithm'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof ChannelBindingProof ? $value->publicKey : (is_array($value) && array_key_exists('public_key', $value) ? $value['public_key'] : null);
+        $out['public_key'] = CBOR::bytes($field);
+        $field = $value instanceof ChannelBindingProof ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborChannelBindingProof($value)
+    {
+        $value = self::csilRecord($value, 'ChannelBindingProof', array('domain', 'role', 'algorithm', 'public_key', 'signature'));
+        return new ChannelBindingProof(array(
+            'domain' => array_key_exists('domain', $value) ? $value['domain'] : null,
+            'role' => array_key_exists('role', $value) ? self::fromCborChannelBindingRole($value['role']) : null,
+            'algorithm' => array_key_exists('algorithm', $value) ? self::fromCborKeyAlgorithm($value['algorithm']) : null,
+            'public_key' => array_key_exists('public_key', $value) ? $value['public_key'] : null,
+            'signature' => array_key_exists('signature', $value) ? $value['signature'] : null,
+        ));
+    }
+
+    public static function encodeChannelBindRequest($value)
+    {
+        return CBOR::encode(self::toCborChannelBindRequest($value));
+    }
+
+    public static function decodeChannelBindRequest($bytes)
+    {
+        return self::fromCborChannelBindRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborChannelBindRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof ChannelBindRequest ? $value->clientProof : (is_array($value) && array_key_exists('client_proof', $value) ? $value['client_proof'] : null);
+        if ($field !== null) {
+            $out['client_proof'] = self::toCborChannelBindingProof($field);
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborChannelBindRequest($value)
+    {
+        $value = self::csilRecord($value, 'ChannelBindRequest', array());
+        return new ChannelBindRequest(array(
+            'client_proof' => array_key_exists('client_proof', $value) ? self::fromCborChannelBindingProof($value['client_proof']) : null,
+        ));
+    }
+
+    public static function encodeChannelBindResponse($value)
+    {
+        return CBOR::encode(self::toCborChannelBindResponse($value));
+    }
+
+    public static function decodeChannelBindResponse($bytes)
+    {
+        return self::fromCborChannelBindResponse(self::csilDecode($bytes));
+    }
+
+    public static function toCborChannelBindResponse($value)
+    {
+        $out = array();
+        $field = $value instanceof ChannelBindResponse ? $value->serverProof : (is_array($value) && array_key_exists('server_proof', $value) ? $value['server_proof'] : null);
+        $out['server_proof'] = self::toCborChannelBindingProof($field);
+        $field = $value instanceof ChannelBindResponse ? $value->clientDomain : (is_array($value) && array_key_exists('client_domain', $value) ? $value['client_domain'] : null);
+        if ($field !== null) {
+            $out['client_domain'] = $field;
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborChannelBindResponse($value)
+    {
+        $value = self::csilRecord($value, 'ChannelBindResponse', array('server_proof'));
+        return new ChannelBindResponse(array(
+            'server_proof' => array_key_exists('server_proof', $value) ? self::fromCborChannelBindingProof($value['server_proof']) : null,
+            'client_domain' => array_key_exists('client_domain', $value) ? $value['client_domain'] : null,
         ));
     }
 
@@ -2735,8 +2926,10 @@ class Codec
     public static function toCborEncryptedToken($value)
     {
         $out = array();
-        $field = $value instanceof EncryptedToken ? $value->ephemeralPublicKey : (is_array($value) && array_key_exists('ephemeral_public_key', $value) ? $value['ephemeral_public_key'] : null);
-        $out['ephemeral_public_key'] = CBOR::bytes($field);
+        $field = $value instanceof EncryptedToken ? $value->kem : (is_array($value) && array_key_exists('kem', $value) ? $value['kem'] : null);
+        $out['kem'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof EncryptedToken ? $value->kemCiphertext : (is_array($value) && array_key_exists('kem_ciphertext', $value) ? $value['kem_ciphertext'] : null);
+        $out['kem_ciphertext'] = CBOR::bytes($field);
         $field = $value instanceof EncryptedToken ? $value->ciphertext : (is_array($value) && array_key_exists('ciphertext', $value) ? $value['ciphertext'] : null);
         $out['ciphertext'] = CBOR::bytes($field);
         $field = $value instanceof EncryptedToken ? $value->nonce : (is_array($value) && array_key_exists('nonce', $value) ? $value['nonce'] : null);
@@ -2750,9 +2943,10 @@ class Codec
 
     public static function fromCborEncryptedToken($value)
     {
-        $value = self::csilRecord($value, 'EncryptedToken', array('ephemeral_public_key', 'ciphertext', 'nonce'));
+        $value = self::csilRecord($value, 'EncryptedToken', array('kem', 'kem_ciphertext', 'ciphertext', 'nonce'));
         return new EncryptedToken(array(
-            'ephemeral_public_key' => array_key_exists('ephemeral_public_key', $value) ? $value['ephemeral_public_key'] : null,
+            'kem' => array_key_exists('kem', $value) ? self::fromCborKeyAlgorithm($value['kem']) : null,
+            'kem_ciphertext' => array_key_exists('kem_ciphertext', $value) ? $value['kem_ciphertext'] : null,
             'ciphertext' => array_key_exists('ciphertext', $value) ? $value['ciphertext'] : null,
             'nonce' => array_key_exists('nonce', $value) ? $value['nonce'] : null,
             'suite' => array_key_exists('suite', $value) ? self::fromCborAeadSuite($value['suite']) : null,
@@ -7285,16 +7479,19 @@ class Codec
     public static function toCborBrowserAuthorizationCompleteResponse($value)
     {
         $out = array();
-        $field = $value instanceof BrowserAuthorizationCompleteResponse ? $value->redirectUrl : (is_array($value) && array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null);
-        $out['redirect_url'] = $field;
+        $field = $value instanceof BrowserAuthorizationCompleteResponse ? $value->callbackUrl : (is_array($value) && array_key_exists('callback_url', $value) ? $value['callback_url'] : null);
+        $out['callback_url'] = $field;
+        $field = $value instanceof BrowserAuthorizationCompleteResponse ? $value->encryptedToken : (is_array($value) && array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null);
+        $out['encrypted_token'] = $field;
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
     public static function fromCborBrowserAuthorizationCompleteResponse($value)
     {
-        $value = self::csilRecord($value, 'BrowserAuthorizationCompleteResponse', array('redirect_url'));
+        $value = self::csilRecord($value, 'BrowserAuthorizationCompleteResponse', array('callback_url', 'encrypted_token'));
         return new BrowserAuthorizationCompleteResponse(array(
-            'redirect_url' => array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null,
+            'callback_url' => array_key_exists('callback_url', $value) ? $value['callback_url'] : null,
+            'encrypted_token' => array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null,
         ));
     }
 
@@ -7440,16 +7637,19 @@ class Codec
     public static function toCborBrowserLocalRpCompleteResponse($value)
     {
         $out = array();
-        $field = $value instanceof BrowserLocalRpCompleteResponse ? $value->redirectUrl : (is_array($value) && array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null);
-        $out['redirect_url'] = $field;
+        $field = $value instanceof BrowserLocalRpCompleteResponse ? $value->callbackUrl : (is_array($value) && array_key_exists('callback_url', $value) ? $value['callback_url'] : null);
+        $out['callback_url'] = $field;
+        $field = $value instanceof BrowserLocalRpCompleteResponse ? $value->encryptedToken : (is_array($value) && array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null);
+        $out['encrypted_token'] = $field;
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
     public static function fromCborBrowserLocalRpCompleteResponse($value)
     {
-        $value = self::csilRecord($value, 'BrowserLocalRpCompleteResponse', array('redirect_url'));
+        $value = self::csilRecord($value, 'BrowserLocalRpCompleteResponse', array('callback_url', 'encrypted_token'));
         return new BrowserLocalRpCompleteResponse(array(
-            'redirect_url' => array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null,
+            'callback_url' => array_key_exists('callback_url', $value) ? $value['callback_url'] : null,
+            'encrypted_token' => array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null,
         ));
     }
 
@@ -8194,16 +8394,19 @@ class Codec
     public static function toCborAuthorizeFinalizeResponse($value)
     {
         $out = array();
-        $field = $value instanceof AuthorizeFinalizeResponse ? $value->redirectUrl : (is_array($value) && array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null);
-        $out['redirect_url'] = $field;
+        $field = $value instanceof AuthorizeFinalizeResponse ? $value->callbackUrl : (is_array($value) && array_key_exists('callback_url', $value) ? $value['callback_url'] : null);
+        $out['callback_url'] = $field;
+        $field = $value instanceof AuthorizeFinalizeResponse ? $value->encryptedToken : (is_array($value) && array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null);
+        $out['encrypted_token'] = $field;
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
     public static function fromCborAuthorizeFinalizeResponse($value)
     {
-        $value = self::csilRecord($value, 'AuthorizeFinalizeResponse', array('redirect_url'));
+        $value = self::csilRecord($value, 'AuthorizeFinalizeResponse', array('callback_url', 'encrypted_token'));
         return new AuthorizeFinalizeResponse(array(
-            'redirect_url' => array_key_exists('redirect_url', $value) ? $value['redirect_url'] : null,
+            'callback_url' => array_key_exists('callback_url', $value) ? $value['callback_url'] : null,
+            'encrypted_token' => array_key_exists('encrypted_token', $value) ? $value['encrypted_token'] : null,
         ));
     }
 
@@ -8277,8 +8480,12 @@ class Codec
         if ($field !== null) {
             $out['local_domain_hint'] = $field;
         }
+        $field = $value instanceof LocalRpDescriptor ? $value->signingAlgorithm : (is_array($value) && array_key_exists('signing_algorithm', $value) ? $value['signing_algorithm'] : null);
+        $out['signing_algorithm'] = self::toCborKeyAlgorithm($field);
         $field = $value instanceof LocalRpDescriptor ? $value->signingPublicKey : (is_array($value) && array_key_exists('signing_public_key', $value) ? $value['signing_public_key'] : null);
         $out['signing_public_key'] = CBOR::bytes($field);
+        $field = $value instanceof LocalRpDescriptor ? $value->encryptionAlgorithm : (is_array($value) && array_key_exists('encryption_algorithm', $value) ? $value['encryption_algorithm'] : null);
+        $out['encryption_algorithm'] = self::toCborKeyAlgorithm($field);
         $field = $value instanceof LocalRpDescriptor ? $value->encryptionPublicKey : (is_array($value) && array_key_exists('encryption_public_key', $value) ? $value['encryption_public_key'] : null);
         $out['encryption_public_key'] = CBOR::bytes($field);
         $field = $value instanceof LocalRpDescriptor ? $value->fingerprint : (is_array($value) && array_key_exists('fingerprint', $value) ? $value['fingerprint'] : null);
@@ -8294,11 +8501,13 @@ class Codec
 
     public static function fromCborLocalRpDescriptor($value)
     {
-        $value = self::csilRecord($value, 'LocalRpDescriptor', array('app_name', 'signing_public_key', 'encryption_public_key', 'fingerprint', 'supported_suites', 'created_at', 'expires_at'));
+        $value = self::csilRecord($value, 'LocalRpDescriptor', array('app_name', 'signing_algorithm', 'signing_public_key', 'encryption_algorithm', 'encryption_public_key', 'fingerprint', 'supported_suites', 'created_at', 'expires_at'));
         return new LocalRpDescriptor(array(
             'app_name' => array_key_exists('app_name', $value) ? $value['app_name'] : null,
             'local_domain_hint' => array_key_exists('local_domain_hint', $value) ? $value['local_domain_hint'] : null,
+            'signing_algorithm' => array_key_exists('signing_algorithm', $value) ? self::fromCborKeyAlgorithm($value['signing_algorithm']) : null,
             'signing_public_key' => array_key_exists('signing_public_key', $value) ? $value['signing_public_key'] : null,
+            'encryption_algorithm' => array_key_exists('encryption_algorithm', $value) ? self::fromCborKeyAlgorithm($value['encryption_algorithm']) : null,
             'encryption_public_key' => array_key_exists('encryption_public_key', $value) ? $value['encryption_public_key'] : null,
             'fingerprint' => array_key_exists('fingerprint', $value) ? $value['fingerprint'] : null,
             'supported_suites' => array_key_exists('supported_suites', $value) ? array_map(function ($item) { return self::fromCborAeadSuite($item); }, self::csilList($value['supported_suites'])) : null,
@@ -8443,8 +8652,10 @@ class Codec
         $out['state'] = CBOR::bytes($field);
         $field = $value instanceof LocalRpCallbackHeader ? $value->suite : (is_array($value) && array_key_exists('suite', $value) ? $value['suite'] : null);
         $out['suite'] = self::toCborAeadSuite($field);
-        $field = $value instanceof LocalRpCallbackHeader ? $value->ephemeralPublicKey : (is_array($value) && array_key_exists('ephemeral_public_key', $value) ? $value['ephemeral_public_key'] : null);
-        $out['ephemeral_public_key'] = CBOR::bytes($field);
+        $field = $value instanceof LocalRpCallbackHeader ? $value->kem : (is_array($value) && array_key_exists('kem', $value) ? $value['kem'] : null);
+        $out['kem'] = self::toCborKeyAlgorithm($field);
+        $field = $value instanceof LocalRpCallbackHeader ? $value->kemCiphertext : (is_array($value) && array_key_exists('kem_ciphertext', $value) ? $value['kem_ciphertext'] : null);
+        $out['kem_ciphertext'] = CBOR::bytes($field);
         $field = $value instanceof LocalRpCallbackHeader ? $value->aeadNonce : (is_array($value) && array_key_exists('aead_nonce', $value) ? $value['aead_nonce'] : null);
         $out['aead_nonce'] = CBOR::bytes($field);
         $field = $value instanceof LocalRpCallbackHeader ? $value->issuedAt : (is_array($value) && array_key_exists('issued_at', $value) ? $value['issued_at'] : null);
@@ -8456,13 +8667,14 @@ class Codec
 
     public static function fromCborLocalRpCallbackHeader($value)
     {
-        $value = self::csilRecord($value, 'LocalRpCallbackHeader', array('fingerprint', 'nonce', 'state', 'suite', 'ephemeral_public_key', 'aead_nonce', 'issued_at', 'expires_at'));
+        $value = self::csilRecord($value, 'LocalRpCallbackHeader', array('fingerprint', 'nonce', 'state', 'suite', 'kem', 'kem_ciphertext', 'aead_nonce', 'issued_at', 'expires_at'));
         return new LocalRpCallbackHeader(array(
             'fingerprint' => array_key_exists('fingerprint', $value) ? $value['fingerprint'] : null,
             'nonce' => array_key_exists('nonce', $value) ? $value['nonce'] : null,
             'state' => array_key_exists('state', $value) ? $value['state'] : null,
             'suite' => array_key_exists('suite', $value) ? self::fromCborAeadSuite($value['suite']) : null,
-            'ephemeral_public_key' => array_key_exists('ephemeral_public_key', $value) ? $value['ephemeral_public_key'] : null,
+            'kem' => array_key_exists('kem', $value) ? self::fromCborKeyAlgorithm($value['kem']) : null,
+            'kem_ciphertext' => array_key_exists('kem_ciphertext', $value) ? $value['kem_ciphertext'] : null,
             'aead_nonce' => array_key_exists('aead_nonce', $value) ? $value['aead_nonce'] : null,
             'issued_at' => array_key_exists('issued_at', $value) ? self::timestampFromCbor($value['issued_at']) : null,
             'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
@@ -8691,8 +8903,12 @@ class Codec
         $out = array();
         $field = $value instanceof AdminLocalRp ? $value->fingerprint : (is_array($value) && array_key_exists('fingerprint', $value) ? $value['fingerprint'] : null);
         $out['fingerprint'] = $field;
+        $field = $value instanceof AdminLocalRp ? $value->signingAlgorithm : (is_array($value) && array_key_exists('signing_algorithm', $value) ? $value['signing_algorithm'] : null);
+        $out['signing_algorithm'] = self::toCborKeyAlgorithm($field);
         $field = $value instanceof AdminLocalRp ? $value->signingPublicKey : (is_array($value) && array_key_exists('signing_public_key', $value) ? $value['signing_public_key'] : null);
         $out['signing_public_key'] = CBOR::bytes($field);
+        $field = $value instanceof AdminLocalRp ? $value->encryptionAlgorithm : (is_array($value) && array_key_exists('encryption_algorithm', $value) ? $value['encryption_algorithm'] : null);
+        $out['encryption_algorithm'] = self::toCborKeyAlgorithm($field);
         $field = $value instanceof AdminLocalRp ? $value->encryptionPublicKey : (is_array($value) && array_key_exists('encryption_public_key', $value) ? $value['encryption_public_key'] : null);
         $out['encryption_public_key'] = CBOR::bytes($field);
         $field = $value instanceof AdminLocalRp ? $value->appName : (is_array($value) && array_key_exists('app_name', $value) ? $value['app_name'] : null);
@@ -8724,10 +8940,12 @@ class Codec
 
     public static function fromCborAdminLocalRp($value)
     {
-        $value = self::csilRecord($value, 'AdminLocalRp', array('fingerprint', 'signing_public_key', 'encryption_public_key', 'app_name', 'status', 'created_at', 'updated_at'));
+        $value = self::csilRecord($value, 'AdminLocalRp', array('fingerprint', 'signing_algorithm', 'signing_public_key', 'encryption_algorithm', 'encryption_public_key', 'app_name', 'status', 'created_at', 'updated_at'));
         return new AdminLocalRp(array(
             'fingerprint' => array_key_exists('fingerprint', $value) ? $value['fingerprint'] : null,
+            'signing_algorithm' => array_key_exists('signing_algorithm', $value) ? self::fromCborKeyAlgorithm($value['signing_algorithm']) : null,
             'signing_public_key' => array_key_exists('signing_public_key', $value) ? $value['signing_public_key'] : null,
+            'encryption_algorithm' => array_key_exists('encryption_algorithm', $value) ? self::fromCborKeyAlgorithm($value['encryption_algorithm']) : null,
             'encryption_public_key' => array_key_exists('encryption_public_key', $value) ? $value['encryption_public_key'] : null,
             'app_name' => array_key_exists('app_name', $value) ? $value['app_name'] : null,
             'local_domain_hint' => array_key_exists('local_domain_hint', $value) ? $value['local_domain_hint'] : null,

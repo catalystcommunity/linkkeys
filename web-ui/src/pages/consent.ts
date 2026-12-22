@@ -14,6 +14,7 @@ import {
   authorizationRequestIsTerminal,
   consentDecision,
   describeDuration,
+  entryRequest,
   durationChoices,
   hasBlockedRequiredClaim,
   hasNewlyRequestedClaim,
@@ -22,6 +23,7 @@ import {
   partyHeadline,
   partyTitle,
   partyTrustNotes,
+  returnToApplication,
   serviceMessage as message,
   standingAuthorization,
   withLoginContext,
@@ -274,7 +276,7 @@ class ConsentPage extends Page {
           const completion = await api.browserAuthorization.complete({ signedRequest, authorizedClaims, claimTypesToSet: [], claimValuesToSet: [], useStandingGrant: true });
           if (!this.isActive()) return;
           sessionStorage.removeItem(authorizationRequestKey);
-          window.location.assign(completion.redirectUrl);
+          returnToApplication(completion.callbackUrl, completion.encryptedToken);
           return;
         } catch (cause) {
           if (!this.isActive()) return;
@@ -353,7 +355,7 @@ class ConsentPage extends Page {
       const result = await api.browserAuthorization.complete({ signedRequest: this.signedRequest, authorizedClaims: decision.authorizedClaims, claimTypesToSet: decision.claimTypesToSet, claimValuesToSet: decision.claimValuesToSet });
       if (!this.isActive()) return;
       sessionStorage.removeItem(authorizationRequestKey);
-      window.location.assign(result.redirectUrl);
+      returnToApplication(result.callbackUrl, result.encryptedToken);
     } catch (cause) {
       if (!this.isActive()) return;
       if (authenticationFailed(cause)) this.set({ busy: false, needsLogin: true, error: t("app.consent.sign_in_again_message") });
@@ -384,7 +386,7 @@ class LocalRpGatewayPage extends Page {
   }
 
   protected async start(): Promise<void> {
-    const signedRequest = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("request");
+    const signedRequest = entryRequest(window.location.hash);
     if (!signedRequest) return this.context.navigate("/app/error?reason=missing");
     sessionStorage.setItem(localRpRequestKey, signedRequest);
     const username = query("username");
@@ -411,9 +413,9 @@ class LocalRpConsentPage extends Page {
     return h("main", { class: "wrap narrow" }, this.hero, this.content);
   }
 
-  private finish(redirectUrl: string): void {
+  private finish(completion: { callbackUrl: string; encryptedToken: string }): void {
     sessionStorage.removeItem(localRpRequestKey);
-    window.location.assign(redirectUrl);
+    returnToApplication(completion.callbackUrl, completion.encryptedToken);
   }
 
   protected async start(): Promise<void> {
@@ -427,7 +429,7 @@ class LocalRpConsentPage extends Page {
         try {
           const completion = await api.browserAuthorization.completeLocalRp({ signedRequest, authorizedClaims: result.authorizedClaims, claimTypesToSet: [], claimValuesToSet: [], useStandingGrant: true });
           if (!this.isActive()) return;
-          return this.finish(completion.redirectUrl);
+          return this.finish(completion);
         } catch { /* Fall back to the consent screen. */ }
         if (!this.isActive()) return;
       }
@@ -490,7 +492,7 @@ class LocalRpConsentPage extends Page {
     try {
       const result = await api.browserAuthorization.completeLocalRp({ signedRequest: this.signedRequest, authorizedClaims: decision.authorizedClaims, claimTypesToSet: decision.claimTypesToSet, claimValuesToSet: decision.claimValuesToSet });
       if (!this.isActive()) return;
-      this.finish(result.redirectUrl);
+      this.finish(result);
     } catch (cause) {
       if (this.isActive()) this.set({ busy: false, error: localRpFailureMessage(cause) });
     }

@@ -1,11 +1,17 @@
-//! `generate_local_rp_identity` and the raw-byte storage helpers (design doc:
-//! "SDK API Shape", "Byte Storage Helpers").
+//! `generate_local_rp_identity`, `load_local_rp_identity`, and the raw-byte
+//! storage helpers (design doc: "SDK API Shape", "Byte Storage Helpers").
 //!
-//! A local RP identity is exactly one Ed25519 signing keypair, one X25519
-//! encryption keypair, and a self-signed [`SignedLocalRpDescriptor`] binding
-//! them together (`liblinkkeys::local_rp`). There is no continuity story
-//! across rotation — generating a new identity means a new fingerprint, full
-//! stop.
+//! A local RP identity is one ML-DSA-65 signing key pair, one X-Wing
+//! encryption key pair, and a self-signed [`SignedLocalRpDescriptor`] that
+//! binds them together (`liblinkkeys::local_rp`). Each private key is its
+//! 32-byte seed; the public key comes from the seed. There is no continuity
+//! across rotation: a new identity has a new fingerprint.
+//!
+//! Upgrade (docs/post-quantum-migration.md, D14): an identity that an older
+//! SDK made has Ed25519 and X25519 keys. The IDP refuses it.
+//! [`load_local_rp_identity`] sees such a bundle and makes a new post-quantum
+//! identity. The app saves the new bundle, and only then deletes the old one.
+//! The operator approves the new fingerprint at the IDP again.
 //!
 //! Security note (design doc, "Byte Storage Helpers"): the private key
 //! fields in [`LocalRpKeyMaterial`] do not directly identify a user, but they
@@ -70,14 +76,15 @@ impl GenerateLocalRpIdentityConfig {
 /// `local_domain_hint`, `supported_suites`, and the created/expires
 /// timestamps), and the identity fingerprint.
 ///
-/// Private key fields are raw 32-byte arrays — see the module docs' security
-/// note before persisting them.
+/// Private key fields are the raw 32-byte seeds — see the module docs'
+/// security note before persisting them. The public keys are ML-DSA-65
+/// (1952 bytes) and X-Wing (1216 bytes).
 #[derive(Debug, Clone)]
 pub struct LocalRpKeyMaterial {
     pub signing_private_key: [u8; 32],
-    pub signing_public_key: [u8; 32],
+    pub signing_public_key: Vec<u8>,
     pub encryption_private_key: [u8; 32],
-    pub encryption_public_key: [u8; 32],
+    pub encryption_public_key: Vec<u8>,
     /// The self-signed envelope (`liblinkkeys::local_rp::sign_local_rp_descriptor`)
     /// — reused as-is in every `begin_local_login` call rather than re-signed
     /// per login, so the identity's descriptor stays a single stable object
@@ -90,8 +97,8 @@ pub struct LocalRpKeyMaterial {
 }
 
 /// `generate_local_rp_identity(config) -> LocalRpKeyMaterial` (design doc,
-/// "SDK API Shape"). Generates a fresh Ed25519 signing keypair and a
-/// *separate* X25519 encryption keypair (never algebraically derived — see
+/// "SDK API Shape"). Generates a fresh ML-DSA-65 signing keypair and a
+/// *separate* X-Wing encryption keypair (never algebraically derived — see
 /// the design doc's "Encryption Key Is Separate, Not Derived"), builds and
 /// self-signs the [`SignedLocalRpDescriptor`] binding them, and returns
 /// everything the app needs to persist.
@@ -104,17 +111,10 @@ pub fn generate_local_rp_identity(
         ));
     }
 
-    let (signing_verifying_key, signing_key) = crypto::generate_ed25519_keypair();
-    let signing_public_key = *signing_verifying_key.as_bytes();
-    let signing_private_key = signing_key.to_bytes();
-
-    let (enc_pub_vec, enc_priv_vec) = crypto::generate_x25519_keypair();
-    let encryption_public_key: [u8; 32] = enc_pub_vec.try_into().map_err(|_| {
-        Error::InvalidInput("generated encryption public key was not 32 bytes".to_string())
-    })?;
-    let encryption_private_key: [u8; 32] = enc_priv_vec.try_into().map_err(|_| {
-        Error::InvalidInput("generated encryption private key was not 32 bytes".to_string())
-    })?;
+    let (signing_public_key, signing_seed) = crypto::generate_signing_keypair();
+    let (encryption_public_key, encryption_seed) = crypto::generate_kem_keypair();
+    let signing_private_key = seed_array(&signing_seed)?;
+    let encryption_private_key = seed_array(&encryption_seed)?;
 
     let suites = config
         .supported_suites
@@ -156,31 +156,45 @@ pub fn generate_local_rp_identity(
 // Byte storage helpers (design doc: "Byte Storage Helpers")
 // ---------------------------------------------------------------------
 
-/// Raw 32-byte signing key (public or private) -> bytes. Trivial, but
-/// provided so callers never invent their own encoding.
+/// A 32-byte private-key seed from a `Vec` that liblinkkeys returned.
+fn seed_array(seed: &[u8]) -> Result<[u8; 32], Error> {
+    seed.try_into().map_err(|_| {
+        Error::InvalidInput(format!(
+            "private key seed must be 32 bytes, got {}",
+            seed.len()
+        ))
+    })
+}
+
+/// Signing private key (its 32-byte seed) -> bytes. Trivial, but provided so
+/// callers never invent their own encoding. The public key travels in the
+/// descriptor; it is not stored separately.
 pub fn signing_key_to_bytes(key: &[u8; 32]) -> Vec<u8> {
     key.to_vec()
 }
 
-/// Bytes -> raw 32-byte signing key. Errors if the input is not exactly 32
+/// Bytes -> signing private key seed. Errors if the input is not exactly 32
 /// bytes.
 pub fn signing_key_from_bytes(bytes: &[u8]) -> Result<[u8; 32], Error> {
     bytes.try_into().map_err(|_| {
-        Error::InvalidInput(format!("signing key must be 32 bytes, got {}", bytes.len()))
+        Error::InvalidInput(format!(
+            "signing private key must be 32 bytes, got {}",
+            bytes.len()
+        ))
     })
 }
 
-/// Raw 32-byte encryption key (public or private) -> bytes.
+/// Encryption private key (its 32-byte X-Wing seed) -> bytes.
 pub fn encryption_key_to_bytes(key: &[u8; 32]) -> Vec<u8> {
     key.to_vec()
 }
 
-/// Bytes -> raw 32-byte encryption key. Errors if the input is not exactly 32
-/// bytes.
+/// Bytes -> encryption private key seed. Errors if the input is not exactly
+/// 32 bytes.
 pub fn encryption_key_from_bytes(bytes: &[u8]) -> Result<[u8; 32], Error> {
     bytes.try_into().map_err(|_| {
         Error::InvalidInput(format!(
-            "encryption key must be 32 bytes, got {}",
+            "encryption private key must be 32 bytes, got {}",
             bytes.len()
         ))
     })
@@ -211,9 +225,14 @@ pub fn fingerprint_from_string(s: &str) -> Result<String, Error> {
 /// Magic prefix for the identity-bundle byte format below. This is an
 /// SDK-local storage convenience, NOT a protocol wire format — nothing in
 /// `dns-less-local-rp-design.md`'s Wire Precision governs it, and no
-/// conformance vector covers it. Versioned so a future incompatible layout
-/// change fails loudly (`InvalidInput`) instead of silently misparsing.
-const IDENTITY_BUNDLE_MAGIC: &[u8; 4] = b"LKI1";
+/// conformance vector covers it. `LKI2` holds ML-DSA-65 + X-Wing seeds.
+const IDENTITY_BUNDLE_MAGIC: &[u8; 4] = b"LKI2";
+
+/// The magic of a bundle from an SDK before the post-quantum release:
+/// Ed25519 + X25519 seeds, same layout. [`load_local_rp_identity`] re-keys it.
+const CLASSICAL_IDENTITY_BUNDLE_MAGIC: &[u8; 4] = b"LKI1";
+
+const BUNDLE_HEADER_LEN: usize = 4 + 32 + 32 + 4;
 
 /// `local_rp_identity_to_bytes(identity) -> bytes` (design doc, "SDK API
 /// Shape" + "Byte Storage Helpers": "identity bundle"). Packs both private
@@ -225,7 +244,7 @@ const IDENTITY_BUNDLE_MAGIC: &[u8; 4] = b"LKI1";
 pub fn local_rp_identity_to_bytes(identity: &LocalRpKeyMaterial) -> Result<Vec<u8>, Error> {
     let descriptor_bytes =
         liblinkkeys::generated::encode_signed_local_rp_descriptor(&identity.descriptor)?;
-    let mut out = Vec::with_capacity(4 + 32 + 32 + 4 + descriptor_bytes.len());
+    let mut out = Vec::with_capacity(BUNDLE_HEADER_LEN + descriptor_bytes.len());
     out.extend_from_slice(IDENTITY_BUNDLE_MAGIC);
     out.extend_from_slice(&identity.signing_private_key);
     out.extend_from_slice(&identity.encryption_private_key);
@@ -235,18 +254,22 @@ pub fn local_rp_identity_to_bytes(identity: &LocalRpKeyMaterial) -> Result<Vec<u
 }
 
 /// `local_rp_identity_from_bytes(bytes) -> LocalRpIdentity` — the inverse of
-/// [`local_rp_identity_to_bytes`]. Public keys and the fingerprint are read
-/// back out of the embedded descriptor rather than re-derived from the
-/// private keys, exactly mirroring what was stored; this function does no
-/// signature/expiry verification (that is [`crate::check_expirations`]'s and
-/// the protocol verification chain's job, both of which need an explicit
-/// `now` that this byte-decoding step deliberately does not take, per the
-/// design doc's literal `local_rp_identity_from_bytes(bytes) -> LocalRpIdentity`
-/// signature).
+/// [`local_rp_identity_to_bytes`]. The public keys and the fingerprint come
+/// from the embedded descriptor. The function checks that the descriptor
+/// names ML-DSA-65 and X-Wing and that both public keys come from the stored
+/// seeds, so a damaged or mixed-up bundle fails here and not at first use.
+/// It does no signature or expiry check (that is
+/// [`crate::check_expirations`]'s and the protocol verification chain's job,
+/// both of which need an explicit `now`).
+///
+/// A classical bundle (from an SDK before the post-quantum release) gives
+/// [`Error::ClassicalIdentity`]. Use [`load_local_rp_identity`] to re-key it.
 pub fn local_rp_identity_from_bytes(bytes: &[u8]) -> Result<LocalRpKeyMaterial, Error> {
-    const HEADER_LEN: usize = 4 + 32 + 32 + 4;
-    if bytes.len() < HEADER_LEN {
+    if bytes.len() < BUNDLE_HEADER_LEN {
         return Err(Error::InvalidInput("identity bundle too short".to_string()));
+    }
+    if &bytes[0..4] == CLASSICAL_IDENTITY_BUNDLE_MAGIC {
+        return Err(Error::ClassicalIdentity);
     }
     if &bytes[0..4] != IDENTITY_BUNDLE_MAGIC {
         return Err(Error::InvalidInput(
@@ -259,7 +282,7 @@ pub fn local_rp_identity_from_bytes(bytes: &[u8]) -> Result<LocalRpKeyMaterial, 
     let descriptor_len =
         u32::from_be_bytes(bytes[68..72].try_into().expect("slice is exactly 4 bytes")) as usize;
     let descriptor_bytes = bytes
-        .get(HEADER_LEN..HEADER_LEN + descriptor_len)
+        .get(BUNDLE_HEADER_LEN..BUNDLE_HEADER_LEN + descriptor_len)
         .ok_or_else(|| {
             Error::InvalidInput(
                 "identity bundle descriptor length exceeds available bytes".to_string(),
@@ -273,20 +296,22 @@ pub fn local_rp_identity_from_bytes(bytes: &[u8]) -> Result<LocalRpKeyMaterial, 
         liblinkkeys::generated::decode_local_rp_descriptor(&signed_descriptor.descriptor)
             .map_err(|e| Error::Decode(format!("identity bundle descriptor payload: {e}")))?;
 
-    let signing_public_key: [u8; 32] = descriptor
-        .signing_public_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| {
-            Error::InvalidInput("descriptor signing_public_key was not 32 bytes".to_string())
-        })?;
-    let encryption_public_key: [u8; 32] = descriptor
-        .encryption_public_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| {
-            Error::InvalidInput("descriptor encryption_public_key was not 32 bytes".to_string())
-        })?;
+    if descriptor.signing_algorithm != local_rp::LOCAL_RP_SIGNING_ALGORITHM.key_algorithm()
+        || descriptor.encryption_algorithm != crypto::CURRENT_KEM_ALGORITHM
+    {
+        return Err(Error::ClassicalIdentity);
+    }
+    let signing_public_key =
+        crypto::signing_public_key(local_rp::LOCAL_RP_SIGNING_ALGORITHM, &signing_private_key)?;
+    let encryption_public_key =
+        crypto::kem_public_key(&crypto::CURRENT_KEM_ALGORITHM, &encryption_private_key)?;
+    if signing_public_key != descriptor.signing_public_key
+        || encryption_public_key != descriptor.encryption_public_key
+    {
+        return Err(Error::InvalidInput(
+            "identity bundle private keys do not match its descriptor".to_string(),
+        ));
+    }
 
     Ok(LocalRpKeyMaterial {
         signing_private_key,
@@ -296,6 +321,61 @@ pub fn local_rp_identity_from_bytes(bytes: &[u8]) -> Result<LocalRpKeyMaterial, 
         descriptor: signed_descriptor,
         fingerprint: descriptor.fingerprint,
     })
+}
+
+/// What [`load_local_rp_identity`] returns.
+#[derive(Debug, Clone)]
+pub struct LoadedLocalRpIdentity {
+    /// The identity to use.
+    pub identity: LocalRpKeyMaterial,
+    /// `Some` when the stored bundle was classical and this call made a new
+    /// identity. The value is the fingerprint of the old identity, so the
+    /// operator can revoke it at the IDP. When `Some`, the app must save
+    /// `identity` (see [`local_rp_identity_to_bytes`]) and only then delete
+    /// the old bundle.
+    pub replaced_fingerprint: Option<String>,
+}
+
+/// Load a stored identity bundle, and re-key it when it is classical
+/// (docs/post-quantum-migration.md, D14). Call it at each start of the app.
+///
+/// - A post-quantum bundle loads as [`local_rp_identity_from_bytes`] loads it,
+///   and `config` is not used.
+/// - A classical bundle (Ed25519 + X25519, from an older SDK) is not deleted
+///   and not changed. The function makes a new ML-DSA-65 + X-Wing identity
+///   from `config` and returns it with the old fingerprint. The app saves the
+///   new bundle first, then deletes the old one. On the next login, the IDP
+///   shows the new descriptor, and the operator approves it again.
+/// - Any other bad bundle is an error. The function never replaces a bundle
+///   that it cannot read: that can be damage, not an old format.
+pub fn load_local_rp_identity(
+    bytes: &[u8],
+    config: GenerateLocalRpIdentityConfig,
+) -> Result<LoadedLocalRpIdentity, Error> {
+    match local_rp_identity_from_bytes(bytes) {
+        Ok(identity) => Ok(LoadedLocalRpIdentity {
+            identity,
+            replaced_fingerprint: None,
+        }),
+        Err(Error::ClassicalIdentity) => {
+            let replaced_fingerprint = classical_bundle_fingerprint(bytes);
+            let identity = generate_local_rp_identity(config)?;
+            Ok(LoadedLocalRpIdentity {
+                identity,
+                replaced_fingerprint,
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The fingerprint of a classical bundle's Ed25519 signing key. `None` when
+/// the bundle is too short to hold a seed.
+fn classical_bundle_fingerprint(bytes: &[u8]) -> Option<String> {
+    let seed = bytes.get(4..36)?;
+    crypto::signing_public_key(crypto::SigningAlgorithm::Ed25519, seed)
+        .ok()
+        .map(|public_key| crypto::fingerprint(&public_key))
 }
 
 #[cfg(test)]
@@ -413,5 +493,111 @@ mod tests {
 
         let short = local_rp_identity_to_bytes(&material).unwrap();
         assert!(local_rp_identity_from_bytes(&short[..10]).is_err());
+    }
+
+    /// A bundle as an SDK before the post-quantum release wrote it: `LKI1`,
+    /// an Ed25519 seed, an X25519 key, and a descriptor.
+    fn classical_bundle(seed: [u8; 32]) -> Vec<u8> {
+        let descriptor = b"old descriptor bytes";
+        let mut out = b"LKI1".to_vec();
+        out.extend_from_slice(&seed);
+        out.extend_from_slice(&[9u8; 32]);
+        out.extend_from_slice(&(descriptor.len() as u32).to_be_bytes());
+        out.extend_from_slice(descriptor);
+        out
+    }
+
+    #[test]
+    fn generated_identity_is_ml_dsa_and_x_wing() {
+        let material =
+            generate_local_rp_identity(GenerateLocalRpIdentityConfig::new("Test App", now()))
+                .unwrap();
+        assert_eq!(
+            material.signing_public_key.len(),
+            crypto::ML_DSA_65_PUBLIC_KEY_LEN
+        );
+        assert_eq!(
+            material.encryption_public_key.len(),
+            crypto::X_WING_PUBLIC_KEY_LEN
+        );
+        let descriptor =
+            liblinkkeys::generated::decode_local_rp_descriptor(&material.descriptor.descriptor)
+                .unwrap();
+        assert_eq!(
+            descriptor.signing_algorithm,
+            liblinkkeys::generated::types::KeyAlgorithm::MlDsa65
+        );
+        assert_eq!(
+            descriptor.encryption_algorithm,
+            liblinkkeys::generated::types::KeyAlgorithm::XWing
+        );
+        local_rp::verify_local_rp_descriptor(&material.descriptor, now(), 300).unwrap();
+    }
+
+    #[test]
+    fn classical_bundle_is_refused_by_from_bytes() {
+        assert!(matches!(
+            local_rp_identity_from_bytes(&classical_bundle([5u8; 32])),
+            Err(Error::ClassicalIdentity)
+        ));
+    }
+
+    #[test]
+    fn load_rekeys_a_classical_bundle_and_reports_the_old_fingerprint() {
+        let seed = [5u8; 32];
+        let old_fingerprint = crypto::fingerprint(
+            &crypto::signing_public_key(crypto::SigningAlgorithm::Ed25519, &seed).unwrap(),
+        );
+        let loaded = load_local_rp_identity(
+            &classical_bundle(seed),
+            GenerateLocalRpIdentityConfig::new("Test App", now()),
+        )
+        .unwrap();
+        assert_eq!(loaded.replaced_fingerprint, Some(old_fingerprint.clone()));
+        assert_ne!(loaded.identity.fingerprint, old_fingerprint);
+        let descriptor = liblinkkeys::generated::decode_local_rp_descriptor(
+            &loaded.identity.descriptor.descriptor,
+        )
+        .unwrap();
+        assert_eq!(descriptor.app_name, "Test App");
+
+        // The new identity saves and loads again with no second re-key.
+        let saved = local_rp_identity_to_bytes(&loaded.identity).unwrap();
+        let again = load_local_rp_identity(
+            &saved,
+            GenerateLocalRpIdentityConfig::new("Other Name", now()),
+        )
+        .unwrap();
+        assert_eq!(again.replaced_fingerprint, None);
+        assert_eq!(again.identity.fingerprint, loaded.identity.fingerprint);
+    }
+
+    #[test]
+    fn load_does_not_replace_a_damaged_bundle() {
+        let material =
+            generate_local_rp_identity(GenerateLocalRpIdentityConfig::new("Test App", now()))
+                .unwrap();
+        let mut bytes = local_rp_identity_to_bytes(&material).unwrap();
+        bytes[0] ^= 0xff;
+        assert!(matches!(
+            load_local_rp_identity(
+                &bytes,
+                GenerateLocalRpIdentityConfig::new("Test App", now())
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn bundle_with_a_wrong_seed_is_refused() {
+        let material =
+            generate_local_rp_identity(GenerateLocalRpIdentityConfig::new("Test App", now()))
+                .unwrap();
+        let mut bytes = local_rp_identity_to_bytes(&material).unwrap();
+        bytes[4] ^= 0x01;
+        assert!(matches!(
+            local_rp_identity_from_bytes(&bytes),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }

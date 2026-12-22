@@ -8,7 +8,9 @@ import java.util.Objects;
 
 public record AdminLocalRp(
     String fingerprint /* wire: "fingerprint" */,
+    KeyAlgorithm signingAlgorithm /* wire: "signing_algorithm" */,
     byte[] signingPublicKey /* wire: "signing_public_key" */,
+    KeyAlgorithm encryptionAlgorithm /* wire: "encryption_algorithm" */,
     byte[] encryptionPublicKey /* wire: "encryption_public_key" */,
     String appName /* wire: "app_name" */,
     String localDomainHint /* wire: "local_domain_hint" */,
@@ -19,21 +21,15 @@ public record AdminLocalRp(
     Instant lastSeenAt /* wire: "last_seen_at" */,
     String adminNotes /* wire: "admin_notes" */
 ) {
-    public AdminLocalRp {
-        if (signingPublicKey.length != 32) {
-            throw new IllegalArgumentException("field 'signingPublicKey' must have length 32");
-        }
-        if (encryptionPublicKey.length != 32) {
-            throw new IllegalArgumentException("field 'encryptionPublicKey' must have length 32");
-        }
-    }
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof AdminLocalRp o)) return false;
         return true
             && Objects.equals(fingerprint, o.fingerprint)
+            && Objects.equals(signingAlgorithm, o.signingAlgorithm)
             && Arrays.equals(signingPublicKey, o.signingPublicKey)
+            && Objects.equals(encryptionAlgorithm, o.encryptionAlgorithm)
             && Arrays.equals(encryptionPublicKey, o.encryptionPublicKey)
             && Objects.equals(appName, o.appName)
             && Objects.equals(localDomainHint, o.localDomainHint)
@@ -47,10 +43,10 @@ public record AdminLocalRp(
     }
     @Override
     public int hashCode() {
-        return Objects.hash(fingerprint, Arrays.hashCode(signingPublicKey), Arrays.hashCode(encryptionPublicKey), appName, localDomainHint, status, createdAt, updatedAt, expiresAt, lastSeenAt, adminNotes);
+        return Objects.hash(fingerprint, signingAlgorithm, Arrays.hashCode(signingPublicKey), encryptionAlgorithm, Arrays.hashCode(encryptionPublicKey), appName, localDomainHint, status, createdAt, updatedAt, expiresAt, lastSeenAt, adminNotes);
     }
     @Override
     public String toString() {
-        return "AdminLocalRp[" + "fingerprint=" + fingerprint + ", " + "signingPublicKey=" + Arrays.toString(signingPublicKey) + ", " + "encryptionPublicKey=" + Arrays.toString(encryptionPublicKey) + ", " + "appName=" + appName + ", " + "localDomainHint=" + localDomainHint + ", " + "status=" + status + ", " + "createdAt=" + createdAt + ", " + "updatedAt=" + updatedAt + ", " + "expiresAt=" + expiresAt + ", " + "lastSeenAt=" + lastSeenAt + ", " + "adminNotes=" + adminNotes + "]";
+        return "AdminLocalRp[" + "fingerprint=" + fingerprint + ", " + "signingAlgorithm=" + signingAlgorithm + ", " + "signingPublicKey=" + Arrays.toString(signingPublicKey) + ", " + "encryptionAlgorithm=" + encryptionAlgorithm + ", " + "encryptionPublicKey=" + Arrays.toString(encryptionPublicKey) + ", " + "appName=" + appName + ", " + "localDomainHint=" + localDomainHint + ", " + "status=" + status + ", " + "createdAt=" + createdAt + ", " + "updatedAt=" + updatedAt + ", " + "expiresAt=" + expiresAt + ", " + "lastSeenAt=" + lastSeenAt + ", " + "adminNotes=" + adminNotes + "]";
     }
 }

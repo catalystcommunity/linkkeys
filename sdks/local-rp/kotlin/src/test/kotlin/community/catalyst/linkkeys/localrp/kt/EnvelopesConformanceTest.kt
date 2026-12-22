@@ -11,7 +11,7 @@ import community.catalyst.linkkeys.localrp.kt.protocol.envelopeSignatureInput
 import community.catalyst.linkkeys.localrp.kt.testutil.Fixtures
 import community.catalyst.linkkeys.localrp.kt.testutil.MiniJson.JsonValue
 
-/** Conformance vectors: `envelopes.json` -- the four signature contexts, exercised through this package's own [envelopeSignatureInput]/[Crypto.verifyEd25519]. */
+/** Conformance vectors: `envelopes.json` -- the four signature contexts, exercised through this package's own [envelopeSignatureInput]/[Crypto.verifyMlDsa65]. */
 class EnvelopesConformanceTest {
 
     private fun checkCase(c: JsonValue, expectValid: Boolean) {
@@ -24,7 +24,7 @@ class EnvelopesConformanceTest {
         val computedSigInput = envelopeSignatureInput(context, payload)
         assertArrayEquals(expectedSigInput, computedSigInput, "signature_input_cbor_hex mismatch")
 
-        val valid = Crypto.verifyEd25519(computedSigInput, signature, verifyKey)
+        val valid = Crypto.verifyMlDsa65(computedSigInput, signature, verifyKey)
         assertEquals(expectValid, valid, "verify result mismatch")
     }
 
@@ -47,6 +47,19 @@ class EnvelopesConformanceTest {
         for (c in cases) {
             assertFalse(c.get("expected_valid").asBoolean())
             checkCase(c, false)
+        }
+    }
+
+    /** The vectors use the FIPS 204 deterministic variant: the deterministic signer reproduces them exactly. */
+    @Test
+    fun deterministicSignerReproducesTheVectorSignatures() {
+        val keys = Fixtures.load("keys.json")
+        val localRpSeed = Fixtures.hex(keys.get("local_rp").get("signing").get("seed_hex").asString())
+        val domainSeed = Fixtures.hex(keys.get("domain_signing_key").get("seed_hex").asString())
+        for (c in Fixtures.load("envelopes.json").get("cases").asArray()) {
+            val seed = if (c.get("structure").asString() == "callback_payload") domainSeed else localRpSeed
+            val input = Fixtures.hex(c.get("signature_input_cbor_hex").asString())
+            assertArrayEquals(Fixtures.hex(c.get("signature_hex").asString()), Crypto.signMlDsa65Deterministic(input, seed))
         }
     }
 

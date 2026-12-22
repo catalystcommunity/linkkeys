@@ -16,4 +16,8 @@ public final class HandshakeClient {
     public HandshakeResponse handshake(HandshakeRequest req) throws ClientException {
         return CsilCbor.decodeHandshakeResponse(transport.call("Handshake", "handshake", CsilCbor.encodeHandshakeRequest(req)));
     }
+
+    public ChannelBindResponse bind(ChannelBindRequest req) throws ClientException {
+        return CsilCbor.decodeChannelBindResponse(transport.call("Handshake", "bind", CsilCbor.encodeChannelBindRequest(req)));
+    }
 }

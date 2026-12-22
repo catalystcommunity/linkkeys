@@ -1,112 +1,95 @@
-// package:cryptography_plus-backed crypto primitives this SDK needs
-// (design doc, Language Crypto Matrix, "Dart" row): Ed25519 sign/verify,
-// X25519 ECDH, AES-256-GCM / ChaCha20-Poly1305 AEAD, SHA-256 fingerprinting,
-// HKDF-SHA256, and CSPRNG bytes.
+// The crypto primitives this SDK needs, on the system OpenSSL 3.5+ through
+// dart:ffi (`../ossl/`):
 //
-// See the package README for the health-check evidence behind choosing
-// `cryptography_plus` over the original `cryptography` (dint-dev) package.
+//   * ML-DSA-65 (FIPS 204, pure, empty context) for every signature. A
+//     private key is the 32-byte seed (xi). Signing is hedged (randomized);
+//     the deterministic variant is for tests only.
+//   * X-Wing (ML-KEM-768 + X25519) for every encryption (`x_wing.dart`). A
+//     private key is the 32-byte seed.
+//   * Ed25519 verification, only for domain signatures before the classical
+//     sunset ([classicalSunsetUnix]), as liblinkkeys `resolve_and_verify`
+//     does. A domain that has not edited its DNS yet still signs with
+//     Ed25519 until then.
+//   * AES-256-GCM / ChaCha20-Poly1305, HKDF-SHA256, SHA-256.
 //
-// ## Everything here is async
-//
-// `cryptography_plus`'s entire API surface is `Future`-based (there is a
-// `toSync()` escape hatch on some algorithms, but it is not exposed
-// uniformly across Ed25519/X25519/AEAD/HKDF, and mixing sync/async call
-// styles inside one SDK is its own footgun). Every method in this class is
-// therefore `Future`-returning, including `fingerprint` -- the one operation
-// every other reference SDK exposes synchronously. This is a deliberate,
-// Dart-idiomatic tradeoff: pure non-crypto logic elsewhere in this SDK (CBOR
-// codec, timestamp/expiry checks, DNS TXT parsing) stays synchronous, but
-// nothing that touches `cryptography_plus` can be.
-//
-// ## The raw-key-import/export footgun (SimpleKeyPairData / SimplePublicKey)
-//
-// `cryptography_plus`'s `Ed25519`/`X25519` algorithms both take a raw 32-byte
-// seed directly via `newKeyPairFromSeed(seed)` -- no DER/JWK wrapping dance
-// needed, unlike Java's JCA or Node's `crypto` module. The resulting
-// `SimpleKeyPairData.publicKey` is a `SimplePublicKey` whose `.bytes` are
-// already the raw 32-byte wire format this protocol uses. This is the
-// friendliest raw-key story of any language in the matrix -- BUT there is
-// still a real footgun:
-//
-// `DartX25519.newKeyPairFromSeed` immediately clamps the seed per RFC 7748
-// (clears the low 3 bits, sets bit 254, clears bit 255) and stores the
-// CLAMPED bytes as the key pair's private-key bytes -- so
-// `extractPrivateKeyBytes()` on an X25519 key pair does NOT return the
-// original seed you passed in unless it happened to already be clamped. This
-// is harmless for every operation this SDK performs (public-key derivation
-// and Diffie-Hellman both re-clamp internally and clamping is idempotent, so
-// a fixed conformance-vector private key still derives the correct public
-// key and shared secret), but it means an app must never assume
-// `localRpIdentityFromBytes(localRpIdentityToBytes(identity))` round-trips
-// the exact original X25519 private-key bytes bit-for-bit if it obtained
-// them from `extractPrivateKeyBytes()` after key generation elsewhere; this
-// SDK always stores exactly the bytes `generateX25519KeyPair` returned, so
-// the round trip IS stable for identities this SDK itself generated.
-// Verified against `keys.json`'s fixed seeds before building the rest of the
-// SDK on this package.
-//
-// ## Low-order X25519 rejection
-//
-// Unlike Java's JDK XDH `KeyAgreement` (which throws for several known
-// low-order inputs during `doPhase`), `cryptography_plus`'s pure-Dart
-// `DartX25519.sharedSecretSync` performs the RFC 7748 scalar multiplication
-// unconditionally and returns whatever it computes -- including an all-zero
-// shared secret for a malicious all-zero (or other low-order) ephemeral
-// public key. The package does NOT reject this itself. This SDK therefore
-// adds an explicit all-zero check after every X25519 Diffie-Hellman
-// (`x25519DiffieHellman` below), exactly matching
-// `callback_box.json`'s `low_order_ephemeral_key_rejected` case.
+// The OpenSSL calls are synchronous. The methods keep their `Future` return
+// types so that callers do not change when a primitive moves.
 library;
 
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:cryptography_plus/cryptography_plus.dart' as cg;
-
 import '../errors.dart';
+import '../ossl/ossl_crypto.dart' as ossl;
+import '../wire/types.dart';
 import 'aead_suite.dart';
 import 'hex.dart';
+import 'x_wing.dart' as xw;
 
-class Ed25519KeyPair {
+/// A signing key pair: public key and 32-byte private seed.
+class SigningKeyPair {
+  final KeyAlgorithm algorithm;
   final Uint8List publicKey;
   final Uint8List privateKeySeed;
-  const Ed25519KeyPair(this.publicKey, this.privateKeySeed);
+  const SigningKeyPair(this.algorithm, this.publicKey, this.privateKeySeed);
 }
 
-class X25519KeyPair {
+/// A KEM key pair: public key and 32-byte private seed.
+class KemKeyPair {
+  final KeyAlgorithm algorithm;
   final Uint8List publicKey;
   final Uint8List privateKey;
-  const X25519KeyPair(this.publicKey, this.privateKey);
+  const KemKeyPair(this.algorithm, this.publicKey, this.privateKey);
+}
+
+/// Ed25519 verification stops at this instant (2027-01-21T00:00:00Z),
+/// liblinkkeys `CLASSICAL_SUNSET_UNIX`.
+const int classicalSunsetUnix = 1800489600;
+
+/// Whether a classical (Ed25519) signature is still accepted at [now].
+bool classicalAcceptedAt(DateTime now) =>
+    now.toUtc().millisecondsSinceEpoch ~/ 1000 < classicalSunsetUnix;
+
+/// The X-Wing sizes.
+const int xWingPublicKeyLen = xw.xWingPublicKeyLen;
+const int xWingCiphertextLen = xw.xWingCiphertextLen;
+
+/// The ML-DSA-65 sizes.
+const int mlDsa65PublicKeyLen = ossl.mlDsa65PublicKeyLen;
+const int mlDsa65SignatureLen = ossl.mlDsa65SignatureLen;
+
+/// The public-key length of [algorithm].
+int publicKeyLen(KeyAlgorithm algorithm) => switch (algorithm) {
+  KeyAlgorithm.ed25519 || KeyAlgorithm.x25519 => 32,
+  KeyAlgorithm.mlDsa65 => mlDsa65PublicKeyLen,
+  KeyAlgorithm.xWing => xWingPublicKeyLen,
+};
+
+T _wrap<T>(String what, T Function() f) {
+  try {
+    return f();
+  } on ossl.OsslError catch (e) {
+    throw CryptoException('$what failed', cause: e);
+  }
 }
 
 class Crypto {
   Crypto._();
 
-  static final cg.Ed25519 _ed25519 = cg.Ed25519();
-  static final cg.X25519 _x25519 = cg.X25519();
-  static final cg.Sha256 _sha256 = cg.Sha256();
   static final Random _random = Random.secure();
 
   // -----------------------------------------------------------------
-  // Fingerprint / randomness
+  // Fingerprint / hashing / randomness
   // -----------------------------------------------------------------
 
-  /// `sha256(public_key_bytes)`, lowercase hex -- the canonical LinkKeys
-  /// fingerprint format, everywhere.
-  static Future<String> fingerprint(List<int> publicKeyBytes) async {
-    final hash = await _sha256.hash(publicKeyBytes);
-    return Hex.encode(hash.bytes);
-  }
+  /// `sha256(public_key_bytes)`, lowercase hex: the LinkKeys fingerprint.
+  static Future<String> fingerprint(List<int> publicKeyBytes) async =>
+      Hex.encode(ossl.sha256(publicKeyBytes));
 
   /// Raw `sha256(data)` digest (32 bytes).
-  static Future<Uint8List> sha256(List<int> data) async {
-    final hash = await _sha256.hash(data);
-    return Uint8List.fromList(hash.bytes);
-  }
+  static Future<Uint8List> sha256(List<int> data) async => ossl.sha256(data);
 
-  /// CSPRNG bytes (`dart:math` `Random.secure()`, the Dart-stdlib equivalent
-  /// of `OsRng`/`rand::random`). Synchronous: `Random.secure()` is a plain
-  /// stdlib facility, not part of `cryptography_plus`.
+  /// CSPRNG bytes (`Random.secure()`).
   static Uint8List randomBytes(int length) {
     final out = Uint8List(length);
     for (var i = 0; i < length; i++) {
@@ -122,216 +105,200 @@ class Crypto {
   }
 
   // -----------------------------------------------------------------
-  // Ed25519
+  // ML-DSA-65
   // -----------------------------------------------------------------
 
-  /// Generate a fresh Ed25519 keypair, returning raw 32-byte public key and
-  /// 32-byte private seed.
-  static Future<Ed25519KeyPair> generateEd25519KeyPair() async {
-    final seed = randomBytes(32);
-    return ed25519KeyPairFromSeed(seed);
+  /// A fresh ML-DSA-65 key pair.
+  static Future<SigningKeyPair> generateMlDsa65KeyPair() =>
+      mlDsa65KeyPairFromSeed(randomBytes(32));
+
+  /// The ML-DSA-65 key pair of a 32-byte seed. Deterministic.
+  static Future<SigningKeyPair> mlDsa65KeyPairFromSeed(List<int> seed) async {
+    _requireLen(seed, 32, 'ML-DSA-65 seed');
+    final pub = _wrap(
+      'ML-DSA-65 key derivation',
+      () => ossl.mlDsa65PublicKey(seed),
+    );
+    return SigningKeyPair(KeyAlgorithm.mlDsa65, pub, Uint8List.fromList(seed));
   }
 
-  /// Derive the full keypair (including the public key) for a raw 32-byte
-  /// Ed25519 private key seed.
-  static Future<Ed25519KeyPair> ed25519KeyPairFromSeed(List<int> seed) async {
-    _requireLen(seed, 32, 'Ed25519 private key seed');
-    final kp = await _ed25519.newKeyPairFromSeed(seed);
-    final data = await kp.extract();
-    return Ed25519KeyPair(
-      Uint8List.fromList(data.publicKey.bytes),
-      Uint8List.fromList(seed),
+  /// Sign with ML-DSA-65 in hedged mode. [deterministic] selects the FIPS
+  /// 204 deterministic variant; only tests that compare with the
+  /// conformance vectors use it.
+  static Future<Uint8List> signMlDsa65(
+    List<int> message,
+    List<int> seed, {
+    bool deterministic = false,
+  }) async {
+    _requireLen(seed, 32, 'ML-DSA-65 seed');
+    return _wrap(
+      'ML-DSA-65 signing',
+      () => ossl.mlDsa65Sign(seed, message, deterministic: deterministic),
     );
   }
 
-  /// Sign `message` with an Ed25519 seed (raw 32-byte private key). Returns
-  /// a 64-byte signature.
-  static Future<Uint8List> signEd25519(
-      List<int> message, List<int> privateKeySeed) async {
-    _requireLen(privateKeySeed, 32, 'Ed25519 private key seed');
-    final kp = await _ed25519.newKeyPairFromSeed(privateKeySeed);
-    final sig = await _ed25519.sign(message, keyPair: kp);
-    return Uint8List.fromList(sig.bytes);
-  }
+  /// Verify an ML-DSA-65 signature. Returns false for every failure.
+  static Future<bool> verifyMlDsa65(
+    List<int> message,
+    List<int> signature,
+    List<int> publicKey,
+  ) async => ossl.mlDsa65Verify(publicKey, message, signature);
 
-  /// Verify an Ed25519 signature. Never throws for a malformed
-  /// key/signature -- returns `false` uniformly, so callers can treat every
-  /// failure mode alike.
+  // -----------------------------------------------------------------
+  // Ed25519 (classical; verification only before the sunset)
+  // -----------------------------------------------------------------
+
+  /// Verify an Ed25519 signature. Returns false for every failure. Callers
+  /// go through [verifyWithAlgorithm], which applies the sunset.
   static Future<bool> verifyEd25519(
-      List<int> message, List<int> signature, List<int> publicKey) async {
-    if (publicKey.length != 32 || signature.length != 64) {
-      return false;
-    }
-    try {
-      final sig = cg.Signature(
-        signature,
-        publicKey: cg.SimplePublicKey(publicKey, type: cg.KeyPairType.ed25519),
-      );
-      return await _ed25519.verify(message, signature: sig);
-    } catch (_) {
-      return false;
-    }
+    List<int> message,
+    List<int> signature,
+    List<int> publicKey,
+  ) async => ossl.ed25519Verify(publicKey, message, signature);
+
+  /// Ed25519 signing. Only test fixtures call it (a fake IDP that has not
+  /// migrated yet); this SDK never makes an Ed25519 signature itself.
+  static Future<Uint8List> signEd25519ForTesting(
+    List<int> message,
+    List<int> seed,
+  ) async {
+    _requireLen(seed, 32, 'Ed25519 seed');
+    return _wrap('Ed25519 signing', () => ossl.ed25519Sign(seed, message));
   }
 
-  // -----------------------------------------------------------------
-  // X25519 (ECDH)
-  // -----------------------------------------------------------------
-
-  /// Generate a fresh X25519 encryption keypair -- a *separate* key from any
-  /// signing key.
-  static Future<X25519KeyPair> generateX25519KeyPair() async {
-    final kp = await _x25519.newKeyPair();
-    final data = await kp.extract();
-    final privBytes = await kp.extractPrivateKeyBytes();
-    return X25519KeyPair(
-      Uint8List.fromList(data.publicKey.bytes),
-      Uint8List.fromList(privBytes),
-    );
-  }
-
-  /// Derive the raw 32-byte X25519 public key for a raw 32-byte private key
-  /// (scalar). Needed on the decrypting side of the callback sealed box,
-  /// which must feed its OWN public key (not the ephemeral sender's) into
-  /// the KDF/AAD construction.
-  static Future<Uint8List> derivePublicFromX25519Private(
-      List<int> privateKey) async {
-    _requireLen(privateKey, 32, 'X25519 private key');
-    final kp = await _x25519.newKeyPairFromSeed(privateKey);
-    final pub = await kp.extractPublicKey();
-    return Uint8List.fromList(pub.bytes);
-  }
-
-  /// X25519 Diffie-Hellman, rejecting a non-contributory (low-order) result
-  /// (Wire Precision: "reject an all-zero shared secret"). See this
-  /// library's docs for why the explicit all-zero check is necessary with
-  /// `cryptography_plus` specifically.
-  static Future<Uint8List> x25519DiffieHellman(
-      List<int> privateKey, List<int> publicKey) async {
-    _requireLen(privateKey, 32, 'X25519 private key');
-    _requireLen(publicKey, 32, 'X25519 public key');
-    try {
-      final kp = await _x25519.newKeyPairFromSeed(privateKey);
-      final remote = cg.SimplePublicKey(publicKey, type: cg.KeyPairType.x25519);
-      final shared =
-          await _x25519.sharedSecretKey(keyPair: kp, remotePublicKey: remote);
-      final bytes = await shared.extractBytes();
-      _rejectLowOrder(bytes);
-      return Uint8List.fromList(bytes);
-    } on CryptoException {
-      rethrow;
-    } catch (e) {
-      throw CryptoException('X25519 key agreement failed', cause: e);
-    }
-  }
-
-  static void _rejectLowOrder(List<int> sharedSecret) {
-    var allZero = true;
-    for (final b in sharedSecret) {
-      if (b != 0) {
-        allZero = false;
-        break;
-      }
-    }
-    if (allZero) {
-      throw CryptoException('non-contributory (low-order) X25519 key rejected');
-    }
-  }
+  /// The Ed25519 public key of a seed. Test fixtures only.
+  static Uint8List ed25519PublicKeyForTesting(List<int> seed) =>
+      _wrap('Ed25519 key derivation', () => ossl.ed25519PublicKey(seed));
 
   // -----------------------------------------------------------------
-  // HKDF-SHA256
+  // Algorithm dispatch (liblinkkeys `resolve_and_verify`)
   // -----------------------------------------------------------------
 
-  /// `HKDF-SHA256(salt=none, ikm).expand(info, length)`. `cryptography_plus`'s
-  /// `Hkdf.deriveKey` calls its `nonce` parameter the salt.
-  ///
-  /// Empirically verified (not merely inferred from the RFC): the package's
-  /// `DartHmac` throws `ArgumentError` for an EMPTY secret key ("Secret key
-  /// must be non-empty"), so the default `nonce: const []` is NOT usable as
-  /// a stand-in for "no salt" the way it is in some other HMAC
-  /// implementations. This method therefore passes an explicit
-  /// hash-length (32-byte) all-zero salt, exactly matching RFC 5869's "if
-  /// not provided, salt is set to a string of HashLen zero bytes" -- the
-  /// same convention `hkdf::Hkdf::<Sha256>::new(None, ikm)` uses on the Rust
-  /// side. Verified against `callback_box.json`'s derived AEAD keys.
-  static Future<Uint8List> hkdfSha256(
-      List<int> ikm, List<int> info, int length) async {
-    final hkdf = cg.Hkdf(hmac: cg.Hmac.sha256(), outputLength: length);
-    final zeroSalt = Uint8List(32);
-    final out = await hkdf.deriveKey(
-        secretKey: cg.SecretKey(ikm), nonce: zeroSalt, info: info);
-    return Uint8List.fromList(out.bytes);
-  }
-
-  // -----------------------------------------------------------------
-  // AEAD dispatch (AES-256-GCM baseline, ChaCha20-Poly1305 optional)
-  // -----------------------------------------------------------------
-
-  static const int _aeadTagLength = 16;
-
-  static cg.Cipher _aeadCipher(AeadSuite suite) {
-    return switch (suite) {
-      AeadSuite.aes256Gcm => cg.AesGcm.with256bits(),
-      AeadSuite.chacha20Poly1305 => cg.Chacha20.poly1305Aead(),
+  /// Whether [algorithm] may verify a signature at [now]: ML-DSA-65 always,
+  /// Ed25519 only before [classicalSunsetUnix], others never.
+  static bool signingAlgorithmAccepted(
+    KeyAlgorithm algorithm, {
+    DateTime? now,
+  }) {
+    return switch (algorithm) {
+      KeyAlgorithm.mlDsa65 => true,
+      KeyAlgorithm.ed25519 => classicalAcceptedAt(
+        now ?? DateTime.now().toUtc(),
+      ),
+      _ => false,
     };
   }
 
-  /// Encrypt under `suite`. Output is `ciphertext || 16-byte tag`
-  /// (RustCrypto/JCA/Node convention -- this SDK concatenates them itself,
-  /// since `cryptography_plus` returns them as separate `SecretBox` fields).
-  static Future<Uint8List> aeadEncrypt(AeadSuite suite, List<int> key,
-      List<int> nonce, List<int> aad, List<int> plaintext) async {
+  /// Verify a signature made with [algorithm]. Throws [CryptoException]
+  /// when the algorithm cannot sign or the classical sunset has passed;
+  /// returns false when the signature does not verify.
+  static Future<bool> verifyWithAlgorithm(
+    KeyAlgorithm algorithm,
+    List<int> message,
+    List<int> signature,
+    List<int> publicKey, {
+    DateTime? now,
+  }) async {
+    if (!signingAlgorithmAccepted(algorithm, now: now)) {
+      throw UnsupportedAlgorithmException(algorithm.label);
+    }
+    return switch (algorithm) {
+      KeyAlgorithm.mlDsa65 => verifyMlDsa65(message, signature, publicKey),
+      _ => verifyEd25519(message, signature, publicKey),
+    };
+  }
+
+  // -----------------------------------------------------------------
+  // X-Wing KEM
+  // -----------------------------------------------------------------
+
+  /// A fresh X-Wing key pair, separate from every signing key.
+  static Future<KemKeyPair> generateXWingKeyPair() =>
+      xWingKeyPairFromSeed(randomBytes(32));
+
+  /// The X-Wing key pair of a 32-byte seed. Deterministic.
+  static Future<KemKeyPair> xWingKeyPairFromSeed(List<int> seed) async {
+    _requireLen(seed, 32, 'X-Wing seed');
+    final pub = _wrap('X-Wing key derivation', () => xw.xWingPublicKey(seed));
+    return KemKeyPair(KeyAlgorithm.xWing, pub, Uint8List.fromList(seed));
+  }
+
+  /// Encapsulate to [publicKey]. [randomness] (64 bytes) is fixed only in
+  /// tests. Returns (kem ciphertext, shared secret).
+  static Future<(Uint8List, Uint8List)> xWingEncapsulate(
+    List<int> publicKey, {
+    List<int>? randomness,
+  }) async {
+    final eseed = randomness ?? randomBytes(64);
+    return _wrap(
+      'X-Wing encapsulation',
+      () => xw.xWingEncapsulate(publicKey, eseed),
+    );
+  }
+
+  /// Decapsulate with the 32-byte seed. Returns (shared secret, own public
+  /// key). Throws [CryptoException] for a wrong ciphertext length or a
+  /// non-contributory X25519 part.
+  static Future<(Uint8List, Uint8List)> xWingDecapsulate(
+    List<int> privateKey,
+    List<int> kemCiphertext,
+  ) async => _wrap(
+    'X-Wing decapsulation',
+    () => xw.xWingDecapsulate(privateKey, kemCiphertext),
+  );
+
+  // -----------------------------------------------------------------
+  // HKDF-SHA256 / AEAD
+  // -----------------------------------------------------------------
+
+  /// `HKDF-SHA256(salt=none, ikm).expand(info, length)`.
+  static Future<Uint8List> hkdfSha256(
+    List<int> ikm,
+    List<int> info,
+    int length,
+  ) async => _wrap('HKDF', () => ossl.hkdfSha256(ikm, info, length));
+
+  static String _cipherName(AeadSuite suite) => switch (suite) {
+    AeadSuite.aes256Gcm => 'AES-256-GCM',
+    AeadSuite.chacha20Poly1305 => 'ChaCha20-Poly1305',
+  };
+
+  /// Encrypt under `suite`. Output is `ciphertext || 16-byte tag`.
+  static Future<Uint8List> aeadEncrypt(
+    AeadSuite suite,
+    List<int> key,
+    List<int> nonce,
+    List<int> aad,
+    List<int> plaintext,
+  ) async {
     _requireLen(key, 32, 'AEAD key');
     _requireLen(nonce, 12, 'AEAD nonce');
-    final cipher = _aeadCipher(suite);
-    final box = await cipher.encrypt(
-      plaintext,
-      secretKey: cg.SecretKey(key),
-      nonce: nonce,
-      aad: aad,
+    return _wrap(
+      'AEAD encryption',
+      () => ossl.aeadSeal(_cipherName(suite), key, nonce, aad, plaintext),
     );
-    final out = Uint8List(box.cipherText.length + box.mac.bytes.length);
-    out.setAll(0, box.cipherText);
-    out.setAll(box.cipherText.length, box.mac.bytes);
-    return out;
   }
 
   /// Decrypt `ciphertext || tag` under `suite`. Throws [CryptoException] on
-  /// any authentication failure (tampering, wrong key/nonce/AAD, truncation)
-  /// -- never returns unauthenticated plaintext.
-  static Future<Uint8List> aeadDecrypt(AeadSuite suite, List<int> key,
-      List<int> nonce, List<int> aad, List<int> ciphertextWithTag) async {
+  /// any authentication failure; never returns unauthenticated plaintext.
+  static Future<Uint8List> aeadDecrypt(
+    AeadSuite suite,
+    List<int> key,
+    List<int> nonce,
+    List<int> aad,
+    List<int> ciphertextWithTag,
+  ) async {
     _requireLen(key, 32, 'AEAD key');
     _requireLen(nonce, 12, 'AEAD nonce');
-    if (ciphertextWithTag.length < _aeadTagLength) {
-      throw CryptoException('ciphertext shorter than the AEAD tag');
-    }
-    final tagStart = ciphertextWithTag.length - _aeadTagLength;
-    final cipherText = ciphertextWithTag.sublist(0, tagStart);
-    final tag = ciphertextWithTag.sublist(tagStart);
-    try {
-      final cipher = _aeadCipher(suite);
-      final box = cg.SecretBox(cipherText, nonce: nonce, mac: cg.Mac(tag));
-      final plaintext =
-          await cipher.decrypt(box, secretKey: cg.SecretKey(key), aad: aad);
-      return Uint8List.fromList(plaintext);
-    } catch (e) {
-      throw CryptoException(
-          'AEAD decryption failed (tampering, wrong key, or wrong AAD)',
-          cause: e);
-    }
+    return _wrap(
+      'AEAD decryption (tampering, wrong key, or wrong AAD)',
+      () =>
+          ossl.aeadOpen(_cipherName(suite), key, nonce, aad, ciphertextWithTag),
+    );
   }
 
-  /// Constant-time byte-array equality: fixed-length XOR-accumulate, no
-  /// early return on a byte mismatch (only on a length mismatch, which is
-  /// not secret data worth hiding). Dart's standard library has no
-  /// constant-time compare, unlike e.g. Node's `crypto.timingSafeEqual` or
-  /// Go's `crypto/subtle.ConstantTimeCompare` -- `LocalRp.verifyNonceState`
-  /// and `LocalRp.checkCallbackHeaderMatchesPayload` use this rather than a
-  /// short-circuiting loop for the nonce/state comparisons that gate
-  /// CSRF/replay protection, so how many leading bytes matched can't leak
-  /// via timing. Signature/MAC verification already goes through
-  /// `cryptography_plus`'s own constant-time primitives and doesn't need
-  /// this helper.
+  /// Constant-time byte-array equality (no early return on a byte
+  /// mismatch). Nonce/state checks use it.
   static bool constantTimeEquals(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
     var diff = 0;
@@ -340,4 +307,12 @@ class Crypto {
     }
     return diff == 0;
   }
+}
+
+/// A signature algorithm that is not accepted (not a signing algorithm, or
+/// Ed25519 after the classical sunset).
+class UnsupportedAlgorithmException extends CryptoException {
+  final String algorithm;
+  UnsupportedAlgorithmException(this.algorithm)
+    : super('signature algorithm $algorithm is not accepted');
 }

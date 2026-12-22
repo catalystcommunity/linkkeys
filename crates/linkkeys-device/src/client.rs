@@ -11,7 +11,7 @@ use liblinkkeys::generated::types::{
     CreateDeviceEnrollmentTokenResponse, DeviceAuthorizeRefusalCode, DeviceAuthorizeRequest,
     DeviceCreateEnrollmentTokenRequest, DeviceEnrollment, DeviceEnrollmentRequest,
     DeviceEnrollmentState, DeviceKeyProtection, DeviceProof, DeviceUnenrollRequest,
-    EnrollDeviceRequest, GetDeviceEnrollmentStatusRequest, KeyAlgorithm, SignedDeviceEnrollment,
+    EnrollDeviceRequest, GetDeviceEnrollmentStatusRequest, SignedDeviceEnrollment,
     SignedDeviceProof,
 };
 use std::fmt;
@@ -159,7 +159,7 @@ fn check_record(
     if !record.subject_domain.eq_ignore_ascii_case(domain) {
         return Err(untrusted("the enrollment record is for another domain"));
     }
-    if record.public_key != public_key || record.algorithm != KeyAlgorithm::Ed25519 {
+    if record.public_key != public_key || record.algorithm != key::ALGORITHM.key_algorithm() {
         return Err(untrusted("the enrollment record is for another key"));
     }
     if record.device_key_id != dev::device_key_id(record.algorithm, &record.public_key) {
@@ -175,7 +175,7 @@ fn check_record(
 
 /// Enroll this device for an account.
 ///
-/// Makes a new Ed25519 key pair, signs a `DeviceEnrollmentRequest` with it,
+/// Makes a new ML-DSA-65 key pair, signs a `DeviceEnrollmentRequest` with it,
 /// and calls `Device/enroll`. Then it checks the returned record (see the
 /// crate documentation) and saves the enrollment in `store`. The account id
 /// comes from the checked record.
@@ -190,35 +190,24 @@ pub fn enroll<T: Transport>(
     options: EnrollOptions<'_>,
 ) -> Result<Enrollment, Error> {
     let domain = store::normalize_domain(options.domain)?;
-    let (seed, public_key) = key::generate();
-    // Encrypt before the call, so that no error can come after the home
-    // domain enrolled the key.
     let passphrase = match options.key_protection {
         KeyProtection::Passphrase(p) => Some(p),
         KeyProtection::Unencrypted => None,
     };
-    let key_file = zeroize::Zeroizing::new(key::encode(&seed, passphrase)?);
-
-    let request = DeviceEnrollmentRequest {
-        subject_domain: domain.clone(),
-        algorithm: KeyAlgorithm::Ed25519,
-        public_key: public_key.clone(),
-        protection: DeviceKeyProtection::Software,
-        token_digest: dev::token_digest(options.token).to_vec(),
-        requested_at: liblinkkeys::timestamp::now_whole_seconds(),
-    };
-    let request = EnrollDeviceRequest {
-        signed_request: dev::sign_enrollment_request(&request, seed.as_slice())?,
-        token: options.token.to_string(),
-    };
-    let reply = transport.call(
-        SERVICE,
-        OP_ENROLL,
-        codec::encode_enroll_device_request(&request)?,
+    let new = enroll_new_key(
+        transport,
+        &domain,
+        options.token,
+        passphrase,
+        options.home_domain_keys,
     )?;
-    let signed = codec::decode_enroll_device_response(&reply.payload)?.enrollment;
-    let record = check_record(&signed, &domain, &public_key, options.home_domain_keys)?;
-    let record_bytes = codec::encode_signed_device_enrollment(&signed)?;
+    let (seed, signed, record, key_file, record_bytes) = (
+        new.seed,
+        new.signed,
+        new.record,
+        new.key_file,
+        new.record_bytes,
+    );
 
     let saved = store.save(NewEnrollmentFiles {
         domain: &domain,
@@ -245,6 +234,56 @@ pub fn enroll<T: Transport>(
             Err(e)
         }
     }
+}
+
+/// A key that the home domain enrolled, not yet saved.
+struct NewKey {
+    seed: Seed,
+    signed: SignedDeviceEnrollment,
+    record: DeviceEnrollment,
+    key_file: zeroize::Zeroizing<Vec<u8>>,
+    record_bytes: Vec<u8>,
+}
+
+/// Make a new key, enroll it with `token`, and check the returned record.
+fn enroll_new_key<T: Transport>(
+    transport: &T,
+    domain: &str,
+    token: &str,
+    passphrase: Option<&[u8]>,
+    home_domain_keys: Option<&DomainKeySet>,
+) -> Result<NewKey, Error> {
+    let (seed, public_key) = key::generate();
+    // Encrypt before the call, so that no error can come after the home
+    // domain enrolled the key.
+    let key_file = zeroize::Zeroizing::new(key::encode(&seed, passphrase)?);
+    let request = DeviceEnrollmentRequest {
+        subject_domain: domain.to_string(),
+        algorithm: key::ALGORITHM.key_algorithm(),
+        public_key: public_key.clone(),
+        protection: DeviceKeyProtection::Software,
+        token_digest: dev::token_digest(token).to_vec(),
+        requested_at: liblinkkeys::timestamp::now_whole_seconds(),
+    };
+    let request = EnrollDeviceRequest {
+        signed_request: dev::sign_enrollment_request(&request, seed.as_slice())?,
+        token: token.to_string(),
+    };
+    let reply = transport.call(
+        SERVICE,
+        OP_ENROLL,
+        codec::encode_enroll_device_request(&request)?,
+    )?;
+    let signed = codec::decode_enroll_device_response(&reply.payload)?.enrollment;
+    let record = check_record(&signed, domain, &public_key, home_domain_keys)?;
+    let record_bytes = codec::encode_signed_device_enrollment(&signed)?;
+    Ok(NewKey {
+        seed,
+        signed,
+        record,
+        key_file,
+        record_bytes,
+    })
 }
 
 /// The enrollment state that the home domain reports.
@@ -457,6 +496,77 @@ impl UnlockedDevice {
         }
     }
 
+    /// True when this enrollment's key is classical (Ed25519, from before the
+    /// post-quantum migration) and must be replaced with [`Self::rekey`]
+    /// before the classical sunset.
+    pub fn needs_rekey(&self) -> bool {
+        liblinkkeys::crypto::SigningAlgorithm::from_key_algorithm(&self.enrollment.algorithm())
+            .is_none_or(liblinkkeys::crypto::SigningAlgorithm::is_classical)
+    }
+
+    /// Replace this enrollment's key with a new ML-DSA-65 key (D14). The old
+    /// key makes a one-time enrollment token for its own account, the new key
+    /// enrolls with it, the files are replaced, and the old enrollment is
+    /// ended at the home domain. The new key file gets the same protection:
+    /// pass the passphrase again when the old file is encrypted.
+    ///
+    /// When ending the old enrollment fails, the new enrollment is kept and
+    /// the old one stays active at the home domain until it is ended
+    /// (`user revoke-device`), or until the classical sunset, after which no
+    /// verifier accepts its signatures.
+    pub fn rekey<T: Transport>(
+        self,
+        transport: &T,
+        store: &DeviceStore,
+        key_protection: KeyProtection<'_>,
+        home_domain_keys: Option<&DomainKeySet>,
+    ) -> Result<UnlockedDevice, Error> {
+        let passphrase = match key_protection {
+            KeyProtection::Passphrase(p) => Some(p),
+            KeyProtection::Unencrypted => None,
+        };
+        let token = self.create_enrollment_token(transport, self.enrollment.label())?;
+        let domain = self.enrollment.domain().to_string();
+        let new = enroll_new_key(
+            transport,
+            &domain,
+            &token.token,
+            passphrase,
+            home_domain_keys,
+        )?;
+        if new.record.subject_user_id != self.enrollment.account_id() {
+            let _ = call_unenroll(transport, &new.record, &new.signed, &new.seed);
+            return Err(Error::UntrustedResponse(
+                "the re-key enrollment is for another account".to_string(),
+            ));
+        }
+        let saved = store.replace(
+            &self.enrollment,
+            NewEnrollmentFiles {
+                domain: &domain,
+                account_id: &new.record.subject_user_id,
+                record: &new.record_bytes,
+                key_file: &new.key_file,
+                public_text: store::public_text(&new.record, passphrase.is_some()),
+                label: self.enrollment.label(),
+            },
+        );
+        let enrollment = match saved {
+            Ok(e) => e,
+            Err(e) => {
+                let _ = call_unenroll(transport, &new.record, &new.signed, &new.seed);
+                return Err(e);
+            }
+        };
+        let _ = call_unenroll(
+            transport,
+            &self.enrollment.record,
+            &self.enrollment.signed,
+            &self.seed,
+        );
+        Ok(UnlockedDevice::new(enrollment, new.seed))
+    }
+
     /// End this enrollment at the home domain (`Device/unenroll`), then
     /// delete its local files. The result is the revocation time.
     pub fn unenroll<T: Transport>(
@@ -485,7 +595,7 @@ mod tests {
     use liblinkkeys::generated::types::{
         DeviceAuthorizeRefusal, DeviceAuthorizeRefusalCode, DeviceAuthorizeResponse,
         DeviceEnrollmentStatus, DeviceUnenrollResponse, DomainPublicKey, EnrollDeviceResponse,
-        KeyUsage,
+        KeyAlgorithm, KeyUsage,
     };
     use std::cell::RefCell;
     use std::collections::HashSet;
@@ -500,17 +610,16 @@ mod tests {
     const STATUS_FORBIDDEN: i32 = 4;
 
     fn home_keys() -> DomainKeySet {
-        let public_key = ed25519_dalek::SigningKey::from_bytes(&DOMAIN_SEED)
-            .verifying_key()
-            .as_bytes()
-            .to_vec();
+        let public_key =
+            liblinkkeys::crypto::signing_public_key(SigningAlgorithm::MlDsa65, &DOMAIN_SEED)
+                .unwrap();
         DomainKeySet {
             domain: DOMAIN.to_string(),
             keys: vec![DomainPublicKey {
                 key_id: DOMAIN_KEY_ID.to_string(),
                 fingerprint: liblinkkeys::crypto::fingerprint(&public_key),
                 public_key,
-                algorithm: KeyAlgorithm::Ed25519,
+                algorithm: KeyAlgorithm::MlDsa65,
                 key_usage: KeyUsage::Sign,
                 created_at: now() - Duration::days(1),
                 expires_at: now() + Duration::days(365),
@@ -525,7 +634,7 @@ mod tests {
         ClaimSigner {
             domain: DOMAIN,
             key_id: DOMAIN_KEY_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &DOMAIN_SEED,
         }
     }
@@ -614,7 +723,7 @@ mod tests {
                 let (other, other_pk) = key::generate();
                 let other_request = DeviceEnrollmentRequest {
                     subject_domain: DOMAIN.to_string(),
-                    algorithm: KeyAlgorithm::Ed25519,
+                    algorithm: key::ALGORITHM.key_algorithm(),
                     public_key: other_pk,
                     protection: DeviceKeyProtection::Software,
                     token_digest: dev::token_digest(&request.token).to_vec(),
@@ -797,7 +906,7 @@ mod tests {
         assert_eq!(e.protection(), DeviceKeyProtection::Software);
         assert_eq!(
             e.device_key_id(),
-            dev::device_key_id(KeyAlgorithm::Ed25519, e.public_key())
+            dev::device_key_id(KeyAlgorithm::MlDsa65, e.public_key())
         );
         // Only the final directory; no staging directory is left.
         assert_eq!(entries(&store), vec![format!("{DOMAIN}_{USER}")]);
@@ -923,6 +1032,52 @@ mod tests {
         assert_eq!(listed[0].device_key_id(), first.device_key_id());
         assert_eq!(home.revoked.borrow().len(), 1);
         assert!(!home.revoked.borrow().contains(first.device_key_id()));
+    }
+
+    #[test]
+    fn rekey_replaces_the_key_and_ends_the_old_enrollment() {
+        let tmp = TempDir::new();
+        let store = DeviceStore::open(tmp.child("devices")).unwrap();
+        let home = FakeHome::new(Mode::Honest);
+        let keys = home_keys();
+        let old = enroll(
+            &store,
+            &home,
+            options(KeyProtection::Passphrase(b"pass phrase"), Some(&keys)),
+        )
+        .unwrap();
+        let old_id = old.device_key_id().to_string();
+        let unlocked = old.unlock(Some(b"pass phrase")).unwrap();
+        assert!(!unlocked.needs_rekey());
+        home.calls.borrow_mut().clear();
+
+        let new = unlocked
+            .rekey(
+                &home,
+                &store,
+                KeyProtection::Passphrase(b"new phrase"),
+                Some(&keys),
+            )
+            .unwrap();
+        assert_eq!(
+            *home.calls.borrow(),
+            vec![OP_CREATE_ENROLLMENT_TOKEN, OP_ENROLL, OP_UNENROLL]
+        );
+        assert_ne!(new.enrollment().device_key_id(), old_id);
+        assert_eq!(new.enrollment().account_id(), USER);
+        assert_eq!(new.enrollment().label(), Some("work laptop"));
+        assert_eq!(new.enrollment().algorithm(), KeyAlgorithm::MlDsa65);
+        assert!(home.revoked.borrow().contains(&old_id));
+        // One enrollment directory, with the new key and the new passphrase.
+        assert_eq!(entries(&store), vec![format!("{DOMAIN}_{USER}")]);
+        let saved = store.get(DOMAIN, USER).unwrap();
+        assert_eq!(saved.device_key_id(), new.enrollment().device_key_id());
+        assert!(saved.unlock(Some(b"pass phrase")).is_err());
+        let again = saved.unlock(Some(b"new phrase")).unwrap();
+        // The new key signs proofs that the home domain accepts.
+        again
+            .create_enrollment_token(&home, None)
+            .expect("the new key is enrolled");
     }
 
     #[test]

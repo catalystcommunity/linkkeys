@@ -515,7 +515,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -530,7 +530,7 @@ mod tests {
         ClaimSigner {
             domain: DOMAIN,
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
@@ -567,14 +567,14 @@ mod tests {
 
     #[test]
     fn test_claim_sign_verify_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
         assert!(verify(&claim, &keyset(vec![make_domain_key("key-1", &pk)])).is_ok());
     }
 
     #[test]
     fn test_claim_tampered_value_fails() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut claim = signed_claim("key-1", &sk, None);
         claim.claim_value = b"eve@evil.com".to_vec();
         assert!(matches!(
@@ -585,8 +585,8 @@ mod tests {
 
     #[test]
     fn test_claim_wrong_key_fails() {
-        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, _sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         // Claim references key-1, but only key-2 is supplied for the domain.
         let claim = signed_claim("key-1", &sk1, None);
         assert!(matches!(
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn test_claim_tampered_type_fails() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut claim = signed_claim("key-1", &sk, None);
         claim.claim_type = "email".to_string();
         assert!(matches!(
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn test_claim_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let past = crate::timestamp::now_whole_seconds() - time::Duration::hours(1);
         let claim = signed_claim("key-1", &sk, Some(past));
         assert!(matches!(
@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn test_claim_not_yet_expired_ok() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let future = crate::timestamp::now_whole_seconds() + time::Duration::hours(1);
         let claim = signed_claim("key-1", &sk, Some(future));
         assert!(verify(&claim, &keyset(vec![make_domain_key("key-1", &pk)])).is_ok());
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn test_claim_revoked_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut claim = signed_claim("key-1", &sk, None);
         claim.revoked_at = Some(crate::timestamp::now_whole_milliseconds());
         assert!(matches!(
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn test_claim_tampered_expiry_rejected() {
         // expires_at is part of the signed payload, so extending it breaks the signature.
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let soon = crate::timestamp::now_whole_seconds() + time::Duration::minutes(1);
         let mut claim = signed_claim("key-1", &sk, Some(soon));
         claim.expires_at = Some(soon + time::Duration::weeks(520));
@@ -655,7 +655,7 @@ mod tests {
     /// invariant I-7.)
     #[test]
     fn test_claim_signed_by_revoked_key_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
         let claim = signed_claim("key-1", &sk, None);
         domain_key.revoked_at = Some(at("2019-06-01T00:00:00+00:00"));
@@ -671,7 +671,7 @@ mod tests {
     /// invariant I-7.)
     #[test]
     fn test_claim_signed_by_expired_key_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
         let claim = signed_claim("key-1", &sk, None);
         domain_key.expires_at = at("2019-06-01T00:00:00+00:00");
@@ -683,10 +683,10 @@ mod tests {
 
     #[test]
     fn test_claim_unsupported_algorithm_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut domain_key = make_domain_key("key-1", &pk);
-        // X25519 is a known key algorithm that cannot sign.
-        domain_key.algorithm = crate::generated::types::KeyAlgorithm::X25519;
+        // X-Wing is a known key algorithm that cannot sign.
+        domain_key.algorithm = crate::generated::types::KeyAlgorithm::XWing;
         let claim = signed_claim("key-1", &sk, None);
         assert!(matches!(
             verify(&claim, &keyset(vec![domain_key])),
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn test_claim_domain_keys_unavailable() {
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
         // No key set supplied for the signing domain at all.
         match verify(&claim, &[]) {
@@ -730,9 +730,9 @@ mod tests {
     fn test_claim_quorum_one_of_three_keys_valid() {
         // A domain signs with three keys; two later go revoked/expired but the
         // claim still verifies because one signature remains valid.
-        let (pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, sk2) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk3, sk3) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk3, sk3) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_claim(
             &ClaimSpec {
                 claim_id: "claim-1",
@@ -763,8 +763,8 @@ mod tests {
 
     #[test]
     fn test_claim_quorum_all_keys_invalid_fails() {
-        let (pk1, sk1) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk2, sk2) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk1, sk1) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk2, sk2) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_claim(
             &ClaimSpec {
                 claim_id: "claim-1",
@@ -794,8 +794,8 @@ mod tests {
     #[test]
     fn test_claim_multi_domain_each_must_verify() {
         // Two domains co-sign. Both must contribute a valid signature.
-        let (pk_a, sk_a) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk_b, sk_b) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk_a, sk_a) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk_b, sk_b) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_claim(
             &ClaimSpec {
                 claim_id: "claim-1",
@@ -810,13 +810,13 @@ mod tests {
                 ClaimSigner {
                     domain: "gov.example",
                     key_id: "gov-1",
-                    algorithm: SigningAlgorithm::Ed25519,
+                    algorithm: SigningAlgorithm::MlDsa65,
                     private_key_bytes: &sk_a,
                 },
                 ClaimSigner {
                     domain: "bank.example",
                     key_id: "bank-1",
-                    algorithm: SigningAlgorithm::Ed25519,
+                    algorithm: SigningAlgorithm::MlDsa65,
                     private_key_bytes: &sk_b,
                 },
             ],
@@ -849,7 +849,7 @@ mod tests {
     fn test_claim_cross_domain_signature_rejected() {
         // A signature produced for one domain cannot be re-labelled as another:
         // the domain is bound into the signed payload.
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut claim = signed_claim("key-1", &sk, None);
         claim.signatures[0].domain = "evil.example".to_string();
 
@@ -871,7 +871,7 @@ mod tests {
         // An attacker copies the claim (bytes + gov signature) and presents it as
         // U@evil.example. The subject's home domain is bound into the signature, so
         // it verifies only against the real subject domain.
-        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_claim(
             &ClaimSpec {
                 claim_id: "claim-1",
@@ -885,7 +885,7 @@ mod tests {
             &[ClaimSigner {
                 domain: "gov.example",
                 key_id: "gov-1",
-                algorithm: SigningAlgorithm::Ed25519,
+                algorithm: SigningAlgorithm::MlDsa65,
                 private_key_bytes: &gov_sk,
             }],
         )
@@ -912,7 +912,7 @@ mod tests {
     /// signature stays trustworthy.
     #[test]
     fn revoked_key_accepts_signature_attested_before_revocation() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.revoked_at = Some(at("2021-06-01T00:00:00+00:00"));
 
@@ -924,7 +924,7 @@ mod tests {
     /// not excused by the fact that a timestamp exists.
     #[test]
     fn revoked_key_rejects_signature_attested_after_revocation() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.revoked_at = Some(at("2019-06-01T00:00:00+00:00"));
 
@@ -939,7 +939,7 @@ mod tests {
     /// when the key was revoked long after the signature was made.
     #[test]
     fn live_exchange_hard_rejects_revoked_key_regardless_of_time() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.revoked_at = Some(at("2021-06-01T00:00:00+00:00"));
 
@@ -964,7 +964,7 @@ mod tests {
     /// a 2020 attestation is inside its validity window even once it lapses.
     #[test]
     fn expired_key_accepts_signature_attested_before_expiry() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.expires_at = at("2021-06-01T00:00:00+00:00");
 
@@ -974,7 +974,7 @@ mod tests {
 
     #[test]
     fn expired_key_rejects_signature_attested_after_expiry() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.expires_at = at("2019-06-01T00:00:00+00:00");
 
@@ -991,7 +991,7 @@ mod tests {
     /// point-in-time check rather than accepted by the revocation window alone.
     #[test]
     fn expired_early_then_revoked_late_is_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut key = make_domain_key("key-1", &pk);
         key.expires_at = at("2019-06-01T00:00:00+00:00");
         key.revoked_at = Some(at("2021-06-01T00:00:00+00:00"));
@@ -1007,7 +1007,7 @@ mod tests {
     /// and a claim that carries one fails closed at verify time.
     #[test]
     fn fractional_signed_timestamp_is_refused() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let fractional = at("2020-01-01T00:00:00.5+00:00");
         let spec = ClaimSpec {
             claim_id: "claim-1",
@@ -1042,7 +1042,7 @@ mod tests {
 
     #[test]
     fn check_claim_valid_matches_verify_claim() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
         let keys = keyset(vec![make_domain_key("key-1", &pk)]);
         let check = check_claim(&claim, "user-123", DOMAIN, &keys, now());
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn check_claim_refuses_another_subject() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
         let keys = keyset(vec![make_domain_key("key-1", &pk)]);
         let check = check_claim(&claim, "user-999", DOMAIN, &keys, now());
@@ -1068,7 +1068,7 @@ mod tests {
     fn check_claim_refuses_another_subject_domain() {
         // The signature binds user_id@subject_domain, so the same claim
         // presented for another home domain fails its signature check.
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
         let keys = keyset(vec![make_domain_key("key-1", &pk)]);
         let check = check_claim(&claim, "user-123", "other.example", &keys, now());
@@ -1082,7 +1082,7 @@ mod tests {
 
     #[test]
     fn check_claim_reports_claim_level_failures() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let keys = keyset(vec![make_domain_key("key-1", &pk)]);
 
         let mut revoked = signed_claim("key-1", &sk, None);
@@ -1117,7 +1117,7 @@ mod tests {
 
     #[test]
     fn check_claim_reports_signature_failures() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = signed_claim("key-1", &sk, None);
 
         let mut tampered = claim.clone();
@@ -1146,7 +1146,7 @@ mod tests {
 
     #[test]
     fn check_claim_revocation_is_not_retroactive() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         // signed_claim attests at 2020-01-01.
         let claim = signed_claim("key-1", &sk, None);
         let mut key = make_domain_key("key-1", &pk);
@@ -1169,9 +1169,9 @@ mod tests {
     fn check_claim_reports_each_signing_domain() {
         // The home domain signs, and a second domain signs badly. The home
         // domain result stays valid; the full result is not verified.
-        let (pk_home, sk_home) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (pk_other, _) = generate_keypair(SigningAlgorithm::Ed25519);
-        let (_, sk_wrong) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk_home, sk_home) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (pk_other, _) = generate_keypair(SigningAlgorithm::MlDsa65);
+        let (_, sk_wrong) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_claim(
             &ClaimSpec {
                 claim_id: "claim-1",
@@ -1187,7 +1187,7 @@ mod tests {
                 ClaimSigner {
                     domain: "other.example",
                     key_id: "other-1",
-                    algorithm: SigningAlgorithm::Ed25519,
+                    algorithm: SigningAlgorithm::MlDsa65,
                     private_key_bytes: &sk_wrong,
                 },
             ],

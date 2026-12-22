@@ -66,7 +66,7 @@ fn signed_request(
     let signed = sign_auth_request(
         &request,
         signing_key_id,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         signing_key,
     )
     .expect("sign authorization request");
@@ -82,9 +82,7 @@ async fn spa_consent_flow_end_to_end() {
     let pool = common::create_test_pool();
     pool.seed_default_policies().expect("seed policies");
 
-    let (verification_key, signing_key) = crypto::generate_ed25519_keypair();
-    let public_key = verification_key.as_bytes().to_vec();
-    let signing_key_bytes = signing_key.to_bytes().to_vec();
+    let (public_key, signing_key_bytes) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
     let encrypted_signing_key =
         crypto::encrypt_private_key(&signing_key_bytes, PASSPHRASE).unwrap();
     let fingerprint = crypto::fingerprint(&public_key);
@@ -94,19 +92,19 @@ async fn spa_consent_flow_end_to_end() {
             &public_key,
             &encrypted_signing_key,
             &fingerprint,
-            "ed25519",
+            "ml_dsa_65",
             expires,
         )
         .expect("signing key");
 
-    let (encryption_public_key, encryption_private_key) = crypto::generate_x25519_keypair();
+    let (encryption_public_key, encryption_private_key) = crypto::generate_kem_keypair();
     let encryption_fingerprint = crypto::fingerprint(&encryption_public_key);
     let encrypted_private_key =
         crypto::encrypt_private_key(&encryption_private_key, PASSPHRASE).unwrap();
     let vouch = liblinkkeys::dns::sign_key_vouch(
         &encryption_fingerprint,
         &expires,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &signing_key_bytes,
     )
     .unwrap();
@@ -314,8 +312,28 @@ async fn spa_consent_flow_end_to_end() {
     let completion =
         liblinkkeys::generated::decode_browser_authorization_complete_response(&response.payload)
             .expect("decode completion");
-    assert!(completion.redirect_url.starts_with("https://e2e.test/cb?"));
-    assert!(completion.redirect_url.contains("encrypted_token="));
+    assert_eq!(completion.callback_url, "https://e2e.test/cb");
+    assert!(!completion.encrypted_token.is_empty());
+    // The token is an X-Wing sealed box to this domain's encryption key, and
+    // it holds an ML-DSA-65 signed assertion.
+    let token = liblinkkeys::encoding::encrypted_token_from_url_param(&completion.encrypted_token)
+        .expect("decode encrypted token");
+    assert_eq!(token.kem, crypto::CURRENT_KEM_ALGORITHM);
+    assert_eq!(token.kem_ciphertext.len(), 1120);
+    let assertion_bytes = crypto::sealed_box_decrypt(
+        &token.kem,
+        &token.kem_ciphertext,
+        &token.nonce,
+        &token.ciphertext,
+        &encryption_private_key,
+        &crypto::resolve_aead_suite(token.suite.as_ref()),
+    )
+    .expect("open token with the domain encryption key");
+    let signed_assertion =
+        liblinkkeys::generated::decode_signed_identity_assertion(assertion_bytes.as_slice())
+            .expect("decode signed assertion");
+    assert_eq!(signed_assertion.signing_key_id, signing.id);
+    assert_eq!(signed_assertion.signature.len(), 3309);
 
     let grant = pool
         .find_active_consent_grant(
@@ -521,7 +539,7 @@ async fn spa_consent_flow_end_to_end() {
         &[liblinkkeys::claims::ClaimSigner {
             domain: TEST_DOMAIN,
             key_id: &signing.id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &signing_key_bytes,
         }],
     )
@@ -698,7 +716,7 @@ fn signed_app_request_for(
     let signed = sign_auth_request(
         &request,
         signing_key_id,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         signing_key,
     )
     .expect("sign authorization request");
@@ -739,9 +757,7 @@ async fn off_domain_application_signs_in_with_per_application_consent() {
     let pool = common::create_test_pool();
     pool.seed_default_policies().expect("seed policies");
 
-    let (verification_key, signing_key) = crypto::generate_ed25519_keypair();
-    let public_key = verification_key.as_bytes().to_vec();
-    let signing_key_bytes = signing_key.to_bytes().to_vec();
+    let (public_key, signing_key_bytes) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
     let encrypted_signing_key =
         crypto::encrypt_private_key(&signing_key_bytes, PASSPHRASE).unwrap();
     let expires = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(365);
@@ -750,16 +766,16 @@ async fn off_domain_application_signs_in_with_per_application_consent() {
             &public_key,
             &encrypted_signing_key,
             &crypto::fingerprint(&public_key),
-            "ed25519",
+            "ml_dsa_65",
             expires,
         )
         .expect("signing key");
-    let (encryption_public_key, encryption_private_key) = crypto::generate_x25519_keypair();
+    let (encryption_public_key, encryption_private_key) = crypto::generate_kem_keypair();
     let encryption_fingerprint = crypto::fingerprint(&encryption_public_key);
     let vouch = liblinkkeys::dns::sign_key_vouch(
         &encryption_fingerprint,
         &expires,
-        SigningAlgorithm::Ed25519,
+        SigningAlgorithm::MlDsa65,
         &signing_key_bytes,
     )
     .unwrap();
@@ -870,9 +886,11 @@ async fn off_domain_application_signs_in_with_per_application_consent() {
     let completion =
         liblinkkeys::generated::decode_browser_authorization_complete_response(&response.payload)
             .expect("decode completion");
-    assert!(completion
-        .redirect_url
-        .starts_with("https://homegrafana.catalystsquad.com/login/callback?encrypted_token="));
+    assert_eq!(
+        completion.callback_url,
+        "https://homegrafana.catalystsquad.com/login/callback"
+    );
+    assert!(!completion.encrypted_token.is_empty());
 
     // The grant is stored for this application, not for the whole domain.
     let grant_app = liblinkkeys::generated::types::ApplicationRef {

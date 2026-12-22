@@ -1,21 +1,21 @@
-//! CSIL-RPC over the injected [`Transport`], TLS-pinned to a domain's DNS
-//! `fp=` records — the SDK's only network surface, per the design doc's
-//! "Required Network Access": domain public keys, revocations, and
-//! claim-ticket redemption, all unauthenticated-TLS TCP CSIL-RPC calls
-//! pinned the same way `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+//! CSIL-RPC over the injected [`Transport`], bound to a domain's DNS `fp=`
+//! records — the SDK's only network surface, per the design doc's "Required
+//! Network Access": domain public keys, revocations, and claim-ticket
+//! redemption, all TCP CSIL-RPC calls on which the server proves its domain
+//! the same way it does on the S2S path (channel binding,
+//! docs/post-quantum-migration.md §2.1).
 //!
-//! This module deliberately reimplements the small (~30 line) length-prefixed
-//! frame send/receive that `linkkeys-rpc-client` also has privately, rather
-//! than calling that crate's `send_request`: that function's `connect_guarded`
+//! This module dials through its own [`Transport`] rather than calling
+//! `linkkeys-rpc-client`'s `send_request`: that function's `connect_guarded`
 //! bakes in the non-public-address SSRF refusal this SDK must not default to
-//! (see `src/transport.rs`'s module docs). `linkkeys-rpc-client::tls` (the
-//! `ClientConfig` builder + `FingerprintVerifier`) IS reused, because that
-//! part has nothing to do with address policy and is fiddly to get right.
+//! (see `src/transport.rs`'s module docs). The TLS handshake and channel
+//! binding (`linkkeys_rpc_client::BoundConnection`) ARE reused on the dialed
+//! socket, because that part has nothing to do with address policy and is
+//! trust-critical.
 
 use crate::dns::DnsResolver;
 use crate::transport::Transport;
 use crate::Error;
-use csilgen_transport::rpc::{RpcRequest, RpcResponse};
 use liblinkkeys::dns::{
     linkkeys_apis_dns_name, linkkeys_dns_name, parse_linkkeys_apis_txt, parse_linkkeys_txt,
 };
@@ -26,41 +26,6 @@ use liblinkkeys::generated::types::{
     SignedActAsRefreshRequest, SignedLocalRpTicketRedemptionRequest,
 };
 use std::io::{Read, Write};
-use std::sync::Arc;
-
-/// Mirrors the server's own cap (`crates/linkkeys-rpc-client/src/lib.rs`) so a
-/// malicious/compromised peer cannot drive this client to an unbounded
-/// allocation via a forged length prefix.
-const MAX_FRAME_SIZE: usize = 1024 * 1024;
-
-fn send_frame(stream: &mut impl Write, data: &[u8]) -> Result<(), Error> {
-    let len = (data.len() as u32).to_be_bytes();
-    stream
-        .write_all(&len)
-        .map_err(|e| Error::Transport(e.to_string()))?;
-    stream
-        .write_all(data)
-        .map_err(|e| Error::Transport(e.to_string()))?;
-    stream.flush().map_err(|e| Error::Transport(e.to_string()))
-}
-
-fn read_frame(stream: &mut impl Read) -> Result<Vec<u8>, Error> {
-    let mut len_buf = [0u8; 4];
-    stream
-        .read_exact(&mut len_buf)
-        .map_err(|e| Error::Transport(e.to_string()))?;
-    let len = u32::from_be_bytes(len_buf) as usize;
-    if len > MAX_FRAME_SIZE {
-        return Err(Error::Protocol(format!(
-            "peer frame too large ({len} bytes, max {MAX_FRAME_SIZE})"
-        )));
-    }
-    let mut buf = vec![0u8; len];
-    stream
-        .read_exact(&mut buf)
-        .map_err(|e| Error::Transport(e.to_string()))?;
-    Ok(buf)
-}
 
 /// Discovered endpoint for a domain: its pinned trust-anchor fingerprints
 /// (`_linkkeys`) and its CSIL-RPC TCP address (`_linkkeys_apis` `tcp=`).
@@ -124,27 +89,10 @@ impl Write for BoxedStream {
     }
 }
 
-/// Open a TLS connection to `endpoint`, pinned to its fingerprints, using the
-/// injected [`Transport`] to dial the raw TCP socket.
-fn dial_tls(
-    transport: &dyn Transport,
-    endpoint: &DomainEndpoint,
-) -> Result<rustls::StreamOwned<rustls::ClientConnection, BoxedStream>, Error> {
-    let raw = BoxedStream(transport.dial(&endpoint.tcp_addr)?);
-    let hostname = linkkeys_rpc_client::extract_hostname(&endpoint.tcp_addr).to_string();
-    let tls_config: Arc<rustls::ClientConfig> =
-        linkkeys_rpc_client::tls::client_config(endpoint.fingerprints.clone(), None)
-            .map_err(|e| Error::Tls(e.to_string()))?;
-    let server_name = rustls::pki_types::ServerName::try_from(hostname)
-        .map_err(|e| Error::Tls(format!("invalid server name: {e}")))?;
-    let conn = rustls::ClientConnection::new(tls_config, server_name)
-        .map_err(|e| Error::Tls(format!("TLS setup failed: {e}")))?;
-    Ok(rustls::StreamOwned::new(conn, raw))
-}
-
 /// Send one CSIL-RPC request over a fresh TLS connection to `endpoint` and
-/// return the decoded success payload. A non-Ok status becomes
-/// [`Error::ServerError`].
+/// return the decoded success payload. The server must first prove its
+/// domain with a key in `endpoint.fingerprints`; no request is sent
+/// otherwise. A non-Ok status becomes [`Error::ServerError`].
 fn call(
     transport: &dyn Transport,
     endpoint: &DomainEndpoint,
@@ -152,24 +100,20 @@ fn call(
     op: &str,
     payload: Vec<u8>,
 ) -> Result<Vec<u8>, Error> {
-    let mut stream = dial_tls(transport, endpoint)?;
-
-    let request = RpcRequest::new(service, op, payload);
-    let encoded = request
-        .encode()
-        .map_err(|e| Error::Protocol(format!("encode request: {e:?}")))?;
-    send_frame(&mut stream, &encoded)?;
-    let resp_bytes = read_frame(&mut stream)?;
-    let resp = RpcResponse::decode(&resp_bytes)
-        .map_err(|e| Error::Protocol(format!("decode response: {e:?}")))?;
-
-    if !resp.status.is_ok() {
-        return Err(Error::ServerError {
-            status: resp.status.code() as i32,
-            message: resp.error.unwrap_or_else(|| "unknown error".to_string()),
-        });
-    }
-    Ok(resp.payload)
+    let raw = BoxedStream(transport.dial(&endpoint.tcp_addr)?);
+    let hostname = linkkeys_rpc_client::extract_hostname(&endpoint.tcp_addr);
+    linkkeys_rpc_client::BoundConnection::open(raw, hostname, &endpoint.fingerprints, None)
+        .and_then(|mut conn| conn.call(service, op, payload, None))
+        .map(|reply| reply.payload)
+        .map_err(|e| match e {
+            linkkeys_rpc_client::ClientError::ServerError { status, message } => {
+                Error::ServerError { status, message }
+            }
+            linkkeys_rpc_client::ClientError::Connection(m) => Error::Transport(m),
+            linkkeys_rpc_client::ClientError::Protocol(m) => Error::Protocol(m),
+            linkkeys_rpc_client::ClientError::Tls(m)
+            | linkkeys_rpc_client::ClientError::Binding(m) => Error::Tls(m),
+        })
 }
 
 /// Fetch `domain`'s currently-trusted public keys: `DomainKeys/get-domain-keys`

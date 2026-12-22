@@ -12,11 +12,11 @@ package localrp_test
 // "liblinkkeys-go" to depend on.
 //
 // Covers: keys.json, envelopes.json, callback_box.json, url_params.json,
-// dns.json, tickets.json, expirations.json — every file in the conformance
-// directory, positive and negative cases.
+// dns.json, tickets.json, expirations.json. channel_binding.json, the
+// callback-box reseal, and the ML-DSA-65 / X-Wing known answers need
+// package internals; pq_internal_test.go covers them.
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -117,9 +117,11 @@ func TestKeysFingerprintsRoundTripThroughSDKHelpers(t *testing.T) {
 		public := mustHex(t, entry.PublicKeyHex)
 		expectedFp := *entry.FingerprintHex
 
-		priv := ed25519.NewKeyFromSeed(seed[:])
-		if hex.EncodeToString(priv.Public().(ed25519.PublicKey)) != hex.EncodeToString(public) {
-			t.Fatalf("derived public key from seed does not match vector public_key_hex")
+		if entry.Algorithm != "ml_dsa_65" {
+			t.Fatalf("signing key algorithm %q, want ml_dsa_65", entry.Algorithm)
+		}
+		if hex.EncodeToString(localrp.MLDSA65PublicKeyFromSeed(seed)) != hex.EncodeToString(public) {
+			t.Fatalf("derived ML-DSA-65 public key from seed does not match vector public_key_hex")
 		}
 
 		computed := localrp.Fingerprint(public)
@@ -132,6 +134,14 @@ func TestKeysFingerprintsRoundTripThroughSDKHelpers(t *testing.T) {
 		if err != nil || roundTripped != expectedFp {
 			t.Fatalf("fingerprint string round trip failed: %v", err)
 		}
+	}
+
+	enc := d.LocalRp.Encryption
+	if enc.Algorithm != "x_wing" {
+		t.Fatalf("encryption key algorithm %q, want x_wing", enc.Algorithm)
+	}
+	if got := localrp.XWingPublicKeyFromSeed(mustHex32(t, enc.PrivateKeyHex)); hex.EncodeToString(got) != enc.PublicKeyHex {
+		t.Fatalf("derived X-Wing public key from seed does not match vector public_key_hex")
 	}
 
 	if _, err := localrp.FingerprintFromString("deadbeef"); err == nil {
@@ -178,7 +188,7 @@ func checkEnvelopeCase(t *testing.T, c envelopeCase) {
 		t.Fatalf("signature_input_cbor_hex mismatch for %s", caseLabel(c))
 	}
 
-	valid := len(verifyKey) == ed25519.PublicKeySize && ed25519.Verify(ed25519.PublicKey(verifyKey), computedSigInput, signature)
+	valid := verifyMLDSA65(verifyKey, computedSigInput, signature)
 	if valid != c.ExpectedValid {
 		t.Fatalf("verify result mismatch for %s: got valid=%v want %v", caseLabel(c), valid, c.ExpectedValid)
 	}
@@ -228,6 +238,8 @@ type callbackBoxCase struct {
 	PlaintextCborHex     *string  `json:"plaintext_cbor_hex"`
 	CiphertextHex        string   `json:"ciphertext_hex"`
 	AllowedSuites        []string `json:"allowed_suites"`
+	Kem                  *string  `json:"kem"`
+	KemCiphertextHex     *string  `json:"kem_ciphertext_hex"`
 	ExpectedValid        bool     `json:"expected_valid"`
 	Name                 *string  `json:"name"`
 }
@@ -272,6 +284,12 @@ func TestCallbackBoxPositiveCasesOpen(t *testing.T) {
 		if label, _ := localrp.AeadSuiteKDFLabel(header.Suite); label != *c.Suite {
 			t.Errorf("suite mismatch: got %s want %s", label, *c.Suite)
 		}
+		if header.Kem != api.KeyAlgorithmXWing || *c.Kem != "x_wing" {
+			t.Errorf("kem mismatch: got %v want %s", header.Kem, *c.Kem)
+		}
+		if hex.EncodeToString(header.KemCiphertext) != *c.KemCiphertextHex {
+			t.Errorf("kem_ciphertext mismatch")
+		}
 		if header.Fingerprint != *c.Fingerprint {
 			t.Errorf("fingerprint mismatch")
 		}
@@ -298,8 +316,8 @@ func TestCallbackBoxPositiveCasesOpen(t *testing.T) {
 func TestCallbackBoxNegativeCasesFail(t *testing.T) {
 	var d callbackBoxFile
 	loadJSON(t, "callback_box.json", &d)
-	if len(d.NegativeCases) != 13 {
-		t.Fatalf("expected 13 negative callback_box cases, got %d", len(d.NegativeCases))
+	if len(d.NegativeCases) != 17 {
+		t.Fatalf("expected 17 negative callback_box cases, got %d", len(d.NegativeCases))
 	}
 
 	for _, c := range d.NegativeCases {
@@ -520,7 +538,7 @@ func timePtrEqual(t *testing.T, got *time.Time, want *string) bool {
 	return got.Equal(parseRFC3339(t, *want))
 }
 
-// parseKeyAlgorithm parses a vector's algorithm label ("ed25519").
+// parseKeyAlgorithm parses a vector's algorithm label ("ml_dsa_65").
 func parseKeyAlgorithm(t *testing.T, s string) api.KeyAlgorithm {
 	t.Helper()
 	var v api.KeyAlgorithm

@@ -6,13 +6,13 @@
 //! A local RP can never be an audience (a peer cannot resolve its keys
 //! through DNS), so this module implements the grantee side only:
 //!
-//! 1. `beginActAs` signs an `ActAsGrantRequest` and builds the browser URL
-//!    `<browser base>/auth/act-as?signed_request=...` for the user's home
-//!    domain.
+//! 1. `beginActAs` signs an `ActAsGrantRequest` and builds the browser form
+//!    POST to `<browser base>/auth/act-as` (field `signed_request`) for the
+//!    user's home domain.
 //! 2. `completeActAsCallback` reads `act_as_grant_id` and `nonce` from the
 //!    callback and checks the nonce against the pending state.
 //! 3. `refreshActAsGrant` fetches (or renews) the grant with
-//!    `ActAs/refresh-grant` over the same pinned TCP CSIL-RPC path as
+//!    `ActAs/refresh-grant` over the same bound TCP CSIL-RPC path as
 //!    claim-ticket redemption.
 //! 4. `presentActAs` signs one presentation for one call to the audience.
 //!
@@ -472,7 +472,7 @@ pub fn encodeActAsCredential(allocator: std.mem.Allocator, v: ActAsCredential) !
 /// the signature in a local-RP `GranteeProof`.
 pub fn proveLocalRp(allocator: std.mem.Allocator, key_material: identity.LocalRpKeyMaterial, tag: []const u8, payload: []const u8) !GranteeProof {
     const input = try local_rp.envelopeSignatureInput(allocator, tag, payload);
-    const sig = try xcrypto.signEd25519(key_material.signing_private_key, input);
+    const sig = try xcrypto.signMlDsa65(key_material.signing_private_key, input);
     return .{
         .local_rp_descriptor = key_material.descriptor,
         .signature = .{ .signed_by_key_id = key_material.fingerprint, .signature = try allocator.dupe(u8, &sig) },
@@ -504,7 +504,7 @@ pub fn verifyLocalRpProof(allocator: std.mem.Allocator, proof: GranteeProof, tag
         return error.FingerprintMismatch;
     }
     const input = try local_rp.envelopeSignatureInput(allocator, tag, payload);
-    if (!xcrypto.verifyEd25519(descriptor.signing_public_key, input, proof.signature.signature)) return error.BadSignature;
+    if (!xcrypto.verifyMlDsa65(descriptor.signing_public_key, input, proof.signature.signature)) return error.BadSignature;
 }
 
 fn freshNonce(allocator: std.mem.Allocator) ![]u8 {
@@ -549,6 +549,11 @@ pub const BeginActAsConfig = struct {
 };
 
 pub const ActAsRedirect = struct {
+    /// Use this: a form POST to `<browser base>/auth/act-as` with the field
+    /// `signed_request`. Send the browser `form.autoSubmitHtml(...)`.
+    form: browser.FormPost,
+    /// The same request as a GET URL. The IDP still accepts GET for a small
+    /// request.
     redirect_url: []const u8,
 };
 
@@ -568,8 +573,9 @@ pub const BeginActAsResult = struct {
     pending: PendingActAs,
 };
 
-/// Signs an `ActAsGrantRequest` and builds the browser redirect to the
-/// user's home domain: `<browser base>/auth/act-as?signed_request=...`.
+/// Signs an `ActAsGrantRequest` and builds the browser navigation to the
+/// user's home domain: a form POST to `<browser base>/auth/act-as` (and the
+/// GET twin `<browser base>/auth/act-as?signed_request=...`).
 /// The browser base comes from `_linkkeys_apis.<domain>` (`https=`), with a
 /// fallback to `https://<domain>`, as in `beginLocalLogin`.
 pub fn beginActAs(allocator: std.mem.Allocator, config: BeginActAsConfig) !BeginActAsResult {
@@ -603,8 +609,10 @@ pub fn beginActAs(allocator: std.mem.Allocator, config: BeginActAsConfig) !Begin
     };
     const redirect_url = try browser.resolveBrowserEndpoint(allocator, resolver, identity_input.domain, browser.browser_route_act_as, param);
 
+    const form = try browser.resolveBrowserForm(allocator, resolver, identity_input.domain, browser.browser_route_act_as, param, null);
+
     return .{
-        .redirect = .{ .redirect_url = redirect_url },
+        .redirect = .{ .form = form, .redirect_url = redirect_url },
         .pending = .{ .nonce = nonce, .user_domain = identity_input.domain, .callback_url = config.callback_url },
     };
 }
@@ -683,8 +691,8 @@ pub const RefreshActAsGrantConfig = struct {
     now: i64,
     /// The TCP dial seam.
     transport: transportmod.Transport,
-    /// The pinned-TLS dial seam, as in `CompleteLocalLoginConfig`. Defaults
-    /// to `rpc.defaultSecureDial`, which always fails closed.
+    /// The TLS dial seam, as in `CompleteLocalLoginConfig`. Defaults to
+    /// `rpc.defaultSecureDial` (TLS 1.3 + channel binding).
     secure_dial: rpc.SecureDial = rpc.defaultSecureDial,
     /// The DNS TXT lookup seam (`fp=` pins and `tcp=` endpoint).
     dns: dnsmod.DnsResolver,

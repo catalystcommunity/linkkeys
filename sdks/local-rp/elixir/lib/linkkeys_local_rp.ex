@@ -26,13 +26,19 @@ defmodule LinkkeysLocalRp do
 
       alias LinkkeysLocalRp, as: LocalRp
 
-      # Once, at install/setup time -- persist the returned bytes with
-      # ordinary application-secret care.
-      identity = LocalRp.generate_local_rp_identity(app_name: "My LAN Jukebox", now: DateTime.utc_now())
-      stored_bytes = LocalRp.local_rp_identity_to_bytes(identity)
+      # At each start: load the identity file, or make it. A classical
+      # (Ed25519/X25519) identity from an older release is re-keyed to
+      # ML-DSA-65 + X-Wing; register the new descriptor again.
+      config = [app_name: "My LAN Jukebox", now: DateTime.utc_now()]
 
-      # Later, per login attempt:
-      identity = LocalRp.local_rp_identity_from_bytes(stored_bytes)
+      identity =
+        case LocalRp.load_or_create_identity_file("/var/lib/jukebox/linkkeys-identity", config) do
+          {:current, identity} -> identity
+          # New fingerprint: show identity.fingerprint to the operator, who
+          # approves it at the LinkKeys domain.
+          {:created, identity} -> identity
+          {:rekeyed, identity, _old_fingerprint} -> identity
+        end
 
       {redirect, pending} =
         LocalRp.begin_local_login(
@@ -43,14 +49,17 @@ defmodule LinkkeysLocalRp do
         )
 
       # App: persist `pending` (e.g. PendingLogin.to_map(pending) into a
-      # session), then redirect the browser to redirect.redirect_url.
+      # session), then serve LocalLoginRedirect.auto_submit_page(redirect):
+      # a form POST of redirect.form_fields to redirect.form_action.
       # begin_local_login/1 discovers the browser host from the
       # `https=` value of `_linkkeys_apis.<domain>` (one DNS TXT lookup;
       # inject a resolver with `:dns`). It falls back to
       # `https://<domain>` when discovery fails.
 
-      # On callback (app's HTTP handler received `arrived_url` with an
-      # `encrypted_token=` query parameter):
+      # On callback: the IDP sends the browser with a form POST to the
+      # callback URL. Read the `encrypted_token` form field:
+      {:ok, encrypted_token} = LocalRp.encrypted_token_from_request("POST", body, query_string)
+
       {:ok, verified} =
         LocalRp.complete_local_login(
           key_material: identity,
@@ -86,10 +95,16 @@ defmodule LinkkeysLocalRp do
     sessions the app already minted from a prior successful login.
   - Key rotation is not supported as a continuity operation: generating a
     new identity means a new fingerprint and re-approval at every LinkKeys
-    domain.
-  - Domain keys fetched over the network are only ever trusted after DNS
-    `fp=` pinning (`LinkkeysLocalRp.Rpc`) — an unpinned/unauthenticated key
-    can never reach the verification chain.
+    domain. The post-quantum re-key on upgrade is such a new identity.
+  - Every key this SDK makes is ML-DSA-65 (signing) or X-Wing
+    (encryption). It accepts a domain's classical Ed25519 key only before
+    2027-01-21T00:00:00Z.
+  - Each TCP connection is bound to the domain before any request: the
+    server signs the TLS exporter with a DNS-pinned domain key
+    (`LinkkeysLocalRp.Rpc.bind/3`). The TLS certificate carries no trust.
+    Domain keys fetched over the network are only ever trusted after DNS
+    `fp=` pinning — an unpinned/unauthenticated key can never reach the
+    verification chain.
   - The default DNS resolver is the OS-configured system resolver via
     OTP's `:inet_res`; LAN resolver spoofing is an accepted, documented
     tradeoff for this mode. Inject a hardened resolver function if your
@@ -110,6 +125,8 @@ defmodule LinkkeysLocalRp do
   defdelegate generate_local_rp_identity(config), to: Identity
   defdelegate local_rp_identity_to_bytes(identity), to: Identity
   defdelegate local_rp_identity_from_bytes(bytes), to: Identity
+  defdelegate load_identity(bytes, config), to: Identity
+  defdelegate load_or_create_identity_file(path, config), to: Identity
   defdelegate signing_key_to_bytes(key), to: Identity
   defdelegate signing_key_from_bytes(bytes), to: Identity
   defdelegate encryption_key_to_bytes(key), to: Identity
@@ -122,6 +139,7 @@ defmodule LinkkeysLocalRp do
 
   defdelegate begin_local_login(config), to: Begin
   defdelegate complete_local_login(config), to: Complete
+  defdelegate encrypted_token_from_request(method, body, query), to: Complete
 
   # -- Act-as grants (grantee side only; see LinkkeysLocalRp.ActAs) ------
 

@@ -90,21 +90,21 @@ struct Device {
 
 impl Device {
     fn new() -> Self {
-        let (vk, sk) = crypto::generate_ed25519_keypair();
+        let (public_key, private_key) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
         Self {
-            public_key: vk.as_bytes().to_vec(),
-            private_key: sk.to_bytes().to_vec(),
+            public_key,
+            private_key,
         }
     }
 
     fn key_id(&self) -> String {
-        dev::device_key_id(KeyAlgorithm::Ed25519, &self.public_key)
+        dev::device_key_id(KeyAlgorithm::MlDsa65, &self.public_key)
     }
 
     fn enroll_request(&self, token: &str, at: OffsetDateTime) -> EnrollDeviceRequest {
         let request = DeviceEnrollmentRequest {
             subject_domain: DOMAIN.to_string(),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: self.public_key.clone(),
             protection: DeviceKeyProtection::Software,
             token_digest: dev::token_digest(token).to_vec(),
@@ -429,7 +429,9 @@ fn enroll_happy_path_verifies_against_the_domain_keys_and_is_stored_verbatim() {
         .expect("stored");
     assert_eq!(row.user_id, user.id);
     assert_eq!(row.label.as_deref(), Some("phone"));
-    assert_eq!(row.algorithm, "ed25519");
+    assert_eq!(row.algorithm, "ml_dsa_65");
+    assert_eq!(row.public_key.len(), 1952, "an ML-DSA-65 public key");
+    assert_eq!(row.public_key, device.public_key);
     assert_eq!(row.protection, "software");
     assert_eq!(
         row.signed_enrollment,
@@ -676,7 +678,7 @@ fn a_key_that_is_not_enrolled_is_refused() {
         &[liblinkkeys::claims::ClaimSigner {
             domain: DOMAIN,
             key_id: &env.domain_key.id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &sk,
         }],
     )
@@ -1126,7 +1128,7 @@ fn signed_request(env: &Env, nonce: &str, claims: bool, factors: Option<i64>) ->
             minimum_factor_count,
         });
     let signed =
-        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::MlDsa65, &sk).unwrap();
     liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
 }
 
@@ -1242,13 +1244,13 @@ fn authorize_with_a_standing_grant_signs_in_end_to_end() {
     let token =
         liblinkkeys::encoding::encrypted_token_from_url_param(&redirect_url[prefix.len()..])
             .unwrap();
-    let private: [u8; 32] = rp.encryption_private.as_slice().try_into().unwrap();
     let suite = crypto::resolve_aead_suite(token.suite.as_ref());
     let plaintext = crypto::sealed_box_decrypt(
-        &token.ephemeral_public_key,
+        &token.kem,
+        &token.kem_ciphertext,
         &token.nonce,
         &token.ciphertext,
-        &private,
+        &rp.encryption_private,
         &suite,
     )
     .unwrap();
@@ -1772,8 +1774,9 @@ fn device_token(
     enrollment: &SignedDeviceEnrollment,
     at: OffsetDateTime,
 ) -> String {
-    // A proof is used one time, and an Ed25519 signature of the same proof is
-    // the same. Each call gets its own millisecond after `at`, from a counter
+    // A proof is used one time, and two proofs with the same fields are the
+    // same proof (the hedged ML-DSA signature differs, the proof does not).
+    // Each call gets its own millisecond after `at`, from a counter
     // of this process, so no two proofs are the same. The home domain accepts
     // an issue time up to `DEVICE_CLOCK_SKEW_SECONDS` (300 s) after now, so
     // this works for 300000 calls in one test process.
@@ -2597,7 +2600,7 @@ fn the_storage_refuses_at_the_device_limit_and_changes_nothing() {
     let key = format!("dk-{}", uuid::Uuid::now_v7());
     let new = linkkeys::db::devices::NewDeviceEnrollment {
         device_key_id: &key,
-        algorithm: "ed25519",
+        algorithm: "ml_dsa_65",
         public_key: key.as_bytes(),
         protection: "software",
         evidence_verified: false,

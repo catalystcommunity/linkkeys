@@ -1,12 +1,12 @@
 mod application_claims_dispatch;
 mod approval_dispatch;
+pub mod binding;
 mod device_dispatch;
 pub mod dns_pin_cache;
 pub mod limits;
 pub mod tls;
 
 use std::collections::BTreeSet;
-use std::env;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -111,6 +111,7 @@ struct ConnectionContext {
     db_pool: DbPool,
     net: crate::net::Net,
     ui_configuration: crate::services::ui::LoadedUiConfiguration,
+    binding: Arc<binding::BindingContext>,
 }
 
 /// Event-driven TCP server: one Tokio task per connection, asynchronous
@@ -134,6 +135,7 @@ pub struct TcpServer {
     /// meaningful without real per-connection memory profiling.
     active_connections: Arc<AtomicUsize>,
     ui_configuration: crate::services::ui::LoadedUiConfiguration,
+    binding: Arc<binding::BindingContext>,
 }
 
 impl TcpServer {
@@ -157,23 +159,38 @@ impl TcpServer {
         std_listener.set_nonblocking(true)?;
         let listener = tokio::net::TcpListener::from_std(std_listener)?;
 
-        // Seed the process-wide mTLS pin cache from the persisted TOFU pin
-        // table BEFORE the listener starts serving, so a process restart
-        // does not turn every already-trusted peer back into "first
+        // Seed the process-wide client-domain pin cache from the persisted
+        // TOFU pin table BEFORE the listener starts serving, so a process
+        // restart does not turn every already-trusted peer back into "first
         // contact" (see `seed_dns_pin_cache_from_db` and
         // `dns_pin_cache::MTLS_DNS_PIN_CACHE`'s doc comment).
         seed_dns_pin_cache_from_db(&db_pool);
 
-        let tls_config = match build_tls_config(&db_pool, net.dns.clone(), config.clone()) {
-            Ok(config) => {
-                log::info!("TCP server listening on port {} (mutual TLS, async)", port);
-                config
-            }
-            Err(e) => {
-                log::error!("TCP TLS setup failed: {}. Ensure domain keys are initialized and DOMAIN_KEY_PASSPHRASE is set.", e);
-                return Err(std::io::Error::other(e.to_string()));
-            }
-        };
+        linkkeys_rpc_client::tls::install_default_provider();
+        // The certificate is a throwaway (`tcp::tls`); the server proves
+        // itself in each bind with its active domain signing key. Load that
+        // key now: it warms the signer cache, and a server that cannot prove
+        // its domain must not start serving.
+        if let Err(e) = binding::own_domain_identity(&db_pool) {
+            log::error!(
+                "TCP channel binding setup failed: {}. Ensure domain keys are initialized and \
+                 DOMAIN_KEY_PASSPHRASE is set.",
+                e
+            );
+            return Err(std::io::Error::other(e));
+        }
+        let tls_config = tls::build_server_config(&get_domain_name()).map_err(|e| {
+            log::error!("TCP TLS setup failed: {}", e);
+            std::io::Error::other(e.to_string())
+        })?;
+        log::info!(
+            "TCP server listening on port {} (TLS 1.3, channel binding, async)",
+            port
+        );
+        let binding = Arc::new(binding::BindingContext::production(
+            net.dns.clone(),
+            config.dns_sync_fallback_concurrency,
+        ));
 
         limits::report_fd_and_connection_limits(config.max_connections);
         log::info!(
@@ -206,6 +223,7 @@ impl TcpServer {
             handshake_semaphore,
             active_connections: Arc::new(AtomicUsize::new(0)),
             ui_configuration,
+            binding,
         })
     }
 
@@ -248,6 +266,7 @@ impl TcpServer {
                 db_pool: self.db_pool.clone(),
                 net: self.net.clone(),
                 ui_configuration: self.ui_configuration.clone(),
+                binding: self.binding.clone(),
             };
             let acceptor = self.tls_acceptor.clone();
             let handshake_limiter = self.handshake_limiter.clone();
@@ -305,58 +324,7 @@ impl Drop for EstablishedGuard {
     }
 }
 
-/// Build TLS ServerConfig with mutual TLS from the first active domain key.
-fn build_tls_config(
-    db_pool: &DbPool,
-    dns: Arc<dyn crate::net::DnsResolver>,
-    config: Arc<TcpServerConfig>,
-) -> Result<Arc<rustls::ServerConfig>, Box<dyn std::error::Error>> {
-    let passphrase =
-        env::var("DOMAIN_KEY_PASSPHRASE").map_err(|_| "DOMAIN_KEY_PASSPHRASE not set")?;
-
-    let domain_keys = db_pool
-        .list_active_domain_keys()
-        .map_err(|e| format!("Failed to list domain keys: {}", e))?;
-
-    let dk = domain_keys
-        .first()
-        .ok_or("No active domain keys — run 'domain init' first")?;
-
-    let sk_bytes =
-        liblinkkeys::crypto::decrypt_private_key(&dk.private_key_encrypted, passphrase.as_bytes())
-            .map_err(|e| format!("Failed to decrypt domain key: {}", e))?;
-
-    let seed: zeroize::Zeroizing<[u8; 32]> = zeroize::Zeroizing::new(
-        sk_bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| "Domain key is not 32 bytes")?,
-    );
-
-    let domain_name = get_domain_name();
-    let (cert_der, key_der) = tls::generate_domain_tls_cert(&domain_name, &seed)?;
-
-    // No dedicated runtime needed for the verifier any more (contrast with
-    // the previous blocking implementation): `FingerprintClientCertVerifier`
-    // touches the process-wide `dns_pin_cache::MTLS_DNS_PIN_CACHE`
-    // synchronously on the hot (hit) path, takes a bounded synchronous DNS
-    // fallback on a miss (gated by `sync_fallback`), and only ever hands
-    // real DNS work off to a background `tokio::spawn` task when that
-    // fallback is exhausted — see `tcp::dns_pin_cache` and the verifier's
-    // doc comments.
-    let sync_fallback = Arc::new(tokio::sync::Semaphore::new(
-        config.dns_sync_fallback_concurrency,
-    ));
-    let client_verifier = Arc::new(tls::FingerprintClientCertVerifier::new(
-        dns,
-        dns_pin_cache::MTLS_DNS_PIN_CACHE.clone(),
-        sync_fallback,
-    ));
-
-    tls::build_server_config(cert_der, key_der, client_verifier)
-}
-
-/// Seed the process-wide mTLS DNS pin cache
+/// Seed the process-wide inbound DNS pin cache
 /// (`dns_pin_cache::MTLS_DNS_PIN_CACHE`) from the persisted TOFU pin table
 /// (`domain_key_pins`) at startup. That table already holds the last-known-
 /// good fingerprint set for every domain this server has resolved via the
@@ -366,8 +334,9 @@ fn build_tls_config(
 /// means "every peer we already trust is first contact again", which is the
 /// common case a bare, request-scoped cache would otherwise get wrong on
 /// every deploy/restart. Best-effort: a DB error here is logged, not fatal
-/// — the cache still self-heals via the bounded synchronous fallback and
-/// background refresh on the first real handshake for each domain.
+/// — the cache still self-heals via the bounded DNS lookup in the bind path
+/// (`tcp::binding`) and background refresh on the first real bind for each
+/// domain.
 fn seed_dns_pin_cache_from_db(db_pool: &DbPool) {
     match db_pool.list_domain_pins() {
         Ok(pins) => {
@@ -496,32 +465,13 @@ async fn handle_connection(
         }
     };
 
-    // The verified client certificate (if the caller is a domain) is now
-    // available. mTLS client auth is optional; a caller with no cert yields
-    // no client domain.
-    let client_domain = {
-        let (_, server_conn) = tls_stream.get_ref();
-        server_conn
-            .peer_certificates()
-            .and_then(|certs| certs.first())
-            .and_then(tls::verified_client_domain)
-    };
-
     metrics.record_established();
     let _established = EstablishedGuard {
         metrics: metrics.clone(),
     };
 
     let source_key_str = peer_addr.ip().to_string();
-    message_loop(
-        tls_stream,
-        &ctx,
-        client_domain.as_deref(),
-        &source_key_str,
-        &config,
-        &metrics,
-    )
-    .await;
+    message_loop(tls_stream, &ctx, &source_key_str, &config, &metrics).await;
 }
 
 /// Maximum CBOR nesting depth allowed. Prevents stack overflow from deeply
@@ -696,11 +646,22 @@ pub(crate) fn check_cbor_depth(data: &[u8]) -> bool {
 async fn message_loop(
     stream: ServerTlsStream,
     ctx: &ConnectionContext,
-    client_domain: Option<&str>,
     recovery_source_key: &str,
     config: &Arc<TcpServerConfig>,
     metrics: &Arc<TcpMetrics>,
 ) {
+    // The exporter value is fixed for the session; read it before the
+    // stream is split. No context (see `liblinkkeys::channel_binding`).
+    let exporter = {
+        let (_, server_conn) = stream.get_ref();
+        server_conn
+            .export_keying_material(
+                [0u8; liblinkkeys::channel_binding::EXPORTER_LEN],
+                liblinkkeys::channel_binding::EXPORTER_LABEL,
+                None,
+            )
+            .ok()
+    };
     let (reader, writer) = tokio::io::split(stream);
     let (frame_tx, frame_rx) = mpsc::channel::<Vec<u8>>(config.max_inflight_frames.max(1));
     let (resp_tx, resp_rx) = mpsc::channel::<Vec<u8>>(config.write_queue_bound.max(1));
@@ -710,7 +671,7 @@ async fn message_loop(
         frame_rx,
         resp_tx,
         ctx.clone(),
-        client_domain.map(str::to_string),
+        binding::ConnectionBinding::new(exporter),
         recovery_source_key.to_string(),
         metrics.clone(),
     );
@@ -730,7 +691,9 @@ async fn message_loop(
 /// timeout (once a frame's length prefix has arrived, reading its body must
 /// complete promptly — catches a slowloris stalling mid-frame). A clean EOF
 /// or an idle timeout both end the loop normally (`Ok(())`); anything else is
-/// a hard error that tears the connection down.
+/// a hard error that tears the connection down. It also ends as soon as
+/// `dispatch_loop` is gone (for example after a refused bind), so a closed
+/// connection does not wait out the idle timeout.
 async fn read_loop(
     mut reader: tokio::io::ReadHalf<ServerTlsStream>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -739,7 +702,11 @@ async fn read_loop(
 ) -> std::io::Result<()> {
     loop {
         let mut len_buf = [0u8; 4];
-        match tokio::time::timeout(config.idle_timeout, reader.read_exact(&mut len_buf)).await {
+        let next = tokio::select! {
+            next = tokio::time::timeout(config.idle_timeout, reader.read_exact(&mut len_buf)) => next,
+            () = tx.closed() => return Ok(()),
+        };
+        match next {
             Ok(Ok(_)) => {}
             Ok(Err(e))
                 if matches!(
@@ -796,42 +763,74 @@ async fn read_loop(
 /// panic becomes an internal-error response rather than tearing down the
 /// connection, matching the sync server's `catch_unwind` behavior for the
 /// CBOR-decode path and extending it to dispatch as a whole.
+///
+/// `Handshake/bind` is answered here, not by `dispatch`: it needs the
+/// connection's exporter value and it changes the connection's client domain,
+/// which every later frame on the connection is dispatched with. Frames are
+/// handled in order, so a request sent after a bind sees its result. A bind
+/// that is refused closes the connection after its error reply.
 async fn dispatch_loop(
     mut frame_rx: mpsc::Receiver<Vec<u8>>,
     resp_tx: mpsc::Sender<Vec<u8>>,
     ctx: ConnectionContext,
-    client_domain: Option<String>,
+    mut binding: binding::ConnectionBinding,
     recovery_source_key: String,
     metrics: Arc<TcpMetrics>,
 ) {
     while let Some(frame) = frame_rx.recv().await {
-        let response = dispatch_one_frame(&frame, &ctx, &client_domain, &recovery_source_key).await;
+        let (response, outcome) = match decode_frame(&frame) {
+            Err(response) => (response, binding::BindOutcome::Continue),
+            Ok(envelope) if is_bind(&envelope) => {
+                binding
+                    .handle(&envelope.payload, &ctx.binding, &ctx.db_pool)
+                    .await
+            }
+            Ok(envelope) => (
+                dispatch_one_frame(
+                    envelope,
+                    &ctx,
+                    binding.client_domain(),
+                    &recovery_source_key,
+                )
+                .await,
+                binding::BindOutcome::Continue,
+            ),
+        };
         metrics.record_frame_processed();
         if resp_tx.send(response).await.is_err() {
             return; // write_loop is gone; connection is tearing down
         }
+        if outcome == binding::BindOutcome::Close {
+            // Dropping the receiver ends read_loop; dropping resp_tx lets
+            // write_loop flush the error reply and close.
+            return;
+        }
     }
 }
 
-/// Validate and dispatch exactly one already-read frame, returning the
-/// encoded response. Depth checks and the API-key auth-attempt rate limit
-/// happen here, unchanged from the previous synchronous implementation; the
-/// actual `dispatch(...)` call happens inside `spawn_blocking` because it (via
-/// `OutboundCtx`) may call `Handle::block_on` for onward server-to-server
-/// calls, which would panic if invoked directly from this async task.
-async fn dispatch_one_frame(
-    frame: &[u8],
-    ctx: &ConnectionContext,
-    client_domain: &Option<String>,
-    recovery_source_key: &str,
-) -> Vec<u8> {
+fn is_bind(envelope: &RpcRequest) -> bool {
+    envelope.service == linkkeys_rpc_client::binding::BIND_SERVICE
+        && envelope.op == linkkeys_rpc_client::binding::BIND_OP
+}
+
+/// Depth-check and decode one frame into its request envelope, or the error
+/// reply for it.
+fn decode_frame(frame: &[u8]) -> Result<RpcRequest, Vec<u8>> {
     if !check_cbor_depth(frame) {
-        return error_response(1, "Malformed request: excessive nesting depth");
+        return Err(error_response(
+            1,
+            "Malformed request: excessive nesting depth",
+        ));
     }
 
     let envelope: RpcRequest = match std::panic::catch_unwind(|| RpcRequest::decode(frame)) {
         Ok(Ok(env)) => env,
-        Ok(Err(e)) => return error_response(1, &format!("Invalid request envelope: {}", e)),
+        Ok(Err(e)) => {
+            return Err(error_response(
+                1,
+                &format!("Invalid request envelope: {}", e),
+            ))
+        }
         Err(_) => {
             // Deserialization panicked (e.g. stack overflow) — don't crash
             // the connection.
@@ -839,7 +838,7 @@ async fn dispatch_one_frame(
                 "CBOR deserialization panicked on frame of {} bytes",
                 frame.len()
             );
-            return error_response(1, "Malformed request");
+            return Err(error_response(1, "Malformed request"));
         }
     };
 
@@ -847,14 +846,32 @@ async fn dispatch_one_frame(
     // here too so a deeply-nested payload can't stack-overflow a handler
     // (tcp-05). It's already size-bounded by the 1 MiB frame cap.
     if !check_cbor_depth(&envelope.payload) {
-        return error_response(1, "Malformed request: excessive nesting depth");
+        return Err(error_response(
+            1,
+            "Malformed request: excessive nesting depth",
+        ));
     }
+    Ok(envelope)
+}
+
+/// Dispatch exactly one decoded request, returning the encoded response.
+/// `client_domain` is the domain that a verified bind established on this
+/// connection (`None`: anonymous). The actual `dispatch(...)` call happens
+/// inside `spawn_blocking` because it (via `OutboundCtx`) may call
+/// `Handle::block_on` for onward server-to-server calls, which would panic if
+/// invoked directly from this async task.
+async fn dispatch_one_frame(
+    envelope: RpcRequest,
+    ctx: &ConnectionContext,
+    client_domain: Option<&str>,
+    recovery_source_key: &str,
+) -> Vec<u8> {
     let rt = tokio::runtime::Handle::current();
     let net = ctx.net.clone();
     let db_pool = ctx.db_pool.clone();
     let ready_flag = ctx.ready_flag.clone();
     let ui_configuration = ctx.ui_configuration.clone();
-    let client_domain = client_domain.clone();
+    let client_domain = client_domain.map(str::to_string);
     let recovery_source_key = recovery_source_key.to_string();
 
     tokio::task::spawn_blocking(move || {
@@ -881,7 +898,8 @@ async fn dispatch_one_frame(
 }
 
 /// Drains completed responses and writes them to the socket, bounded by the
-/// I/O timeout per write.
+/// I/O timeout per write. When the queue ends, it sends the TLS close
+/// notification so the peer sees the close at once.
 async fn write_loop(
     mut writer: tokio::io::WriteHalf<ServerTlsStream>,
     mut resp_rx: mpsc::Receiver<Vec<u8>>,
@@ -892,6 +910,7 @@ async fn write_loop(
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "write timed out"))??;
     }
+    let _ = tokio::time::timeout(io_timeout, writer.shutdown()).await;
     Ok(())
 }
 
@@ -996,10 +1015,26 @@ fn set_listen_backlog(_listener: &std::net::TcpListener, _backlog: i32) {}
 /// `TestServer` (which drops its `JoinHandle`, aborting nothing on its own —
 /// `JoinHandle::drop` merely detaches, so the accept task keeps running for
 /// the rest of the test process) is enough for a short-lived test process.
+///
+/// Binds are answered with [`binding::BindingContext::production`]: the real
+/// DNS resolver and this domain's own active signing key from `db_pool`. Use
+/// [`spawn_for_test_with_binding`] to inject both.
 pub async fn spawn_for_test(
     tls_config: Arc<rustls::ServerConfig>,
     db_pool: DbPool,
     config: TcpServerConfig,
+) -> std::io::Result<TestServer> {
+    let binding = binding::BindingContext::production(crate::net::Net::production().dns, 4);
+    spawn_for_test_with_binding(tls_config, db_pool, config, binding).await
+}
+
+/// [`spawn_for_test`] with an injected bind context (a fake DNS for client
+/// domains, an isolated pin cache, a fixed server identity).
+pub async fn spawn_for_test_with_binding(
+    tls_config: Arc<rustls::ServerConfig>,
+    db_pool: DbPool,
+    config: TcpServerConfig,
+    binding: binding::BindingContext,
 ) -> std::io::Result<TestServer> {
     let std_listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     set_listen_backlog(&std_listener, config.listen_backlog);
@@ -1026,6 +1061,7 @@ pub async fn spawn_for_test(
         handshake_semaphore,
         active_connections: Arc::new(AtomicUsize::new(0)),
         ui_configuration,
+        binding: Arc::new(binding),
     };
     let task = tokio::spawn(server.run());
 
@@ -1038,8 +1074,8 @@ pub async fn spawn_for_test(
 
 /// Test/diagnostic harness entry point: run the TCP service dispatch directly,
 /// bypassing the socket, TLS, and framing entirely. `client_domain` is the
-/// mTLS-proven caller domain the real server would have extracted from the
-/// client certificate (`None` = unauthenticated peer). Returns the response
+/// caller domain that a verified channel bind would have established on the
+/// connection (`None` = unauthenticated peer). Returns the response
 /// envelope's `(status, payload)` — status 0 is success. This is the
 /// network-bypass seam for TCP end-to-end tests.
 pub fn dispatch_for_test(
@@ -1138,7 +1174,7 @@ pub fn dispatch_for_test_with_net(
 
 /// Test helper: decode a CSIL-RPC request envelope and dispatch it, returning
 /// the response envelope bytes. `client_domain` is the caller domain that
-/// mutual TLS would prove. This helper gives no outbound context, so ops that
+/// the channel binding (`Handshake/bind`) would prove. This helper gives no outbound context, so ops that
 /// call another domain refuse with "operation unavailable on this carrier".
 /// The HTTPS route uses [`dispatch_web_envelope`].
 pub fn dispatch_envelope(
@@ -1231,7 +1267,7 @@ pub fn dispatch_envelope_with_browser(
 /// Call this only from a `spawn_blocking` closure, as the TCP carrier does:
 /// the ops that call another domain use `outbound.rt.block_on`.
 ///
-/// HTTPS has no mutual TLS peer, so `client_domain` is always `None`. Ops
+/// HTTPS has no channel-bound peer domain, so `client_domain` is always `None`. Ops
 /// that need a proven caller domain (`Identity/get-user-info`) stay refused.
 pub fn dispatch_web_envelope(
     envelope_bytes: &[u8],
@@ -1319,6 +1355,22 @@ fn dispatch(
                 greeting: handler.hello(request.name),
             })))
         }
+        // The TCP connection layer answers `bind` before dispatch
+        // (`tcp::binding`); any other carrier gets the handler's refusal.
+        ("Handshake", "bind") => {
+            use liblinkkeys::generated::services::Handshake;
+            let request =
+                match liblinkkeys::generated::decode_channel_bind_request(&envelope.payload) {
+                    Ok(r) => r,
+                    Err(e) => return error_response(2, &format!("Invalid payload: {}", e)),
+                };
+            match HandshakeHandler.bind(&(), request) {
+                Ok(resp) => {
+                    ok_response(liblinkkeys::generated::encode_channel_bind_response(&resp))
+                }
+                Err(error) => error_response(5, &error.message),
+            }
+        }
         ("Handshake", "handshake") => {
             use liblinkkeys::generated::services::Handshake;
             let request = match liblinkkeys::generated::decode_handshake_request(&envelope.payload)
@@ -1349,14 +1401,20 @@ fn dispatch(
             let loaded = crate::services::pubkey_cache::DOMAIN_SNAPSHOT_CACHE.get_or_load(
                 &crate::services::pubkey_cache::CacheKey::DomainKeys,
                 || {
-                    let keys = db_pool.list_active_domain_keys().map_err(|e| {
-                        crate::services::pubkey_cache::CacheError::Load(db_error_message(e))
-                    })?;
+                    // Active keys, plus during the post-quantum migration the
+                    // pending and retired keys and the signed succession chain,
+                    // so a peer that pinned the old keys can follow it.
+                    let (keys, successions) =
+                        crate::services::pq_migration::served_keys_and_successions(db_pool)
+                            .map_err(|e| {
+                                crate::services::pubkey_cache::CacheError::Load(db_error_message(e))
+                            })?;
                     Ok(Some(
                         liblinkkeys::generated::encode_get_domain_keys_response(
                             &GetDomainKeysResponse {
                                 domain: get_domain_name(),
-                                keys: keys.iter().map(Into::into).collect(),
+                                keys,
+                                successions,
                                 recent_revocations_available: Some(
                                     crate::services::revocations::recent_revocations_available(
                                         db_pool,
@@ -1607,9 +1665,10 @@ fn dispatch(
             };
             // Audience binding (crypto-06/tcp-02/tcp-03): the assertion may only
             // be redeemed by the relying party it was issued for. On TCP, the
-            // caller's identity is the FP-pinned mTLS client cert domain proven
-            // during the handshake; require it to equal the assertion audience.
-            // No verified client cert => no proven caller => refuse.
+            // caller's identity is the client domain proven by the channel
+            // binding (`Handshake/bind`) against its DNS fingerprints; require
+            // it to equal the assertion audience. No verified client proof =>
+            // no proven caller => refuse.
             match client_domain {
                 Some(domain) if domain == assertion.audience => {}
                 _ => return error_response(5, "Caller is not the assertion audience"),
@@ -2017,6 +2076,8 @@ fn dispatch_admin_recheck_pins(
                 Ok(PinOutcome::FirstSeen) => (PinRecheckOutcome::FirstSeen, None),
                 Ok(PinOutcome::Unchanged) => (PinRecheckOutcome::Unchanged, None),
                 Ok(PinOutcome::Rotated) => (PinRecheckOutcome::Rotated, None),
+                // A followed key succession is a rotation to the admin view.
+                Ok(PinOutcome::Succeeded) => (PinRecheckOutcome::Rotated, None),
                 Ok(PinOutcome::Mismatch) => (PinRecheckOutcome::Mismatch, None),
                 Err(e) => (PinRecheckOutcome::Error, Some(e.to_string())),
             };

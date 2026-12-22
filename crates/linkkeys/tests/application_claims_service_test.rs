@@ -9,7 +9,7 @@ use common::data_factory::{create_application_instance, create_user, DataMap};
 use liblinkkeys::application_claims as ac;
 use liblinkkeys::application_keys::ApplicationSigner;
 use liblinkkeys::claims::DomainKeySet;
-use liblinkkeys::crypto::{generate_ed25519_keypair, SigningAlgorithm};
+use liblinkkeys::crypto::{generate_keypair, SigningAlgorithm};
 use liblinkkeys::generated::types::{
     ApplicationClaim, ApplicationClaimSetter, ApplicationClaimsRequest, ApplicationRef, Claim,
     ClaimValueType, ListApplicationClaimsRequest, ListMyApplicationClaimsRequest,
@@ -563,7 +563,7 @@ fn the_claim_verifies_as_an_application_claim_and_never_as_a_user_claim() {
         &[liblinkkeys::claims::ClaimSigner {
             domain: DOMAIN,
             key_id: &key.id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &private,
         }],
     )
@@ -852,14 +852,13 @@ struct InstanceKey {
 }
 
 fn add_signing_key(pool: &DbPool, instance_row_id: &str, key_id: &str) -> InstanceKey {
-    let (vk, sk) = generate_ed25519_keypair();
-    let public_key = vk.as_bytes().to_vec();
+    let (public_key, private_key) = generate_keypair(SigningAlgorithm::MlDsa65);
     let created = now() - Duration::days(1);
     pool.insert_application_key(
         instance_row_id,
         key_id,
         "sign",
-        "ed25519",
+        "ml_dsa_65",
         &public_key,
         &liblinkkeys::crypto::fingerprint(&public_key),
         created,
@@ -868,7 +867,7 @@ fn add_signing_key(pool: &DbPool, instance_row_id: &str, key_id: &str) -> Instan
     .unwrap();
     InstanceKey {
         key_id: key_id.to_string(),
-        private_key: sk.to_bytes().to_vec(),
+        private_key,
     }
 }
 
@@ -888,7 +887,7 @@ fn claims_request(
         },
         &ApplicationSigner {
             key_id: &key.key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &key.private_key,
         },
     )
@@ -937,7 +936,7 @@ fn an_instance_gets_its_claims_with_a_signed_request() {
     // Each refusal has the same status.
     let stranger = InstanceKey {
         key_id: "k1".to_string(),
-        private_key: generate_ed25519_keypair().1.to_bytes().to_vec(),
+        private_key: generate_keypair(SigningAlgorithm::MlDsa65).1,
     };
     let wrong_domain = ApplicationRef {
         subject_domain: "elsewhere.test".to_string(),

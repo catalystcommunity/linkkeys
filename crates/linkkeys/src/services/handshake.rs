@@ -1,6 +1,7 @@
 use liblinkkeys::generated::services::{Handshake, ServiceError};
 use liblinkkeys::generated::types::{
-    AeadSuite, AlgorithmSupport, HandshakeRequest, HandshakeResponse, KeyAlgorithm,
+    AeadSuite, AlgorithmSupport, ChannelBindRequest, ChannelBindResponse, HandshakeRequest,
+    HandshakeResponse, KeyAlgorithm,
 };
 
 const PROTOCOL_VERSION: &str = "v1alpha";
@@ -50,6 +51,20 @@ impl Handshake for HandshakeHandler {
             },
         })
     }
+
+    /// `bind` needs the TLS exporter value of the connection, which this
+    /// context-free handler does not have. The TCP connection layer answers
+    /// it (`tcp::binding`); every other carrier refuses it here.
+    fn bind(
+        &self,
+        _ctx: &(),
+        _input: ChannelBindRequest,
+    ) -> Result<ChannelBindResponse, ServiceError> {
+        Err(ServiceError {
+            code: 1,
+            message: "Handshake/bind is only available on the TCP protocol port".to_string(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -73,7 +88,7 @@ mod tests {
         // supports nothing" — we advertise our own full support list so a
         // caller that DOES understand the field can discover it.
         let resp = HandshakeHandler
-            .handshake(&(), request(vec![KeyAlgorithm::Ed25519], None))
+            .handshake(&(), request(vec![KeyAlgorithm::MlDsa65], None))
             .unwrap();
         let encryption = resp.algorithms.encryption.expect("must be populated");
         assert_eq!(encryption, liblinkkeys::crypto::AeadSuite::all_supported());
@@ -85,7 +100,7 @@ mod tests {
             .handshake(
                 &(),
                 request(
-                    vec![KeyAlgorithm::Ed25519],
+                    vec![KeyAlgorithm::MlDsa65],
                     Some(vec![AeadSuite::Chacha20Poly1305]),
                 ),
             )
@@ -101,7 +116,7 @@ mod tests {
         // The caller advertised an empty list: the response must not include
         // anything the caller did not ask for.
         let resp = HandshakeHandler
-            .handshake(&(), request(vec![KeyAlgorithm::Ed25519], Some(vec![])))
+            .handshake(&(), request(vec![KeyAlgorithm::MlDsa65], Some(vec![])))
             .unwrap();
         assert_eq!(resp.algorithms.encryption, Some(vec![]));
     }
@@ -111,9 +126,9 @@ mod tests {
         let resp = HandshakeHandler
             .handshake(
                 &(),
-                request(vec![KeyAlgorithm::Ed25519, KeyAlgorithm::X25519], None),
+                request(vec![KeyAlgorithm::MlDsa65, KeyAlgorithm::XWing], None),
             )
             .unwrap();
-        assert_eq!(resp.algorithms.signing, vec![KeyAlgorithm::Ed25519]);
+        assert_eq!(resp.algorithms.signing, vec![KeyAlgorithm::MlDsa65]);
     }
 }

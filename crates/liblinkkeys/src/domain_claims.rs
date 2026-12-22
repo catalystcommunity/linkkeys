@@ -175,7 +175,7 @@ mod tests {
             key_id: key_id.to_string(),
             public_key: pk_bytes.to_vec(),
             fingerprint: fingerprint(pk_bytes),
-            algorithm: crate::generated::types::KeyAlgorithm::Ed25519,
+            algorithm: crate::generated::types::KeyAlgorithm::MlDsa65,
             key_usage: crate::generated::types::KeyUsage::Sign,
             signed_by_key_id: None,
             key_signature: None,
@@ -189,14 +189,14 @@ mod tests {
         ClaimSigner {
             domain,
             key_id,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: sk,
         }
     }
 
     #[test]
     fn test_self_signed_privacy_policy_roundtrip() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_domain_claim(
             &DomainClaimSpec {
                 claim_type: "privacy_policy",
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn test_third_party_attestation_roundtrip() {
         // us.gov signs a government_entity claim ABOUT the forestry service.
-        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_domain_claim(
             &DomainClaimSpec {
                 claim_type: "government_entity",
@@ -245,7 +245,7 @@ mod tests {
     fn test_subject_domain_replay_rejected() {
         // A claim us.gov signed about the forestry service can't be presented as
         // being about a different (attacker) domain: subject is bound.
-        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (gov_pk, gov_sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_domain_claim(
             &DomainClaimSpec {
                 claim_type: "government_entity",
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn test_tampered_value_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let mut claim = sign_domain_claim(
             &DomainClaimSpec {
                 claim_type: "government_entity",
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn test_expired_rejected() {
-        let (pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let past = crate::timestamp::now_whole_seconds() - time::Duration::hours(1);
         let claim = sign_domain_claim(
             &DomainClaimSpec {
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn test_missing_signer_keys_unavailable() {
-        let (_pk, sk) = generate_keypair(SigningAlgorithm::Ed25519);
+        let (_pk, sk) = generate_keypair(SigningAlgorithm::MlDsa65);
         let claim = sign_domain_claim(
             &DomainClaimSpec {
                 claim_type: "government_entity",

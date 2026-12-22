@@ -208,18 +208,54 @@ pub fn run(pool: &DbPool, passphrase: Option<&str>) -> Result<UpgradeReport, Str
         .iter()
         .map(Into::into)
         .collect();
+    let current = current_format_keys(&keys);
+    let keys = KeyViews {
+        current: &current,
+        all: &keys,
+    };
     let mut signers = Signers {
         pool,
         passphrase,
         loaded: None,
     };
     Ok(UpgradeReport {
-        claims: upgrade_claims(pool, &domain, &keys, &mut signers)?,
-        consent_grants: upgrade_consent_grants(pool, &domain, &keys, &mut signers)?,
-        revocations: upgrade_revocations(pool, &domain, &keys, &mut signers)?,
-        attestations: upgrade_attestations(pool, &domain, &keys, &mut signers)?,
+        claims: upgrade_claims(pool, &domain, keys, &mut signers)?,
+        consent_grants: upgrade_consent_grants(pool, &domain, keys, &mut signers)?,
+        revocations: upgrade_revocations(pool, &domain, keys, &mut signers)?,
+        attestations: upgrade_attestations(pool, &domain, keys, &mut signers)?,
         act_as_grants: upgrade_act_as_grants(pool, passphrase.is_some())?,
     })
+}
+
+/// The domain keys a record must verify with to be current, and every key of
+/// the domain (for the provenance check of a stale record).
+#[derive(Clone, Copy)]
+struct KeyViews<'a> {
+    current: &'a [DomainPublicKey],
+    all: &'a [DomainPublicKey],
+}
+
+/// The keys a current signature can come from. Once the domain has an active
+/// post-quantum signing key, a signature by a classical key is stale even
+/// when it still verifies: the key is no longer in the domain's DNS record,
+/// so peers cannot trust it. Such a record is re-signed with the active keys.
+fn current_format_keys(keys: &[DomainPublicKey]) -> Vec<DomainPublicKey> {
+    let now = liblinkkeys::timestamp::now_whole_milliseconds();
+    let has_pq_signer = keys.iter().any(|k| {
+        k.key_usage == liblinkkeys::generated::types::KeyUsage::Sign
+            && liblinkkeys::crypto::SigningAlgorithm::from_key_algorithm(&k.algorithm)
+                .is_some_and(|a| !a.is_classical())
+            && k.revoked_at.is_none()
+            && k.expires_at > now
+    });
+    keys.iter()
+        .filter(|k| {
+            !has_pq_signer
+                || liblinkkeys::crypto::SigningAlgorithm::from_key_algorithm(&k.algorithm)
+                    .is_none_or(|a| !a.is_classical())
+        })
+        .cloned()
+        .collect()
 }
 
 /// Split signatures into this domain's and other domains'.
@@ -241,12 +277,12 @@ fn is_active(
 fn upgrade_claims(
     pool: &DbPool,
     domain: &str,
-    keys: &[DomainPublicKey],
+    keys: KeyViews<'_>,
     signers: &mut Signers<'_>,
 ) -> Result<KindReport, String> {
     let keysets = [DomainKeySet {
         domain: domain.to_string(),
-        keys: keys.to_vec(),
+        keys: keys.current.to_vec(),
     }];
     let rows = pool
         .list_all_claims()
@@ -274,7 +310,7 @@ fn upgrade_claims(
             report.current += 1;
             continue;
         }
-        let Some(provenance) = claim_provenance(&local_claim, domain, keys) else {
+        let Some(provenance) = claim_provenance(&local_claim, domain, keys.all) else {
             report.unverifiable.push(row.id.clone());
             continue;
         };
@@ -347,12 +383,12 @@ fn upgrade_claims(
 fn upgrade_consent_grants(
     pool: &DbPool,
     domain: &str,
-    keys: &[DomainPublicKey],
+    keys: KeyViews<'_>,
     signers: &mut Signers<'_>,
 ) -> Result<KindReport, String> {
     let keysets = [DomainKeySet {
         domain: domain.to_string(),
-        keys: keys.to_vec(),
+        keys: keys.current.to_vec(),
     }];
     let rows = pool
         .list_all_active_consent_grants()
@@ -415,7 +451,7 @@ fn upgrade_consent_grants(
             signatures: local,
             ..stored
         };
-        if consent_provenance(&local_stored, domain, keys).is_none() {
+        if consent_provenance(&local_stored, domain, keys.all).is_none() {
             report.unverifiable.push(row.id.clone());
             continue;
         }
@@ -484,7 +520,7 @@ fn upgrade_consent_grants(
 fn upgrade_revocations(
     pool: &DbPool,
     domain: &str,
-    keys: &[DomainPublicKey],
+    keys: KeyViews<'_>,
     signers: &mut Signers<'_>,
 ) -> Result<KindReport, String> {
     let rows = pool
@@ -509,12 +545,12 @@ fn upgrade_revocations(
             report.foreign.push(row.id.clone());
         }
         if stored.legacy_revoked_at.is_none()
-            && verify_revocation_certificate(&cert, keys, domain).is_ok()
+            && verify_revocation_certificate(&cert, keys.current, domain).is_ok()
         {
             report.current += 1;
             continue;
         }
-        if revocation_provenance(&stored, domain, keys).is_none() {
+        if revocation_provenance(&stored, domain, keys.all).is_none() {
             report.unverifiable.push(row.id.clone());
             continue;
         }
@@ -552,7 +588,7 @@ fn upgrade_revocations(
                 continue;
             }
         };
-        if let Err(e) = verify_revocation_certificate(&resigned, keys, domain) {
+        if let Err(e) = verify_revocation_certificate(&resigned, keys.current, domain) {
             report.failed.push((
                 row.id.clone(),
                 format!("re-signed certificate does not verify: {e}"),
@@ -575,7 +611,7 @@ fn upgrade_revocations(
 fn upgrade_attestations(
     pool: &DbPool,
     domain: &str,
-    keys: &[DomainPublicKey],
+    keys: KeyViews<'_>,
     signers: &mut Signers<'_>,
 ) -> Result<KindReport, String> {
     let rows = pool
@@ -585,14 +621,16 @@ fn upgrade_attestations(
 
     for row in &rows {
         report.checked += 1;
-        let Some(stored) = attestation_provenance(&row.signed_attestation, domain, keys) else {
-            report.unverifiable.push(row.id.clone());
-            continue;
-        };
-        if stored.provenance == Provenance::Current {
+        if attestation_provenance(&row.signed_attestation, domain, keys.current)
+            .is_some_and(|a| a.provenance == Provenance::Current)
+        {
             report.current += 1;
             continue;
         }
+        let Some(stored) = attestation_provenance(&row.signed_attestation, domain, keys.all) else {
+            report.unverifiable.push(row.id.clone());
+            continue;
+        };
         // Never re-attest a revoked key. Its old attestation cannot be read by
         // any current verifier, so the key stays unusable.
         match pool.find_application_key_by_row_id(&row.application_key_row_id) {
@@ -622,7 +660,7 @@ fn upgrade_attestations(
         };
         let bytes = liblinkkeys::generated::encode_signed_application_key_attestation(&signed)
             .map_err(|e| format!("re-encoding the re-signed record failed: {e}"))?;
-        if attestation_provenance(&bytes, domain, keys)
+        if attestation_provenance(&bytes, domain, keys.current)
             .is_none_or(|a| a.provenance != Provenance::Current)
         {
             report.failed.push((
@@ -700,7 +738,13 @@ fn upgrade_act_as_grants(pool: &DbPool, repair: bool) -> Result<KindReport, Stri
 /// `DOMAIN_KEY_PASSPHRASE` the pass only reports.
 pub fn upgrade_on_startup(pool: &DbPool) {
     let passphrase = std::env::var("DOMAIN_KEY_PASSPHRASE").ok();
-    let report = match run(pool, passphrase.as_deref()) {
+    upgrade_with_passphrase(pool, passphrase.as_deref());
+}
+
+/// [`upgrade_on_startup`] with the passphrase given: run the pass and log the
+/// report. Also runs right after the post-quantum key activation.
+pub fn upgrade_with_passphrase(pool: &DbPool, passphrase: Option<&str>) {
+    let report = match run(pool, passphrase) {
         Ok(r) => r,
         Err(e) => {
             log::error!("signature upgrade failed: {e}");

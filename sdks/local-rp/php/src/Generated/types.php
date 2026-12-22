@@ -32,8 +32,10 @@ final class KeyAlgorithm
 {
     const ED25519 = 'ed25519';
     const X25519 = 'x25519';
+    const ML_DSA_65 = 'ml_dsa_65';
+    const X_WING = 'x_wing';
 
-    private static $byNumber = array(1 => self::ED25519, 2 => self::X25519);
+    private static $byNumber = array(1 => self::ED25519, 2 => self::X25519, 3 => self::ML_DSA_65, 4 => self::X_WING);
 
     public static function toNumber($member)
     {
@@ -1107,12 +1109,16 @@ class GetDomainKeysResponse
     /** @var mixed */
     public $recentRevocationsAvailable;
 
+    /** @var mixed */
+    public $successions;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
         $this->domain = array_key_exists('domain', $values) ? $values['domain'] : null;
         $this->keys = array_key_exists('keys', $values) ? $values['keys'] : null;
         $this->recentRevocationsAvailable = array_key_exists('recent_revocations_available', $values) ? $values['recent_revocations_available'] : null;
+        $this->successions = array_key_exists('successions', $values) ? $values['successions'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -1122,6 +1128,181 @@ class GetDomainKeysResponse
             'domain' => $this->domain,
             'keys' => $this->keys,
             'recent_revocations_available' => $this->recentRevocationsAvailable,
+            'successions' => $this->successions,
+        );
+    }
+}
+
+class KeySuccession
+{
+    /** @var mixed */
+    public $domain;
+
+    /** @var mixed */
+    public $newFingerprint;
+
+    /** @var mixed */
+    public $retiredFingerprint;
+
+    /** @var mixed */
+    public $at;
+
+    /** @var mixed */
+    public $signatures;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->domain = array_key_exists('domain', $values) ? $values['domain'] : null;
+        $this->newFingerprint = array_key_exists('new_fingerprint', $values) ? $values['new_fingerprint'] : null;
+        $this->retiredFingerprint = array_key_exists('retired_fingerprint', $values) ? $values['retired_fingerprint'] : null;
+        $this->at = array_key_exists('at', $values) ? $values['at'] : null;
+        $this->signatures = array_key_exists('signatures', $values) ? $values['signatures'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'domain' => $this->domain,
+            'new_fingerprint' => $this->newFingerprint,
+            'retired_fingerprint' => $this->retiredFingerprint,
+            'at' => $this->at,
+            'signatures' => $this->signatures,
+        );
+    }
+}
+
+class KeySuccessionSignature
+{
+    /** @var mixed */
+    public $signedByFingerprint;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->signedByFingerprint = array_key_exists('signed_by_fingerprint', $values) ? $values['signed_by_fingerprint'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'signed_by_fingerprint' => $this->signedByFingerprint,
+            'signature' => $this->signature,
+        );
+    }
+}
+
+final class ChannelBindingRole
+{
+    const SERVER = 'server';
+    const CLIENT = 'client';
+
+    private static $byNumber = array(1 => self::SERVER, 2 => self::CLIENT);
+
+    public static function toNumber($member)
+    {
+        static $byMember = null;
+        if ($byMember === null) $byMember = array_flip(self::$byNumber);
+        if (!is_string($member) || !isset($byMember[$member])) throw new \InvalidArgumentException('unknown ChannelBindingRole member');
+        return $byMember[$member];
+    }
+
+    public static function fromNumber($number)
+    {
+        if (!is_int($number) || !isset(self::$byNumber[$number])) throw new \InvalidArgumentException('unknown ChannelBindingRole number');
+        return self::$byNumber[$number];
+    }
+
+    private function __construct() {}
+}
+
+class ChannelBindingProof
+{
+    /** @var mixed */
+    public $domain;
+
+    /** @var mixed */
+    public $role;
+
+    /** @var mixed */
+    public $algorithm;
+
+    /** @var mixed */
+    public $publicKey;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->domain = array_key_exists('domain', $values) ? $values['domain'] : null;
+        $this->role = array_key_exists('role', $values) ? $values['role'] : null;
+        $this->algorithm = array_key_exists('algorithm', $values) ? $values['algorithm'] : null;
+        $this->publicKey = array_key_exists('public_key', $values) ? $values['public_key'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'domain' => $this->domain,
+            'role' => $this->role,
+            'algorithm' => $this->algorithm,
+            'public_key' => $this->publicKey,
+            'signature' => $this->signature,
+        );
+    }
+}
+
+class ChannelBindRequest
+{
+    /** @var mixed */
+    public $clientProof;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->clientProof = array_key_exists('client_proof', $values) ? $values['client_proof'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'client_proof' => $this->clientProof,
+        );
+    }
+}
+
+class ChannelBindResponse
+{
+    /** @var mixed */
+    public $serverProof;
+
+    /** @var mixed */
+    public $clientDomain;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->serverProof = array_key_exists('server_proof', $values) ? $values['server_proof'] : null;
+        $this->clientDomain = array_key_exists('client_domain', $values) ? $values['client_domain'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'server_proof' => $this->serverProof,
+            'client_domain' => $this->clientDomain,
         );
     }
 }
@@ -2257,7 +2438,10 @@ class SignedAuthRequest
 class EncryptedToken
 {
     /** @var mixed */
-    public $ephemeralPublicKey;
+    public $kem;
+
+    /** @var mixed */
+    public $kemCiphertext;
 
     /** @var mixed */
     public $ciphertext;
@@ -2271,7 +2455,8 @@ class EncryptedToken
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
-        $this->ephemeralPublicKey = array_key_exists('ephemeral_public_key', $values) ? $values['ephemeral_public_key'] : null;
+        $this->kem = array_key_exists('kem', $values) ? $values['kem'] : null;
+        $this->kemCiphertext = array_key_exists('kem_ciphertext', $values) ? $values['kem_ciphertext'] : null;
         $this->ciphertext = array_key_exists('ciphertext', $values) ? $values['ciphertext'] : null;
         $this->nonce = array_key_exists('nonce', $values) ? $values['nonce'] : null;
         $this->suite = array_key_exists('suite', $values) ? $values['suite'] : null;
@@ -2281,7 +2466,8 @@ class EncryptedToken
     public function toArray()
     {
         return array(
-            'ephemeral_public_key' => $this->ephemeralPublicKey,
+            'kem' => $this->kem,
+            'kem_ciphertext' => $this->kemCiphertext,
             'ciphertext' => $this->ciphertext,
             'nonce' => $this->nonce,
             'suite' => $this->suite,
@@ -6217,19 +6403,24 @@ class BrowserAuthorizationCompleteRequest
 class BrowserAuthorizationCompleteResponse
 {
     /** @var mixed */
-    public $redirectUrl;
+    public $callbackUrl;
+
+    /** @var mixed */
+    public $encryptedToken;
 
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
-        $this->redirectUrl = array_key_exists('redirect_url', $values) ? $values['redirect_url'] : null;
+        $this->callbackUrl = array_key_exists('callback_url', $values) ? $values['callback_url'] : null;
+        $this->encryptedToken = array_key_exists('encrypted_token', $values) ? $values['encrypted_token'] : null;
     }
 
     /** @return array<string,mixed> */
     public function toArray()
     {
         return array(
-            'redirect_url' => $this->redirectUrl,
+            'callback_url' => $this->callbackUrl,
+            'encrypted_token' => $this->encryptedToken,
         );
     }
 }
@@ -6362,19 +6553,24 @@ class BrowserLocalRpCompleteRequest
 class BrowserLocalRpCompleteResponse
 {
     /** @var mixed */
-    public $redirectUrl;
+    public $callbackUrl;
+
+    /** @var mixed */
+    public $encryptedToken;
 
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
-        $this->redirectUrl = array_key_exists('redirect_url', $values) ? $values['redirect_url'] : null;
+        $this->callbackUrl = array_key_exists('callback_url', $values) ? $values['callback_url'] : null;
+        $this->encryptedToken = array_key_exists('encrypted_token', $values) ? $values['encrypted_token'] : null;
     }
 
     /** @return array<string,mixed> */
     public function toArray()
     {
         return array(
-            'redirect_url' => $this->redirectUrl,
+            'callback_url' => $this->callbackUrl,
+            'encrypted_token' => $this->encryptedToken,
         );
     }
 }
@@ -7043,19 +7239,24 @@ class AuthorizeFinalizeRequest
 class AuthorizeFinalizeResponse
 {
     /** @var mixed */
-    public $redirectUrl;
+    public $callbackUrl;
+
+    /** @var mixed */
+    public $encryptedToken;
 
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
-        $this->redirectUrl = array_key_exists('redirect_url', $values) ? $values['redirect_url'] : null;
+        $this->callbackUrl = array_key_exists('callback_url', $values) ? $values['callback_url'] : null;
+        $this->encryptedToken = array_key_exists('encrypted_token', $values) ? $values['encrypted_token'] : null;
     }
 
     /** @return array<string,mixed> */
     public function toArray()
     {
         return array(
-            'redirect_url' => $this->redirectUrl,
+            'callback_url' => $this->callbackUrl,
+            'encrypted_token' => $this->encryptedToken,
         );
     }
 }
@@ -7126,7 +7327,13 @@ class LocalRpDescriptor
     public $localDomainHint;
 
     /** @var mixed */
+    public $signingAlgorithm;
+
+    /** @var mixed */
     public $signingPublicKey;
+
+    /** @var mixed */
+    public $encryptionAlgorithm;
 
     /** @var mixed */
     public $encryptionPublicKey;
@@ -7148,7 +7355,9 @@ class LocalRpDescriptor
     {
         $this->appName = array_key_exists('app_name', $values) ? $values['app_name'] : null;
         $this->localDomainHint = array_key_exists('local_domain_hint', $values) ? $values['local_domain_hint'] : null;
+        $this->signingAlgorithm = array_key_exists('signing_algorithm', $values) ? $values['signing_algorithm'] : null;
         $this->signingPublicKey = array_key_exists('signing_public_key', $values) ? $values['signing_public_key'] : null;
+        $this->encryptionAlgorithm = array_key_exists('encryption_algorithm', $values) ? $values['encryption_algorithm'] : null;
         $this->encryptionPublicKey = array_key_exists('encryption_public_key', $values) ? $values['encryption_public_key'] : null;
         $this->fingerprint = array_key_exists('fingerprint', $values) ? $values['fingerprint'] : null;
         $this->supportedSuites = array_key_exists('supported_suites', $values) ? $values['supported_suites'] : null;
@@ -7162,7 +7371,9 @@ class LocalRpDescriptor
         return array(
             'app_name' => $this->appName,
             'local_domain_hint' => $this->localDomainHint,
+            'signing_algorithm' => $this->signingAlgorithm,
             'signing_public_key' => $this->signingPublicKey,
+            'encryption_algorithm' => $this->encryptionAlgorithm,
             'encryption_public_key' => $this->encryptionPublicKey,
             'fingerprint' => $this->fingerprint,
             'supported_suites' => $this->supportedSuites,
@@ -7302,7 +7513,10 @@ class LocalRpCallbackHeader
     public $suite;
 
     /** @var mixed */
-    public $ephemeralPublicKey;
+    public $kem;
+
+    /** @var mixed */
+    public $kemCiphertext;
 
     /** @var mixed */
     public $aeadNonce;
@@ -7320,7 +7534,8 @@ class LocalRpCallbackHeader
         $this->nonce = array_key_exists('nonce', $values) ? $values['nonce'] : null;
         $this->state = array_key_exists('state', $values) ? $values['state'] : null;
         $this->suite = array_key_exists('suite', $values) ? $values['suite'] : null;
-        $this->ephemeralPublicKey = array_key_exists('ephemeral_public_key', $values) ? $values['ephemeral_public_key'] : null;
+        $this->kem = array_key_exists('kem', $values) ? $values['kem'] : null;
+        $this->kemCiphertext = array_key_exists('kem_ciphertext', $values) ? $values['kem_ciphertext'] : null;
         $this->aeadNonce = array_key_exists('aead_nonce', $values) ? $values['aead_nonce'] : null;
         $this->issuedAt = array_key_exists('issued_at', $values) ? $values['issued_at'] : null;
         $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
@@ -7334,7 +7549,8 @@ class LocalRpCallbackHeader
             'nonce' => $this->nonce,
             'state' => $this->state,
             'suite' => $this->suite,
-            'ephemeral_public_key' => $this->ephemeralPublicKey,
+            'kem' => $this->kem,
+            'kem_ciphertext' => $this->kemCiphertext,
             'aead_nonce' => $this->aeadNonce,
             'issued_at' => $this->issuedAt,
             'expires_at' => $this->expiresAt,
@@ -7553,7 +7769,13 @@ class AdminLocalRp
     public $fingerprint;
 
     /** @var mixed */
+    public $signingAlgorithm;
+
+    /** @var mixed */
     public $signingPublicKey;
+
+    /** @var mixed */
+    public $encryptionAlgorithm;
 
     /** @var mixed */
     public $encryptionPublicKey;
@@ -7586,7 +7808,9 @@ class AdminLocalRp
     public function __construct(array $values = array())
     {
         $this->fingerprint = array_key_exists('fingerprint', $values) ? $values['fingerprint'] : null;
+        $this->signingAlgorithm = array_key_exists('signing_algorithm', $values) ? $values['signing_algorithm'] : null;
         $this->signingPublicKey = array_key_exists('signing_public_key', $values) ? $values['signing_public_key'] : null;
+        $this->encryptionAlgorithm = array_key_exists('encryption_algorithm', $values) ? $values['encryption_algorithm'] : null;
         $this->encryptionPublicKey = array_key_exists('encryption_public_key', $values) ? $values['encryption_public_key'] : null;
         $this->appName = array_key_exists('app_name', $values) ? $values['app_name'] : null;
         $this->localDomainHint = array_key_exists('local_domain_hint', $values) ? $values['local_domain_hint'] : null;
@@ -7603,7 +7827,9 @@ class AdminLocalRp
     {
         return array(
             'fingerprint' => $this->fingerprint,
+            'signing_algorithm' => $this->signingAlgorithm,
             'signing_public_key' => $this->signingPublicKey,
+            'encryption_algorithm' => $this->encryptionAlgorithm,
             'encryption_public_key' => $this->encryptionPublicKey,
             'app_name' => $this->appName,
             'local_domain_hint' => $this->localDomainHint,

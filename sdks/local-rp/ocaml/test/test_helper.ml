@@ -57,3 +57,6 @@ let claim_signature_of_json (j : Yojson.Safe.t) : Types.Claim_signature.t =
    assertions are "did verification succeed or fail" rather than
    structural equality. *)
 let check_bool (msg : string) (expected : bool) (actual : bool) : unit = Alcotest.(check bool) msg expected actual
+
+(* ML-DSA-65 (hedged) signature by a 32-byte seed. *)
+let sign_ml (private_key : string) (message : string) : string = Crypto.sign_with_algorithm "ml_dsa_65" message private_key

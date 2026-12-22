@@ -1667,21 +1667,21 @@ struct Device {
 
 impl Device {
     fn new() -> Self {
-        let (vk, sk) = crypto::generate_ed25519_keypair();
+        let (public_key, private_key) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
         Self {
-            public_key: vk.as_bytes().to_vec(),
-            private_key: sk.to_bytes().to_vec(),
+            public_key,
+            private_key,
         }
     }
 
     fn key_id(&self) -> String {
-        dev::device_key_id(KeyAlgorithm::Ed25519, &self.public_key)
+        dev::device_key_id(KeyAlgorithm::MlDsa65, &self.public_key)
     }
 
     fn enroll_request(&self, token: &str, at: OffsetDateTime) -> EnrollDeviceRequest {
         let request = DeviceEnrollmentRequest {
             subject_domain: DOMAIN.to_string(),
-            algorithm: KeyAlgorithm::Ed25519,
+            algorithm: KeyAlgorithm::MlDsa65,
             public_key: self.public_key.clone(),
             protection: DeviceKeyProtection::Software,
             token_digest: dev::token_digest(token).to_vec(),
@@ -1763,7 +1763,7 @@ fn signed_request_to(env: &Env, rp: &str, nonce: &str, claims: &[&str]) -> Strin
     );
     request.relying_party_claims = None;
     let signed =
-        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::Ed25519, &sk).unwrap();
+        sign_auth_request(&request, &env.domain_key.id, SigningAlgorithm::MlDsa65, &sk).unwrap();
     liblinkkeys::encoding::signed_auth_request_to_url_param(&signed).unwrap()
 }
 
@@ -2281,7 +2281,7 @@ impl linkkeys::net::DomainRpc for HookedRpc {
         _addr: &str,
         hostname: &str,
         _fingerprints: Vec<String>,
-        _client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        _client_cert: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         _payload: Vec<u8>,
@@ -2336,6 +2336,7 @@ fn foreign_rp_net(env: &Env) -> (linkkeys::net::Net, std::sync::Arc<HookedRpc>) 
             domain: FOREIGN_RP.to_string(),
             keys,
             recent_revocations_available: None,
+            successions: None,
         })
         .unwrap(),
         armed: Mutex::new(None),

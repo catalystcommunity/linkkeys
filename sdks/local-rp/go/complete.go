@@ -14,7 +14,8 @@ import (
 // This is the SDK's full verification chain, run in the exact order the
 // pure protocol helpers require:
 //
-//  1. decode the callback ciphertext from its URL-param encoding
+//  1. decode the callback ciphertext from its base64url encoding (the POST
+//     form field or, for one release, the GET query parameter)
 //  2. open it (decrypt) — only with a suite this identity's own descriptor
 //     advertises
 //  3. fetch the pending domain's public keys + revocations, DNS-fp-pinned,
@@ -57,13 +58,17 @@ type CompleteLocalLoginConfig struct {
 	// as the app persisted it. The app must treat this as single-use; this
 	// package owns no storage and cannot enforce that itself.
 	Pending *PendingLogin
-	// EncryptedToken is the raw callback data — the `encrypted_token`
-	// query-parameter value (base64url CBOR LocalRpEncryptedCallback).
+	// EncryptedToken is the raw callback data (base64url CBOR
+	// LocalRpEncryptedCallback). The IDP posts it to the callback URL as the
+	// form field `encrypted_token` (docs/post-quantum-migration.md, D8);
+	// EncryptedTokenFromRequest reads it. For one release, an IDP can also
+	// send it as the `?encrypted_token=` query parameter of a GET.
 	EncryptedToken string
 	// ArrivedURL is the URL the callback actually arrived at (the app's own
-	// HTTP handler's request URL, including the `encrypted_token` query
-	// parameter this package strips before comparing against the signed
-	// payload's callback_url).
+	// HTTP handler's request URL). For a POST callback it has no token. For
+	// a GET callback it includes the `encrypted_token` query parameter,
+	// which this package strips before comparing against the signed
+	// payload's callback_url.
 	ArrivedURL string
 	Now        time.Time
 	// ClockSkewSeconds is the clock-skew tolerance for timestamp checks.

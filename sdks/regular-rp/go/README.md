@@ -16,6 +16,26 @@ Module path: `github.com/catalystcommunity/linkkeys/sdks/regular-rp/go`
 (package name `regularrp`). The generated CSIL types and client live in the
 `generated` subpackage (package name `api`).
 
+## Algorithms
+
+All new keys are post-quantum:
+
+| Use | Algorithm | Public key | Signature or ciphertext |
+| --- | --- | --- | --- |
+| `sign` | ML-DSA-65 (FIPS 204, pure, empty context) | 1952 bytes | 3309 bytes |
+| `agree` | X-Wing (ML-KEM-768 + X25519) | 1216 bytes | 1120 bytes |
+
+Each private key is a 32-byte seed. The SDK derives the full key from the
+seed. The SDK signs in hedged (randomized) mode. Thus two signatures of the
+same message are different. Both verify.
+
+Ed25519 and X25519 are the classical algorithms from before the
+post-quantum migration. The SDK accepts an existing classical key only
+before `ClassicalSunsetUnix` (2027-01-21T00:00:00Z). After that time, the
+SDK refuses every Ed25519 signature. A new key is never classical. Move
+your instance to post-quantum keys before the sunset (see "Move to
+post-quantum keys" below).
+
 ## Layout
 
 This package is a standalone Go module, with its own `go.mod`. It
@@ -32,13 +52,17 @@ Wire rules for these hand-built structures:
   revocation) encodes each timestamp as a CBOR integer of whole Unix
   seconds. A signed timestamp with a fraction of a second fails
   verification. The SDK does not round it.
-- The sealed-challenge tuple starts with the `AeadSuite` number
-  (`2` is `chacha20-poly1305`). The box key derivation binds the suite text
-  id.
+- The sealed challenge is a CBOR array of five items:
+  `[suite, kem, kem_ciphertext, aead_nonce, ciphertext]`. `suite` is the
+  `AeadSuite` number (`2` is `chacha20-poly1305`). `kem` is the
+  `KeyAlgorithm` number of the KEM (`4` is `x_wing`). The box key
+  derivation binds the suite text id and the KEM text id.
+- The channel binding payload is the CBOR array
+  `["linkkeys-tls-binding-v1alpha", domain, role, exporter]`.
 - In the generated types, timestamps are `time.Time` and closed
   vocabularies (`KeyUsage`, `KeyAlgorithm`, `RpCacheStatus`, and others) are
   integer enums. Use the constants `KeyUsageSign`, `KeyUsageAgree`,
-  `AlgorithmEd25519`, and `AlgorithmX25519`.
+  `AlgorithmMlDsa65`, and `AlgorithmXWing`.
 
 Do not hand-edit any file under `generated/`. That directory is `csilgen`
 output. Regenerate it with:
@@ -46,6 +70,20 @@ output. Regenerate it with:
 ```sh
 ./tools.sh generate-regular-rp-bindings
 ```
+
+## Dependencies
+
+- `github.com/cloudflare/circl`: ML-DSA-65. The Go standard library has no
+  public ML-DSA package.
+- `golang.org/x/crypto`: ChaCha20-Poly1305, the suite of the sealed
+  challenge.
+- `github.com/catalystcommunity/csilgen/transports/go`: the CSIL-RPC
+  envelope and framing.
+
+X-Wing comes from the standard library (`crypto/mlkem`, `crypto/ecdh`,
+`crypto/sha3`). The TLS exporter comes from `crypto/tls`
+(`ConnectionState.ExportKeyingMaterial`). `go.mod` gives the reason for
+each dependency.
 
 ## Install
 
@@ -64,7 +102,8 @@ Build a `PinnedRpcTransport` for your own RP server, then wrap it in a
 ```go
 transport, err := regularrp.NewPinnedRpcTransport(regularrp.PinnedRpcTransportOptions{
 	TCPAddress:   "rp.example.internal:8443",
-	Fingerprints: []string{"…sha256 hex of the RP's pinned TLS key…"},
+	Fingerprints: []string{"…the fp= fingerprints of the RP domain's DNS record…"},
+	Domain:       "rp.example", // optional: the domain that the server must prove
 	APIKey:       os.Getenv("LINKKEYS_RP_API_KEY"),
 })
 if err != nil {
@@ -72,6 +111,29 @@ if err != nil {
 }
 resolver := regularrp.NewCachedResolver(transport, regularrp.CachedResolverOptions{})
 ```
+
+The transport does not pin the TLS certificate. The certificate is a
+throwaway. The transport authenticates the server with the channel
+binding:
+
+1. The transport does a TLS 1.3 handshake. It offers `X25519MLKEM768`
+   first, then `X25519`. It accepts any certificate. `crypto/tls` still
+   verifies the handshake signature.
+2. The transport reads 32 bytes of TLS exporter output (label
+   `EXPORTER-linkkeys-binding`, no context).
+3. The first frame is `Handshake/bind`. The server answers with a proof:
+   an ML-DSA-65 signature over the exporter value by one of its domain
+   signing keys.
+4. The transport verifies the proof. The role must be `server`. The
+   fingerprint of the key must be in `Fingerprints`. The signature must
+   verify. If you set `Domain`, the proof must name that domain.
+5. Only then does the transport send the request. If a step fails, the
+   transport closes the connection and sends nothing.
+
+A man in the middle has two TLS sessions with two different exporter
+values. Thus it cannot relay a proof. `APIKey` can be empty only for an
+operation that takes no API key, for example `ApplicationKeys` on the home
+domain.
 
 Resolve a peer's keys before you verify a message from that peer:
 
@@ -97,16 +159,23 @@ if result.Freshness == regularrp.FreshnessStale {
 }
 ```
 
-Look up the specific key that signed the message. `KeyForUse` fails closed
-on an unknown, expired, unattested, mismatched, or revoked key:
+Look up the specific key that signed the message. `SigningKeyForUse` fails
+closed on an unknown, expired, unattested, mismatched, or revoked key. Then
+verify the signature with the algorithm of the key:
 
 ```go
-attestation, err := result.Keys.KeyForUse(signedByKeyID, regularrp.KeyUsageSign, regularrp.AlgorithmEd25519)
+attestation, err := result.Keys.SigningKeyForUse(signedByKeyID)
 if err != nil {
 	// refuse the message
 }
-// verify the message signature against attestation.PublicKey
+err = regularrp.VerifySignature(attestation.Algorithm, attestation.PublicKey, message, signature)
+if err != nil {
+	// refuse the message
+}
 ```
+
+`KeyForUse(keyID, usage, algorithm)` does the same check for one exact
+algorithm.
 
 `InstanceRef` is the cache key. It is the full canonical tuple: subject
 user id, subject domain, application id, and instance id. Never use a
@@ -117,12 +186,17 @@ handle as a cache key. A handle can move to a different account.
 An application generates its own key pairs and signs its own requests. No
 function in this package sends a private key anywhere.
 
-Generate a signing key pair and a key-agreement key pair:
+Generate an ML-DSA-65 signing key pair and an X-Wing key pair. Each
+private key is a 32-byte seed:
 
 ```go
 signPub, signSeed, signFp, err := regularrp.NewSigningKeyPair()
-agreePub, agreePriv, agreeFp, err := regularrp.NewAgreementKeyPair()
+agreePub, agreeSeed, agreeFp, err := regularrp.NewAgreementKeyPair()
 ```
+
+The algorithm of a new key must be `AlgorithmMlDsa65` (for `sign`) or
+`AlgorithmXWing` (for `agree`). The home domain refuses a new classical
+key.
 
 Build and sign an addition request. Two distinct, currently valid signing
 keys authorize the new key. The new key proves it holds its own private
@@ -140,14 +214,14 @@ Submit `signed` to `ApplicationKeys/add-key` with the generated
 `api.ApplicationKeysClient`. This op carries no API key. The signed request
 is the authentication.
 
-Build and sign a renewal. An Ed25519 key renews itself. An X25519
-(key-agreement) key cannot sign, so a sibling signing key vouches for it:
+Build and sign a renewal. An ML-DSA-65 key renews itself. An X-Wing key
+cannot sign, so a sibling signing key vouches for it:
 
 ```go
-// Ed25519 target: it signs for itself.
+// ML-DSA-65 target: it signs for itself.
 signed, err := regularrp.SignRenewal(renewal, nil, &targetSigner)
 
-// X25519 target: a sibling signs instead.
+// X-Wing target: a sibling signs instead.
 signed, err := regularrp.SignRenewal(renewal, []regularrp.ApplicationSigner{siblingA}, nil)
 ```
 
@@ -160,13 +234,53 @@ revocation, err := regularrp.SignRevocation(instance, targetKeyID, targetFingerp
 )
 ```
 
-Open a sealed X25519 proof-of-possession challenge. The home domain sends
-this when you add or renew a key-agreement key. Return the opened bytes
-inside the addition or renewal request:
+Open a sealed X-Wing proof-of-possession challenge. The home domain sends
+this when you add or renew an `agree` key. Return the opened bytes inside
+the addition or renewal request:
 
 ```go
-challenge, err := regularrp.OpenChallenge(sealedChallengeBytes, agreePriv)
+challenge, err := regularrp.OpenChallenge(sealedChallengeBytes, agreeSeed)
 ```
+
+## Move to post-quantum keys
+
+An instance that has Ed25519 or X25519 keys must move to post-quantum keys
+before the classical sunset (2027-01-21T00:00:00Z). After the sunset, the
+home domain refuses the classical signatures, and the instance needs a new
+registration.
+
+Call `MigrateToPostQuantum` at startup. It does nothing when the instance
+has no classical key:
+
+```go
+client := api.NewApplicationKeysClient(homeDomainTransport) // a PinnedRpcTransport with no API key
+result, err := regularrp.MigrateToPostQuantum(ctx, client, regularrp.PostQuantumMigration{
+	Instance: instance,
+	Keys:     heldKeys, // every key that you hold for the instance, with its seed
+	Save:     saveKeys, // store the whole key set durably
+})
+```
+
+The function does these steps:
+
+1. It asks the home domain which keys are attested and which are revoked.
+2. It makes one new key for each classical key that is not revoked. A
+   `sign` key gets an ML-DSA-65 key. An `agree` key gets an X-Wing key. The
+   new key id is the old key id with `-pq` (set `NewKeyID` to change this).
+3. It calls `Save` with the old keys and the new keys. It does this before
+   it sends a request that changes the keys.
+4. It adds each new key. Two attested signing keys sign each addition.
+   Before the sunset, these can be the old Ed25519 keys. A new signing key
+   also signs its own possession proof. A new X-Wing key opens its sealed
+   challenge.
+5. It revokes each old key. Two new ML-DSA-65 keys sign each revocation.
+6. It calls `Save` with only the remaining keys.
+
+Do not delete an old key from storage before the second `Save` call. If a
+step fails, the function returns an error. Call it again with the saved
+keys. It continues from the step that failed. It does not make a second new
+key for an old key.
+
 
 ## Act-as grants
 
@@ -199,8 +313,13 @@ time in UTC without a fraction of a second.
    	RequestedAt:        regularrp.ActAsTime(now),
    	ExpiresAt:          regularrp.ActAsTime(now.Add(5 * time.Minute)),
    }, signer)
-   link, err := regularrp.GrantRequestURL("https://home.example", signed)
+   form, err := regularrp.GrantRequestForm("https://home.example", signed)
+   // Write form.HTML() to the response: the page posts the form.
    ```
+
+   A signed request with ML-DSA-65 signatures is several kilobytes. Thus
+   send it with a form POST. `GrantRequestURL` gives the same request as a
+   GET URL, which can be too long.
 
    `GranteeHandleClaim` is optional. It is a signed `handle` claim from your
    home domain about the account that enrolled your application. The consent
@@ -319,6 +438,40 @@ A claim that does not count must not block consent. Do not show its handle.
 D also owns the freshness of its revocation data. It decides how often to
 call `ResolveGrantRevocations`. A short grant lifetime decreases the risk
 of old revocation data.
+
+## Browser login steps
+
+A signed request and a sealed token are several kilobytes. Thus they go in
+form POST bodies, not in URL query strings.
+
+Send the user to the IDP with a form POST. `signedRequest` is the value
+that `Rp/sign-request` returns:
+
+```go
+form, err := regularrp.AuthorizeForm("https://idp.example", signedRequest, username)
+w.Header().Set("Content-Type", "text/html; charset=utf-8")
+io.WriteString(w, form.HTML())
+```
+
+The page submits the form at once. When JavaScript is off, the user clicks
+the Continue button. `username` is optional.
+
+The IDP sends the browser back with a POST to your callback URL, exactly as
+signed. The form field `encrypted_token` has the token. Read it, then give
+it to `Rp/decrypt-token`:
+
+```go
+token, err := regularrp.CallbackEncryptedToken(r)
+decrypted, err := api.NewRpClient(transport).DecryptToken(ctx, api.RpDecryptRequest{EncryptedToken: token})
+```
+
+For one release, `CallbackEncryptedToken` also accepts a GET with
+`?encrypted_token=`.
+
+The callback POST comes from another site. The browser does not send a
+`SameSite=Lax` or `SameSite=Strict` cookie with it. Keep the pending login
+state in a cookie from `PendingLoginCookie` (`SameSite=None; Secure;
+HttpOnly`), or keep state that does not need a cookie.
 
 ## Claims that the home domain verified
 
@@ -479,11 +632,33 @@ go test ./...
 gofmt -l .
 ```
 
-- `conformance_test.go` replays every vector in `sdks/regular-rp/conformance/`
-  against this package's `Verify*` and `OpenChallenge` functions: 4
-  attestation cases, 6 addition cases, 3 renewal cases, 4 revocation cases,
-  and 3 sealed-challenge cases — 20 cases total, positive and negative. See
-  that directory's `README.md` for what each case proves.
+- `conformance_test.go` replays every application-key vector in
+  `sdks/regular-rp/conformance/` against this package's `Verify*` and
+  `OpenChallenge` functions: 4 attestation cases, 7 addition cases, 3
+  renewal cases, 4 revocation cases, and 9 sealed-challenge cases — 27
+  cases total, positive and negative. See that directory's `README.md` for
+  what each case proves.
+- `channelbinding_test.go` replays
+  `sdks/local-rp/conformance/channel_binding.json`: the bind frame, both
+  binding payloads, the server proof, and the negative cases (another
+  exporter, the wrong role, a key that is not in the fingerprint set).
+- `transport_test.go` runs the channel binding against a loopback TLS 1.3
+  server with a throwaway certificate: a good proof, a relayed proof (wrong
+  exporter), the wrong role, a fingerprint that is not in the DNS set, the
+  wrong domain, and an unexpected client domain. For each refused proof, it
+  checks that the transport sends no request. It also checks that a TLS 1.2
+  server is refused.
+- `pq_test.go` checks ML-DSA-65 and X-Wing against the known-answer vectors
+  in `crates/liblinkkeys/tests/data/pq_known_answers.json`, hedged signing,
+  the classical sunset, and that the sealing side gives exactly the bytes of
+  the sealed-challenge vector.
+- `pqmigration_test.go` moves an instance with three Ed25519 keys and one
+  X25519 key to post-quantum keys against a fake home domain. The fake
+  domain checks each request with `VerifyAddition` and `VerifyRevocation`.
+  The test also stops the move in the middle and continues it, and checks
+  the sunset refusal.
+- `browserflow_test.go` tests the authorize form, the HTML page, the POST
+  callback, the GET fallback, and the pending-login cookie.
 - `keyring_test.go` builds and signs an addition, a renewal, and a
   revocation with this package's own `Sign*` functions, then verifies each
   with this package's own `Verify*` functions. The conformance suite proves
@@ -499,7 +674,10 @@ gofmt -l .
   audience keys and revoked-key policy), handle claims, grant requests,
   refresh requests, grants, revocations, and credentials; the terms
   arithmetic; and the exact bytes that a grantee signs, for an application
-  grantee and for a local-RP grantee.
+  grantee and for a local-RP grantee. The SDK signs in hedged mode. Thus
+  the test verifies each hedged signature, then puts the deterministic
+  signature of the same key in its place and compares the bytes with the
+  vector.
 - `actas_test.go` signs and then verifies with this package only. It tests
   multi-signature scope sets, the refusal text, both revoked-key policies,
   `AttestedKeyRefs`, handle claims, and `RefreshGrant` and
@@ -515,7 +693,8 @@ gofmt -l .
 - `appsession_roundtrip_test.go` opens a session from a Go caller to a Go
   audience through a `CachedResolver` over a fake RP. It also tests the
   stale-key rule, the stores, and `VerifyApplicationClaims`.
-  No test opens a network connection.
+  These tests open no network connection. Only `transport_test.go` opens
+  loopback connections.
 
 Run `go test ./... -race` for the concurrency-sensitive resolver and
 session tests. It passes clean.

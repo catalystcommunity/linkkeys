@@ -73,3 +73,8 @@ Generated CSIL traits are synchronous and infallible — they define pure busine
 - Every dependency is a liability. Justify each one.
 - Prefer standard library where reasonable.
 - Security-critical dependencies (crypto, TLS) must be well-maintained and audited crates.
+- Exception for post-quantum crypto (`docs/post-quantum-migration.md` §2.3): no pure-Rust ML-DSA or X-Wing crate has an independent audit yet. `liblinkkeys` uses RustCrypto `ml-dsa` and `x-wing` with these mitigations, which must stay:
+  - Pin exact versions (`=x.y.z`) in `crates/liblinkkeys/Cargo.toml`.
+  - Keep the NIST ACVP and X-Wing vectors (`crates/liblinkkeys/tests/pq_known_answers.rs`) and the cross-check against `fips204` (dev-dependency) passing.
+  - Sign in hedged mode in production. Deterministic signing is only for the vector generators (feature `deterministic-signatures`).
+  - When an audited crate becomes available, prefer it.

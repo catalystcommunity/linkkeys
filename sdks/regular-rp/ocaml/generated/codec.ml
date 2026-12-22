@@ -184,7 +184,60 @@ and encode_get_domain_keys_response (v : get_domain_keys_response) : Cbor.t =
        [
          Some (Cbor.Text "keys", (Cbor.Array (List.map (fun csil_e -> (encode_domain_public_key csil_e)) v.keys)));
          Some (Cbor.Text "domain", (Cbor.Text v.domain));
+         (match v.successions with Some csil_x -> Some (Cbor.Text "successions", (Cbor.Array (List.map (fun csil_e -> (encode_key_succession csil_e)) csil_x))) | None -> None);
          (match v.recent_revocations_available with Some csil_x -> Some (Cbor.Text "recent_revocations_available", (Cbor.Bool csil_x)) | None -> None);
+       ])
+
+and encode_key_succession (v : key_succession) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.at))));
+         Some (Cbor.Text "domain", (Cbor.Text v.domain));
+         Some (Cbor.Text "signatures", (Cbor.Array (List.map (fun csil_e -> (encode_key_succession_signature csil_e)) v.signatures)));
+         Some (Cbor.Text "new_fingerprint", (Cbor.Text v.new_fingerprint));
+         Some (Cbor.Text "retired_fingerprint", (Cbor.Text v.retired_fingerprint));
+       ])
+
+and encode_key_succession_signature (v : key_succession_signature) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "signature", (Cbor.Bytes v.signature));
+         Some (Cbor.Text "signed_by_fingerprint", (Cbor.Text v.signed_by_fingerprint));
+       ])
+
+and encode_channel_binding_role (v : channel_binding_role) : Cbor.t = Cbor.int64 (channel_binding_role_to_number v)
+
+and encode_channel_binding_proof (v : channel_binding_proof) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "role", (encode_channel_binding_role v.role));
+         Some (Cbor.Text "domain", (Cbor.Text v.domain));
+         Some (Cbor.Text "algorithm", (encode_key_algorithm v.algorithm));
+         Some (Cbor.Text "signature", (Cbor.Bytes v.signature));
+         Some (Cbor.Text "public_key", (Cbor.Bytes v.public_key));
+       ])
+
+and encode_channel_bind_request (v : channel_bind_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.client_proof with Some csil_x -> Some (Cbor.Text "client_proof", (encode_channel_binding_proof csil_x)) | None -> None);
+       ])
+
+and encode_channel_bind_response (v : channel_bind_response) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "server_proof", (encode_channel_binding_proof v.server_proof));
+         (match v.client_domain with Some csil_x -> Some (Cbor.Text "client_domain", (Cbor.Text csil_x)) | None -> None);
        ])
 
 and encode_get_revocations_request (v : get_revocations_request) : Cbor.t =
@@ -547,10 +600,11 @@ and encode_encrypted_token (v : encrypted_token) : Cbor.t =
     (List.filter_map
        (fun x -> x)
        [
+         Some (Cbor.Text "kem", (encode_key_algorithm v.kem));
          Some (Cbor.Text "nonce", (Cbor.Bytes v.nonce));
          (match v.suite with Some csil_x -> Some (Cbor.Text "suite", (encode_aead_suite csil_x)) | None -> None);
          Some (Cbor.Text "ciphertext", (Cbor.Bytes v.ciphertext));
-         Some (Cbor.Text "ephemeral_public_key", (Cbor.Bytes v.ephemeral_public_key));
+         Some (Cbor.Text "kem_ciphertext", (Cbor.Bytes v.kem_ciphertext));
        ])
 
 and encode_algorithm_support (v : algorithm_support) : Cbor.t =
@@ -1916,7 +1970,8 @@ and encode_browser_authorization_complete_response (v : browser_authorization_co
     (List.filter_map
        (fun x -> x)
        [
-         Some (Cbor.Text "redirect_url", (Cbor.Text v.redirect_url));
+         Some (Cbor.Text "callback_url", (Cbor.Text v.callback_url));
+         Some (Cbor.Text "encrypted_token", (Cbor.Text v.encrypted_token));
        ])
 
 and encode_browser_local_rp_inspect_request (v : browser_local_rp_inspect_request) : Cbor.t =
@@ -1961,7 +2016,8 @@ and encode_browser_local_rp_complete_response (v : browser_local_rp_complete_res
     (List.filter_map
        (fun x -> x)
        [
-         Some (Cbor.Text "redirect_url", (Cbor.Text v.redirect_url));
+         Some (Cbor.Text "callback_url", (Cbor.Text v.callback_url));
+         Some (Cbor.Text "encrypted_token", (Cbor.Text v.encrypted_token));
        ])
 
 and encode_ui_theme (v : ui_theme) : Cbor.t =
@@ -2181,7 +2237,8 @@ and encode_authorize_finalize_response (v : authorize_finalize_response) : Cbor.
     (List.filter_map
        (fun x -> x)
        [
-         Some (Cbor.Text "redirect_url", (Cbor.Text v.redirect_url));
+         Some (Cbor.Text "callback_url", (Cbor.Text v.callback_url));
+         Some (Cbor.Text "encrypted_token", (Cbor.Text v.encrypted_token));
        ])
 
 and encode_api_error_code (v : api_error_code) : Cbor.t = Cbor.int64 (api_error_code_to_number v)
@@ -2206,7 +2263,9 @@ and encode_local_rp_descriptor (v : local_rp_descriptor) : Cbor.t =
          Some (Cbor.Text "fingerprint", (Cbor.Text v.fingerprint));
          Some (Cbor.Text "supported_suites", (Cbor.Array (List.map (fun csil_e -> (encode_aead_suite csil_e)) v.supported_suites)));
          (match v.local_domain_hint with Some csil_x -> Some (Cbor.Text "local_domain_hint", (Cbor.Text csil_x)) | None -> None);
+         Some (Cbor.Text "signing_algorithm", (encode_key_algorithm v.signing_algorithm));
          Some (Cbor.Text "signing_public_key", (Cbor.Bytes v.signing_public_key));
+         Some (Cbor.Text "encryption_algorithm", (encode_key_algorithm v.encryption_algorithm));
          Some (Cbor.Text "encryption_public_key", (Cbor.Bytes v.encryption_public_key));
        ])
 
@@ -2250,6 +2309,7 @@ and encode_local_rp_callback_header (v : local_rp_callback_header) : Cbor.t =
     (List.filter_map
        (fun x -> x)
        [
+         Some (Cbor.Text "kem", (encode_key_algorithm v.kem));
          Some (Cbor.Text "nonce", (Cbor.Bytes v.nonce));
          Some (Cbor.Text "state", (Cbor.Bytes v.state));
          Some (Cbor.Text "suite", (encode_aead_suite v.suite));
@@ -2257,7 +2317,7 @@ and encode_local_rp_callback_header (v : local_rp_callback_header) : Cbor.t =
          Some (Cbor.Text "aead_nonce", (Cbor.Bytes v.aead_nonce));
          Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
          Some (Cbor.Text "fingerprint", (Cbor.Text v.fingerprint));
-         Some (Cbor.Text "ephemeral_public_key", (Cbor.Bytes v.ephemeral_public_key));
+         Some (Cbor.Text "kem_ciphertext", (Cbor.Bytes v.kem_ciphertext));
        ])
 
 and encode_local_rp_encrypted_callback (v : local_rp_encrypted_callback) : Cbor.t =
@@ -2339,7 +2399,9 @@ and encode_admin_local_rp (v : admin_local_rp) : Cbor.t =
          Some (Cbor.Text "fingerprint", (Cbor.Text v.fingerprint));
          (match v.last_seen_at with Some csil_x -> Some (Cbor.Text "last_seen_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp csil_x)))) | None -> None);
          (match v.local_domain_hint with Some csil_x -> Some (Cbor.Text "local_domain_hint", (Cbor.Text csil_x)) | None -> None);
+         Some (Cbor.Text "signing_algorithm", (encode_key_algorithm v.signing_algorithm));
          Some (Cbor.Text "signing_public_key", (Cbor.Bytes v.signing_public_key));
+         Some (Cbor.Text "encryption_algorithm", (encode_key_algorithm v.encryption_algorithm));
          Some (Cbor.Text "encryption_public_key", (Cbor.Bytes v.encryption_public_key));
        ])
 
@@ -4211,9 +4273,88 @@ and decode_get_domain_keys_response (csil_c : Cbor.t) : get_domain_keys_response
       {
         keys = (match (csil_req "keys") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_domain_public_key csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
         domain = (Cbor.to_text (csil_req "domain"));
+        successions = (match csil_field "successions" with Some csil_v -> Some (match csil_v with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_key_succession csil_e)) csil_xs | _ -> failwith "csilgen: expected array") | None -> None);
         recent_revocations_available = (match csil_field "recent_revocations_available" with Some csil_v -> Some (Cbor.to_bool csil_v) | None -> None);
       }
   | _ -> failwith "csilgen: expected map for get_domain_keys_response"
+
+and decode_key_succession (csil_c : Cbor.t) : key_succession =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        at = (match (csil_req "at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        domain = (Cbor.to_text (csil_req "domain"));
+        signatures = (match (csil_req "signatures") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_key_succession_signature csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        new_fingerprint = (Cbor.to_text (csil_req "new_fingerprint"));
+        retired_fingerprint = (Cbor.to_text (csil_req "retired_fingerprint"));
+      }
+  | _ -> failwith "csilgen: expected map for key_succession"
+
+and decode_key_succession_signature (csil_c : Cbor.t) : key_succession_signature =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        signature = (Cbor.to_bytes (csil_req "signature"));
+        signed_by_fingerprint = (Cbor.to_text (csil_req "signed_by_fingerprint"));
+      }
+  | _ -> failwith "csilgen: expected map for key_succession_signature"
+
+and decode_channel_binding_role (csil_c : Cbor.t) : channel_binding_role =
+  match channel_binding_role_of_number (Cbor.to_i64 csil_c) with Some v -> v | None -> failwith "csilgen: unknown enum number"
+
+and decode_channel_binding_proof (csil_c : Cbor.t) : channel_binding_proof =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        role = (decode_channel_binding_role (csil_req "role"));
+        domain = (Cbor.to_text (csil_req "domain"));
+        algorithm = (decode_key_algorithm (csil_req "algorithm"));
+        signature = (Cbor.to_bytes (csil_req "signature"));
+        public_key = (Cbor.to_bytes (csil_req "public_key"));
+      }
+  | _ -> failwith "csilgen: expected map for channel_binding_proof"
+
+and decode_channel_bind_request (csil_c : Cbor.t) : channel_bind_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        client_proof = (match csil_field "client_proof" with Some csil_v -> Some (decode_channel_binding_proof csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for channel_bind_request"
+
+and decode_channel_bind_response (csil_c : Cbor.t) : channel_bind_response =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        server_proof = (decode_channel_binding_proof (csil_req "server_proof"));
+        client_domain = (match csil_field "client_domain" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+      }
+  | _ -> failwith "csilgen: expected map for channel_bind_response"
 
 and decode_get_revocations_request (csil_c : Cbor.t) : get_revocations_request =
   match csil_c with
@@ -4745,10 +4886,11 @@ and decode_encrypted_token (csil_c : Cbor.t) : encrypted_token =
       in
       ignore csil_req;
       {
+        kem = (decode_key_algorithm (csil_req "kem"));
         nonce = (Cbor.to_bytes (csil_req "nonce"));
         suite = (match csil_field "suite" with Some csil_v -> Some (decode_aead_suite csil_v) | None -> None);
         ciphertext = (Cbor.to_bytes (csil_req "ciphertext"));
-        ephemeral_public_key = (Cbor.to_bytes (csil_req "ephemeral_public_key"));
+        kem_ciphertext = (Cbor.to_bytes (csil_req "kem_ciphertext"));
       }
   | _ -> failwith "csilgen: expected map for encrypted_token"
 
@@ -6842,7 +6984,8 @@ and decode_browser_authorization_complete_response (csil_c : Cbor.t) : browser_a
       in
       ignore csil_req;
       {
-        redirect_url = (Cbor.to_text (csil_req "redirect_url"));
+        callback_url = (Cbor.to_text (csil_req "callback_url"));
+        encrypted_token = (Cbor.to_text (csil_req "encrypted_token"));
       }
   | _ -> failwith "csilgen: expected map for browser_authorization_complete_response"
 
@@ -6907,7 +7050,8 @@ and decode_browser_local_rp_complete_response (csil_c : Cbor.t) : browser_local_
       in
       ignore csil_req;
       {
-        redirect_url = (Cbor.to_text (csil_req "redirect_url"));
+        callback_url = (Cbor.to_text (csil_req "callback_url"));
+        encrypted_token = (Cbor.to_text (csil_req "encrypted_token"));
       }
   | _ -> failwith "csilgen: expected map for browser_local_rp_complete_response"
 
@@ -7238,7 +7382,8 @@ and decode_authorize_finalize_response (csil_c : Cbor.t) : authorize_finalize_re
       in
       ignore csil_req;
       {
-        redirect_url = (Cbor.to_text (csil_req "redirect_url"));
+        callback_url = (Cbor.to_text (csil_req "callback_url"));
+        encrypted_token = (Cbor.to_text (csil_req "encrypted_token"));
       }
   | _ -> failwith "csilgen: expected map for authorize_finalize_response"
 
@@ -7274,7 +7419,9 @@ and decode_local_rp_descriptor (csil_c : Cbor.t) : local_rp_descriptor =
         fingerprint = (Cbor.to_text (csil_req "fingerprint"));
         supported_suites = (match (csil_req "supported_suites") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_aead_suite csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
         local_domain_hint = (match csil_field "local_domain_hint" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+        signing_algorithm = (decode_key_algorithm (csil_req "signing_algorithm"));
         signing_public_key = (Cbor.to_bytes (csil_req "signing_public_key"));
+        encryption_algorithm = (decode_key_algorithm (csil_req "encryption_algorithm"));
         encryption_public_key = (Cbor.to_bytes (csil_req "encryption_public_key"));
       }
   | _ -> failwith "csilgen: expected map for local_rp_descriptor"
@@ -7338,6 +7485,7 @@ and decode_local_rp_callback_header (csil_c : Cbor.t) : local_rp_callback_header
       in
       ignore csil_req;
       {
+        kem = (decode_key_algorithm (csil_req "kem"));
         nonce = (Cbor.to_bytes (csil_req "nonce"));
         state = (Cbor.to_bytes (csil_req "state"));
         suite = (decode_aead_suite (csil_req "suite"));
@@ -7345,7 +7493,7 @@ and decode_local_rp_callback_header (csil_c : Cbor.t) : local_rp_callback_header
         aead_nonce = (Cbor.to_bytes (csil_req "aead_nonce"));
         expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
         fingerprint = (Cbor.to_text (csil_req "fingerprint"));
-        ephemeral_public_key = (Cbor.to_bytes (csil_req "ephemeral_public_key"));
+        kem_ciphertext = (Cbor.to_bytes (csil_req "kem_ciphertext"));
       }
   | _ -> failwith "csilgen: expected map for local_rp_callback_header"
 
@@ -7462,7 +7610,9 @@ and decode_admin_local_rp (csil_c : Cbor.t) : admin_local_rp =
         fingerprint = (Cbor.to_text (csil_req "fingerprint"));
         last_seen_at = (match csil_field "last_seen_at" with Some csil_v -> Some (match csil_v with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp") | None -> None);
         local_domain_hint = (match csil_field "local_domain_hint" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
+        signing_algorithm = (decode_key_algorithm (csil_req "signing_algorithm"));
         signing_public_key = (Cbor.to_bytes (csil_req "signing_public_key"));
+        encryption_algorithm = (decode_key_algorithm (csil_req "encryption_algorithm"));
         encryption_public_key = (Cbor.to_bytes (csil_req "encryption_public_key"));
       }
   | _ -> failwith "csilgen: expected map for admin_local_rp"
@@ -10031,6 +10181,30 @@ let decode_domain_public_key_bytes (b : bytes) : domain_public_key =
 let encode_get_domain_keys_response_bytes (v : get_domain_keys_response) : bytes = Cbor.encode (encode_get_domain_keys_response v)
 let decode_get_domain_keys_response_bytes (b : bytes) : get_domain_keys_response =
   match Cbor.decode b with Ok c -> decode_get_domain_keys_response c | Error e -> failwith e
+
+let encode_key_succession_bytes (v : key_succession) : bytes = Cbor.encode (encode_key_succession v)
+let decode_key_succession_bytes (b : bytes) : key_succession =
+  match Cbor.decode b with Ok c -> decode_key_succession c | Error e -> failwith e
+
+let encode_key_succession_signature_bytes (v : key_succession_signature) : bytes = Cbor.encode (encode_key_succession_signature v)
+let decode_key_succession_signature_bytes (b : bytes) : key_succession_signature =
+  match Cbor.decode b with Ok c -> decode_key_succession_signature c | Error e -> failwith e
+
+let encode_channel_binding_role_bytes (v : channel_binding_role) : bytes = Cbor.encode (encode_channel_binding_role v)
+let decode_channel_binding_role_bytes (b : bytes) : channel_binding_role =
+  match Cbor.decode b with Ok c -> decode_channel_binding_role c | Error e -> failwith e
+
+let encode_channel_binding_proof_bytes (v : channel_binding_proof) : bytes = Cbor.encode (encode_channel_binding_proof v)
+let decode_channel_binding_proof_bytes (b : bytes) : channel_binding_proof =
+  match Cbor.decode b with Ok c -> decode_channel_binding_proof c | Error e -> failwith e
+
+let encode_channel_bind_request_bytes (v : channel_bind_request) : bytes = Cbor.encode (encode_channel_bind_request v)
+let decode_channel_bind_request_bytes (b : bytes) : channel_bind_request =
+  match Cbor.decode b with Ok c -> decode_channel_bind_request c | Error e -> failwith e
+
+let encode_channel_bind_response_bytes (v : channel_bind_response) : bytes = Cbor.encode (encode_channel_bind_response v)
+let decode_channel_bind_response_bytes (b : bytes) : channel_bind_response =
+  match Cbor.decode b with Ok c -> decode_channel_bind_response c | Error e -> failwith e
 
 let encode_get_revocations_request_bytes (v : get_revocations_request) : bytes = Cbor.encode (encode_get_revocations_request v)
 let decode_get_revocations_request_bytes (b : bytes) : get_revocations_request =

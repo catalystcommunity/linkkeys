@@ -2,6 +2,7 @@ package regularrp
 
 import (
 	"encoding"
+	"fmt"
 	"sort"
 	"strconv"
 	"time"
@@ -68,7 +69,14 @@ const (
 )
 
 // Key algorithms (the `algorithm` enum; an unsigned integer on the wire).
+// ML-DSA-65 keys sign and X-Wing keys are KEM keys: every new key has one of
+// these two algorithms. Ed25519 and X25519 are the classical algorithms from
+// before the post-quantum migration. This SDK accepts an existing classical
+// key only until ClassicalSunsetUnix, so that an application can add its
+// post-quantum keys with its current quorum (see MigrateToPostQuantum).
 const (
+	AlgorithmMlDsa65 = api.KeyAlgorithmMlDsa65
+	AlgorithmXWing   = api.KeyAlgorithmXWing
 	AlgorithmEd25519 = api.KeyAlgorithmEd25519
 	AlgorithmX25519  = api.KeyAlgorithmX25519
 )
@@ -158,8 +166,8 @@ func (k ApplicationKeyRef) WasValidAt(at time.Time) bool {
 // private key anywhere.
 type ApplicationSigner struct {
 	KeyID           string
-	Algorithm       api.KeyAlgorithm // AlgorithmEd25519
-	PrivateKeyBytes []byte
+	Algorithm       api.KeyAlgorithm // AlgorithmMlDsa65 (or AlgorithmEd25519 before the sunset)
+	PrivateKeyBytes []byte           // the 32-byte seed
 }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +255,23 @@ func checkIdentity(expected InstanceRef, subjectUserID, subjectDomain, applicati
 	return nil
 }
 
-func expectedAlgorithm(keyUsage api.KeyUsage) (api.KeyAlgorithm, bool) {
+// ExpectedAlgorithm is the algorithm that a NEW key of keyUsage must have:
+// ML-DSA-65 for a signing key, X-Wing for a KEM (agree) key. Mirrors
+// `liblinkkeys::application_keys::expected_algorithm`.
+func ExpectedAlgorithm(keyUsage api.KeyUsage) (api.KeyAlgorithm, bool) {
+	switch keyUsage {
+	case KeyUsageSign:
+		return AlgorithmMlDsa65, true
+	case KeyUsageAgree:
+		return AlgorithmXWing, true
+	default:
+		return 0, false
+	}
+}
+
+// classicalAlgorithm is the classical algorithm of a use, accepted for an
+// EXISTING key until the classical sunset.
+func classicalAlgorithm(keyUsage api.KeyUsage) (api.KeyAlgorithm, bool) {
 	switch keyUsage {
 	case KeyUsageSign:
 		return AlgorithmEd25519, true
@@ -259,17 +283,26 @@ func expectedAlgorithm(keyUsage api.KeyUsage) (api.KeyAlgorithm, bool) {
 }
 
 // CheckKeyShape checks that a key's stated use, algorithm, and fingerprint
-// are internally consistent before anything trusts them.
+// are internally consistent before anything trusts them. The algorithm must
+// be the current algorithm of the use, or (until the classical sunset) the
+// classical algorithm of the use. Mirrors
+// `liblinkkeys::application_keys::check_key_shape`.
 func CheckKeyShape(keyUsage api.KeyUsage, algorithm api.KeyAlgorithm, publicKey []byte, fingerprint string) error {
-	expected, ok := expectedAlgorithm(keyUsage)
+	return checkKeyShapeAt(keyUsage, algorithm, publicKey, fingerprint, time.Now())
+}
+
+func checkKeyShapeAt(keyUsage api.KeyUsage, algorithm api.KeyAlgorithm, publicKey []byte, fingerprint string, now time.Time) error {
+	expected, ok := ExpectedAlgorithm(keyUsage)
 	if !ok {
 		return &ApplicationKeyError{Kind: ErrUsageMismatch, Detail: "expected sign or agree, got " + enumLabel(keyUsage)}
 	}
-	if algorithm != expected {
+	classical, _ := classicalAlgorithm(keyUsage)
+	classicalOK := algorithm == classical && ClassicalAcceptedAt(now)
+	if algorithm != expected && !classicalOK {
 		return &ApplicationKeyError{Kind: ErrUsageMismatch, Detail: "expected " + enumLabel(expected) + ", got " + enumLabel(algorithm)}
 	}
-	if len(publicKey) != 32 {
-		return &ApplicationKeyError{Kind: ErrCrypto, Detail: "public key must be 32 bytes"}
+	if want := PublicKeyLen(algorithm); len(publicKey) != want {
+		return &ApplicationKeyError{Kind: ErrCrypto, Detail: fmt.Sprintf("%s public key must be %d bytes, got %d", enumLabel(algorithm), want, len(publicKey))}
 	}
 	if Fingerprint(publicKey) != fingerprint {
 		return &ApplicationKeyError{Kind: ErrFingerprintMismatch}
@@ -468,6 +501,21 @@ func (s VerifiedApplicationKeySet) KeyForUse(keyID string, keyUsage api.KeyUsage
 		return api.ApplicationKeyAttestation{}, &ApplicationKeyError{Kind: ErrUsageMismatch, Detail: "expected " + enumLabel(algorithm) + ", got " + enumLabel(found.Attestation.Algorithm)}
 	}
 	return found.Attestation, nil
+}
+
+// SigningKeyForUse is KeyForUse for a signing key of any signing algorithm:
+// ML-DSA-65, or Ed25519 until the classical sunset. Use it before you verify
+// a message signature, then verify with the attestation's own Algorithm.
+// Mirrors `VerifiedApplicationKeySet::signing_key_for_use`.
+func (s VerifiedApplicationKeySet) SigningKeyForUse(keyID string) (api.ApplicationKeyAttestation, error) {
+	algorithm := AlgorithmMlDsa65
+	for _, k := range s.Keys {
+		if k.Attestation.KeyId == keyID && isSigningAlgorithm(k.Attestation.Algorithm) {
+			algorithm = k.Attestation.Algorithm
+			break
+		}
+	}
+	return s.KeyForUse(keyID, KeyUsageSign, algorithm)
 }
 
 // UsableKeys returns every currently usable key of one use. All such keys

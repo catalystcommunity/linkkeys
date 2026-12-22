@@ -21,7 +21,8 @@ pub enum Error {
     Dns(String),
     /// The TCP transport could not reach a domain's endpoint.
     Transport(String),
-    /// TLS handshake / certificate pinning failed.
+    /// The TLS handshake or the channel binding (the server's proof of its
+    /// domain over the TLS exporter) failed.
     Tls(String),
     /// The CSIL-RPC envelope could not be encoded/decoded, or the wire
     /// framing was malformed.
@@ -55,6 +56,10 @@ pub enum Error {
     /// An act-as grant step failed: signing, decoding a grant, or a grant
     /// that names another grant id, grantee, or home domain.
     ActAs(liblinkkeys::act_as::ActAsError),
+    /// The stored identity bundle holds classical keys (Ed25519 signing,
+    /// X25519 encryption). The IDP refuses them. Use
+    /// [`crate::load_local_rp_identity`] to make a new post-quantum identity.
+    ClassicalIdentity,
 }
 
 impl fmt::Display for Error {
@@ -84,6 +89,10 @@ impl fmt::Display for Error {
                 write!(f, "required claims not satisfied: {}", missing.join(", "))
             }
             Error::ActAs(e) => write!(f, "act-as grant error: {e}"),
+            Error::ClassicalIdentity => write!(
+                f,
+                "stored local RP identity has classical keys; make a new identity"
+            ),
         }
     }
 }

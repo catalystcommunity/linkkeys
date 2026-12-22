@@ -652,7 +652,10 @@ public final class Cbor {
     }
 
     public static final WireEnum KEY_ALGORITHM =
-            new WireEnum("KeyAlgorithm", new String[] {"ed25519", "x25519"}, new long[] {1, 2});
+            new WireEnum(
+                    "KeyAlgorithm",
+                    new String[] {"ed25519", "x25519", "ml_dsa_65", "x_wing"},
+                    new long[] {1, 2, 3, 4});
 
     public static final WireEnum KEY_USAGE =
             new WireEnum("KeyUsage", new String[] {"sign", "encrypt", "agree"}, new long[] {1, 2, 3});

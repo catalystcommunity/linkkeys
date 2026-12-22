@@ -2,9 +2,7 @@ package regularrp
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"net"
 	"strings"
@@ -14,23 +12,34 @@ import (
 	api "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go/generated"
 )
 
-// CSIL-RPC over TCP, TLS-pinned to the application's own RP server, with the
+// CSIL-RPC over TCP to one configured LinkKeys server, with the server
+// authenticated by the TCP channel binding (channelbinding.go) and the
 // application API key carried in the RPC envelope's `auth` field — this
 // package's only network surface. Mirrors
-// sdks/regular-rp/typescript/src/rpc.ts's `PinnedRpcTransport` /
-// sdks/local-rp/go/rpc.go's `dialTLS`/`call`, adapted to satisfy the
-// go-client-generated `api.Transport` interface (`Call` and `CallReply`)
-// so this package can
-// use api.NewRpClient(transport) directly rather than hand-rolling per-op
-// request construction.
+// crates/linkkeys-rpc-client/src/binding.rs, adapted to satisfy the
+// go-client-generated `api.Transport` interface (`Call` and `CallReply`) so
+// this package can use api.NewRpClient(transport) directly rather than
+// hand-rolling per-op request construction.
 //
-// Unlike sdks/local-rp/go (which discovers an arbitrary domain's endpoint
-// over DNS), this transport talks to ONE pre-configured RP: the
-// application's own, per docs/application-keys.md's Operations table
+// Each call opens a new connection:
+//
+//  1. TCP connect, then a TLS 1.3 handshake. X25519MLKEM768 is offered
+//     first, then X25519. The server certificate is a throwaway: this
+//     transport accepts any certificate, but crypto/tls still verifies the
+//     handshake signature with the certificate key.
+//  2. Export 32 bytes of keying material (label
+//     ChannelBindingExporterLabel, no context).
+//  3. Send Handshake/bind with ChannelBindRequest{client_proof: null} as the
+//     first frame, and verify the server proof (VerifyBindingProof) against
+//     the configured fingerprint set. A failure closes the connection before
+//     any request is sent.
+//  4. Send the request on the same stream and read one reply.
+//
+// This transport talks to ONE pre-configured server: usually the
+// application's own RP, per docs/application-keys.md's Operations table
 // ("Rp/resolve-application-keys ... The API key of the application"). There
-// is no DNS discovery step and no permissive-vs-public-only address policy
-// to choose — the application already knows how to reach its own RP.
-
+// is no DNS discovery step — the application already knows how to reach its
+// own RP and which fingerprints its domain publishes.
 // maxFrameSize mirrors the Rust and TypeScript SDKs' own cap, so a
 // malicious/compromised peer cannot drive this client to an unbounded
 // allocation via a forged length prefix.
@@ -39,22 +48,26 @@ const maxFrameSize = 1024 * 1024
 const defaultRequestTimeout = 15 * time.Second
 
 // PinnedRpcTransportOptions configures a PinnedRpcTransport for one
-// configured RP server.
+// configured server.
 type PinnedRpcTransportOptions struct {
-	// TCPAddress is the RP's CSIL-RPC TCP endpoint ("host:port").
+	// TCPAddress is the server's CSIL-RPC TCP endpoint ("host:port").
 	TCPAddress string
 	// Fingerprints is the pinned set of acceptable SHA-256 hex
-	// fingerprints of the RP's TLS certificate's raw Ed25519
-	// SubjectPublicKeyInfo. LinkKeys domain certificates are self-signed
-	// — there is no CA to validate against by design; this pin IS the
-	// trust anchor, exactly as crates/linkkeys/src/tcp/tls.rs pins the
-	// server-to-server path.
+	// fingerprints of the server domain's signing keys: the `fp=` set of
+	// the domain's DNS record. The server must prove one of these keys in
+	// the channel binding. The TLS certificate is not pinned.
 	Fingerprints []string
+	// Domain, when not empty, is the domain the server must name in its
+	// binding proof.
+	Domain string
 	// APIKey is the application's RP API key, carried in the RPC
-	// envelope's `auth` field. Required.
+	// envelope's `auth` field. Leave it empty only for operations that
+	// take no API key (for example ApplicationKeys on the home domain,
+	// where the signed request is the authentication).
 	APIKey string
 	// RequestTimeout bounds one complete RPC: TCP connect, TLS
-	// negotiation, request write, and response read. Defaults to 15s.
+	// negotiation, channel binding, request write, and response read.
+	// Defaults to 15s.
 	RequestTimeout time.Duration
 	// Dial overrides how the raw TCP connection is opened (tests inject
 	// a loopback dialer here). Defaults to (&net.Dialer{}).DialContext.
@@ -69,14 +82,11 @@ type PinnedRpcTransport struct {
 
 // NewPinnedRpcTransport validates opts and builds a PinnedRpcTransport.
 func NewPinnedRpcTransport(opts PinnedRpcTransportOptions) (*PinnedRpcTransport, error) {
-	if opts.APIKey == "" {
-		return nil, &ProtocolError{Detail: "the RP API key must not be empty"}
-	}
 	if opts.TCPAddress == "" {
 		return nil, &ProtocolError{Detail: "the RP TCP address must not be empty"}
 	}
 	if len(opts.Fingerprints) == 0 {
-		return nil, &ProtocolError{Detail: "the RP fingerprint set must not be empty"}
+		return nil, &ProtocolError{Detail: "the server fingerprint set must not be empty"}
 	}
 	if opts.RequestTimeout <= 0 {
 		opts.RequestTimeout = defaultRequestTimeout
@@ -91,7 +101,7 @@ func NewPinnedRpcTransport(opts PinnedRpcTransportOptions) (*PinnedRpcTransport,
 var _ api.Transport = (*PinnedRpcTransport)(nil)
 
 // Call implements api.Transport: one CSIL-RPC request over a fresh
-// pinned-TLS connection. A non-Ok status becomes *ServerError.
+// channel-bound connection. A non-Ok status becomes *ServerError.
 func (t *PinnedRpcTransport) Call(ctx context.Context, service, op string, payload []byte) ([]byte, error) {
 	resp, err := t.roundTrip(ctx, service, op, payload)
 	if err != nil {
@@ -114,8 +124,8 @@ func (t *PinnedRpcTransport) CallReply(ctx context.Context, service, op string, 
 	return api.WireReply{Variant: resp.Variant, Payload: resp.Payload}, nil
 }
 
-// roundTrip sends one request over a fresh pinned-TLS connection and reads
-// one Ok response.
+// roundTrip sends one request over a fresh channel-bound connection and
+// reads one Ok response.
 func (t *PinnedRpcTransport) roundTrip(ctx context.Context, service, op string, payload []byte) (*rpctransport.RpcResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, t.opts.RequestTimeout)
 	defer cancel()
@@ -135,7 +145,55 @@ func (t *PinnedRpcTransport) roundTrip(ctx context.Context, service, op string, 
 		return nil, &ProtocolError{Detail: fmt.Sprintf("max frame: %v", err)}
 	}
 
-	req := rpctransport.NewRpcRequest(service, op, payload).WithAuth(t.opts.APIKey)
+	if err := t.bind(conn, carrier); err != nil {
+		return nil, err
+	}
+
+	req := rpctransport.NewRpcRequest(service, op, payload)
+	if t.opts.APIKey != "" {
+		req = req.WithAuth(t.opts.APIKey)
+	}
+	return exchange(carrier, req)
+}
+
+// bind runs the channel binding on a new TLS connection: it reads the
+// exporter, sends Handshake/bind as the first frame, and verifies the server
+// proof. Nothing else goes out on a connection whose bind fails.
+func (t *PinnedRpcTransport) bind(conn *tls.Conn, carrier *rpctransport.StreamCarrier) error {
+	state := conn.ConnectionState()
+	if state.Version != tls.VersionTLS13 {
+		return &TLSError{Detail: "the server did not negotiate TLS 1.3"}
+	}
+	// No context: RFC 8446 §7.5 treats no context and an empty context the
+	// same, and every LinkKeys implementation passes none.
+	exporter, err := state.ExportKeyingMaterial(ChannelBindingExporterLabel, nil, ChannelBindingExporterLen)
+	if err != nil {
+		return &TLSError{Detail: "TLS exporter: " + err.Error()}
+	}
+	request, err := api.EncodeChannelBindRequest(api.ChannelBindRequest{})
+	if err != nil {
+		return &ProtocolError{Detail: fmt.Sprintf("encode bind request: %v", err)}
+	}
+	resp, err := exchange(carrier, rpctransport.NewRpcRequest(channelBindService, channelBindOp, request))
+	if err != nil {
+		return err
+	}
+	bound, err := api.DecodeChannelBindResponse(resp.Payload)
+	if err != nil {
+		return &ProtocolError{Detail: fmt.Sprintf("decode bind response: %v", err)}
+	}
+	if _, err := VerifyBindingProof(bound.ServerProof, api.ChannelBindingRoleServer, t.opts.Domain, exporter, t.opts.Fingerprints); err != nil {
+		return err
+	}
+	// This client proves no domain, so the server must confirm none.
+	if bound.ClientDomain != nil {
+		return &ChannelBindingError{Detail: "the server confirmed a client domain that this client did not prove"}
+	}
+	return nil
+}
+
+// exchange sends one request frame and reads one Ok response.
+func exchange(carrier *rpctransport.StreamCarrier, req rpctransport.RpcRequest) (*rpctransport.RpcResponse, error) {
 	encoded, err := req.Encode()
 	if err != nil {
 		return nil, &ProtocolError{Detail: fmt.Sprintf("encode request: %v", err)}
@@ -166,42 +224,25 @@ func (t *PinnedRpcTransport) roundTrip(ctx context.Context, service, op string, 
 	return &resp, nil
 }
 
+// dialTLS opens the TCP connection and runs the TLS 1.3 handshake.
 func (t *PinnedRpcTransport) dialTLS(ctx context.Context) (*tls.Conn, error) {
 	raw, err := t.opts.Dial(ctx, "tcp", t.opts.TCPAddress)
 	if err != nil {
 		return nil, &TransportError{Detail: err.Error()}
 	}
-	hostname := extractHostname(t.opts.TCPAddress)
-	fingerprints := t.opts.Fingerprints
-
 	cfg := &tls.Config{
-		ServerName:         hostname,
-		InsecureSkipVerify: true, // pinned verification below replaces WebPKI chain validation
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return &TLSError{Detail: "no peer certificate presented"}
-			}
-			cert, err := x509.ParseCertificate(rawCerts[0])
-			if err != nil {
-				return &TLSError{Detail: "bad certificate encoding: " + err.Error()}
-			}
-			now := time.Now()
-			if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-				return &TLSError{Detail: "certificate is not within its validity period"}
-			}
-			fp, err := certFingerprint(cert)
-			if err != nil {
-				return err
-			}
-			for _, want := range fingerprints {
-				if fp == want {
-					return nil
-				}
-			}
-			return &TLSError{Detail: fmt.Sprintf("certificate fingerprint %s does not match any pinned fingerprint for this RP", fp)}
-		},
+		ServerName: extractHostname(t.opts.TCPAddress),
+		MinVersion: tls.VersionTLS13,
+		MaxVersion: tls.VersionTLS13,
+		// Hybrid post-quantum key exchange first, classical X25519 as the
+		// fallback.
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+		// The certificate is a throwaway self-signed certificate. The
+		// channel binding (bind) authenticates the server instead.
+		// crypto/tls still checks the CertificateVerify signature with
+		// the certificate key, so the handshake itself stays verified.
+		InsecureSkipVerify: true,
 	}
-
 	conn := tls.Client(raw, cfg)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()
@@ -222,15 +263,4 @@ func extractHostname(hostPort string) string {
 		return hostPort[:idx]
 	}
 	return hostPort
-}
-
-// certFingerprint computes the SHA-256 hex fingerprint of a certificate's
-// SubjectPublicKeyInfo raw Ed25519 public key bytes — exactly the pin
-// crates/linkkeys/src/tcp/tls.rs computes.
-func certFingerprint(cert *x509.Certificate) (string, error) {
-	pub, ok := cert.PublicKey.(ed25519.PublicKey)
-	if !ok {
-		return "", &TLSError{Detail: "peer certificate is not an Ed25519 key"}
-	}
-	return Fingerprint([]byte(pub)), nil
 }

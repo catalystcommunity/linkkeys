@@ -41,11 +41,15 @@ an info file (`port`, `domain`, `fingerprint`, `pid`) for the client
 subcommands to read. It prints one JSON metrics line, prefixed `METRICS `, on
 a timer.
 
-The server subcommand uses a self-signed certificate with no client
-certificate requirement. This measures connection, handshake, dispatch, and
-cache SCALE. It does not measure mutual TLS. `tests/tls_mtls_e2e_test.rs`
-already covers mutual TLS. The load test does not need domain-key bootstrap
-or `DOMAIN_KEY_PASSPHRASE`.
+The server subcommand uses the production TLS config: a throwaway
+self-signed certificate, and no client certificates. It answers
+`Handshake/bind` with a fixed ML-DSA-65 identity that it makes at startup.
+The info file gives the fingerprint of that identity. The client subcommands
+send anonymous requests with no channel bind (the server allows that). This
+measures connection, handshake, dispatch, and cache SCALE. It does not
+measure the cost of the channel binding signatures.
+`tests/tcp_channel_binding_e2e_test.rs` covers the channel binding. The load
+test does not need domain-key bootstrap or `DOMAIN_KEY_PASSPHRASE`.
 
 `connections` opens and holds N established, mostly idle connections. It
 reports how many connections it established and why the rest failed.
@@ -109,6 +113,12 @@ overall memory use stays in a sane range.
 ## Measured run: hardware, OS, and limits
 
 Measured 2026-08-29.
+
+This run is from before the post-quantum release. The TLS config at that time
+had an Ed25519 certificate and the X25519 key exchange. The config is now an
+ECDSA P-256 certificate and the `X25519MLKEM768` key exchange. The handshake
+numbers below do not apply to the current release. Run this harness again
+before you use them.
 
 | Item | Value |
 | --- | --- |

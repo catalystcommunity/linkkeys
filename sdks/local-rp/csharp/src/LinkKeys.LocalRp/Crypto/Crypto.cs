@@ -1,54 +1,79 @@
 using System.Security.Cryptography;
-using NSec.Cryptography;
+using Org.BouncyCastle.Crypto.Digests;
+using Org.BouncyCastle.Crypto.Kems;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
+using Org.BouncyCastle.Math.EC.Rfc7748;
+using Org.BouncyCastle.Math.EC.Rfc8032;
+using Org.BouncyCastle.Security;
 
 namespace LinkKeys.LocalRp.Crypto;
 
 /// <summary>
-/// Crypto primitives this SDK needs (design doc, Language Crypto Matrix,
-/// "C#/.NET" row): <a href="https://nsec.rocks/">NSec.Cryptography</a> for
-/// Ed25519 sign/verify and X25519 key agreement (the BCL has no Ed25519/X25519
-/// support at all — <see cref="ECDiffieHellman"/> is NIST-curves-only), and the
-/// BCL for everything else: <see cref="AesGcm"/> and
-/// <see cref="System.Security.Cryptography.ChaCha20Poly1305"/> for AEAD,
-/// <see cref="HKDF"/> for key derivation, <see cref="SHA256"/> for
-/// fingerprinting, <see cref="RandomNumberGenerator"/> for CSPRNG bytes.
+/// The crypto primitives of this SDK. It mirrors <c>crates/liblinkkeys/src/crypto.rs</c>.
 ///
-/// <para><b>Why not NSec's AEAD?</b> NSec's own AES-256-GCM binding is gated on
-/// hardware AES-NI support (it throws/is unavailable when the CPU lacks the
-/// instruction, per the design doc's language matrix note); the BCL's
-/// <see cref="AesGcm"/> goes through OpenSSL on Linux (via
-/// <c>System.Security.Cryptography.Native.OpenSsl</c>) and has no such gate.
-/// <see cref="System.Security.Cryptography.ChaCha20Poly1305.IsSupported"/> is
-/// checked at runtime before use (see <see cref="AeadEncrypt"/>/
-/// <see cref="AeadDecrypt"/>); on this box (OpenSSL-backed Linux) it reports
-/// supported, so the optional suite is fully exercised rather than skipped.</para>
+/// <para><b>Asymmetric algorithms.</b> Signatures are ML-DSA-65 (FIPS 204, pure mode,
+/// empty context). Encryption is the X-Wing hybrid KEM
+/// (draft-connolly-cfrg-xwing-kem-06: ML-KEM-768 + X25519 + SHA3-256). Each private key
+/// is a 32-byte seed. .NET 8 has no ML-DSA, ML-KEM, X25519 or Ed25519, so these come
+/// from <a href="https://www.bouncycastle.org/">BouncyCastle.Cryptography</a> (pinned in
+/// the csproj). BouncyCastle has ML-KEM-768 but no X-Wing, so <see cref="XWingEncapsulate"/>
+/// and <see cref="XWingDecapsulate"/> build X-Wing from ML-KEM-768, X25519, SHAKE256 and
+/// SHA3-256 exactly as the draft specifies. The X-Wing test vectors of the draft
+/// (<c>crates/liblinkkeys/tests/data/pq_known_answers.json</c>) prove this.</para>
 ///
-/// <para><b>NSec's low-order X25519 behavior</b>: <see cref="X25519DiffieHellman"/>
-/// treats <see cref="KeyAgreementAlgorithm.Agree"/> returning <c>null</c> the
-/// same as an explicit all-zero-output check — NSec's libsodium-backed X25519
-/// already rejects the all-zero/low-order case at the C layer by returning a
-/// null <see cref="SharedSecret"/>, so this method never even sees an all-zero
-/// byte array to check; either way, rejection is uniform and verified against
-/// <c>callback_box.json</c>'s <c>low_order_ephemeral_key_rejected</c> vector.</para>
+/// <para><b>Classical keys.</b> A domain can still sign with Ed25519 until
+/// <see cref="ClassicalSunsetUnix"/> (2027-01-21). <see cref="VerifyWithAlgorithm"/>
+/// accepts an Ed25519 domain signature only before that instant, the same as
+/// liblinkkeys. This SDK never makes Ed25519 or X25519 keys.</para>
+///
+/// <para><b>Symmetric algorithms.</b> The BCL supplies <see cref="AesGcm"/>,
+/// <see cref="System.Security.Cryptography.ChaCha20Poly1305"/>, <see cref="HKDF"/>,
+/// <see cref="SHA256"/> and <see cref="RandomNumberGenerator"/>.</para>
 /// </summary>
 public static class Crypto
 {
-    private static readonly SignatureAlgorithm Ed25519Algo = SignatureAlgorithm.Ed25519;
-    private static readonly KeyAgreementAlgorithm X25519Algo = KeyAgreementAlgorithm.X25519;
+    /// <summary>ML-DSA-65 public key length (FIPS 204).</summary>
+    public const int MlDsa65PublicKeyLen = 1952;
 
-    // KeyCreationParameters/SharedSecretCreationParameters are ref structs (NSec), so
-    // they cannot be cached in a static field; build a fresh one per call instead.
-    private static KeyCreationParameters ExportableKeyParams() =>
-        new() { ExportPolicy = KeyExportPolicies.AllowPlaintextExport };
+    /// <summary>ML-DSA-65 signature length (FIPS 204).</summary>
+    public const int MlDsa65SignatureLen = 3309;
 
-    private static SharedSecretCreationParameters ExportableSecretParams() =>
-        new() { ExportPolicy = KeyExportPolicies.AllowPlaintextExport };
+    /// <summary>X-Wing public key length: ML-KEM-768 public key (1184) + X25519 public key (32).</summary>
+    public const int XWingPublicKeyLen = 1216;
+
+    /// <summary>X-Wing ciphertext length: ML-KEM-768 ciphertext (1088) + X25519 ephemeral public key (32).</summary>
+    public const int XWingCiphertextLen = 1120;
+
+    /// <summary>Every private key (ML-DSA-65 and X-Wing) is a 32-byte seed.</summary>
+    public const int PrivateKeySeedLen = 32;
+
+    /// <summary>
+    /// End of the classical migration window, 2027-01-21T00:00:00Z. From this instant no
+    /// verifier accepts an Ed25519 signature (liblinkkeys <c>CLASSICAL_SUNSET_UNIX</c>).
+    /// </summary>
+    public const long ClassicalSunsetUnix = 1_800_489_600;
+
+    /// <summary>The <c>KeyAlgorithm</c> label of ML-DSA-65.</summary>
+    public const string MlDsa65 = "ml_dsa_65";
+
+    /// <summary>The <c>KeyAlgorithm</c> label of X-Wing.</summary>
+    public const string XWing = "x_wing";
+
+    /// <summary>The <c>KeyAlgorithm</c> label of Ed25519 (verification only, before the sunset).</summary>
+    public const string Ed25519Label = "ed25519";
+
+    private const int MlKem768PublicKeyLen = 1184;
+    private const int MlKem768CiphertextLen = 1088;
+
+    /// <summary>X-Wing combiner label <c>\.//^\</c> (draft-06 §5.3).</summary>
+    private static readonly byte[] XWingLabel = [0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c];
 
     // -----------------------------------------------------------------
     // Fingerprint / randomness
     // -----------------------------------------------------------------
 
-    /// <summary><c>sha256(public_key_bytes)</c>, lowercase hex — the canonical LinkKeys fingerprint format, everywhere.</summary>
+    /// <summary><c>sha256(public_key_bytes)</c>, lowercase hex. This is the LinkKeys fingerprint format everywhere.</summary>
     public static string Fingerprint(byte[] publicKeyBytes) => Hex.Encode(SHA256.HashData(publicKeyBytes));
 
     /// <summary>CSPRNG bytes (<see cref="RandomNumberGenerator"/>).</summary>
@@ -62,175 +87,301 @@ public static class Crypto
         }
     }
 
+    /// <summary>True while classical (Ed25519) signatures are still accepted at <paramref name="now"/>.</summary>
+    public static bool ClassicalAcceptedAt(DateTimeOffset now) => now.ToUnixTimeSeconds() < ClassicalSunsetUnix;
+
     // -----------------------------------------------------------------
-    // Ed25519
+    // ML-DSA-65
     // -----------------------------------------------------------------
 
-    public sealed record Ed25519KeyPair(byte[] PublicKey, byte[] PrivateKeySeed);
+    /// <summary>A signing key pair: the 1952-byte public key and the 32-byte seed.</summary>
+    public sealed record SigningKeyPair(byte[] PublicKey, byte[] PrivateKeySeed);
 
-    /// <summary>Generate a fresh Ed25519 keypair, returning raw 32-byte public key and 32-byte private seed.</summary>
-    public static Ed25519KeyPair GenerateEd25519KeyPair()
+    /// <summary>Make a new ML-DSA-65 key pair from a fresh 32-byte seed.</summary>
+    public static SigningKeyPair GenerateMlDsa65KeyPair() => MlDsa65KeyPairFromSeed(RandomBytes(PrivateKeySeedLen));
+
+    /// <summary>Derive the ML-DSA-65 key pair of a 32-byte seed (FIPS 204 <c>ML-DSA.KeyGen_internal(xi)</c>). Deterministic.</summary>
+    public static SigningKeyPair MlDsa65KeyPairFromSeed(byte[] seed)
     {
-        using var key = Key.Create(Ed25519Algo, ExportableKeyParams());
-        byte[] pub = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
-        byte[] seed = key.Export(KeyBlobFormat.RawPrivateKey);
-        return new Ed25519KeyPair(pub, seed);
-    }
-
-    /// <summary>Raw 32-byte Ed25519 public key -&gt; an NSec <see cref="PublicKey"/> for verification.</summary>
-    public static PublicKey ImportEd25519PublicKey(byte[] raw)
-    {
-        RequireLen(raw, 32, "Ed25519 public key");
-        if (!PublicKey.TryImport(Ed25519Algo, raw, KeyBlobFormat.RawPublicKey, out var pub) || pub is null)
-        {
-            throw new CryptoException("invalid Ed25519 public key bytes");
-        }
-
-        return pub;
-    }
-
-    /// <summary>Raw 32-byte Ed25519 private key seed -&gt; an NSec <see cref="Key"/> for signing.</summary>
-    public static Key ImportEd25519PrivateKey(byte[] seed)
-    {
-        RequireLen(seed, 32, "Ed25519 private key seed");
-        try
-        {
-            return Key.Import(Ed25519Algo, seed, KeyBlobFormat.RawPrivateKey, ExportableKeyParams());
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            throw new CryptoException("invalid Ed25519 private key seed", e);
-        }
-    }
-
-    /// <summary>Sign <paramref name="message"/> with an Ed25519 seed (raw 32-byte private key). Returns a 64-byte signature.</summary>
-    public static byte[] SignEd25519(byte[] message, byte[] privateKeySeed)
-    {
-        using var key = ImportEd25519PrivateKey(privateKeySeed);
-        return Ed25519Algo.Sign(key, message);
+        RequireLen(seed, PrivateKeySeedLen, "ML-DSA-65 seed");
+        var sk = MLDsaPrivateKeyParameters.FromSeed(MLDsaParameters.ml_dsa_65, seed);
+        return new SigningKeyPair(sk.GetPublicKeyEncoded(), (byte[])seed.Clone());
     }
 
     /// <summary>
-    /// Verify an Ed25519 signature. Never throws for a malformed key/signature — returns
-    /// <c>false</c> uniformly, so callers can treat every failure mode alike (design doc:
-    /// signature verification is a closed, uniform pass/fail boundary).
+    /// Sign <paramref name="message"/> with ML-DSA-65 in hedged mode (fresh randomness for
+    /// each signature), empty context. Returns a 3309-byte signature.
     /// </summary>
-    public static bool VerifyEd25519(byte[] message, byte[] signature, byte[] publicKey)
+    public static byte[] SignMlDsa65(byte[] message, byte[] privateKeySeed) =>
+        SignMlDsa65(message, privateKeySeed, deterministic: false);
+
+    /// <summary>
+    /// <see cref="SignMlDsa65(byte[], byte[])"/> with a mode switch. Use
+    /// <paramref name="deterministic"/> = <c>true</c> (FIPS 204 deterministic variant,
+    /// <c>rnd</c> = 32 zero bytes) only in tests that compare with the conformance vectors.
+    /// </summary>
+    public static byte[] SignMlDsa65(byte[] message, byte[] privateKeySeed, bool deterministic)
     {
-        if (publicKey.Length != 32 || signature.Length != 64)
+        RequireLen(privateKeySeed, PrivateKeySeedLen, "ML-DSA-65 seed");
+        var sk = MLDsaPrivateKeyParameters.FromSeed(MLDsaParameters.ml_dsa_65, privateKeySeed);
+        var signer = new MLDsaSigner(MLDsaParameters.ml_dsa_65, deterministic);
+        signer.Init(true, deterministic ? sk : new ParametersWithRandom(sk, new SecureRandom()));
+        signer.BlockUpdate(message, 0, message.Length);
+        return signer.GenerateSignature();
+    }
+
+    /// <summary>
+    /// Verify an ML-DSA-65 signature (pure, empty context). It accepts hedged and
+    /// deterministic signatures. Never throws: every failure returns <c>false</c>.
+    /// </summary>
+    public static bool VerifyMlDsa65(byte[] message, byte[] signature, byte[] publicKey)
+    {
+        if (publicKey.Length != MlDsa65PublicKeyLen || signature.Length != MlDsa65SignatureLen)
         {
             return false;
         }
 
-        if (!PublicKey.TryImport(Ed25519Algo, publicKey, KeyBlobFormat.RawPublicKey, out var pub) || pub is null)
+        try
+        {
+            var pk = MLDsaPublicKeyParameters.FromEncoding(MLDsaParameters.ml_dsa_65, publicKey);
+            var verifier = new MLDsaSigner(MLDsaParameters.ml_dsa_65, false);
+            verifier.Init(false, pk);
+            verifier.BlockUpdate(message, 0, message.Length);
+            return verifier.VerifySignature(signature);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Ed25519 (verification of classical domain keys, before the sunset)
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Verify an Ed25519 signature. Never throws: every failure returns <c>false</c>.
+    /// Only <see cref="VerifyWithAlgorithm"/> calls this, and only before the sunset.
+    /// </summary>
+    private static bool VerifyEd25519(byte[] message, byte[] signature, byte[] publicKey)
+    {
+        if (publicKey.Length != Ed25519.PublicKeySize || signature.Length != Ed25519.SignatureSize)
         {
             return false;
         }
 
-        return Ed25519Algo.Verify(pub, message, signature);
-    }
-
-    // -----------------------------------------------------------------
-    // X25519 (key agreement)
-    // -----------------------------------------------------------------
-
-    public sealed record X25519KeyPair(byte[] PublicKey, byte[] PrivateKey);
-
-    /// <summary>Generate a fresh X25519 encryption keypair — a *separate* key from any signing key.</summary>
-    public static X25519KeyPair GenerateX25519KeyPair()
-    {
-        using var key = Key.Create(X25519Algo, ExportableKeyParams());
-        byte[] pub = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
-        byte[] priv = key.Export(KeyBlobFormat.RawPrivateKey);
-        return new X25519KeyPair(pub, priv);
-    }
-
-    /// <summary>Raw 32-byte X25519 public key (u-coordinate, RFC 7748) -&gt; an NSec <see cref="PublicKey"/>.</summary>
-    public static PublicKey ImportX25519PublicKey(byte[] raw)
-    {
-        RequireLen(raw, 32, "X25519 public key");
-        if (!PublicKey.TryImport(X25519Algo, raw, KeyBlobFormat.RawPublicKey, out var pub) || pub is null)
-        {
-            throw new CryptoException("invalid X25519 public key bytes");
-        }
-
-        return pub;
-    }
-
-    /// <summary>Raw 32-byte X25519 private scalar -&gt; an NSec <see cref="Key"/>. Clamping happens internally at agreement time.</summary>
-    public static Key ImportX25519PrivateKey(byte[] raw)
-    {
-        RequireLen(raw, 32, "X25519 private key");
         try
         {
-            return Key.Import(X25519Algo, raw, KeyBlobFormat.RawPrivateKey, ExportableKeyParams());
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            throw new CryptoException("invalid X25519 private key bytes", e);
-        }
-    }
-
-    /// <summary>RFC 7748 base point (<c>u = 9</c>), little-endian 32-byte encoding. Used by <see cref="DerivePublicFromX25519Private"/>.</summary>
-    private static readonly byte[] X25519BasePointRaw = BuildBasePoint();
-
-    private static byte[] BuildBasePoint()
-    {
-        var b = new byte[32];
-        b[0] = 9;
-        return b;
-    }
-
-    /// <summary>
-    /// Derive the raw 32-byte X25519 public key for a raw 32-byte private scalar — needed
-    /// on the decrypting side of the callback sealed box, which must feed its OWN public
-    /// key (not the ephemeral sender's) into the KDF/AAD construction from only its private
-    /// key. NSec (like JCA) has no direct "scalar -&gt; point" primitive independent of a key
-    /// agreement, but scalar multiplication by the RFC 7748 base point <em>is</em> exactly
-    /// what a key agreement against the base point "public key" computes — the same
-    /// well-known trick the Java SDK uses, needing zero hand-rolled curve arithmetic.
-    /// </summary>
-    public static byte[] DerivePublicFromX25519Private(byte[] privateKey) =>
-        X25519DiffieHellman(privateKey, X25519BasePointRaw);
-
-    /// <summary>
-    /// X25519 Diffie-Hellman, rejecting a non-contributory (low-order) result (Wire
-    /// Precision: "reject an all-zero shared secret"). NSec's libsodium-backed
-    /// <see cref="KeyAgreementAlgorithm.Agree"/> already rejects known low-order inputs by
-    /// returning <c>null</c> rather than an all-zero secret; this method treats a null result
-    /// identically to an explicit all-zero check, so rejection is uniform regardless of which
-    /// layer catches it.
-    /// </summary>
-    public static byte[] X25519DiffieHellman(byte[] privateKey, byte[] publicKey)
-    {
-        using var priv = ImportX25519PrivateKey(privateKey);
-        var pub = ImportX25519PublicKey(publicKey);
-        using var shared = X25519Algo.Agree(priv, pub, ExportableSecretParams());
-        if (shared is null)
-        {
-            throw new CryptoException("non-contributory (low-order) X25519 key rejected");
-        }
-
-        byte[] sharedBytes = shared.Export(SharedSecretBlobFormat.RawSharedSecret);
-        if (IsAllZero(sharedBytes))
-        {
-            throw new CryptoException("non-contributory (low-order) X25519 key rejected");
-        }
-
-        return sharedBytes;
-    }
-
-    private static bool IsAllZero(byte[] b)
-    {
-        foreach (var x in b)
-        {
-            if (x != 0)
+            if (!Ed25519.ValidatePublicKeyFull(publicKey, 0))
             {
                 return false;
             }
+
+            return Ed25519.Verify(signature, 0, publicKey, 0, message, 0, message.Length);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Verify a signature made by a key with the <c>KeyAlgorithm</c> label
+    /// <paramref name="algorithm"/>, at the current instant. <c>ml_dsa_65</c> always;
+    /// <c>ed25519</c> only before <see cref="ClassicalSunsetUnix"/>. Any other label is
+    /// <see cref="UnsupportedAlgorithmException"/>. A bad signature returns <c>false</c>.
+    /// </summary>
+    public static bool VerifyWithAlgorithm(string algorithm, byte[] message, byte[] signature, byte[] publicKey) =>
+        VerifyWithAlgorithmAt(algorithm, message, signature, publicKey, DateTimeOffset.UtcNow);
+
+    /// <summary><see cref="VerifyWithAlgorithm"/> at an explicit instant <paramref name="now"/>.</summary>
+    public static bool VerifyWithAlgorithmAt(
+        string algorithm, byte[] message, byte[] signature, byte[] publicKey, DateTimeOffset now) => algorithm switch
+    {
+        MlDsa65 => VerifyMlDsa65(message, signature, publicKey),
+        Ed25519Label when ClassicalAcceptedAt(now) => VerifyEd25519(message, signature, publicKey),
+        Ed25519Label => throw new UnsupportedAlgorithmException("ed25519 (classical sunset passed)"),
+        _ => throw new UnsupportedAlgorithmException(algorithm),
+    };
+
+    /// <summary>A key algorithm label that this SDK cannot use for the operation.</summary>
+    public sealed class UnsupportedAlgorithmException(string algorithm)
+        : CryptoException($"unsupported algorithm: {algorithm}")
+    {
+        public string Algorithm { get; } = algorithm;
+    }
+
+    // -----------------------------------------------------------------
+    // X-Wing KEM (draft-connolly-cfrg-xwing-kem-06)
+    // -----------------------------------------------------------------
+
+    /// <summary>A KEM key pair: the 1216-byte X-Wing public key and the 32-byte seed.</summary>
+    public sealed record KemKeyPair(byte[] PublicKey, byte[] PrivateKeySeed);
+
+    /// <summary>The result of an encapsulation: the 1120-byte ciphertext and the 32-byte shared secret.</summary>
+    public sealed record KemEncapsulation(byte[] Ciphertext, byte[] SharedSecret);
+
+    private sealed record ExpandedXWingKey(MLKemPrivateKeyParameters MlKem, byte[] X25519Private, byte[] PublicKey);
+
+    /// <summary>Make a new X-Wing key pair from a fresh 32-byte seed. A dedicated key, never derived from a signing key.</summary>
+    public static KemKeyPair GenerateXWingKeyPair() => XWingKeyPairFromSeed(RandomBytes(PrivateKeySeedLen));
+
+    /// <summary>Derive the X-Wing key pair of a 32-byte seed. Deterministic.</summary>
+    public static KemKeyPair XWingKeyPairFromSeed(byte[] seed)
+    {
+        var expanded = ExpandXWingSeed(seed);
+        return new KemKeyPair(expanded.PublicKey, (byte[])seed.Clone());
+    }
+
+    /// <summary>
+    /// draft-06 §5.2 <c>expandDecapsulationKey</c>: <c>SHAKE256(seed, 96) = d || z || sk_X</c>,
+    /// ML-KEM-768 key from <c>(d, z)</c>, X25519 public key from <c>sk_X</c>.
+    /// </summary>
+    private static ExpandedXWingKey ExpandXWingSeed(byte[] seed)
+    {
+        RequireLen(seed, PrivateKeySeedLen, "X-Wing seed");
+        var shake = new ShakeDigest(256);
+        shake.BlockUpdate(seed, 0, seed.Length);
+        var expanded = new byte[96];
+        shake.OutputFinal(expanded, 0, expanded.Length);
+
+        var mlKem = MLKemPrivateKeyParameters.FromSeed(MLKemParameters.ml_kem_768, expanded[..64]);
+        var skX = expanded[64..96];
+        var pkX = new byte[X25519.PointSize];
+        X25519.ScalarMultBase(skX, 0, pkX, 0);
+
+        var pk = new byte[XWingPublicKeyLen];
+        mlKem.GetPublicKeyEncoded().CopyTo(pk, 0);
+        pkX.CopyTo(pk, MlKem768PublicKeyLen);
+        CryptographicOperations.ZeroMemory(expanded);
+        return new ExpandedXWingKey(mlKem, skX, pk);
+    }
+
+    /// <summary>draft-06 §5.3 combiner: <c>SHA3-256(ss_M || ss_X || ct_X || pk_X || label)</c>.</summary>
+    private static byte[] XWingCombiner(byte[] ssM, byte[] ssX, byte[] ctX, byte[] pkX)
+    {
+        var sha3 = new Sha3Digest(256);
+        foreach (var part in new[] { ssM, ssX, ctX, pkX, XWingLabel })
+        {
+            sha3.BlockUpdate(part, 0, part.Length);
         }
 
-        return true;
+        var ss = new byte[32];
+        sha3.DoFinal(ss, 0);
+        return ss;
+    }
+
+    /// <summary>Encapsulate to an X-Wing public key with fresh randomness.</summary>
+    public static KemEncapsulation XWingEncapsulate(byte[] recipientPublicKey) =>
+        XWingEncapsulateWithRandomness(recipientPublicKey, RandomBytes(64));
+
+    /// <summary>
+    /// Encapsulate with the caller's 64 bytes of randomness (the draft's <c>eseed</c>:
+    /// <c>m || ek_X</c>). Production code calls <see cref="XWingEncapsulate"/>; this
+    /// variant exists for the conformance vectors and fake IDPs in tests.
+    /// </summary>
+    public static KemEncapsulation XWingEncapsulateWithRandomness(byte[] recipientPublicKey, byte[] eseed)
+    {
+        RequireLen(recipientPublicKey, XWingPublicKeyLen, "X-Wing public key");
+        RequireLen(eseed, 64, "X-Wing encapsulation randomness");
+        var pkM = recipientPublicKey[..MlKem768PublicKeyLen];
+        var pkX = recipientPublicKey[MlKem768PublicKeyLen..];
+
+        MLKemPublicKeyParameters mlKemPublic;
+        try
+        {
+            mlKemPublic = MLKemPublicKeyParameters.FromEncoding(MLKemParameters.ml_kem_768, pkM);
+        }
+        catch (ArgumentException e)
+        {
+            throw new CryptoException("invalid ML-KEM-768 public key", e);
+        }
+
+        var encapsulator = new MLKemEncapsulator(MLKemParameters.ml_kem_768);
+        encapsulator.Init(new ParametersWithRandom(mlKemPublic, new FixedRandom(eseed[..32])));
+        var ctM = new byte[MlKem768CiphertextLen];
+        var ssM = new byte[32];
+        encapsulator.Encapsulate(ctM, 0, ctM.Length, ssM, 0, ssM.Length);
+
+        var ekX = eseed[32..64];
+        var ctX = new byte[X25519.PointSize];
+        X25519.ScalarMultBase(ekX, 0, ctX, 0);
+        var ssX = new byte[X25519.PointSize];
+        if (!X25519.CalculateAgreement(ekX, 0, pkX, 0, ssX, 0))
+        {
+            throw new CryptoException("non-contributory X25519 recipient key rejected");
+        }
+
+        var ct = new byte[XWingCiphertextLen];
+        ctM.CopyTo(ct, 0);
+        ctX.CopyTo(ct, MlKem768CiphertextLen);
+        var ss = XWingCombiner(ssM, ssX, ctX, pkX);
+        CryptographicOperations.ZeroMemory(ssM);
+        CryptographicOperations.ZeroMemory(ssX);
+        return new KemEncapsulation(ct, ss);
+    }
+
+    /// <summary>The result of a decapsulation: the shared secret and the recipient public key (for the KDF context).</summary>
+    public sealed record KemDecapsulation(byte[] SharedSecret, byte[] RecipientPublicKey);
+
+    /// <summary>
+    /// Decapsulate an X-Wing ciphertext with the 32-byte seed. A ciphertext that is not
+    /// 1120 bytes, or a non-contributory X25519 part (all-zero shared secret), is
+    /// <see cref="CryptoException"/>. A wrong key gives a different shared secret
+    /// (ML-KEM implicit rejection), so the AEAD tag check fails later.
+    /// </summary>
+    public static KemDecapsulation XWingDecapsulate(byte[] ciphertext, byte[] privateKeySeed)
+    {
+        RequireLen(ciphertext, XWingCiphertextLen, "X-Wing ciphertext");
+        var key = ExpandXWingSeed(privateKeySeed);
+        var ctM = ciphertext[..MlKem768CiphertextLen];
+        var ctX = ciphertext[MlKem768CiphertextLen..];
+
+        var decapsulator = new MLKemDecapsulator(MLKemParameters.ml_kem_768);
+        decapsulator.Init(key.MlKem);
+        var ssM = new byte[32];
+        decapsulator.Decapsulate(ctM, 0, ctM.Length, ssM, 0, ssM.Length);
+
+        var ssX = new byte[X25519.PointSize];
+        bool contributory = X25519.CalculateAgreement(key.X25519Private, 0, ctX, 0, ssX, 0);
+        CryptographicOperations.ZeroMemory(key.X25519Private);
+        if (!contributory)
+        {
+            CryptographicOperations.ZeroMemory(ssM);
+            throw new CryptoException("non-contributory X25519 ciphertext part rejected");
+        }
+
+        var pkX = key.PublicKey[MlKem768PublicKeyLen..];
+        var ss = XWingCombiner(ssM, ssX, ctX, pkX);
+        CryptographicOperations.ZeroMemory(ssM);
+        CryptographicOperations.ZeroMemory(ssX);
+        return new KemDecapsulation(ss, key.PublicKey);
+    }
+
+    /// <summary>
+    /// A <see cref="SecureRandom"/> that returns exactly the bytes it was given, then
+    /// fails. ML-KEM encapsulation reads its 32-byte message <c>m</c> from it. If the
+    /// library ever asks for more or other bytes, this throws rather than give weak output.
+    /// </summary>
+    private sealed class FixedRandom(byte[] bytes) : SecureRandom
+    {
+        private readonly byte[] _bytes = (byte[])bytes.Clone();
+        private int _pos;
+
+        public override void NextBytes(byte[] buf) => NextBytes(buf, 0, buf.Length);
+
+        public override void NextBytes(byte[] buf, int off, int len) => NextBytes(buf.AsSpan(off, len));
+
+        public override void NextBytes(Span<byte> buffer)
+        {
+            if (_pos + buffer.Length > _bytes.Length)
+            {
+                throw new InvalidOperationException("fixed KEM randomness exhausted");
+            }
+
+            _bytes.AsSpan(_pos, buffer.Length).CopyTo(buffer);
+            _pos += buffer.Length;
+        }
     }
 
     // -----------------------------------------------------------------
@@ -238,10 +389,8 @@ public static class Crypto
     // -----------------------------------------------------------------
 
     /// <summary>
-    /// HKDF-SHA256(salt=none, ikm).expand(info, length) — exactly
-    /// <c>hkdf::Hkdf::&lt;Sha256&gt;::new(None, ikm).expand(info, &amp;mut out)</c> on the Rust
-    /// side. A <c>null</c>/empty salt is treated by <see cref="HKDF.DeriveKey"/> as a
-    /// zero-filled salt of hash length per RFC 5869, matching every other SDK's HKDF call.
+    /// HKDF-SHA256(salt=none, ikm).expand(info, length). This is
+    /// <c>hkdf::Hkdf::&lt;Sha256&gt;::new(None, ikm).expand(info, &amp;mut out)</c> in Rust.
     /// </summary>
     public static byte[] HkdfSha256(byte[] ikm, byte[] info, int length) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, length, salt: null, info: info);
@@ -253,7 +402,7 @@ public static class Crypto
     private const int AeadTagLen = 16;
     private const int AeadNonceLen = 12;
 
-    /// <summary>Whether <paramref name="suite"/> is usable on this runtime. Always true for AES-256-GCM.</summary>
+    /// <summary>Whether <paramref name="suite"/> is usable on this runtime.</summary>
     public static bool IsSuiteSupported(AeadSuite suite) => suite switch
     {
         AeadSuite.Aes256Gcm => AesGcm.IsSupported,
@@ -261,7 +410,7 @@ public static class Crypto
         _ => false,
     };
 
-    /// <summary>Encrypt under <paramref name="suite"/>. Output is <c>ciphertext || 16-byte tag</c> (the wire convention every SDK uses).</summary>
+    /// <summary>Encrypt under <paramref name="suite"/>. Output is <c>ciphertext || 16-byte tag</c>.</summary>
     public static byte[] AeadEncrypt(AeadSuite suite, byte[] key, byte[] nonce, byte[] aad, byte[] plaintext)
     {
         RequireLen(key, 32, "AEAD key");
@@ -305,8 +454,8 @@ public static class Crypto
 
     /// <summary>
     /// Decrypt <c>ciphertext || tag</c> under <paramref name="suite"/>. Throws
-    /// <see cref="CryptoException"/> on any authentication failure (tampering, wrong
-    /// key/nonce/AAD, truncation) — never returns unauthenticated plaintext.
+    /// <see cref="CryptoException"/> on any authentication failure. It never returns
+    /// unauthenticated plaintext.
     /// </summary>
     public static byte[] AeadDecrypt(AeadSuite suite, byte[] key, byte[] nonce, byte[] aad, byte[] ciphertextAndTag)
     {
@@ -362,6 +511,6 @@ public static class Crypto
         }
     }
 
-    /// <summary>Constant-time byte-array equality (defense in depth; NSec/BCL's own MAC/signature checks are already constant-time).</summary>
+    /// <summary>Constant-time byte-array equality.</summary>
     public static bool ConstantTimeEquals(byte[] a, byte[] b) => CryptographicOperations.FixedTimeEquals(a, b);
 }

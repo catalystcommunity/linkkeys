@@ -263,28 +263,35 @@ pub fn checkSigningKeyValid(key: types.DomainPublicKey) !void {
 // Descriptor
 // ---------------------------------------------------------------------
 
-/// Builds an unsigned `LocalRpDescriptor`. `fingerprint` is always derived
-/// from `signing_public_key` — callers cannot set it directly, so it can
-/// never drift from the key it names. Note this takes an allocator: the key
-/// bytes and fingerprint must be copied into memory that outlives this call
-/// (the `[32]u8` parameters are by-value stack copies; a returned slice
-/// pointing at them would dangle the instant this function returns).
+/// The one signing algorithm of a local RP identity key, and the one KEM of
+/// its encryption key. A local RP is post-quantum only: there is no
+/// classical path for it (docs/post-quantum-migration.md, D14).
+pub const local_rp_signing_algorithm = xcrypto.alg_ml_dsa_65;
+pub const local_rp_encryption_algorithm = xcrypto.alg_x_wing;
+
+/// Builds an unsigned `LocalRpDescriptor` for an ML-DSA-65 signing key and an
+/// X-Wing encryption key. `fingerprint` is always derived from
+/// `signing_public_key` — callers cannot set it directly, so it can never
+/// drift from the key it names. The key bytes are copied into `allocator`.
 pub fn buildLocalRpDescriptor(
     allocator: std.mem.Allocator,
     app_name: []const u8,
     local_domain_hint: ?[]const u8,
-    signing_public_key: [32]u8,
-    encryption_public_key: [32]u8,
+    signing_public_key: []const u8,
+    encryption_public_key: []const u8,
     supported_suites: []const []const u8,
     created_at: []const u8,
     expires_at: []const u8,
 ) !types.LocalRpDescriptor {
-    const fp = xcrypto.fingerprintHex(&signing_public_key);
+    if (signing_public_key.len != xcrypto.ml_dsa_65_public_key_length or encryption_public_key.len != xcrypto.x_wing_public_key_length) return error.InvalidKeyLength;
+    const fp = xcrypto.fingerprintHex(signing_public_key);
     return .{
         .app_name = app_name,
         .local_domain_hint = local_domain_hint,
-        .signing_public_key = try allocator.dupe(u8, &signing_public_key),
-        .encryption_public_key = try allocator.dupe(u8, &encryption_public_key),
+        .signing_algorithm = local_rp_signing_algorithm,
+        .signing_public_key = try allocator.dupe(u8, signing_public_key),
+        .encryption_algorithm = local_rp_encryption_algorithm,
+        .encryption_public_key = try allocator.dupe(u8, encryption_public_key),
         .fingerprint = try allocator.dupe(u8, &fp),
         .supported_suites = supported_suites,
         .created_at = created_at,
@@ -295,7 +302,7 @@ pub fn buildLocalRpDescriptor(
 pub fn signLocalRpDescriptor(allocator: std.mem.Allocator, descriptor: types.LocalRpDescriptor, signing_seed: [32]u8) !types.SignedLocalRpDescriptor {
     const descriptor_bytes = try types.encodeLocalRpDescriptor(allocator, descriptor);
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_descriptor, descriptor_bytes);
-    const sig = try xcrypto.signEd25519(signing_seed, sig_input);
+    const sig = try xcrypto.signMlDsa65(signing_seed, sig_input);
     return .{ .descriptor = descriptor_bytes, .signature = try allocator.dupe(u8, &sig) };
 }
 
@@ -307,12 +314,24 @@ pub fn signLocalRpDescriptor(allocator: std.mem.Allocator, descriptor: types.Loc
 pub fn verifyLocalRpDescriptor(allocator: std.mem.Allocator, signed: types.SignedLocalRpDescriptor, now: i64, skew_seconds: i64) !types.LocalRpDescriptor {
     const descriptor = try types.decodeLocalRpDescriptor(allocator, signed.descriptor);
 
-    if (descriptor.signing_public_key.len != 32) return error.InvalidKeyLength;
+    // PQ only: the identity key is ML-DSA-65 and the encryption key is
+    // X-Wing. A classical descriptor is refused; see `identity.zig` for the
+    // re-key of a stored classical identity.
+    if (!std.mem.eql(u8, descriptor.signing_algorithm, local_rp_signing_algorithm) or
+        !std.mem.eql(u8, descriptor.encryption_algorithm, local_rp_encryption_algorithm))
+    {
+        return error.UnsupportedAlgorithm;
+    }
+    if (descriptor.signing_public_key.len != xcrypto.ml_dsa_65_public_key_length or
+        descriptor.encryption_public_key.len != xcrypto.x_wing_public_key_length)
+    {
+        return error.InvalidKeyLength;
+    }
     const expected_fp = xcrypto.fingerprintHex(descriptor.signing_public_key);
     if (!std.mem.eql(u8, descriptor.fingerprint, &expected_fp)) return error.FingerprintMismatch;
 
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_descriptor, signed.descriptor);
-    try xcrypto.resolveAndVerify("ed25519", sig_input, signed.signature, descriptor.signing_public_key);
+    try xcrypto.resolveAndVerify(local_rp_signing_algorithm, sig_input, signed.signature, descriptor.signing_public_key);
 
     try checkTimestamps(descriptor.created_at, descriptor.expires_at, now, skew_seconds);
     return descriptor;
@@ -347,7 +366,7 @@ pub fn buildLocalRpLoginRequest(
 pub fn signLocalRpLoginRequest(allocator: std.mem.Allocator, request: types.LocalRpLoginRequest, signing_seed: [32]u8) !types.SignedLocalRpLoginRequest {
     const request_bytes = try types.encodeLocalRpLoginRequest(allocator, request);
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_login_request, request_bytes);
-    const sig = try xcrypto.signEd25519(signing_seed, sig_input);
+    const sig = try xcrypto.signMlDsa65(signing_seed, sig_input);
     return .{ .request = request_bytes, .signature = try allocator.dupe(u8, &sig) };
 }
 
@@ -360,7 +379,7 @@ pub fn verifyLocalRpLoginRequest(allocator: std.mem.Allocator, signed: types.Sig
     const descriptor = try verifyLocalRpDescriptor(allocator, request.descriptor, now, skew_seconds);
 
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_login_request, signed.request);
-    try xcrypto.resolveAndVerify("ed25519", sig_input, signed.signature, descriptor.signing_public_key);
+    try xcrypto.resolveAndVerify(local_rp_signing_algorithm, sig_input, signed.signature, descriptor.signing_public_key);
 
     try checkTimestamps(request.issued_at, request.expires_at, now, skew_seconds);
     return request;
@@ -377,7 +396,7 @@ pub fn buildLocalRpTicketRedemptionRequest(claim_ticket: []const u8, fingerprint
 pub fn signLocalRpTicketRedemptionRequest(allocator: std.mem.Allocator, request: types.LocalRpTicketRedemptionRequest, signing_seed: [32]u8) !types.SignedLocalRpTicketRedemptionRequest {
     const request_bytes = try types.encodeLocalRpTicketRedemptionRequest(allocator, request);
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_ticket_redemption, request_bytes);
-    const sig = try xcrypto.signEd25519(signing_seed, sig_input);
+    const sig = try xcrypto.signMlDsa65(signing_seed, sig_input);
     return .{ .request = request_bytes, .signature = try allocator.dupe(u8, &sig) };
 }
 
@@ -387,11 +406,11 @@ pub fn signLocalRpTicketRedemptionRequest(allocator: std.mem.Allocator, request:
 /// embedded fingerprint field must both equal `expected_fingerprint`.
 pub fn verifyLocalRpTicketRedemptionRequest(allocator: std.mem.Allocator, signed: types.SignedLocalRpTicketRedemptionRequest, signing_public_key: []const u8, expected_fingerprint: []const u8) !types.LocalRpTicketRedemptionRequest {
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_ticket_redemption, signed.request);
-    try xcrypto.resolveAndVerify("ed25519", sig_input, signed.signature, signing_public_key);
+    try xcrypto.resolveAndVerify(local_rp_signing_algorithm, sig_input, signed.signature, signing_public_key);
 
     const request = try types.decodeLocalRpTicketRedemptionRequest(allocator, signed.request);
 
-    if (signing_public_key.len != 32) return error.InvalidKeyLength;
+    if (signing_public_key.len != xcrypto.ml_dsa_65_public_key_length) return error.InvalidKeyLength;
     const key_fp = xcrypto.fingerprintHex(signing_public_key);
     if (!std.mem.eql(u8, &key_fp, expected_fingerprint) or !std.mem.eql(u8, request.fingerprint, expected_fingerprint)) {
         return error.FingerprintMismatch;
@@ -427,15 +446,15 @@ pub fn buildLocalRpCallbackPayload(
     };
 }
 
-/// Signs a `LocalRpCallbackPayload` with one of the issuing domain's signing
-/// keys (`key_id` identifies which one — a domain holds several signing
-/// keys). This is a server-side (IDP) operation exposed here only because it
+/// Signs a `LocalRpCallbackPayload` with one of the issuing domain's
+/// ML-DSA-65 signing keys (`key_id` identifies which one — a domain holds
+/// several signing keys). This is a server-side (IDP) operation exposed here only because it
 /// is a pure protocol helper; the local-RP SDK itself never calls it in
 /// production — only test fixtures (fake IDPs) do.
 pub fn signLocalRpCallbackPayload(allocator: std.mem.Allocator, payload: types.LocalRpCallbackPayload, key_id: []const u8, signing_seed: [32]u8) !types.SignedLocalRpCallbackPayload {
     const payload_bytes = try types.encodeLocalRpCallbackPayload(allocator, payload);
     const sig_input = try envelopeSignatureInput(allocator, ctx_local_rp_callback, payload_bytes);
-    const sig = try xcrypto.signEd25519(signing_seed, sig_input);
+    const sig = try xcrypto.signMlDsa65(signing_seed, sig_input);
     return .{ .payload = payload_bytes, .signing_key_id = key_id, .signature = try allocator.dupe(u8, &sig) };
 }
 
@@ -481,57 +500,64 @@ pub fn checkCallbackHeaderMatchesPayload(header: types.LocalRpCallbackHeader, pa
 // ---------------------------------------------------------------------
 
 /// Seals a `SignedLocalRpCallbackPayload` into a `LocalRpEncryptedCallback`
-/// for `recipient_encryption_public_key`, using `suite`. This is a
-/// server-side (IDP) operation exposed here as a pure protocol helper; the
-/// local-RP SDK itself never calls it in production, only test fixtures.
+/// for the local RP's X-Wing `recipient_encryption_public_key`, using
+/// `suite`. This is a server-side (IDP) operation exposed here as a pure
+/// protocol helper; the local-RP SDK itself never calls it in production,
+/// only test fixtures.
 pub fn sealLocalRpCallback(
     allocator: std.mem.Allocator,
     signed_payload: types.SignedLocalRpCallbackPayload,
     suite: xcrypto.AeadSuite,
-    recipient_encryption_public_key: [32]u8,
+    recipient_encryption_public_key: []const u8,
     fingerprint: []const u8,
     nonce: []const u8,
     state: []const u8,
     issued_at: []const u8,
     expires_at: []const u8,
 ) !types.LocalRpEncryptedCallback {
-    const ephemeral = xcrypto.generateX25519Keypair();
+    var kem_randomness: [64]u8 = undefined;
+    xcrypto.randomBytes(&kem_randomness);
+    defer std.crypto.secureZero(u8, &kem_randomness);
     var aead_nonce: [xcrypto.nonce_length]u8 = undefined;
     xcrypto.randomBytes(&aead_nonce);
-    return sealLocalRpCallbackInner(allocator, signed_payload, suite, recipient_encryption_public_key, fingerprint, nonce, state, issued_at, expires_at, ephemeral.private_key, ephemeral.public_key, aead_nonce);
+    return sealLocalRpCallbackWithRandomness(allocator, signed_payload, suite, recipient_encryption_public_key, fingerprint, nonce, state, issued_at, expires_at, kem_randomness, aead_nonce);
 }
 
-fn sealLocalRpCallbackInner(
+/// `sealLocalRpCallback` with the 64 bytes of KEM randomness and the AEAD
+/// nonce supplied by the caller. Tests only (the conformance vectors use
+/// fixed values); production code uses `sealLocalRpCallback`.
+pub fn sealLocalRpCallbackWithRandomness(
     allocator: std.mem.Allocator,
     signed_payload: types.SignedLocalRpCallbackPayload,
     suite: xcrypto.AeadSuite,
-    recipient_pub: [32]u8,
+    recipient_pub: []const u8,
     fingerprint: []const u8,
     nonce: []const u8,
     state: []const u8,
     issued_at: []const u8,
     expires_at: []const u8,
-    ephemeral_priv: [32]u8,
-    ephemeral_pub: [32]u8,
+    kem_randomness: [64]u8,
     aead_nonce: [xcrypto.nonce_length]u8,
 ) !types.LocalRpEncryptedCallback {
     const plaintext = try types.encodeSignedLocalRpCallbackPayload(allocator, signed_payload);
 
-    const shared_secret = try xcrypto.x25519Ecdh(ephemeral_priv, recipient_pub);
+    const enc = try xcrypto.xWingEncapsulateDerand(recipient_pub, kem_randomness);
+    const kem_ciphertext = try allocator.dupe(u8, &enc.ciphertext);
 
     const header = types.LocalRpCallbackHeader{
         .fingerprint = fingerprint,
         .nonce = nonce,
         .state = state,
         .suite = suite.wireId(),
-        .ephemeral_public_key = &ephemeral_pub,
+        .kem = xcrypto.alg_x_wing,
+        .kem_ciphertext = kem_ciphertext,
         .aead_nonce = &aead_nonce,
         .issued_at = issued_at,
         .expires_at = expires_at,
     };
     const header_bytes = try types.encodeLocalRpCallbackHeader(allocator, header);
 
-    const kdf = try xcrypto.localRpCallbackKdf(allocator, suite, ephemeral_pub, recipient_pub, shared_secret);
+    const kdf = try xcrypto.kemBoxKdf(allocator, xcrypto.local_rp_callback_box_tag, suite, xcrypto.alg_x_wing, kem_ciphertext, recipient_pub, enc.shared_secret);
 
     var aad = std.ArrayList(u8).init(allocator);
     try aad.appendSlice(kdf.context);
@@ -547,10 +573,12 @@ pub const OpenedCallback = struct {
     signed_payload: types.SignedLocalRpCallbackPayload,
 };
 
-/// Opens a `LocalRpEncryptedCallback` with the local RP's encryption private
-/// key. `allowed_suites` is the local RP's own supported-suite list (from
-/// its descriptor): a header advertising a suite NOT in that list is
-/// rejected even if it is otherwise a valid registry id.
+/// Opens a `LocalRpEncryptedCallback` with the local RP's X-Wing private key
+/// (the 32-byte seed). `allowed_suites` is the local RP's own
+/// supported-suite list (from its descriptor): a header advertising a suite
+/// NOT in that list is rejected even if it is otherwise a valid registry id.
+/// A KEM other than `x_wing`, or a KEM ciphertext of the wrong length, is
+/// rejected before decapsulation.
 ///
 /// Returns the decoded header (cleartext routing metadata) and the still
 /// domain-signature-unverified `SignedLocalRpCallbackPayload` — callers must
@@ -562,16 +590,13 @@ pub fn openLocalRpCallback(allocator: std.mem.Allocator, encrypted: types.LocalR
     const suite = xcrypto.parseAeadSuite(header.suite) orelse return error.UnsupportedSuite;
     if (!xcrypto.containsSuite(allowed_suites, suite)) return error.SuiteNotAdvertised;
 
-    if (header.ephemeral_public_key.len != 32) return error.InvalidKeyLength;
-    const ephemeral_pub: [32]u8 = header.ephemeral_public_key[0..32].*;
-
     if (header.aead_nonce.len != xcrypto.nonce_length) return error.InvalidKeyLength;
     const aead_nonce: [xcrypto.nonce_length]u8 = header.aead_nonce[0..xcrypto.nonce_length].*;
 
-    const recipient_pub = try xcrypto.x25519PublicFromPrivate(recipient_encryption_private_key);
-    const shared_secret = try xcrypto.x25519Ecdh(recipient_encryption_private_key, ephemeral_pub);
+    if (!std.mem.eql(u8, header.kem, xcrypto.alg_x_wing)) return error.UnsupportedAlgorithm;
+    const dec = try xcrypto.xWingDecapsulate(recipient_encryption_private_key, header.kem_ciphertext);
 
-    const kdf = try xcrypto.localRpCallbackKdf(allocator, suite, ephemeral_pub, recipient_pub, shared_secret);
+    const kdf = try xcrypto.kemBoxKdf(allocator, xcrypto.local_rp_callback_box_tag, suite, header.kem, header.kem_ciphertext, &dec.public_key, dec.shared_secret);
 
     var aad = std.ArrayList(u8).init(allocator);
     try aad.appendSlice(kdf.context);
@@ -656,9 +681,8 @@ test "descriptor sign/verify round trip and fingerprint binding" {
     const a = arena.allocator();
 
     const seed = [_]u8{1} ** 32;
-    const kp = try xcrypto.Ed25519.KeyPair.generateDeterministic(seed);
-    const signing_pub = kp.public_key.toBytes();
-    const enc_pub = [_]u8{2} ** 32;
+    const kp = try xcrypto.mlDsa65KeyPairFromSeed(seed);
+    const enc = try xcrypto.xWingKeyPairFromSeed([_]u8{2} ** 32);
 
     const now: i64 = try parseTimestamp("2026-01-01T00:00:00Z");
     var created_buf: [32]u8 = undefined;
@@ -667,7 +691,7 @@ test "descriptor sign/verify round trip and fingerprint binding" {
     const expires_at = try formatTimestamp(&expires_buf, now + 3650 * seconds_per_day);
 
     const suites = [_][]const u8{"aes-256-gcm"};
-    const descriptor = try buildLocalRpDescriptor(a, "Test App", null, signing_pub, enc_pub, &suites, created_at, expires_at);
+    const descriptor = try buildLocalRpDescriptor(a, "Test App", null, &kp.public_key, &enc.public_key, &suites, created_at, expires_at);
     const signed = try signLocalRpDescriptor(a, descriptor, seed);
 
     const verified = try verifyLocalRpDescriptor(a, signed, now, default_clock_skew_seconds);
@@ -679,4 +703,26 @@ test "descriptor sign/verify round trip and fingerprint binding" {
     bad_bytes[bad_bytes.len - 1] ^= 0xff;
     bad_signed.descriptor = bad_bytes;
     try std.testing.expectError(error.SignatureInvalid, verifyLocalRpDescriptor(a, bad_signed, now, default_clock_skew_seconds));
+}
+
+test "a classical descriptor is refused" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const kp = try xcrypto.mlDsa65KeyPairFromSeed([_]u8{1} ** 32);
+    const enc = try xcrypto.xWingKeyPairFromSeed([_]u8{2} ** 32);
+    const now: i64 = try parseTimestamp("2026-01-01T00:00:00Z");
+    var created_buf: [32]u8 = undefined;
+    var expires_buf: [32]u8 = undefined;
+    const suites = [_][]const u8{"aes-256-gcm"};
+    var descriptor = try buildLocalRpDescriptor(a, "Test App", null, &kp.public_key, &enc.public_key, &suites, try formatTimestamp(&created_buf, now), try formatTimestamp(&expires_buf, now + seconds_per_day));
+    descriptor.signing_algorithm = xcrypto.alg_ed25519;
+    const signed = try signLocalRpDescriptor(a, descriptor, kp.seed);
+    try std.testing.expectError(error.UnsupportedAlgorithm, verifyLocalRpDescriptor(a, signed, now, default_clock_skew_seconds));
+
+    descriptor.signing_algorithm = xcrypto.alg_ml_dsa_65;
+    descriptor.encryption_algorithm = xcrypto.alg_x25519;
+    const signed2 = try signLocalRpDescriptor(a, descriptor, kp.seed);
+    try std.testing.expectError(error.UnsupportedAlgorithm, verifyLocalRpDescriptor(a, signed2, now, default_clock_skew_seconds));
 }

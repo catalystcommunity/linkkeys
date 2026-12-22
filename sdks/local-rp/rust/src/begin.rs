@@ -12,7 +12,10 @@
 //! is injectable via [`BeginLocalLoginConfig::dns`]; on any discovery
 //! failure the redirect falls back to `https://<user_domain>`.
 
-use crate::browser::{resolve_browser_endpoint, BROWSER_ROUTE_LOCAL_RP};
+use crate::browser::{
+    browser_base_or_apex, build_browser_endpoint, build_browser_form, BrowserForm,
+    BROWSER_ROUTE_LOCAL_RP,
+};
 use crate::dns::DnsResolver;
 use crate::identity::LocalRpKeyMaterial;
 use crate::Error;
@@ -117,12 +120,19 @@ impl<'a> BeginLocalLoginConfig<'a> {
     }
 }
 
-/// The redirect URL the app should send the user's browser to. The SDK never
-/// performs the redirect itself (design doc: "Browser-only Flow" — "Opening
-/// a browser is a UX decision outside the LinkKeys SDK").
+/// Where the app sends the user's browser. The SDK never does the hand-off
+/// itself (design doc: "Browser-only Flow" — "Opening a browser is a UX
+/// decision outside the LinkKeys SDK").
+///
+/// Use `form` (docs/post-quantum-migration.md, D8): serve
+/// [`BrowserForm::auto_submit_html`], or post the fields from your own page.
+/// A post-quantum signed request is about 13 KB, which is too long for a URL
+/// on many proxies. `redirect_url` is the same request as a GET URL, for
+/// clients that cannot post a form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalLoginRedirect {
     pub redirect_url: String,
+    pub form: BrowserForm,
 }
 
 /// The state `begin_local_login` returns for the app to persist (e.g. in a
@@ -223,8 +233,9 @@ pub fn begin_local_login(
     let encoded = encoding::signed_local_rp_login_request_to_url_param(&signed)
         .map_err(|e| Error::Decode(e.to_string()))?;
 
-    // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>"
-    // — mirrors the existing GET /auth/authorize?signed_request=... shape.
+    // Begin route: `POST /auth/local-rp` with the form fields
+    // `signed_request` and optional `username` (D8); the GET form
+    // `/auth/local-rp?signed_request=<...>` still works for small requests.
     // The host comes from `_linkkeys_apis.<user_domain>` discovery (with a
     // fallback to the identity domain itself); `PendingLogin::user_domain`
     // stays the identity domain — verification is bound to it, never to the
@@ -233,8 +244,14 @@ pub fn begin_local_login(
         Some(dns) => dns,
         None => crate::default_dns_resolver(),
     };
-    let mut redirect_url =
-        resolve_browser_endpoint(dns, &identity.domain, BROWSER_ROUTE_LOCAL_RP, &encoded)?;
+    let base = browser_base_or_apex(dns, &identity.domain);
+    let form = build_browser_form(
+        &base,
+        BROWSER_ROUTE_LOCAL_RP,
+        &encoded,
+        identity.username.as_deref(),
+    )?;
+    let mut redirect_url = build_browser_endpoint(&base, BROWSER_ROUTE_LOCAL_RP, &encoded)?;
     if let Some(username) = identity.username {
         let mut parsed = Url::parse(&redirect_url)
             .map_err(|_| Error::InvalidInput("browser endpoint produced an invalid URL".into()))?;
@@ -243,7 +260,7 @@ pub fn begin_local_login(
     }
 
     Ok((
-        LocalLoginRedirect { redirect_url },
+        LocalLoginRedirect { redirect_url, form },
         PendingLogin {
             nonce: nonce.to_vec(),
             state: state.to_vec(),
@@ -327,6 +344,14 @@ mod tests {
             .starts_with("https://id.example.com/auth/local-rp?signed_request="));
         assert!(redirect.redirect_url.ends_with("&username=Alice%2Bwork"));
         assert_eq!(pending.user_domain, "id.example.com");
+
+        // The form POST: same route, no query, the username as a field.
+        assert_eq!(redirect.form.action, "https://id.example.com/auth/local-rp");
+        assert_eq!(redirect.form.fields[0].0, "signed_request");
+        assert_eq!(
+            redirect.form.fields[1],
+            ("username".to_string(), "Alice+work".to_string())
+        );
     }
 
     #[test]
@@ -482,6 +507,16 @@ mod tests {
             liblinkkeys::generated::decode_local_rp_login_request(&signed.request).unwrap();
         assert_eq!(request.callback_url, pending.callback_url);
         assert_eq!(request.nonce, pending.nonce);
+
+        // The form carries the same signed request, to the discovered host.
+        assert_eq!(
+            redirect.form.action,
+            "https://login.example.test/linkkeys/auth/local-rp"
+        );
+        assert_eq!(
+            redirect.form.fields,
+            vec![("signed_request".to_string(), param)]
+        );
     }
 
     // Case 9: a config built without touching `dns` compiles unchanged and

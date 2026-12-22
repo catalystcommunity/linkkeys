@@ -49,6 +49,7 @@ pub const ClaimSpec = struct {
 pub const ClaimSigner = struct {
     domain: []const u8,
     key_id: []const u8,
+    /// ML-DSA-65 seed.
     private_key_seed: [32]u8,
 };
 
@@ -60,7 +61,7 @@ pub fn signClaim(allocator: std.mem.Allocator, spec: ClaimSpec, signers: []const
     const signatures = try allocator.alloc(types.ClaimSignature, signers.len);
     for (signers, 0..) |signer, i| {
         const payload = try claimSignPayload(allocator, spec.claim_id, spec.claim_type, spec.claim_value, spec.user_id, spec.subject_domain, signer.domain, spec.expires_at, spec.attested_at);
-        const sig = try xcrypto.signEd25519(signer.private_key_seed, payload);
+        const sig = try xcrypto.signMlDsa65(signer.private_key_seed, payload);
         signatures[i] = .{ .domain = signer.domain, .signed_by_key_id = signer.key_id, .signature = try allocator.dupe(u8, &sig) };
     }
     return .{
@@ -100,8 +101,12 @@ fn verifyOneClaimSignature(sig: types.ClaimSignature, payload: []const u8, keys:
 
     try local_rp.checkSigningKeyValid(resolved);
 
-    if (!std.mem.eql(u8, resolved.algorithm, "ed25519")) return error.ClaimUnsupportedAlgorithm;
-    if (!xcrypto.verifyEd25519(resolved.public_key, payload, sig.signature)) return error.ClaimSignatureInvalid;
+    // ML-DSA-65, or Ed25519 before the classical sunset (wall clock, as
+    // `liblinkkeys::crypto::resolve_and_verify`).
+    xcrypto.resolveAndVerify(resolved.algorithm, payload, sig.signature, resolved.public_key) catch |err| switch (err) {
+        error.UnsupportedAlgorithm => return error.ClaimUnsupportedAlgorithm,
+        else => return error.ClaimSignatureInvalid,
+    };
 }
 
 /// Verifies only the cryptographic per-domain quorum for `claim`;
@@ -178,8 +183,8 @@ test "claim sign/verify round trip" {
     const a = arena.allocator();
 
     const domain_seed = [_]u8{3} ** 32;
-    const kp = try xcrypto.Ed25519.KeyPair.generateDeterministic(domain_seed);
-    const domain_pub = kp.public_key.toBytes();
+    const kp = try xcrypto.mlDsa65KeyPairFromSeed(domain_seed);
+    const domain_pub = kp.public_key;
 
     const claim = try signClaim(a, .{
         .claim_id = "claim-1",
@@ -194,7 +199,7 @@ test "claim sign/verify round trip" {
         .key_id = "key-1",
         .public_key = &domain_pub,
         .fingerprint = "unused",
-        .algorithm = "ed25519",
+        .algorithm = "ml_dsa_65",
         .key_usage = "sign",
         .created_at = "2020-01-01T00:00:00Z",
         .expires_at = "2099-01-01T00:00:00Z",

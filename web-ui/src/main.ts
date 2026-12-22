@@ -9,6 +9,7 @@ import { api } from "./transport";
 import { addStylesheet } from "./host";
 import { t, useCatalog } from "./i18n";
 import { query } from "./shared";
+import { takePageHandoff } from "./ui-logic";
 import { LinkKeysApp } from "./app";
 
 /** Load the home domain's catalog for this browser's languages. The bundled
@@ -19,6 +20,10 @@ async function loadCatalog(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  // A POST entry serves this page at its own path. Show the app path before
+  // the router starts.
+  const handoffPath = takePageHandoff(document);
+  if (handoffPath) window.history.replaceState({}, "", handoffPath);
   const root = document.getElementById("root")!;
   try {
     defineControls();

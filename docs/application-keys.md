@@ -50,9 +50,28 @@ different account.
 
 ### Key types
 
-Ed25519 keys sign. X25519 keys do key agreement.
+ML-DSA-65 keys (`ml_dsa_65`) sign. X-Wing keys (`x_wing`) do key agreement.
+X-Wing is a key encapsulation mechanism (KEM).
 
-An X25519 key cannot sign. An X25519 key cannot be part of a quorum.
+An X-Wing key cannot sign. An X-Wing key cannot be part of a quorum.
+
+A new key must use one of these two algorithms. Before the post-quantum
+release, signing keys were Ed25519 and key-agreement keys were X25519. The
+home domain accepts these old keys only until the classical sunset
+(2027-01-21).
+
+### Migrate from classical keys
+
+Do these steps before the classical sunset:
+
+1. Make new ML-DSA-65 signing keys and new X-Wing keys.
+2. Add each new key. Two old Ed25519 signing keys of the instance sign each
+   addition.
+3. Revoke the old keys. Two new ML-DSA-65 signing keys sign each revocation.
+
+After the sunset, an Ed25519 signature does not verify, and the home domain
+refuses an Ed25519 or X25519 key. The old keys cannot add new keys after
+that.
 
 ### How many keys
 
@@ -76,13 +95,13 @@ be part of the two-key quorum.
 
 ### Proof of possession
 
-An Ed25519 key proves possession directly. It signs the challenge of the home
-domain.
+An ML-DSA-65 key proves possession directly. It signs the challenge of the
+home domain.
 
-An X25519 key cannot sign. The home domain seals a challenge to the X25519
+An X-Wing key cannot sign. The home domain seals a challenge to the X-Wing
 public key. The application decrypts the challenge. The application returns the
 decrypted challenge in the addition request. The addition request carries the
-signatures of the quorum, so this proves control of the X25519 private key and
+signatures of the quorum, so this proves control of the X-Wing private key and
 connects that control to the quorum.
 
 This proof is one layer of defense. The primary control is the handshake. Put
@@ -217,13 +236,14 @@ identifiers before it can read. This surface is a lookup, not a search.
 ## The public read
 
 `ApplicationKeys/get-application-keys` is anonymous. The request has no API key
-and needs no client certificate.
+and needs no client proof in `Handshake/bind`.
 
 An anonymous response is not an untrusted response. The caller must do all of
 this:
 
 1. Find the home domain with LinkKeys DNS discovery.
-2. Pin the TLS key of the server to the fingerprint set from DNS.
+2. Verify the channel binding proof of the server (`Handshake/bind`) against
+   the fingerprint set from DNS. Do not trust the TLS certificate.
 3. Verify every signed object in the response.
 4. Get the revocations and apply them.
 

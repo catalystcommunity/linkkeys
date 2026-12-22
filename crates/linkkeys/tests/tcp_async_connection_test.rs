@@ -15,7 +15,6 @@
 
 mod common;
 
-use liblinkkeys::crypto;
 use linkkeys::services::public_ratelimit::PublicReadLimiterConfig;
 use linkkeys::tcp::limits::TcpServerConfig;
 use linkkeys::tcp::{self, tls};
@@ -26,27 +25,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// A server config with no client-auth requirement — every test in this file
-/// is about connection MECHANICS (timeouts, buffering, backpressure, load
-/// shedding, persistence), not mTLS/DNS-pin specifics, which
-/// `tls_mtls_e2e_test.rs` already covers in isolation. Returns the config and
-/// the server certificate's fingerprint, which `connect_tls` needs to pin.
-fn no_client_auth_tls_config() -> (Arc<rustls::ServerConfig>, String) {
-    let (vk, sk) = crypto::generate_ed25519_keypair();
-    let fp = crypto::fingerprint(vk.as_bytes());
-    let seed = sk.to_bytes();
-    let (cert_der, key_der) = tls::generate_domain_tls_cert("async-test.test", &seed).unwrap();
-    let certs = vec![rustls::pki_types::CertificateDer::from(cert_der)];
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-        key_der,
-    ));
-    let config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .unwrap(),
-    );
-    (config, fp)
+/// The production server TLS config (throwaway certificate, no client
+/// certificates). Every test in this file is about connection MECHANICS
+/// (timeouts, buffering, backpressure, load shedding, persistence), not the
+/// channel binding, which `tcp_channel_binding_e2e_test.rs` covers. The
+/// frames here are anonymous requests with no bind, which the server allows.
+fn server_tls_config() -> Arc<rustls::ServerConfig> {
+    tls::build_server_config("async-test.test").unwrap()
 }
 
 fn permissive_handshake_limiter() -> PublicReadLimiterConfig {
@@ -80,12 +65,8 @@ fn base_config() -> TcpServerConfig {
     }
 }
 
-async fn connect_tls(
-    addr: std::net::SocketAddr,
-    server_fp: &str,
-) -> tokio_rustls::client::TlsStream<TcpStream> {
-    let client_config = tls::build_client_config(vec![server_fp.to_string()]).unwrap();
-    let connector = TlsConnector::from(client_config);
+async fn connect_tls(addr: std::net::SocketAddr) -> tokio_rustls::client::TlsStream<TcpStream> {
+    let connector = TlsConnector::from(tls::client_config());
     let sock = TcpStream::connect(addr).await.unwrap();
     let name = ServerName::try_from("async-test.test").unwrap();
     connector.connect(name, sock).await.unwrap()
@@ -121,7 +102,7 @@ async fn read_response_frame(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn slow_handshake_is_timed_out_and_dropped() {
-    let (tls_config, _server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let mut config = base_config();
     config.handshake_timeout = Duration::from_millis(200);
@@ -150,7 +131,7 @@ async fn slow_handshake_is_timed_out_and_dropped() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn slow_frame_is_rejected_by_the_io_timeout() {
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let mut config = base_config();
     config.io_timeout = Duration::from_millis(200);
@@ -158,7 +139,7 @@ async fn slow_frame_is_rejected_by_the_io_timeout() {
         .await
         .unwrap();
 
-    let mut tls = connect_tls(server.addr, &server_fp).await;
+    let mut tls = connect_tls(server.addr).await;
     // Announce a frame body of 100 bytes, then never send it. The reader must
     // give up on the read after `io_timeout` rather than hanging forever.
     tls.write_all(&100u32.to_be_bytes()).await.unwrap();
@@ -175,13 +156,13 @@ async fn slow_frame_is_rejected_by_the_io_timeout() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn oversized_frame_is_rejected() {
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let server = tcp::spawn_for_test(tls_config, db_pool, base_config())
         .await
         .unwrap();
 
-    let mut tls = connect_tls(server.addr, &server_fp).await;
+    let mut tls = connect_tls(server.addr).await;
     // A length prefix over MAX_FRAME_SIZE (1 MiB) must be rejected without
     // the server ever trying to allocate/read that many bytes.
     let oversized_len = 2 * 1024 * 1024u32;
@@ -203,13 +184,13 @@ async fn idle_connection_does_not_hold_a_megabyte_scale_buffer() {
     // guidance): `TcpMetrics::frame_buffer_bytes` tracks bytes currently
     // allocated for a read-but-undispatched frame body, summed across every
     // connection on the server.
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let server = tcp::spawn_for_test(tls_config, db_pool, base_config())
         .await
         .unwrap();
 
-    let mut tls = connect_tls(server.addr, &server_fp).await;
+    let mut tls = connect_tls(server.addr).await;
     // Send one small request and read its response, so the connection is
     // fully established and has processed at least one frame.
     tls.write_all(&hello_request_frame()).await.unwrap();
@@ -229,13 +210,13 @@ async fn idle_connection_does_not_hold_a_megabyte_scale_buffer() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn persistent_connection_serves_several_requests_in_sequence() {
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let server = tcp::spawn_for_test(tls_config, db_pool, base_config())
         .await
         .unwrap();
 
-    let mut tls = connect_tls(server.addr, &server_fp).await;
+    let mut tls = connect_tls(server.addr).await;
     for _ in 0..5 {
         tls.write_all(&hello_request_frame()).await.unwrap();
         tls.flush().await.unwrap();
@@ -254,7 +235,7 @@ async fn bounded_in_flight_frames_and_response_queue_do_not_deadlock() {
     // be backpressured (the reader stalls once the channel is full), not
     // dropped or deadlocked — draining responses afterward must complete
     // every request.
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let mut config = base_config();
     config.max_inflight_frames = 2;
@@ -263,7 +244,7 @@ async fn bounded_in_flight_frames_and_response_queue_do_not_deadlock() {
         .await
         .unwrap();
 
-    let mut tls = connect_tls(server.addr, &server_fp).await;
+    let mut tls = connect_tls(server.addr).await;
     const REQUESTS: usize = 20; // far more than the bound of 2
     for _ in 0..REQUESTS {
         tls.write_all(&hello_request_frame()).await.unwrap();
@@ -283,7 +264,7 @@ async fn bounded_in_flight_frames_and_response_queue_do_not_deadlock() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn graceful_load_shedding_at_the_connection_limit() {
-    let (tls_config, server_fp) = no_client_auth_tls_config();
+    let tls_config = server_tls_config();
     let db_pool = common::create_test_pool();
     let mut config = base_config();
     config.max_connections = 1;
@@ -293,7 +274,7 @@ async fn graceful_load_shedding_at_the_connection_limit() {
 
     // Hold the first connection open (established, idle) so the accept loop
     // sees the limit as full for the second attempt.
-    let _first = connect_tls(server.addr, &server_fp).await;
+    let _first = connect_tls(server.addr).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     // The second connection must be refused cleanly (closed), not hang and
@@ -311,12 +292,12 @@ async fn graceful_load_shedding_at_the_connection_limit() {
 
     // Prove the server is still alive and serving the connection it already
     // accepted — a graceful shed must not have taken the process down.
-    let (tls_config2, server_fp2) = no_client_auth_tls_config();
+    let tls_config2 = server_tls_config();
     let db_pool2 = common::create_test_pool();
     let unrelated = tcp::spawn_for_test(tls_config2, db_pool2, base_config())
         .await
         .unwrap();
-    let mut tls = connect_tls(unrelated.addr, &server_fp2).await;
+    let mut tls = connect_tls(unrelated.addr).await;
     tls.write_all(&hello_request_frame()).await.unwrap();
     tls.flush().await.unwrap();
     let response = read_response_frame(&mut tls).await.unwrap();

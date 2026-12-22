@@ -26,6 +26,9 @@
 //      that passed all of the above (fatal if missing/insufficient)
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'begin.dart';
 import 'claims.dart' as claims;
 import 'dns/dns_resolver.dart';
@@ -67,11 +70,15 @@ class CompleteLocalLoginConfig {
   /// persisted it.
   final PendingLogin pending;
 
-  /// The raw callback data -- the `encrypted_token` query-parameter value.
+  /// The raw callback data: the `encrypted_token` field of the callback
+  /// POST form body (or, for one release, of a GET query). See
+  /// [encryptedTokenFromForm] and [readCallbackRequest].
   final String encryptedToken;
 
   /// The URL the callback actually arrived at (the app's own HTTP handler's
-  /// request URL).
+  /// request URL). For the POST callback it is the callback URL exactly as
+  /// signed. A trailing `?encrypted_token=` / `&encrypted_token=` (GET) is
+  /// removed before the comparison.
   final String arrivedUrl;
 
   final DateTime now;
@@ -138,30 +145,77 @@ String stripEncryptedTokenParam(String arrivedUrl) {
   return arrivedUrl;
 }
 
+/// The `encrypted_token` field of an `application/x-www-form-urlencoded`
+/// body, or `null` when the body has none. The IDP sends the browser to the
+/// callback URL with a form POST (D8) that carries this one field.
+String? encryptedTokenFromForm(String body) {
+  try {
+    final token = Uri.splitQueryString(body)['encrypted_token'];
+    return token == null || token.isEmpty ? null : token;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// A callback request, read from a `dart:io` [HttpRequest].
+class CallbackRequest {
+  /// The `encrypted_token` value.
+  final String encryptedToken;
+
+  /// The URL to pass as [CompleteLocalLoginConfig.arrivedUrl].
+  final String arrivedUrl;
+  const CallbackRequest(this.encryptedToken, this.arrivedUrl);
+}
+
+/// Most bytes [readCallbackRequest] reads from a POST body.
+const int maxCallbackBodyBytes = 64 * 1024;
+
+/// Read the callback from [request]: a `POST` with an
+/// `application/x-www-form-urlencoded` body (the current IDP), or a `GET`
+/// with `?encrypted_token=` (IDPs of the previous release; accepted for one
+/// release). [externalUrl] is the callback URL as the browser saw it (for
+/// example behind a reverse proxy); it defaults to `request.requestedUri`.
+/// Returns `null` when the request carries no token.
+///
+/// The POST is a cross-site top-level navigation from the IDP. The browser
+/// does not send `SameSite=Lax` or `SameSite=Strict` cookies with it. If
+/// the app finds [PendingLogin] by a cookie, set that cookie with
+/// `SameSite=None; Secure`, or keep the pending state server-side under a
+/// key that does not come from a cookie.
+Future<CallbackRequest?> readCallbackRequest(
+  HttpRequest request, {
+  String? externalUrl,
+}) async {
+  final url = externalUrl ?? request.requestedUri.toString();
+  if (request.method == 'POST') {
+    final type = request.headers.contentType?.mimeType;
+    if (type != 'application/x-www-form-urlencoded') return null;
+    final bytes = <int>[];
+    await for (final chunk in request) {
+      bytes.addAll(chunk);
+      if (bytes.length > maxCallbackBodyBytes) {
+        throw SdkException(
+          SdkExceptionKind.invalidInput,
+          'callback body is too large',
+        );
+      }
+    }
+    final token = encryptedTokenFromForm(utf8.decode(bytes));
+    return token == null ? null : CallbackRequest(token, url);
+  }
+  if (request.method == 'GET') {
+    final token = request.uri.queryParameters['encrypted_token'];
+    return token == null || token.isEmpty ? null : CallbackRequest(token, url);
+  }
+  return null;
+}
+
 /// `complete_local_login(config) -> VerifiedLocalLogin` (design doc, "SDK
-/// API Shape"). Always uses the real TLS-pinned RPC transport
-/// (`rpc.RpcCaller`'s default) -- production code path, full stop.
+/// API Shape"). Every RPC goes over TLS 1.3 with a verified channel binding
+/// to the domain's DNS `fp=` set.
 Future<VerifiedLocalLogin> completeLocalLogin(
-        CompleteLocalLoginConfig config) =>
-    _completeLocalLoginImpl(config);
-
-/// **Test-only.** Identical to [completeLocalLogin] except it accepts an
-/// [rpc.RpcCaller] override for the TCP CSIL-RPC calls. Exists solely
-/// because `dart:io`'s TLS stack cannot serve/negotiate the Ed25519
-/// certificates this protocol's pinning requires (see
-/// `rpc/rpc_client.dart`'s `RpcCaller` docs and the package README's
-/// "Known limitations" section) -- so an in-process flow test cannot go
-/// through real TLS the way the Rust/Go/Java/TypeScript reference SDKs'
-/// flow tests do. Every other step of [completeLocalLogin]'s verification
-/// chain runs unchanged.
-Future<VerifiedLocalLogin> completeLocalLoginForTesting(
-        CompleteLocalLoginConfig config,
-        {required rpc.RpcCaller caller}) =>
-    _completeLocalLoginImpl(config, caller: caller);
-
-Future<VerifiedLocalLogin> _completeLocalLoginImpl(
-    CompleteLocalLoginConfig config,
-    {rpc.RpcCaller? caller}) async {
+  CompleteLocalLoginConfig config,
+) async {
   final skew = config.clockSkewSeconds ?? LocalRp.defaultClockSkewSeconds;
   final transport = config.transport ?? defaultTransport();
   final dns = config.dns ?? defaultDnsResolver();
@@ -171,22 +225,32 @@ Future<VerifiedLocalLogin> _completeLocalLoginImpl(
 
   // 2. Open it, restricted to suites THIS identity's own descriptor
   // advertises.
-  final ownDescriptor =
-      Codec.decodeLocalRpDescriptor(config.keyMaterial.descriptor.descriptor);
+  final ownDescriptor = Codec.decodeLocalRpDescriptor(
+    config.keyMaterial.descriptor.descriptor,
+  );
   final allowedSuites = ownDescriptor.supportedSuites;
   final opened = await LocalRp.openLocalRpCallback(
-      encrypted, config.keyMaterial.encryptionPrivateKey, allowedSuites);
+    encrypted,
+    config.keyMaterial.encryptionPrivateKey,
+    allowedSuites,
+  );
 
   // 3. Fetch the PENDING state's domain's keys + revocations, DNS-pinned,
   // over TCP CSIL-RPC.
   final userDomainKeys = await rpc.fetchDomainKeys(
-      transport, dns, config.pending.userDomain,
-      caller: caller);
+    transport,
+    dns,
+    config.pending.userDomain,
+  );
 
   // 4. Verify the domain-signed envelope against those keys. Nothing inside
   // `payload` is trusted before this succeeds.
   final payload = await LocalRp.verifyLocalRpCallbackPayload(
-      opened.signedPayload, userDomainKeys, config.now, skew);
+    opened.signedPayload,
+    userDomainKeys,
+    config.now,
+    skew,
+  );
 
   // 5. Cross-check the cleartext header's routing twins against the
   // now-verified payload.
@@ -194,7 +258,9 @@ Future<VerifiedLocalLogin> _completeLocalLoginImpl(
 
   // 6a. Audience: the callback names THIS local RP.
   LocalRp.verifyAudience(
-      payload.audienceFingerprint, config.keyMaterial.fingerprint);
+    payload.audienceFingerprint,
+    config.keyMaterial.fingerprint,
+  );
 
   // 6b. Issuer binding: the payload's user_domain must be the domain the
   // login was BEGUN with.
@@ -207,19 +273,29 @@ Future<VerifiedLocalLogin> _completeLocalLoginImpl(
 
   // 6d. Nonce/state equality against the pending state.
   LocalRp.verifyNonceState(
-      config.pending.nonce, config.pending.state, payload.nonce, payload.state);
+    config.pending.nonce,
+    config.pending.state,
+    payload.nonce,
+    payload.state,
+  );
 
   // 7. Redeem the claim ticket over TCP CSIL-RPC, signed with the local
   // RP's own key.
   final redemptionRequest = LocalRp.buildLocalRpTicketRedemptionRequest(
-      payload.claimTicket,
-      config.keyMaterial.fingerprint,
-      Rfc3339.wholeSeconds(config.now));
+    payload.claimTicket,
+    config.keyMaterial.fingerprint,
+    Rfc3339.wholeSeconds(config.now),
+  );
   final signedRedemption = await LocalRp.signLocalRpTicketRedemptionRequest(
-      redemptionRequest, config.keyMaterial.signingPrivateKey);
+    redemptionRequest,
+    config.keyMaterial.signingPrivateKey,
+  );
   final redemption = await rpc.redeemClaimTicket(
-      transport, dns, config.pending.userDomain, signedRedemption,
-      caller: caller);
+    transport,
+    dns,
+    config.pending.userDomain,
+    signedRedemption,
+  );
 
   // 7a. Redemption identity binding: the redemption response's userId and
   // userDomain must match the domain-signature-VERIFIED callback payload's
@@ -253,8 +329,7 @@ Future<VerifiedLocalLogin> _completeLocalLoginImpl(
             'claim set names more than $maxClaimSignerDomains distinct signer domains; refusing to fetch further keys',
           );
         }
-        final keys = await rpc.fetchDomainKeys(transport, dns, sig.domain,
-            caller: caller);
+        final keys = await rpc.fetchDomainKeys(transport, dns, sig.domain);
         domainKeySets.add(claims.DomainKeySet(sig.domain, keys));
       }
     }

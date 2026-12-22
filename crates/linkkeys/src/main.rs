@@ -81,11 +81,16 @@ async fn main() {
             // `thread::spawn` behavior exactly: no shutdown hook existed for
             // this component before, and none is added now.
             tokio::spawn(tcp_server.run());
+            linkkeys::services::pq_migration::spawn_watcher(
+                db_pool.clone(),
+                linkkeys::net::Net::production(),
+            );
 
             linkkeys::web::launch_rocket(db_pool, ready_flag, ui_configuration).await;
         }
 
         Commands::Domain(DomainCommands::Init) => domain_init(),
+        Commands::Domain(DomainCommands::PqStatus { advance }) => domain_pq_status(advance),
         Commands::Domain(DomainCommands::DnsCheck) => domain_dns_check().await,
         Commands::Domain(DomainCommands::ListKeys) => domain_list_keys(),
         Commands::Domain(DomainCommands::RevokeKey { key_id }) => domain_revoke_key(&key_id),
@@ -372,6 +377,9 @@ fn run_startup_transforms(pool: &linkkeys::db::DbPool) {
     // Self-heal encryption-key vouches whose tag epoch is stale (they stop
     // verifying on peers after a KEY_VOUCH_TAG change). Idempotent.
     linkkeys::services::domain_keys::revouch_on_startup(pool);
+    // Post-quantum key migration: start it on a classical domain, report the
+    // DNS record to publish while it is pending, re-key users once active.
+    linkkeys::services::pq_migration::run_on_startup(pool);
     // Re-sign claims, consent grants, and key revocations that this domain
     // signed in an older payload format (verifiers accept only the current
     // one). Idempotent; reports what it cannot prove it signed.
@@ -432,48 +440,6 @@ fn store_auth_credential(
     }
 }
 
-struct GeneratedKey {
-    id: String,
-    fingerprint: String,
-}
-
-fn generate_and_store_keypairs<F>(
-    db_pool: &linkkeys::db::DbPool,
-    passphrase: &str,
-    staggered_years: &[i64],
-    store_fn: F,
-) where
-    F: Fn(
-        &linkkeys::db::DbPool,
-        &[u8],
-        &[u8],
-        &str,
-        time::OffsetDateTime,
-    ) -> Result<GeneratedKey, String>,
-{
-    for &years in staggered_years {
-        let (verifying_key, signing_key) = liblinkkeys::crypto::generate_ed25519_keypair();
-        let pk_bytes = verifying_key.as_bytes().to_vec();
-        let sk_bytes = signing_key.to_bytes();
-        let encrypted = liblinkkeys::crypto::encrypt_private_key(&sk_bytes, passphrase.as_bytes())
-            .expect("Failed to encrypt private key");
-        let fp = liblinkkeys::crypto::fingerprint(&pk_bytes);
-        let expires =
-            liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::days(365 * years);
-
-        match store_fn(db_pool, &pk_bytes, &encrypted, &fp, expires) {
-            Ok(key) => println!(
-                "  Key {}: fingerprint={} expires={}yr",
-                key.id, key.fingerprint, years
-            ),
-            Err(e) => {
-                eprintln!("Failed to store key: {}", e);
-                std::process::exit(1);
-            }
-        }
-    }
-}
-
 /// Initialize a domain's keys. Idempotent and strictly additive: it generates
 /// only the key *sets* that are entirely absent and never touches keys that
 /// already exist. Re-running it on a domain created before split
@@ -518,6 +484,87 @@ fn domain_init() {
     }
 
     println!("Domain init complete.");
+}
+
+/// Show the post-quantum migration state (`domain pq-status`), and with
+/// `--advance` switch to the pending keys now. A running server notices the
+/// switch within a minute and drops its cached keys.
+fn domain_pq_status(advance: bool) {
+    use linkkeys::services::pq_migration::{self, PqState};
+    let db_pool = pool_with_migrations();
+    let state = pq_migration::state(&db_pool).unwrap_or_else(|e| {
+        eprintln!("Failed to read the migration state: {e}");
+        std::process::exit(1);
+    });
+    let domain = linkkeys::conversions::get_domain_name();
+    let dns_name = liblinkkeys::dns::linkkeys_dns_name(&domain);
+    match &state {
+        PqState::NoKeys => println!("No signing keys. Run `linkkeys domain init`."),
+        PqState::Classical => println!(
+            "classical: the signing keys are Ed25519. The next `serve` start begins the \
+             post-quantum migration."
+        ),
+        PqState::Pending {
+            pending_fingerprints,
+        } => {
+            println!("pending: new ML-DSA-65 keys wait for DNS.");
+            println!("Step 1: set the TXT record at {dns_name} to (old and new keys):");
+            println!(
+                "  {}",
+                pq_migration::dns_record(&pq_migration::transition_fingerprints(
+                    &db_pool,
+                    pending_fingerprints
+                ))
+            );
+            println!(
+                "The server switches {} minutes after it first sees this record. To switch \
+                 sooner, wait until the old record's TTL has passed, then run \
+                 `linkkeys domain pq-status --advance`.",
+                pq_migration::ACTIVATION_DELAY.as_secs() / 60
+            );
+            println!("Step 2, after the switch: set the record to the new keys only:");
+            println!("  {}", pq_migration::dns_record(pending_fingerprints));
+        }
+        PqState::Active => {
+            let keys = db_pool.list_active_domain_keys().unwrap_or_default();
+            let fps: Vec<String> = keys
+                .iter()
+                .filter(|k| k.key_usage == "sign")
+                .map(|k| k.fingerprint.clone())
+                .collect();
+            println!("active: every signing key is ML-DSA-65.");
+            println!("TXT record at {dns_name}:");
+            println!("  {}", pq_migration::dns_record(&fps));
+        }
+    }
+    if advance {
+        if !matches!(state, PqState::Pending { .. }) {
+            eprintln!("Nothing is pending; --advance changes nothing.");
+            std::process::exit(1);
+        }
+        let passphrase = get_passphrase();
+        match pq_migration::advance(&db_pool, &passphrase) {
+            Ok(true) => {
+                println!(
+                    "Switched: the ML-DSA-65 keys sign now and the classical keys are revoked."
+                );
+                println!("Step 2: set the TXT record at {dns_name} to the new keys only:");
+                let fps: Vec<String> = db_pool
+                    .list_active_domain_keys()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|k| k.key_usage == "sign")
+                    .map(|k| k.fingerprint.clone())
+                    .collect();
+                println!("  {}", pq_migration::dns_record(&fps));
+            }
+            Ok(false) => println!("Nothing was pending."),
+            Err(e) => {
+                eprintln!("Switch failed: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 /// Re-sign this domain's encryption-key vouches under the current vouch tag
@@ -851,46 +898,28 @@ async fn handle_pins_command(cmd: PinCommands) {
     }
 }
 
-/// Generate the domain's three staggered-expiry Ed25519 signing keypairs.
+/// Generate the domain's three staggered-expiry ML-DSA-65 signing keys.
 fn generate_signing_keys(db_pool: &linkkeys::db::DbPool, passphrase: &str) {
-    println!("Generating 3 domain keypairs...");
-    generate_and_store_keypairs(
-        db_pool,
-        passphrase,
-        &[2, 3, 4],
-        |pool, pk, enc, fp, exp| match pool {
-            #[cfg(feature = "postgres")]
-            linkkeys::db::DbPool::Postgres(p) => {
-                let mut conn = p.get().map_err(|e| e.to_string())?;
-                linkkeys::db::domain_keys::pg::create(&mut conn, pk, enc, fp, "ed25519", exp)
-                    .map(|k| GeneratedKey {
-                        id: k.id,
-                        fingerprint: k.fingerprint,
-                    })
-                    .map_err(|e| e.to_string())
+    println!("Generating 3 domain signing keys (ML-DSA-65)...");
+    match linkkeys::services::domain_keys::create_signing_keys(db_pool, passphrase) {
+        Ok(keys) => {
+            for key in keys {
+                println!(
+                    "  Key {}: fingerprint={} expires={}",
+                    key.id,
+                    key.fingerprint,
+                    key.expires_at.to_rfc3339()
+                );
             }
-            #[cfg(feature = "sqlite")]
-            linkkeys::db::DbPool::Sqlite(p) => {
-                let mut conn = p.get().map_err(|e| e.to_string())?;
-                linkkeys::db::domain_keys::sqlite::create(
-                    &mut conn,
-                    pk,
-                    enc,
-                    fp,
-                    "ed25519",
-                    &exp.to_rfc3339(),
-                )
-                .map(|k| GeneratedKey {
-                    id: k.id,
-                    fingerprint: k.fingerprint,
-                })
-                .map_err(|e| e.to_string())
-            }
-        },
-    );
+        }
+        Err(e) => {
+            eprintln!("Failed to create signing keys: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
-/// Generate the domain's X25519 encryption key (sealed-box recipient), vouched
+/// Generate the domain's X-Wing encryption key (sealed-box recipient), vouched
 /// for by one of the signing keys (the signing key signs the encryption key's
 /// fingerprint + expiry). Encryption keys are NOT published in DNS — verifiers
 /// trust them via this vouch chained to a DNS-pinned signing key.
@@ -906,70 +935,13 @@ fn generate_and_store_encryption_key(db_pool: &linkkeys::db::DbPool, passphrase:
             eprintln!("No signing key available to vouch for the encryption key");
             std::process::exit(1);
         });
-    let signer_sk = liblinkkeys::crypto::decrypt_private_key(
-        &signer.private_key_encrypted,
-        passphrase.as_bytes(),
-    )
-    .unwrap_or_else(|e| {
-        eprintln!("Failed to decrypt signing key: {}", e);
-        std::process::exit(1);
-    });
-    let signer_alg = linkkeys::conversions::stored_signing_algorithm(&signer.algorithm)
-        .unwrap_or_else(|| {
-            eprintln!("Unsupported signing algorithm: {}", signer.algorithm);
-            std::process::exit(1);
-        });
-
-    let (enc_pub, enc_priv) = liblinkkeys::crypto::generate_x25519_keypair();
-    let enc_fp = liblinkkeys::crypto::fingerprint(&enc_pub);
-    let enc_priv_encrypted =
-        liblinkkeys::crypto::encrypt_private_key(&enc_priv, passphrase.as_bytes())
-            .expect("Failed to encrypt encryption private key");
-    // Whole seconds: the vouch signs the expiry.
-    let expires = liblinkkeys::timestamp::now_whole_seconds() + time::Duration::days(365 * 2);
-
-    let vouch = liblinkkeys::dns::sign_key_vouch(&enc_fp, &expires, signer_alg, &signer_sk)
-        .expect("Failed to sign encryption-key vouch");
-
-    let result = match db_pool {
-        #[cfg(feature = "postgres")]
-        linkkeys::db::DbPool::Postgres(p) => {
-            let mut conn = p.get().expect("Failed to get connection");
-            linkkeys::db::domain_keys::pg::create_encryption_key(
-                &mut conn,
-                &enc_pub,
-                &enc_priv_encrypted,
-                &enc_fp,
-                &signer.id,
-                &vouch,
-                expires,
-            )
-            .map(|k| k.id)
-            .map_err(|e| e.to_string())
-        }
-        #[cfg(feature = "sqlite")]
-        linkkeys::db::DbPool::Sqlite(p) => {
-            let mut conn = p.get().expect("Failed to get connection");
-            linkkeys::db::domain_keys::sqlite::create_encryption_key(
-                &mut conn,
-                &enc_pub,
-                &enc_priv_encrypted,
-                &enc_fp,
-                &signer.id,
-                &vouch,
-                &linkkeys::db::db_time::store(&expires),
-            )
-            .map(|k| k.id)
-            .map_err(|e| e.to_string())
-        }
-    };
-    match result {
-        Ok(id) => println!(
+    match linkkeys::services::domain_keys::create_encryption_key(db_pool, passphrase, signer) {
+        Ok(key) => println!(
             "  Encryption key {}: fingerprint={} (vouched by {})",
-            id, enc_fp, signer.id
+            key.id, key.fingerprint, signer.id
         ),
         Err(e) => {
-            eprintln!("Failed to store encryption key: {}", e);
+            eprintln!("Failed to create the encryption key: {}", e);
             std::process::exit(1);
         }
     }
@@ -1065,45 +1037,12 @@ fn user_create(
         );
     }
 
-    let user_id_for_store = user.id.clone();
-    generate_and_store_keypairs(
-        &db_pool,
-        &passphrase,
-        &[2, 3, 4],
-        |pool, pk, enc, fp, exp| match pool {
-            #[cfg(feature = "postgres")]
-            linkkeys::db::DbPool::Postgres(p) => {
-                let mut conn = p.get().map_err(|e| e.to_string())?;
-                let uid: uuid::Uuid = user_id_for_store
-                    .parse()
-                    .map_err(|e: uuid::Error| e.to_string())?;
-                linkkeys::db::user_keys::pg::create(&mut conn, uid, pk, enc, fp, "ed25519", exp)
-                    .map(|k| GeneratedKey {
-                        id: k.id,
-                        fingerprint: k.fingerprint,
-                    })
-                    .map_err(|e| e.to_string())
-            }
-            #[cfg(feature = "sqlite")]
-            linkkeys::db::DbPool::Sqlite(p) => {
-                let mut conn = p.get().map_err(|e| e.to_string())?;
-                linkkeys::db::user_keys::sqlite::create(
-                    &mut conn,
-                    &user_id_for_store,
-                    pk,
-                    enc,
-                    fp,
-                    "ed25519",
-                    &exp.to_rfc3339(),
-                )
-                .map(|k| GeneratedKey {
-                    id: k.id,
-                    fingerprint: k.fingerprint,
-                })
-                .map_err(|e| e.to_string())
-            }
-        },
-    );
+    if let Err(e) =
+        linkkeys::services::domain_keys::create_user_keys(&db_pool, &passphrase, &user.id)
+    {
+        eprintln!("Failed to create user keys: {e}");
+        std::process::exit(1);
+    }
 
     // Grant --admin (kept for compatibility) plus any explicit --relation values.
     // De-duplicated so `--admin --relation admin` doesn't hit the unique index.

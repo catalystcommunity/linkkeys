@@ -16,11 +16,28 @@ the IDP server.
 
 ## Requirements
 
-- Node.js 22.18 or later
+- Node.js 26 or later. Earlier versions do not have ML-DSA in `node:crypto`.
 - A LinkKeys RP server for your application domain
 - The RP TCP address, TLS key fingerprints, and application API key
 - An HTTPS callback URL (any host; the RP domain signs it)
 - A datastore that can atomically save and take pending login records
+
+## Algorithms and transport
+
+- Signatures are ML-DSA-65 (FIPS 204). A public key is 1952 bytes. A
+  signature is 3309 bytes. The SDK signs in hedged mode, so two signatures
+  of the same bytes are different.
+- An application `agree` key is an X-Wing KEM key (1216 bytes). The SDK
+  checks its shape only.
+- The SDK verifies an Ed25519 signature, and accepts an existing Ed25519 or
+  X25519 application key, only before the classical sunset,
+  2027-01-21T00:00:00Z.
+- The TCP transport uses TLS 1.3 only and offers X25519MLKEM768 first. The
+  server certificate carries no trust. After the handshake, the server signs
+  this TLS session's exporter value (the channel binding). The SDK accepts
+  the server only if its key fingerprint is in the configured set (or in
+  the DNS `fp=` set of a peer domain). The SDK sends no request, and no API
+  key, before that proof verifies.
 
 See the [RP deployment guide](../../../docs/DEPLOYING-RP.md) before you use the
 SDK.
@@ -71,8 +88,9 @@ error.
 
 ## Add the backend routes
 
-Adapt these route bodies to your web framework. The login route returns only a
-redirect URL. The callback route gives the completed identity to your existing
+Adapt these route bodies to your web framework. The login route returns the IDP form
+POST. A post-quantum signed request is several KB, so a GET URL can be too
+long for a proxy. The callback route gives the completed identity to your existing
 account and session code.
 
 ```ts
@@ -87,12 +105,16 @@ const result = await linkkeys.beginLogin({
   },
   signal: request.signal,
 });
-response.json({ redirectUrl: result.redirectUrl });
+response.json({ form: result.form });
+// Or, without browser JavaScript, answer with a page that posts the form:
+// response.setHeader("Cache-Control", "no-store");
+// response.send(renderAutoSubmitPage(result.form, { scriptNonce }));
 
-// GET /auth/linkkeys/callback?lk_state=...&encrypted_token=...
+// POST /auth/linkkeys/callback?lk_state=...
+// Body (application/x-www-form-urlencoded): encrypted_token=...
+const callback = readLoginCallback({ url: request.fullUrl, body: request.rawBody });
 const login = await linkkeys.completeLogin({
-  state: request.query.lk_state,
-  encryptedToken: request.query.encrypted_token,
+  ...callback,
   sessionBinding: request.session.id,
   signal: request.signal,
 });
@@ -103,6 +125,17 @@ const localUser = await findOrCreateUser({
 });
 await createApplicationSession(response, localUser);
 ```
+
+The IDP sends the browser with `POST` to the callback URL. The form field is
+`encrypted_token`. The `lk_state` value stays in the callback URL query. For
+one release, the IDP can also send a GET callback with `?encrypted_token=`.
+`readLoginCallback` reads both forms; the body wins.
+
+The callback POST is a cross-site top-level navigation. The browser does not
+send a `SameSite=Lax` or `SameSite=Strict` cookie with it. If the
+`sessionBinding` value comes from a cookie, set that cookie with
+`SameSite=None; Secure`. Alternatively, accept the POST on a route that does
+not need the cookie and then redirect to a same-site route that does.
 
 Use `(login.userId, login.domain)` as the external identity key. A user ID is
 not globally unique without its domain.
@@ -167,8 +200,12 @@ await startLinkKeysLogin({
 });
 ```
 
-The helper sends the identity to your backend and follows the returned HTTPS
-URL. It does not sign a request and it does not hold a LinkKeys secret.
+The helper sends the identity to your backend. When the backend returns
+`{ form }`, the helper builds a hidden form in the page and posts it to the
+IDP. When the backend returns the legacy `{ redirectUrl }`, the helper goes to
+that HTTPS URL. The helper does not sign a request and it does not hold a
+LinkKeys secret. If your page has a CSP with `form-action`, allow the IDP
+origin.
 
 ## Resolve peer application keys
 
@@ -227,7 +264,8 @@ Key points:
   presented as usable.
 - This SDK implements only the READ side of the application-key protocol:
   it verifies a peer's already-attested keys. It does not add a key, renew
-  an attestation, or prove possession of an X25519 key. Those are enrollment
+  an attestation, or prove possession of an X-Wing key (the sealed
+  challenge). Those are enrollment
   operations for an application's OWN keys, and are out of scope for this
   package.
 
@@ -253,8 +291,10 @@ replay all four `sdks/regular-rp/conformance/act_as_*.json` files.
    enrolled your application. That account's domain must sign the claim. A
    local-RP grantee cannot send a handle claim. `signGrantRequest` refuses a
    handle claim about a different account.
-3. Send the browser to the URL from `actAsRequestUrl`. The function finds the
-   home domain's browser endpoint in DNS and adds the `signed_request` value.
+3. Send the browser with the form POST from `actAsRequestForm` (use
+   `renderAutoSubmitPage`). The function finds the home domain's browser
+   endpoint in DNS and puts the `signed_request` value in the form.
+   `actAsRequestUrl` gives a GET URL; use it only for small requests.
 4. The home domain sends the browser to your callback with
    `act_as_grant_id` and your request `nonce`. Make sure that the nonce is
    yours.
@@ -272,8 +312,9 @@ import {
   ActAsRpClient,
   PinnedRpcTransport,
   SystemDnsResolver,
-  actAsRequestUrl,
+  actAsRequestForm,
   formatActAsTime,
+  renderAutoSubmitPage,
   present,
   signGrantRequest,
   signRefreshRequest,
@@ -296,7 +337,8 @@ const signedRequest = signGrantRequest({
   requestedAt: formatActAsTime(now),
   expiresAt: formatActAsTime(now.getTime() + 300_000),
 }, signer);
-const redirect = await actAsRequestUrl(new SystemDnsResolver(), userDomain, signedRequest);
+const form = await actAsRequestForm(new SystemDnsResolver(), userDomain, signedRequest);
+response.send(renderAutoSubmitPage(form));
 
 // After the callback:
 const rp = new ActAsRpClient(new PinnedRpcTransport({ tcpAddress, fingerprints, apiKey }));
@@ -309,6 +351,10 @@ const credential = present(grant, audience, requestDigest, new Date(), callNonce
 A local RP can also be a grantee. Use a `GranteeSigner` with
 `kind: "localRp"`, the signed descriptor, its fingerprint, and the descriptor
 signing key. The home domain must already approve the local RP.
+
+`instanceSeed` is the 32-byte seed of an attested ML-DSA-65 key. A key that
+is still Ed25519 sets `algorithm: "ed25519"` in its `ApplicationKeySigner`.
+Its signatures stop verifying at the classical sunset.
 
 ### Audience: sign a scope set
 
@@ -446,8 +492,9 @@ Notes:
 - Make `PendingLoginStore.take` atomic and single-use.
 - Bind both SDK calls to the same secure application session.
 - Store the RP API key in a secret store.
-- Pin the RP TLS key to all active fingerprints during key rotation.
-- Set secure, HTTP-only, SameSite cookies for the application session.
+- Configure all active RP signing key fingerprints during key rotation.
+- Set secure, HTTP-only cookies for the application session. A cookie that
+  the login callback needs must be `SameSite=None; Secure`.
 - Apply CSRF controls to the login route.
 - Rate-limit the login and callback routes.
 - Do not use a claim after its expiration time.
@@ -462,8 +509,15 @@ npm run build
 ```
 
 The tests include the complete application flow, official conformance vectors,
-and a loopback TLS server. The transport tests prove the RP key pin, the
-CSIL-RPC API-key field, the full RPC deadline, and request cancellation.
+and a loopback TLS 1.3 server. The transport tests prove the channel binding
+(a good proof; a key outside the set; an impostor key; a proof relayed from
+another TLS session; the client role; an error status), that the server
+gets no request after a failed binding, the CSIL-RPC API-key field, the full
+RPC deadline, and request cancellation.
+
+`test/channelBinding.test.ts` replays `sdks/local-rp/conformance/channel_binding.json`.
+`test/pq.test.ts` checks ML-DSA-65 against the NIST ACVP vectors in
+`crates/liblinkkeys/tests/data/pq_known_answers.json`.
 
 `test/applicationKeys.test.ts` replays every case in
 `sdks/regular-rp/conformance/application_key_attestation.json` and
@@ -476,8 +530,10 @@ at fetch time.
 `test/actAsConformance.test.ts` replays every case in the four
 `act_as_*.json` files. It also proves that the grantee bytes are identical to
 the Rust reference for an application grantee and for a local-RP grantee.
+ML-DSA signing is hedged, so these tests compare the signed bytes and verify
+both the vector signature and the SDK signature.
 `test/actAs.test.ts` tests the RP calls with a fake transport and the browser
-URL with a fake DNS resolver.
+URL and form with a fake DNS resolver.
 
 You can also test `RegularRpClient` against a deployed RP server. Set these
 variables before you run `npm test`:

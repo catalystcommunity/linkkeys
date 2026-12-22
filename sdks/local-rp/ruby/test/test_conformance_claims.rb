@@ -97,10 +97,10 @@ class TestConformanceClaims < Minitest::Test
 
   # Independent of the SDK's own claim_sign_payload construction: verify
   # each fixture's signed_payload_cbor_hex/signature_hex directly against
-  # the domain's public key using the raw Ed25519 primitive, so a correct
+  # the domain's public key using the raw ML-DSA-65 primitive, so a correct
   # verify_claim run below can't be hiding a payload-construction bug that
   # happens to be self-consistent.
-  def test_signed_payload_independent_ed25519_verification
+  def test_signed_payload_independent_ml_dsa_verification
     claims_vector['cases'].each do |c|
       c['claim']['signatures'].each do |s|
         payload = ConformanceHelper.hex(s['signed_payload_cbor_hex'])
@@ -108,10 +108,10 @@ class TestConformanceClaims < Minitest::Test
         public_key = find_domain_public_key(claims_vector['domain_keys'], s['signed_by_key_id'])
 
         LinkkeysLocalRp::Crypto.verify_with_algorithm(
-          LinkkeysLocalRp::Crypto::SigningAlgorithm::ED25519, payload, signature, public_key
+          LinkkeysLocalRp::Crypto::SigningAlgorithm::ML_DSA_65, payload, signature, public_key
         )
       rescue LinkkeysLocalRp::Crypto::VerificationFailed => e
-        flunk "#{c['name']} / #{s['signed_by_key_id']}: independent Ed25519 verification failed: #{e.message}"
+        flunk "#{c['name']} / #{s['signed_by_key_id']}: independent ML-DSA-65 verification failed: #{e.message}"
       end
     end
   end

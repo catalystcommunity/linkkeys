@@ -80,7 +80,7 @@ typedef struct cbor_enum {
     const char *const *labels;
     size_t count;
 } cbor_enum;
-extern const cbor_enum CBOR_ENUM_KEY_ALGORITHM; /* ed25519=1 x25519=2 */
+extern const cbor_enum CBOR_ENUM_KEY_ALGORITHM; /* ed25519=1 x25519=2 ml_dsa_65=3 x_wing=4 */
 extern const cbor_enum CBOR_ENUM_KEY_USAGE;     /* sign=1 encrypt=2 agree=3 */
 /* aes_256_gcm=1 chacha20_poly1305=2. The labels here are the suite TEXT ids
  * ("aes-256-gcm", "chacha20-poly1305") that the callback KDF context binds. */

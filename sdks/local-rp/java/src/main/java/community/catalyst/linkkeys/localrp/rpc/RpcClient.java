@@ -1,14 +1,10 @@
 package community.catalyst.linkkeys.localrp.rpc;
 
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.Socket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-
-import javax.net.ssl.SSLSocket;
 
 import community.catalyst.linkkeys.localrp.Revocation;
 import community.catalyst.linkkeys.localrp.SdkException;
@@ -29,16 +25,20 @@ import community.catalyst.linkkeys.localrp.wire.Types.SignedActAsRefreshRequest;
 import community.catalyst.linkkeys.localrp.wire.Types.SignedLocalRpTicketRedemptionRequest;
 
 /**
- * CSIL-RPC over the injected {@link Transport}, TLS-pinned to a domain's DNS
- * {@code fp=} records &mdash; this SDK's only network surface, per the
- * design doc's "Required Network Access": domain public keys, revocations,
- * and claim-ticket redemption, all unauthenticated-TLS TCP CSIL-RPC calls.
+ * CSIL-RPC over the injected {@link Transport}, on a TLS 1.3 channel that the
+ * server binds to a DNS-pinned domain key ({@link ChannelBinding}) &mdash;
+ * this SDK's only network surface, per the design doc's "Required Network
+ * Access": domain public keys, revocations, and claim-ticket redemption. The
+ * client proves no domain on the channel.
  */
 public final class RpcClient {
     private RpcClient() {}
 
-    /** A discovered endpoint for a domain: its pinned trust-anchor fingerprints and its CSIL-RPC TCP address. */
-    public record DomainEndpoint(List<String> fingerprints, String tcpAddr) {}
+    /**
+     * A discovered endpoint for a domain: the domain, its pinned trust-anchor
+     * fingerprints, and its CSIL-RPC TCP address.
+     */
+    public record DomainEndpoint(String domain, List<String> fingerprints, String tcpAddr) {}
 
     /**
      * Look up a domain's trust anchor + TCP endpoint over DNS TXT. Fails
@@ -83,7 +83,7 @@ public final class RpcClient {
             throw new SdkException(SdkException.Kind.DNS, "no usable " + apisName + " TXT record with tcp= entry");
         }
 
-        return new DomainEndpoint(fingerprints, tcpAddr);
+        return new DomainEndpoint(domain, fingerprints, tcpAddr);
     }
 
     private static String extractHostname(String hostPort) {
@@ -97,32 +97,32 @@ public final class RpcClient {
         return idx == -1 ? hostPort : hostPort.substring(0, idx);
     }
 
-    /** Send one CSIL-RPC request over a fresh TLS connection to {@code endpoint} and return the decoded success payload. */
+    /**
+     * Send one CSIL-RPC request over a fresh TLS connection to
+     * {@code endpoint} and return the decoded success payload. The request
+     * goes out only after the server proved a key of the DNS {@code fp=} set
+     * over this session ({@link ChannelBinding#openBound}).
+     */
     static byte[] call(Transport transport, DomainEndpoint endpoint, String service, String op, byte[] payload) {
         Socket raw = transport.dial(endpoint.tcpAddr());
         String hostname = extractHostname(endpoint.tcpAddr());
-        try (SSLSocket tls = TlsPinning.connectPinned(raw, hostname, endpoint.fingerprints())) {
-            OutputStream out = tls.getOutputStream();
-            InputStream in = tls.getInputStream();
-
+        try (ChannelBinding.BoundChannel channel = ChannelBinding.openBound(raw, hostname, endpoint.domain(), endpoint.fingerprints())) {
             RpcEnvelope.Request request = new RpcEnvelope.Request(service, op, payload);
-            StreamFraming.sendFrame(out, request.encode());
-            byte[] respBytes = StreamFraming.readFrame(in);
+            StreamFraming.sendFrame(channel.output(), request.encode());
+            byte[] respBytes = StreamFraming.readFrame(channel.input());
             RpcEnvelope.Response resp = RpcEnvelope.decodeResponse(respBytes);
 
             if (!resp.isOk()) {
                 throw new SdkException(resp.status(), resp.error() == null ? "unknown error" : resp.error());
             }
             return resp.payload();
-        } catch (java.io.IOException e) {
-            throw new SdkException(SdkException.Kind.TRANSPORT, e.getMessage(), e);
         }
     }
 
     /**
      * Fetch {@code domain}'s currently-trusted public keys:
-     * {@code DomainKeys/get-domain-keys} over TCP CSIL-RPC, pinned to the
-     * domain's DNS {@code fp=} set, with signing keys pinned directly and
+     * {@code DomainKeys/get-domain-keys} over TCP CSIL-RPC, on a channel
+     * bound to the domain's DNS {@code fp=} set, with signing keys pinned directly and
      * encryption keys trusted only via a pinned signing key's vouch.
      * <b>Always</b> also fetches {@code DomainKeys/get-revocations} for
      * this domain &mdash; regardless of any {@code recent_revocations_available}
@@ -182,9 +182,9 @@ public final class RpcClient {
 
     /**
      * Redeem a claim ticket with {@code domain}'s IDP:
-     * {@code LocalRp/redeem-claim-ticket} over TCP CSIL-RPC, pinned via the
-     * domain's DNS {@code fp=} set. Unauthenticated at the transport layer
-     * (no client cert) &mdash; the redemption request itself is signed with
+     * {@code LocalRp/redeem-claim-ticket} over TCP CSIL-RPC, on a channel
+     * bound to the domain's DNS {@code fp=} set. The client proves no domain
+     * on the channel &mdash; the redemption request itself is signed with
      * the local RP's signing key, which is the possession proof the server
      * checks.
      */
@@ -198,10 +198,9 @@ public final class RpcClient {
 
     /**
      * Fetch or renew an act-as grant with {@code domain}'s home domain:
-     * {@code ActAs/refresh-grant} over TCP CSIL-RPC, pinned via the domain's
-     * DNS {@code fp=} set &mdash; the same discovery and pinned transport as
-     * {@link #redeemClaimTicket}. The signed refresh request is the
-     * possession proof; the TLS layer carries no client certificate.
+     * {@code ActAs/refresh-grant} over TCP CSIL-RPC &mdash; the same discovery
+     * and bound channel as {@link #redeemClaimTicket}. The signed refresh
+     * request is the possession proof.
      */
     public static RefreshActAsGrantResponse refreshActAsGrant(
             Transport transport, DnsResolver dns, String domain, SignedActAsRefreshRequest signedRequest) {

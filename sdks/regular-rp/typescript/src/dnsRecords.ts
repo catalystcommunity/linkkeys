@@ -3,7 +3,7 @@
 // no lookups itself — see `src/dns.ts` for the resolver seam that fetches
 // the raw TXT strings this module parses.
 
-import { fingerprint, verifyEd25519 } from "./crypto.ts";
+import { fingerprint, isSigningAlgorithm, verifySignature } from "./crypto.ts";
 import { encodeCborTuple, int, text } from "./cborTuple.ts";
 import { signedSeconds, SignedTimeError } from "./signedTime.ts";
 import type { DomainPublicKey } from "../generated/types.gen.ts";
@@ -142,7 +142,7 @@ export function verifyKeyVouch(
 ): boolean {
   if (encKey.signedByKeyId !== signingKey.keyId) return false;
   if (signingKeyValidity(signingKey, now) !== "valid") return false;
-  if (signingKey.algorithm !== "ed25519") return false;
+  if (!isSigningAlgorithm(signingKey.algorithm)) return false;
   const sig = encKey.keySignature;
   if (!sig) return false;
   const recomputedFp = fingerprint(encKey.publicKey);
@@ -153,7 +153,7 @@ export function verifyKeyVouch(
     if (e instanceof SignedTimeError) return false;
     throw e;
   }
-  return verifyEd25519(payload, sig, signingKey.publicKey);
+  return verifySignature(signingKey.algorithm, payload, sig, signingKey.publicKey);
 }
 
 /**

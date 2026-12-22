@@ -56,7 +56,9 @@ public static class Types
     public sealed record LocalRpDescriptor(
         string AppName,
         string? LocalDomainHint,
+        string SigningAlgorithm,
         byte[] SigningPublicKey,
+        string EncryptionAlgorithm,
         byte[] EncryptionPublicKey,
         string Fingerprint,
         IReadOnlyList<string> SupportedSuites,
@@ -82,7 +84,8 @@ public static class Types
         byte[] Nonce,
         byte[] State,
         string Suite,
-        byte[] EphemeralPublicKey,
+        string Kem,
+        byte[] KemCiphertext,
         byte[] AeadNonce,
         DateTimeOffset IssuedAt,
         DateTimeOffset ExpiresAt);
@@ -108,6 +111,17 @@ public static class Types
 
     public sealed record LocalRpTicketRedemptionResponse(
         string UserId, string UserDomain, IReadOnlyList<Claim> Claims, DateTimeOffset TicketExpiresAt);
+
+    // -----------------------------------------------------------------
+    // TCP channel binding (spec trust-and-anchors.md section 5). Roles: server = 1, client = 2.
+    // -----------------------------------------------------------------
+
+    public sealed record ChannelBindingProof(string Domain, string Role, string Algorithm, byte[] PublicKey, byte[] Signature);
+
+    /// <summary>An SDK speaks for no domain, so it always sends <c>ClientProof = null</c>.</summary>
+    public sealed record ChannelBindRequest(ChannelBindingProof? ClientProof);
+
+    public sealed record ChannelBindResponse(ChannelBindingProof ServerProof, string? ClientDomain);
 
     // -----------------------------------------------------------------
     // Act-as grants (grantee side only). A local RP can be a grantee, never an

@@ -50,6 +50,22 @@ independent of language.
   its `skew_seconds` are published alongside each case that needs them.
 - Regenerating the vectors is deterministic (see "Regenerating" below) — the
   same run always produces byte-identical files.
+- **Algorithms.** All signing keys are ML-DSA-65 (FIPS 204, pure mode, empty
+  context string; `algorithm` = `ml_dsa_65`). All key-agreement (`agree`)
+  keys are X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-06;
+  `algorithm` = `x_wing`). Each private key is a 32-byte seed, so
+  `private_key_hex` equals `seed_hex`. An ML-DSA-65 public key is 1952 bytes
+  and a signature is 3309 bytes. An X-Wing public key is 1216 bytes and a
+  ciphertext is 1120 bytes.
+- **Signatures in these files are deterministic.** The generators sign with
+  the FIPS 204 deterministic variant (`rnd` = 32 zero bytes), so that the
+  files do not change. Production signers use the hedged variant (random
+  `rnd`). A verifier accepts both. If your SDK signs in hedged mode, do not
+  compare your signature bytes with `signature_hex`: compare the unsigned
+  bytes, and verify both signatures.
+- **No classical key is ever added.** A new application key or device key
+  must be ML-DSA-65 (or X-Wing for an `agree` key). The files have negative
+  cases for an Ed25519 new key, which is refused at any time.
 
 ## The five signature contexts
 
@@ -89,8 +105,8 @@ tag                        — ATTESTATION_TAG
 attestation_lifetime_seconds — DEFAULT_ATTESTATION_LIFETIME_SECONDS (86400)
 instance                   — {subject_user_id, subject_domain,
                                application_id, instance_id}
-domain_signing_key         — Ed25519, seed/private/public/fingerprint
-application_key            — the Ed25519 key being attested
+domain_signing_key         — ML-DSA-65, seed/private/public/fingerprint
+application_key            — the ML-DSA-65 key being attested
 attestation                — {attested_at, attestation_expires_at}
 attestation_cbor_hex        — exact deterministic CBOR of ApplicationKeyAttestation
 signature_input_cbor_hex    — CBOR([ATTESTATION_TAG, attestation_cbor_hex])
@@ -118,7 +134,7 @@ with `expected_domain`.
 
 To validate a case: decode `signed.attestation_cbor_hex`, recompute
 `CBOR([ATTESTATION_TAG, attestation_cbor_hex])` and confirm it matches what
-you would produce, then Ed25519-verify each signature against `domain_keys`
+you would produce, then ML-DSA-65-verify each signature against `domain_keys`
 entries whose `key_usage` is `sign` and whose validity window (checked
 against **wall-clock time**, per the note above) covers now. Also confirm the
 decoded attestation's `subject_domain` equals `expected_domain`.
@@ -132,8 +148,8 @@ separately proves possession of its own private key.
 quorum_tag / possession_tag / quorum_size — ADDITION_TAG / POSSESSION_TAG / 2
 instance
 existing_keys                — the quorum-eligible ApplicationKeyRef list
-new_key                       — the key being added (Ed25519, in this file)
-impostor_key                  — a real, unrelated Ed25519 key used only by
+new_key                       — the key being added (ML-DSA-65, in this file)
+impostor_key                  — a real, unrelated ML-DSA-65 key used only by
                                 the possession_proof_wrong_key negative case
 addition_cbor_hex             — exact deterministic CBOR of ApplicationKeyAddition
 addition_signature_input_cbor_hex    — CBOR([ADDITION_TAG, addition_cbor_hex])
@@ -149,7 +165,7 @@ signature_hex}], possession_proof_hex}`.
 `cases[]` (1): `existing_keys` = [app-key-a, app-key-b] authorize app-key-new,
 which separately proves possession.
 
-`negative_cases[]` (5):
+`negative_cases[]` (6):
 
 - `one_signature_insufficient` — only app-key-a signed: 1 < quorum of 2.
 - `duplicate_signer` — app-key-a signed twice (two signature entries, same
@@ -167,20 +183,23 @@ which separately proves possession.
   authorizing signer) is offered as the possession proof, which must instead
   cover `possession_signature_input_cbor_hex`. Same payload bytes, different
   tag; must not verify.
+- `classical_new_key_refused` — a valid two-signature quorum adds an Ed25519
+  key, with an Ed25519 possession proof. A new key must always be ML-DSA-65,
+  so the addition is refused, before and after the classical sunset.
 
 ### `application_key_renewal.json`
 
 Renews the attestation of an **existing** key without creating a new one. An
-Ed25519 target proves current possession by signing for itself directly; an
-X25519 (key-agreement) target cannot sign, so a sibling signing key vouches
+ML-DSA-65 target proves current possession by signing for itself directly; an
+X-Wing (key-agreement) target cannot sign, so a sibling signing key vouches
 for it instead (`RENEWAL_QUORUM = 1`).
 
 ```
 renewal_tag / possession_tag / renewal_quorum — RENEWAL_TAG / POSSESSION_TAG / 1
 instance
-keys.app_key_a       — Ed25519, used as both a self-renewing target and,
+keys.app_key_a       — ML-DSA-65, used as both a self-renewing target and,
                         elsewhere, a vouching sibling
-keys.app_key_agree   — X25519, the sibling-renewed target
+keys.app_key_agree   — X-Wing, the sibling-renewed target
 ```
 
 Each case/negative case is self-contained:
@@ -188,7 +207,7 @@ Each case/negative case is self-contained:
 ```
 target                              — the ApplicationKeyRef being renewed
 sibling_keys                        — vouching-eligible keys (empty for the
-                                       Ed25519 self-renewal case)
+                                       ML-DSA-65 self-renewal case)
 renewal_cbor_hex                     — exact deterministic CBOR of ApplicationKeyRenewal
 renewal_signature_input_cbor_hex     — CBOR([RENEWAL_TAG, renewal_cbor_hex])
 possession_signature_input_cbor_hex  — CBOR([POSSESSION_TAG, renewal_cbor_hex])
@@ -199,17 +218,17 @@ now / skew_seconds
 
 `cases[]` (2):
 
-- `ed25519_self_renewal` — app-key-a signs `possession_signature_input`
+- `ml_dsa_65_self_renewal` — app-key-a signs `possession_signature_input`
   directly for itself. No sibling signatures used.
-- `x25519_sibling_renewal` — app-key-agree (cannot sign) is renewed on a
+- `x_wing_sibling_renewal` — app-key-agree (cannot sign) is renewed on a
   single sibling signature from app-key-a, meeting `RENEWAL_QUORUM = 1`. No
   `possession_proof` is present (the field is `null`).
 
 `negative_cases[]` (1):
 
 - `no_possession_proof` — app-key-a's renewal carries neither a
-  `possession_proof` nor any sibling signature. An Ed25519 target's renewal
-  MUST carry current proof of possession.
+  `possession_proof` nor any sibling signature. An ML-DSA-65 target's
+  renewal MUST carry current proof of possession.
 
 ### `application_key_revocation.json`
 
@@ -234,7 +253,7 @@ keys                   — [app-key-a, app-key-b, app-key-c] — app-key-c is
                           the revocation target throughout this file
 target_key_id / target_fingerprint / revoked_at
 revocation_payload_cbor_hex — CBOR([REVOCATION_TAG, ...]) for the fields above
-signer_keys             — Ed25519 seed/private/public/fingerprint for a, b,
+signer_keys             — ML-DSA-65 seed/private/public/fingerprint for a, b,
                           and the target (c)
 ```
 
@@ -258,53 +277,77 @@ app-key-c. Meets `REVOCATION_QUORUM = 2`.
 
 ### `application_key_sealed_challenge.json`
 
-The X25519 proof-of-possession exchange (`seal_challenge` / `open_challenge`
+The X-Wing proof-of-possession exchange (`seal_challenge` / `open_challenge`
 in `application_keys.rs`): the home domain seals a random challenge nonce to
-the claimed X25519 public key; only the real private-key holder can recover
+the claimed X-Wing public key; only the real private-key holder can recover
 and return it.
 
-`sealed_cbor_hex` is `CBOR([suite: tstr, ephemeral_public_key: bstr,
-aead_nonce: bstr, ciphertext: bstr])` — a **four**-element array, not a bare
-concatenation.
+`sealed_cbor_hex` is `CBOR([suite: uint, kem: uint, kem_ciphertext: bstr,
+aead_nonce: bstr, ciphertext: bstr])` — a **five**-element array, not a bare
+concatenation. `suite` is the `AeadSuite` number and `kem` is the
+`KeyAlgorithm` number of the KEM (`x_wing`). The AEAD key is
+HKDF-SHA256(salt = none, ikm = X-Wing shared secret) over the info
+`"linkkeys-sealed-box-v1alpha" || suite_id_utf8 || kem_id_utf8 ||
+kem_ciphertext || recipient_public`; the same bytes are the AEAD AAD.
 
-Production `seal_challenge` draws its ephemeral X25519 key and AEAD nonce
-from the OS RNG, which conformance vectors cannot use directly. This file was
-produced with `seal_challenge_with_randomness` — the same
+Production `seal_challenge` draws its 64 bytes of KEM randomness and its AEAD
+nonce from the OS RNG, which conformance vectors cannot use directly. This
+file was produced with `seal_challenge_with_randomness` — the same
 explicit-randomness seam `local_rp::seal_local_rp_callback_with_randomness`
 already established for the local-RP callback box — so the sealed bytes are
-byte-stable across regeneration. **Do not use this seam, or the ephemeral
-private key it published, in production code.**
+byte-stable across regeneration. **Do not use this seam, or the KEM
+randomness it published, in production code.**
 
 ```
-suite                       — CHALLENGE_SEAL_SUITE ("chacha20-poly1305")
-nonce_hex                   — the challenge plaintext (32 bytes)
-ephemeral_private_key_hex / aead_nonce_hex — the seam's explicit randomness
-recipient / wrong_recipient  — two real, unrelated X25519 keypairs
-sealed_cbor_hex               — the sealed challenge bytes
+suite / suite_number         — CHALLENGE_SEAL_SUITE (chacha20-poly1305)
+kem / kem_number             — "x_wing" and its KeyAlgorithm number
+nonce_hex                    — the challenge plaintext (32 bytes)
+kem_randomness_hex / aead_nonce_hex — the seam's explicit randomness
+                               (64 and 12 bytes)
+kem_ciphertext_hex           — the 1120-byte KEM ciphertext
+ciphertext_hex               — the AEAD ciphertext
+recipient / wrong_recipient  — two real, unrelated X-Wing keypairs (each
+                               with its algorithm)
+sealed_cbor_hex              — the sealed challenge bytes
 ```
 
 `cases[]` (1): `opens_with_correct_key` — opening `sealed_cbor_hex` with
 `recipient`'s private key recovers `nonce_hex` exactly
 (`expected_plaintext_hex`).
 
-`negative_cases[]` (2):
+`negative_cases[]` (8). Each carries its own `sealed_cbor_hex` where it
+changes the bytes:
 
 - `refused_by_wrong_key` — the same sealed bytes opened with
-  `wrong_recipient`'s private key (a real, different X25519 key).
+  `wrong_recipient`'s private key (a real, different X-Wing key).
 - `refused_when_corrupted` — the sealed bytes with the last byte flipped
-  (part of the AEAD ciphertext/tag), opened with the CORRECT key. Carries its
-  own `sealed_cbor_hex`, distinct from the top-level one.
+  (part of the AEAD ciphertext/tag), opened with the CORRECT key.
+- `refused_when_kem_ciphertext_flipped` — one bit of the KEM ciphertext
+  flipped.
+- `refused_when_kem_ciphertext_short` — a KEM ciphertext of 1119 bytes.
+- `refused_when_kem_ciphertext_is_classical_length` — a KEM ciphertext of 32
+  bytes (the length of the old X25519 ephemeral key).
+- `refused_when_kem_is_a_signing_algorithm` — `kem` is the `ml_dsa_65`
+  number.
+- `refused_when_kem_is_classical` — `kem` is the `x25519` number.
+- `refused_when_kem_is_unknown` — `kem` is 99.
 
 ## Regenerating
 
 ```sh
-cargo run -p liblinkkeys --example generate_application_key_vectors
+cargo run -p liblinkkeys --features deterministic-signatures \
+    --example generate_application_key_vectors
 ```
+
+Every generator in this directory needs the `deterministic-signatures`
+feature. Without it ML-DSA-65 signs in hedged mode and every run gives
+different signatures, so the generators stop with an error. The server and
+the SDKs never enable this feature.
 
 Optionally pass an output directory as the first argument (default is this
 directory, resolved relative to the crate — not the current working
-directory). The generator is deterministic: every seed, nonce, and timestamp
-is a fixed constant (see the constants at the top of
+directory). The generator is deterministic: every seed, KEM randomness value,
+nonce, and timestamp is a fixed constant (see the constants at the top of
 `crates/liblinkkeys/examples/generate_application_key_vectors.rs`), so
 re-running it produces byte-identical files. If a re-run produces a diff,
 either the generator changed on purpose (commit the new vectors) or something
@@ -329,7 +372,7 @@ They are generated by a separate example and checked by a separate
 consumer-zero test:
 
 ```sh
-cargo run -p liblinkkeys --example generate_act_as_vectors
+cargo run -p liblinkkeys --features deterministic-signatures --example generate_act_as_vectors
 cargo test -p liblinkkeys --test act_as_conformance
 ```
 
@@ -381,8 +424,11 @@ user's choice is inside the offer, and what a refresh does at a given time
 
 ### `act_as_grantee_signing.json`
 
-Exact bytes a grantee SDK must produce. Ed25519 signing is deterministic, so
-with the published seeds every signed structure is byte-identical. There is
+Exact bytes a grantee SDK must produce. The vectors are signed with the
+ML-DSA-65 deterministic variant (`rnd` = 32 zero bytes, empty context), so
+with the published seeds every signed structure is byte-identical. An SDK
+that signs in hedged mode compares the unsigned bytes and verifies both
+signatures instead. There is
 one case for an application grantee and one for a local-RP grantee. Each case
 gives the inputs and the expected CBOR for a signed grant request (and its
 base64url `url_param`), a signed refresh request, and a credential. Build each
@@ -399,7 +445,7 @@ One example generates both. The Rust consumer-zero test and the Go SDK test
 replay both:
 
 ```sh
-cargo run -p liblinkkeys --example generate_application_session_vectors
+cargo run -p liblinkkeys --features deterministic-signatures --example generate_application_session_vectors
 cargo test -p liblinkkeys --test application_session_conformance
 (cd sdks/regular-rp/go && go test -run Conformance ./...)
 ```
@@ -474,7 +520,7 @@ One example generates them. The Rust consumer-zero test replays them. No SDK
 replays them yet:
 
 ```sh
-cargo run -p liblinkkeys --example generate_device_vectors
+cargo run -p liblinkkeys --features deterministic-signatures --example generate_device_vectors
 cargo test -p liblinkkeys --test device_conformance
 ```
 
@@ -485,8 +531,11 @@ cargo test -p liblinkkeys --test device_conformance
 | `DeviceProof` | The enrolled device key | `linkkeys-device-proof-v1alpha` |
 | `DeviceEnrollmentStatus` | The home domain | `linkkeys-device-enrollment-status-v1alpha` |
 
-Each signature covers `CBOR([tag, payload_bytes])`. Only `ed25519` device keys
-are accepted.
+Each signature covers `CBOR([tag, payload_bytes])`. Only `ml_dsa_65` device
+keys are accepted for a new enrollment. `device_enrollment_request.json` has
+a negative case (`classical_ed25519_device_key`) for an Ed25519 request,
+which is refused at any time, and malformed-key cases of 1951, 1953 and 32
+bytes.
 
 **Domain keys and time.** These vectors judge a domain key at the signed time
 of the record (`enrolled_at` of an enrollment, `checked_at` of a status), not

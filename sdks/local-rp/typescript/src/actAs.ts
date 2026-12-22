@@ -12,9 +12,15 @@
 // descriptor signing key. The proof carries the signed descriptor, and its
 // `signed_by_key_id` is the descriptor fingerprint.
 
-import { BROWSER_ROUTE_ACT_AS, resolveBrowserEndpoint } from "./browser.ts";
+import {
+  BROWSER_ROUTE_ACT_AS,
+  buildBrowserEndpoint,
+  buildBrowserFormPost,
+  resolveBrowserBaseOrFallback,
+  type BrowserFormPost,
+} from "./browser.ts";
 import { parseIdentityInput, validateCallbackScheme } from "./begin.ts";
-import { constantTimeEqual, randomBytes, signEd25519 } from "./crypto.ts";
+import { constantTimeEqual, randomBytes, signMlDsa65 } from "./crypto.ts";
 import { defaultDnsResolver, defaultTransport } from "./defaults.ts";
 import type { DnsResolver } from "./dns.ts";
 import * as generated from "./generated/codec.gen.ts";
@@ -77,7 +83,7 @@ function prove(keyMaterial: ActAsSigningMaterial, tag: string, payload: Uint8Arr
     localRpDescriptor: keyMaterial.descriptor,
     signature: {
       signedByKeyId: keyMaterial.fingerprint,
-      signature: signEd25519(envelopeSignatureInput(tag, payload), keyMaterial.signingPrivateKey),
+      signature: signMlDsa65(envelopeSignatureInput(tag, payload), keyMaterial.signingPrivateKey),
     },
   };
 }
@@ -151,6 +157,8 @@ export interface PendingActAs {
  */
 export async function beginActAs(config: BeginActAsConfig): Promise<{
   redirect: { redirectUrl: string };
+  /** The form POST to the same route. Prefer it: a signed request is several KB. */
+  form: BrowserFormPost;
   pending: PendingActAs;
 }> {
   validateCallbackScheme(config.callbackUrl);
@@ -182,14 +190,13 @@ export async function beginActAs(config: BeginActAsConfig): Promise<{
   };
   const signed = signActAsGrantRequest(request, config.keyMaterial);
   const dns = config.dns ?? defaultDnsResolver();
-  const redirectUrl = await resolveBrowserEndpoint(
-    dns,
-    identity.domain,
-    BROWSER_ROUTE_ACT_AS,
-    signedActAsGrantRequestToUrlParam(signed),
-  );
+  const encoded = signedActAsGrantRequestToUrlParam(signed);
+  const base = await resolveBrowserBaseOrFallback(dns, identity.domain);
+  const redirectUrl = buildBrowserEndpoint(base, BROWSER_ROUTE_ACT_AS, encoded);
+  const form = buildBrowserFormPost(base, BROWSER_ROUTE_ACT_AS, encoded);
   return {
     redirect: { redirectUrl },
+    form,
     pending: { nonce, userDomain: identity.domain, callbackUrl: config.callbackUrl },
   };
 }

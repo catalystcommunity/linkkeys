@@ -2,8 +2,6 @@ package regularrp
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"sync"
@@ -20,7 +18,7 @@ import (
 // real network — a fake api.Transport stands in for the RP.
 
 // buildSignedResponse builds a valid RpResolveApplicationKeysResponse for
-// one instance: one usable Ed25519 signing key, attested and signed by a
+// one instance: one usable ML-DSA-65 signing key, attested and signed by a
 // freshly generated domain signing key, with a far-future key/attestation
 // lifetime so cache-behavior tests (which move the simulated clock by
 // minutes, not days) never accidentally cross a classification boundary —
@@ -29,20 +27,14 @@ import (
 func buildSignedResponse(t *testing.T, instance InstanceRef, keyID string, now time.Time) api.RpResolveApplicationKeysResponse {
 	t.Helper()
 
-	domainPub, domainPriv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate domain key: %v", err)
-	}
-	appPub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate app key: %v", err)
-	}
+	domainPub, domainPriv := newMlDsaKey(t)
+	appPub, _ := newMlDsaKey(t)
 
 	domainKey := api.DomainPublicKey{
 		KeyId:       "domain-key-1",
 		PublicKey:   domainPub,
 		Fingerprint: Fingerprint(domainPub),
-		Algorithm:   AlgorithmEd25519,
+		Algorithm:   AlgorithmMlDsa65,
 		KeyUsage:    KeyUsageSign,
 		CreatedAt:   now.Add(-24 * time.Hour).Truncate(time.Second),
 		ExpiresAt:   now.Add(10 * 365 * 24 * time.Hour).Truncate(time.Second),
@@ -55,7 +47,7 @@ func buildSignedResponse(t *testing.T, instance InstanceRef, keyID string, now t
 		InstanceId:           instance.InstanceID,
 		KeyId:                keyID,
 		KeyUsage:             KeyUsageSign,
-		Algorithm:            AlgorithmEd25519,
+		Algorithm:            AlgorithmMlDsa65,
 		PublicKey:            appPub,
 		Fingerprint:          Fingerprint(appPub),
 		KeyCreatedAt:         now.Add(-time.Hour).Truncate(time.Second),
@@ -64,7 +56,7 @@ func buildSignedResponse(t *testing.T, instance InstanceRef, keyID string, now t
 		AttestationExpiresAt: now.Add(24 * time.Hour).Truncate(time.Second),
 	}
 	attestationBytes := must[[]byte](t)(api.EncodeApplicationKeyAttestation(attestation))
-	sig := ed25519.Sign(domainPriv, AttestationSignatureInput(attestationBytes))
+	sig := testSign(domainPriv, AttestationSignatureInput(attestationBytes))
 
 	return api.RpResolveApplicationKeysResponse{
 		SubjectUserId: instance.SubjectUserID,
@@ -153,7 +145,7 @@ func (f *fakeTransport) CallReply(_ context.Context, service, op string, _ []byt
 
 func mustUsableKey(t *testing.T, keys VerifiedApplicationKeySet, keyID string) {
 	t.Helper()
-	if _, err := keys.KeyForUse(keyID, KeyUsageSign, AlgorithmEd25519); err != nil {
+	if _, err := keys.KeyForUse(keyID, KeyUsageSign, AlgorithmMlDsa65); err != nil {
 		t.Errorf("expected key %s to be usable: %v", keyID, err)
 	}
 }
@@ -335,7 +327,7 @@ func TestCacheIsolatesDistinctInstances(t *testing.T) {
 				continue
 			}
 			otherKeyID := fmt.Sprintf("key-%d", j)
-			if _, err := res.Keys.KeyForUse(otherKeyID, KeyUsageSign, AlgorithmEd25519); err == nil {
+			if _, err := res.Keys.KeyForUse(otherKeyID, KeyUsageSign, AlgorithmMlDsa65); err == nil {
 				t.Errorf("%s: unexpectedly saw %s's key %s in its own result", v.name, other.name, otherKeyID)
 			}
 		}

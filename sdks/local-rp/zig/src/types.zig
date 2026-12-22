@@ -44,7 +44,14 @@ pub fn optTimestamp(v: cbor.Value, key: []const u8) !?[]const u8 {
 const EnumLabel = struct { label: []const u8, number: u64 };
 
 /// `KeyAlgorithm`.
-const key_algorithms = [_]EnumLabel{ .{ .label = "ed25519", .number = 1 }, .{ .label = "x25519", .number = 2 } };
+const key_algorithms = [_]EnumLabel{
+    .{ .label = "ed25519", .number = 1 },
+    .{ .label = "x25519", .number = 2 },
+    .{ .label = "ml_dsa_65", .number = 3 },
+    .{ .label = "x_wing", .number = 4 },
+};
+/// `ChannelBindingRole`.
+const channel_binding_roles = [_]EnumLabel{ .{ .label = "server", .number = 1 }, .{ .label = "client", .number = 2 } };
 /// `KeyUsage`.
 const key_usages = [_]EnumLabel{ .{ .label = "sign", .number = 1 }, .{ .label = "encrypt", .number = 2 }, .{ .label = "agree", .number = 3 } };
 /// `AeadSuite`. The text ids are the suite registry ids that the callback
@@ -68,6 +75,9 @@ fn enumFromValue(table: []const EnumLabel, v: cbor.Value) ![]const u8 {
 
 pub fn keyAlgorithmToValue(label: []const u8) !cbor.Value {
     return enumToValue(&key_algorithms, label);
+}
+pub fn keyAlgorithmFromValue(v: cbor.Value) ![]const u8 {
+    return enumFromValue(&key_algorithms, v);
 }
 pub fn keyUsageToValue(label: []const u8) !cbor.Value {
     return enumToValue(&key_usages, label);
@@ -393,7 +403,12 @@ pub fn encodeLocalRpTicketRedemptionResponse(allocator: std.mem.Allocator, v: Lo
 pub const LocalRpDescriptor = struct {
     app_name: []const u8,
     local_domain_hint: ?[]const u8 = null,
+    /// `KeyAlgorithm` text id: `ml_dsa_65` for every descriptor this SDK
+    /// makes or accepts.
+    signing_algorithm: []const u8,
     signing_public_key: []const u8,
+    /// `KeyAlgorithm` text id: `x_wing`.
+    encryption_algorithm: []const u8,
     encryption_public_key: []const u8,
     fingerprint: []const u8,
     supported_suites: []const []const u8,
@@ -405,7 +420,9 @@ pub fn localRpDescriptorToValue(allocator: std.mem.Allocator, v: LocalRpDescript
     var entries = std.ArrayList(cbor.Entry).init(allocator);
     try entries.append(.{ .key = cbor.text("app_name"), .value = cbor.text(v.app_name) });
     if (v.local_domain_hint) |x| try entries.append(.{ .key = cbor.text("local_domain_hint"), .value = cbor.text(x) });
+    try entries.append(.{ .key = cbor.text("signing_algorithm"), .value = try keyAlgorithmToValue(v.signing_algorithm) });
     try entries.append(.{ .key = cbor.text("signing_public_key"), .value = cbor.bytesVal(v.signing_public_key) });
+    try entries.append(.{ .key = cbor.text("encryption_algorithm"), .value = try keyAlgorithmToValue(v.encryption_algorithm) });
     try entries.append(.{ .key = cbor.text("encryption_public_key"), .value = cbor.bytesVal(v.encryption_public_key) });
     try entries.append(.{ .key = cbor.text("fingerprint"), .value = cbor.text(v.fingerprint) });
     try entries.append(.{ .key = cbor.text("supported_suites"), .value = try suiteArrayToValue(allocator, v.supported_suites) });
@@ -418,7 +435,9 @@ pub fn localRpDescriptorFromValue(allocator: std.mem.Allocator, v: cbor.Value) !
     return .{
         .app_name = try cbor.asText(try cbor.require(v, "app_name")),
         .local_domain_hint = try textVal(v, "local_domain_hint"),
+        .signing_algorithm = try keyAlgorithmFromValue(try cbor.require(v, "signing_algorithm")),
         .signing_public_key = try cbor.asBytes(try cbor.require(v, "signing_public_key")),
+        .encryption_algorithm = try keyAlgorithmFromValue(try cbor.require(v, "encryption_algorithm")),
         .encryption_public_key = try cbor.asBytes(try cbor.require(v, "encryption_public_key")),
         .fingerprint = try cbor.asText(try cbor.require(v, "fingerprint")),
         .supported_suites = try suiteArrayFromValue(allocator, try cbor.require(v, "supported_suites")),
@@ -539,22 +558,25 @@ pub const LocalRpCallbackHeader = struct {
     nonce: []const u8,
     state: []const u8,
     suite: []const u8,
-    ephemeral_public_key: []const u8,
+    /// `KeyAlgorithm` text id of the KEM (`x_wing`).
+    kem: []const u8,
+    kem_ciphertext: []const u8,
     aead_nonce: []const u8,
     issued_at: []const u8,
     expires_at: []const u8,
 };
 
 pub fn localRpCallbackHeaderToValue(allocator: std.mem.Allocator, v: LocalRpCallbackHeader) !cbor.Value {
-    const entries = try allocator.alloc(cbor.Entry, 8);
+    const entries = try allocator.alloc(cbor.Entry, 9);
     entries[0] = .{ .key = cbor.text("fingerprint"), .value = cbor.text(v.fingerprint) };
     entries[1] = .{ .key = cbor.text("nonce"), .value = cbor.bytesVal(v.nonce) };
     entries[2] = .{ .key = cbor.text("state"), .value = cbor.bytesVal(v.state) };
     entries[3] = .{ .key = cbor.text("suite"), .value = try aeadSuiteToValue(v.suite) };
-    entries[4] = .{ .key = cbor.text("ephemeral_public_key"), .value = cbor.bytesVal(v.ephemeral_public_key) };
-    entries[5] = .{ .key = cbor.text("aead_nonce"), .value = cbor.bytesVal(v.aead_nonce) };
-    entries[6] = .{ .key = cbor.text("issued_at"), .value = try tsVal(allocator, v.issued_at) };
-    entries[7] = .{ .key = cbor.text("expires_at"), .value = try tsVal(allocator, v.expires_at) };
+    entries[4] = .{ .key = cbor.text("kem"), .value = try keyAlgorithmToValue(v.kem) };
+    entries[5] = .{ .key = cbor.text("kem_ciphertext"), .value = cbor.bytesVal(v.kem_ciphertext) };
+    entries[6] = .{ .key = cbor.text("aead_nonce"), .value = cbor.bytesVal(v.aead_nonce) };
+    entries[7] = .{ .key = cbor.text("issued_at"), .value = try tsVal(allocator, v.issued_at) };
+    entries[8] = .{ .key = cbor.text("expires_at"), .value = try tsVal(allocator, v.expires_at) };
     return cbor.mapVal(entries);
 }
 
@@ -564,7 +586,8 @@ pub fn localRpCallbackHeaderFromValue(v: cbor.Value) !LocalRpCallbackHeader {
         .nonce = try cbor.asBytes(try cbor.require(v, "nonce")),
         .state = try cbor.asBytes(try cbor.require(v, "state")),
         .suite = try aeadSuiteFromValue(try cbor.require(v, "suite")),
-        .ephemeral_public_key = try cbor.asBytes(try cbor.require(v, "ephemeral_public_key")),
+        .kem = try keyAlgorithmFromValue(try cbor.require(v, "kem")),
+        .kem_ciphertext = try cbor.asBytes(try cbor.require(v, "kem_ciphertext")),
         .aead_nonce = try cbor.asBytes(try cbor.require(v, "aead_nonce")),
         .issued_at = try requireTimestamp(v, "issued_at"),
         .expires_at = try requireTimestamp(v, "expires_at"),
@@ -744,7 +767,9 @@ test "LocalRpDescriptor encode/decode round trip" {
     const d = LocalRpDescriptor{
         .app_name = "Test App",
         .local_domain_hint = "jukebox.lan",
+        .signing_algorithm = "ml_dsa_65",
         .signing_public_key = "01234567890123456789012345678901",
+        .encryption_algorithm = "x_wing",
         .encryption_public_key = "01234567890123456789012345678902",
         .fingerprint = "deadbeef",
         .supported_suites = &suites,
@@ -757,6 +782,8 @@ test "LocalRpDescriptor encode/decode round trip" {
     try std.testing.expectEqualStrings(d.local_domain_hint.?, decoded.local_domain_hint.?);
     try std.testing.expectEqual(@as(usize, 2), decoded.supported_suites.len);
     try std.testing.expectEqualStrings("aes-256-gcm", decoded.supported_suites[0]);
+    try std.testing.expectEqualStrings("ml_dsa_65", decoded.signing_algorithm);
+    try std.testing.expectEqualStrings("x_wing", decoded.encryption_algorithm);
 }
 
 test "optional fields absent on the wire decode back to null" {
@@ -768,7 +795,9 @@ test "optional fields absent on the wire decode back to null" {
     const d = LocalRpDescriptor{
         .app_name = "No Hint App",
         .local_domain_hint = null,
+        .signing_algorithm = "ml_dsa_65",
         .signing_public_key = "x",
+        .encryption_algorithm = "x_wing",
         .encryption_public_key = "y",
         .fingerprint = "fp",
         .supported_suites = &suites,
@@ -820,4 +849,75 @@ test "AEAD suites are numbers on the wire and an unknown number is rejected" {
     try std.testing.expectError(error.UnknownEnumValue, aeadSuiteFromValue(cbor.uint(3)));
     try std.testing.expectError(error.WrongType, aeadSuiteFromValue(cbor.text("aes-256-gcm")));
     _ = a;
+}
+
+// ---------------------------------------------------------------------
+// Channel binding (Handshake/bind)
+// ---------------------------------------------------------------------
+
+pub const ChannelBindingProof = struct {
+    domain: []const u8,
+    /// `ChannelBindingRole` text id: `server` or `client`.
+    role: []const u8,
+    /// `KeyAlgorithm` text id.
+    algorithm: []const u8,
+    public_key: []const u8,
+    signature: []const u8,
+};
+
+pub fn channelBindingProofToValue(allocator: std.mem.Allocator, v: ChannelBindingProof) !cbor.Value {
+    const entries = try allocator.alloc(cbor.Entry, 5);
+    entries[0] = .{ .key = cbor.text("domain"), .value = cbor.text(v.domain) };
+    entries[1] = .{ .key = cbor.text("role"), .value = try enumToValue(&channel_binding_roles, v.role) };
+    entries[2] = .{ .key = cbor.text("algorithm"), .value = try keyAlgorithmToValue(v.algorithm) };
+    entries[3] = .{ .key = cbor.text("public_key"), .value = cbor.bytesVal(v.public_key) };
+    entries[4] = .{ .key = cbor.text("signature"), .value = cbor.bytesVal(v.signature) };
+    return cbor.mapVal(entries);
+}
+
+pub fn channelBindingProofFromValue(v: cbor.Value) !ChannelBindingProof {
+    return .{
+        .domain = try cbor.asText(try cbor.require(v, "domain")),
+        .role = try enumFromValue(&channel_binding_roles, try cbor.require(v, "role")),
+        .algorithm = try keyAlgorithmFromValue(try cbor.require(v, "algorithm")),
+        .public_key = try cbor.asBytes(try cbor.require(v, "public_key")),
+        .signature = try cbor.asBytes(try cbor.require(v, "signature")),
+    };
+}
+
+/// `ChannelBindRequest`. An SDK never speaks for a domain, so it always
+/// sends no `client_proof` (the key is omitted).
+pub const ChannelBindRequest = struct {
+    client_proof: ?ChannelBindingProof = null,
+};
+
+pub fn encodeChannelBindRequest(allocator: std.mem.Allocator, v: ChannelBindRequest) ![]u8 {
+    var entries = std.ArrayList(cbor.Entry).init(allocator);
+    if (v.client_proof) |p| try entries.append(.{ .key = cbor.text("client_proof"), .value = try channelBindingProofToValue(allocator, p) });
+    return encodeArena(allocator, cbor.mapVal(try entries.toOwnedSlice()));
+}
+
+pub fn decodeChannelBindRequest(allocator: std.mem.Allocator, bytes: []const u8) !ChannelBindRequest {
+    const root = try cbor.decode(allocator, bytes);
+    return .{ .client_proof = if (cbor.mapGet(root, "client_proof")) |p| try channelBindingProofFromValue(p) else null };
+}
+
+pub const ChannelBindResponse = struct {
+    server_proof: ChannelBindingProof,
+    client_domain: ?[]const u8 = null,
+};
+
+pub fn encodeChannelBindResponse(allocator: std.mem.Allocator, v: ChannelBindResponse) ![]u8 {
+    var entries = std.ArrayList(cbor.Entry).init(allocator);
+    try entries.append(.{ .key = cbor.text("server_proof"), .value = try channelBindingProofToValue(allocator, v.server_proof) });
+    if (v.client_domain) |d| try entries.append(.{ .key = cbor.text("client_domain"), .value = cbor.text(d) });
+    return encodeArena(allocator, cbor.mapVal(try entries.toOwnedSlice()));
+}
+
+pub fn decodeChannelBindResponse(allocator: std.mem.Allocator, bytes: []const u8) !ChannelBindResponse {
+    const root = try cbor.decode(allocator, bytes);
+    return .{
+        .server_proof = try channelBindingProofFromValue(try cbor.require(root, "server_proof")),
+        .client_domain = try textVal(root, "client_domain"),
+    };
 }

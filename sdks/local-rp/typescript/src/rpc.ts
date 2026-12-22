@@ -1,46 +1,34 @@
-// CSIL-RPC over the injected `Transport`, TLS-pinned to a domain's DNS `fp=`
-// records — this SDK's only network surface (design doc, "Required Network
-// Access"): domain public keys, revocations, and claim-ticket redemption,
-// all unauthenticated-TLS TCP CSIL-RPC calls pinned the same way
-// `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+// CSIL-RPC over the injected `Transport`, authenticated by the TCP channel
+// binding against a domain's DNS `fp=` records — this SDK's only network
+// surface (design doc, "Required Network Access"): domain public keys,
+// revocations, claim-ticket redemption, and act-as grant refresh.
 //
 // Frame format: 4-byte big-endian length prefix + one CSIL-RPC envelope
-// (`csil-rpc-transport.md` §2.3), matching `sdks/local-rp/rust/src/rpc.rs`.
-// The envelope codec itself is the vendored `csilgen-transport` reference
-// library (`src/vendor/csilgen-transport/`) — this file supplies only the
-// TCP socket + TLS pinning around it, per the design doc: "the SDK
-// hand-provides only the TCP socket transport."
+// (`csil-rpc-transport.md` §2.3). The envelope codec itself is the vendored
+// `csilgen-transport` reference library (`src/vendor/csilgen-transport/`) —
+// this file supplies only the TCP socket, TLS, and the channel binding.
 //
-// ## TLS pinning: why `rejectUnauthorized: false` is safe here
+// ## Why `rejectUnauthorized: false` is safe here
 //
-// LinkKeys domain certificates are self-signed (`generate_domain_tls_cert`,
-// `crates/linkkeys-rpc-client/src/tls.rs`) — there is no CA to validate
-// against, by design. The trust anchor is the DNS `_linkkeys` TXT record's
-// `fp=` set, exactly as `crates/linkkeys/src/tcp/tls.rs` pins the
-// server-to-server path: SHA-256 hex over the certificate's
-// SubjectPublicKeyInfo `subject_public_key` BIT STRING contents (the raw
-// Ed25519 public key). WebPKI chain-of-trust validity is simply not the
-// question this protocol asks; the pin IS the trust anchor. Disabling
-// Node's normal CA verification (`rejectUnauthorized: false`) is therefore
-// not "skipping" security — it is required, because there is no CA to
-// verify against — and it is made safe by *replacing* it with the mandatory
-// manual pin check below, performed before any RPC bytes are sent.
+// A LinkKeys server presents a throwaway self-signed TLS certificate. The
+// certificate carries no trust, so there is no chain or pin to check.
+// OpenSSL still verifies the handshake signature (CertificateVerify) with the
+// certificate key, so the TLS session is a real, private channel. The trust
+// comes from the channel binding (`src/channelBinding.ts`): the first frame
+// is `Handshake/bind`, and the server must sign this session's TLS exporter
+// value with a domain signing key whose fingerprint is in the domain's DNS
+// `fp=` set. No other request goes out before that proof verifies. On any
+// failure the connection closes and nothing else is sent.
 //
-// `crypto.X509Certificate` (not `tls.TLSSocket#getPeerCertificate().pubkey`)
-// is used to extract the public key: empirically, Node's legacy peer
-// certificate object leaves `.pubkey` `undefined` for Ed25519 certificates,
-// while `X509Certificate`'s `.publicKey` correctly parses them. The public
-// key is exported as JWK to recover the raw 32-byte key (see `crypto.ts`'s
-// module docs on the raw-key-import footgun) and hashed exactly like the
-// existing DNS `fp=`/domain-key fingerprint format.
+// TLS 1.3 only. The client offers X25519MLKEM768 first, then X25519.
 
-import * as nodeCrypto from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { DnsLookupError, type DnsResolver } from "./dns.ts";
 import { linkkeysApisDnsName, linkkeysDnsName, parseLinkkeysApisTxt, parseLinkkeysTxt } from "./dnsRecords.ts";
 import { trustKeys } from "./dnsRecords.ts";
 import { verifyRevocationCertificate } from "./revocation.ts";
+import { BIND_OP, BIND_SERVICE, EXPORTER_LABEL, EXPORTER_LEN, verifyServerBinding } from "./channelBinding.ts";
 import type { Transport } from "./transport.ts";
 import * as generated from "./generated/codec.gen.ts";
 import type {
@@ -148,66 +136,40 @@ function extractHostname(hostPort: string): string {
 /**
  * True for an IPv4 dotted-quad or an IPv6 literal. Node's `tls.connect`
  * rejects `servername` set to an IP address literal (SNI, RFC 6066, is
- * hostname-only) — and since this SDK never validates the peer certificate
- * against the hostname anyway (the pin, not the hostname, is the trust
- * anchor), SNI is simply omitted when dialing a raw IP address. This is not
- * a test-only accommodation: `_linkkeys_apis` `tcp=` values are ordinarily
- * hostnames, but nothing forbids an operator (or a test fake IDP) from
- * publishing a bare IP.
+ * hostname-only), so SNI is omitted when dialing a raw IP address. The
+ * hostname is not a trust input: the channel binding is.
  */
 function isIpAddressLiteral(host: string): boolean {
   return net.isIP(host) !== 0;
 }
 
+/** TLS 1.3 key exchange groups, in preference order. */
+const TLS_GROUPS = "X25519MLKEM768:X25519";
+
 /**
- * Verify the connected TLS peer's certificate SPKI fingerprint is in
- * `fingerprints`, AND that the certificate's own validity window covers
- * `now` — mirroring `crates/linkkeys-rpc-client/src/tls.rs`'s
- * `FingerprintVerifier::verify_server_cert`, which checks both. The pin is
- * the trust anchor (not WebPKI chain validity), but the certificate's own
- * `notBefore`/`notAfter` window is still a signal worth honoring: it lets an
- * operator bound how long a given domain TLS cert is presented for, exactly
- * like the Rust reference does. Throws `TlsError` otherwise. Called once
- * per connection, before any RPC bytes are sent.
+ * The TLS 1.3 exporter value of `socket`: label `EXPORTER-linkkeys-binding`,
+ * NO context (RFC 8446 §7.5). Node passes no context to OpenSSL when the
+ * argument is `undefined`. `@types/node` types the context as required, so
+ * the call goes through a narrower signature.
  */
-function verifyPeerCertificatePin(
-  socket: tls.TLSSocket,
-  fingerprints: readonly string[],
-  now: Date = new Date(),
-): void {
-  const peerCert = socket.getPeerCertificate(true);
-  if (!peerCert || !peerCert.raw || peerCert.raw.length === 0) {
-    throw new TlsError("peer presented no certificate");
-  }
-
-  const x509 = new nodeCrypto.X509Certificate(peerCert.raw);
-
-  if (now.getTime() < x509.validFromDate.getTime() || now.getTime() > x509.validToDate.getTime()) {
-    throw new TlsError(
-      `peer certificate is outside its validity window (${x509.validFrom} .. ${x509.validTo})`,
-    );
-  }
-
-  if (x509.publicKey.asymmetricKeyType !== "ed25519") {
-    throw new TlsError(
-      `unexpected peer certificate key type: ${x509.publicKey.asymmetricKeyType ?? "unknown"} (expected ed25519)`,
-    );
-  }
-  const jwk = x509.publicKey.export({ format: "jwk" }) as { x?: string };
-  if (!jwk.x) {
-    throw new TlsError("could not extract Ed25519 public key from peer certificate");
-  }
-  const rawPublicKey = Buffer.from(jwk.x, "base64url");
-  const fp = nodeCrypto.createHash("sha256").update(rawPublicKey).digest("hex");
-
-  const pinned = new Set(fingerprints.map((f) => f.toLowerCase()));
-  if (!pinned.has(fp.toLowerCase())) {
-    throw new TlsError(`peer certificate fingerprint ${fp} is not in the pinned set for this domain`);
-  }
+export function bindingExporter(socket: tls.TLSSocket): Uint8Array {
+  const exportNoContext = socket.exportKeyingMaterial as unknown as (
+    this: tls.TLSSocket,
+    length: number,
+    label: string,
+  ) => Buffer;
+  return new Uint8Array(exportNoContext.call(socket, EXPORTER_LEN, EXPORTER_LABEL));
 }
 
-/** Dial `endpoint.tcpAddr` via the injected `Transport`, then wrap in TLS and enforce the DNS `fp=` pin before returning the socket. */
-async function dialPinnedTls(transport: Transport, endpoint: DomainEndpoint): Promise<tls.TLSSocket> {
+/** A TLS connection whose server proved its domain. Requests go out only on a `BoundConnection`. */
+interface BoundConnection {
+  socket: tls.TLSSocket;
+  reader: ChunkReader;
+  serverDomain: string;
+}
+
+/** Dial `endpoint.tcpAddr` via the injected `Transport`, do the TLS 1.3 handshake. */
+async function dialTls(transport: Transport, endpoint: DomainEndpoint): Promise<tls.TLSSocket> {
   const rawSocket: net.Socket = await transport.dial(endpoint.tcpAddr);
   const hostname = extractHostname(endpoint.tcpAddr);
 
@@ -215,24 +177,48 @@ async function dialPinnedTls(transport: Transport, endpoint: DomainEndpoint): Pr
     const tlsSocket = tls.connect({
       socket: rawSocket,
       ...(isIpAddressLiteral(hostname) ? {} : { servername: hostname }),
-      // No CA to validate against — self-signed domain certs are pinned by
-      // DNS fp=, verified manually below. See this module's docs.
+      minVersion: "TLSv1.3",
+      maxVersion: "TLSv1.3",
+      ecdhCurve: TLS_GROUPS,
+      // The certificate carries no trust; the channel binding does. See this
+      // module's docs.
       rejectUnauthorized: false,
     });
-    tlsSocket.once("secureConnect", () => {
-      try {
-        verifyPeerCertificatePin(tlsSocket, endpoint.fingerprints);
-      } catch (e) {
-        tlsSocket.destroy();
-        reject(e);
-        return;
-      }
-      resolve(tlsSocket);
-    });
+    tlsSocket.once("secureConnect", () => resolve(tlsSocket));
     tlsSocket.once("error", (e) => {
+      tlsSocket.destroy();
       reject(new TlsError(`TLS handshake failed: ${e.message}`, { cause: e }));
     });
   });
+}
+
+/**
+ * Open a bound connection: TLS 1.3, then `Handshake/bind` as the first
+ * frame, then verify the server proof against `endpoint.fingerprints`. On
+ * any failure the socket is destroyed and the error propagates; no request
+ * frame is ever sent on an unbound connection.
+ */
+async function openBound(transport: Transport, endpoint: DomainEndpoint): Promise<BoundConnection> {
+  if (endpoint.fingerprints.length === 0) {
+    throw new TlsError("no pinned fingerprints for the server");
+  }
+  const socket = await dialTls(transport, endpoint);
+  try {
+    const exporter = bindingExporter(socket);
+    const reader = new ChunkReader(socket);
+    const bind = new RpcRequest(BIND_SERVICE, BIND_OP, generated.toChannelBindRequestCbor({}));
+    await sendFrame(socket, bind.encode());
+    const reply = RpcResponse.decode(await readFrame(reader));
+    if (!statusIsOk(reply.status)) {
+      throw new RpcServerError(reply.status, reply.error ?? "channel binding refused");
+    }
+    const response = generated.fromChannelBindResponseCbor(reply.payload);
+    const serverDomain = verifyServerBinding(response, exporter, endpoint.fingerprints);
+    return { socket, reader, serverDomain };
+  } catch (e) {
+    socket.destroy();
+    throw e;
+  }
 }
 
 /**
@@ -335,7 +321,7 @@ async function readFrame(reader: ChunkReader): Promise<Uint8Array> {
   return new Uint8Array(body);
 }
 
-/** Send one CSIL-RPC request over a fresh pinned-TLS connection and return the decoded success payload. A non-Ok status becomes `RpcServerError`. */
+/** Send one CSIL-RPC request over a fresh bound connection and return the decoded success payload. A non-Ok status becomes `RpcServerError`. */
 async function call(
   transport: Transport,
   endpoint: DomainEndpoint,
@@ -343,12 +329,11 @@ async function call(
   op: string,
   payload: Uint8Array,
 ): Promise<Uint8Array> {
-  const socket = await dialPinnedTls(transport, endpoint);
+  const { socket, reader } = await openBound(transport, endpoint);
   try {
     const request = new RpcRequest(service, op, payload);
     await sendFrame(socket, request.encode());
 
-    const reader = new ChunkReader(socket);
     const respBytes = await readFrame(reader);
     const resp = RpcResponse.decode(respBytes);
 
@@ -414,7 +399,7 @@ export async function fetchDomainKeys(
 
 /**
  * Redeem a claim ticket with `domain`'s IDP: `LocalRp/redeem-claim-ticket`
- * over TCP CSIL-RPC, pinned via the domain's DNS `fp=` set. Unauthenticated
+ * over TCP CSIL-RPC, bound to the domain's DNS `fp=` set by the channel binding. Unauthenticated
  * at the transport layer (no client cert) — the redemption request itself
  * is signed with the local RP's signing key, which is the possession proof
  * the server checks.
@@ -434,7 +419,7 @@ export async function redeemClaimTicket(
 /**
  * Fetch or renew an act-as grant at `domain` (the user's home domain):
  * `ActAs/refresh-grant` over TCP CSIL-RPC, pinned via the domain's DNS
- * `fp=` set — the same discovery and pinned path as `redeemClaimTicket`.
+ * `fp=` set — the same discovery and bound path as `redeemClaimTicket`.
  * The signed refresh request is the grantee's possession proof.
  */
 export async function refreshActAsGrant(

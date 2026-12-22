@@ -42,13 +42,17 @@ Uint8List _untag24(CborValue v) {
     return (v.value as CborBytes).value;
   }
   throw SdkException(
-      SdkExceptionKind.protocol, 'expected a tag-24 (encoded-cbor) payload');
+    SdkExceptionKind.protocol,
+    'expected a tag-24 (encoded-cbor) payload',
+  );
 }
 
 void _checkVersion(int v) {
   if (v != rpcVersion) {
     throw SdkException(
-        SdkExceptionKind.protocol, 'unsupported transport version $v');
+      SdkExceptionKind.protocol,
+      'unsupported transport version $v',
+    );
   }
 }
 
@@ -60,12 +64,13 @@ class RpcRequest {
   final Uint8List payload;
   final String? auth;
 
-  const RpcRequest(
-      {required this.service,
-      required this.op,
-      this.id,
-      required this.payload,
-      this.auth});
+  const RpcRequest({
+    required this.service,
+    required this.op,
+    this.id,
+    required this.payload,
+    this.auth,
+  });
 
   Uint8List encode() {
     final entries = <CborMapEntry>[];
@@ -88,7 +93,12 @@ class RpcRequest {
     final id = idField == null ? null : Cbor.asInt(idField);
     final auth = Cbor.optText(v, 'auth');
     return RpcRequest(
-        service: service, op: op, id: id, payload: payload, auth: auth);
+      service: service,
+      op: op,
+      id: id,
+      payload: payload,
+      auth: auth,
+    );
   }
 }
 
@@ -100,12 +110,13 @@ class RpcResponse {
   final String? error;
   final Uint8List payload;
 
-  const RpcResponse(
-      {this.id,
-      required this.status,
-      this.variant,
-      this.error,
-      required this.payload});
+  const RpcResponse({
+    this.id,
+    required this.status,
+    this.variant,
+    this.error,
+    required this.payload,
+  });
 
   factory RpcResponse.ok(String? variant, Uint8List payload) =>
       RpcResponse(status: RpcStatus.ok, variant: variant, payload: payload);
@@ -138,10 +149,11 @@ class RpcResponse {
     final variant = Cbor.optText(v, 'variant');
     final error = Cbor.optText(v, 'error');
     return RpcResponse(
-        id: id,
-        status: status,
-        variant: variant,
-        error: error,
-        payload: payload);
+      id: id,
+      status: status,
+      variant: variant,
+      error: error,
+      payload: payload,
+    );
   }
 }

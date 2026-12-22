@@ -101,9 +101,7 @@ public final class Revocation {
                 continue;
             }
             byte[] payload = revocationPayload(cert.targetKeyId(), cert.targetFingerprint(), cert.revokedAt(), sig.domain());
-            if ("ed25519".equals(key.algorithm())
-                    && key.publicKey().length == 32
-                    && Crypto.verifyEd25519(payload, sig.signature(), key.publicKey())) {
+            if (Crypto.verifySignature(key.algorithm(), payload, sig.signature(), key.publicKey())) {
                 validSigners.add(sig.signedByKeyId());
             }
         }

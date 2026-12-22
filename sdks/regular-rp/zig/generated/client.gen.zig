@@ -274,6 +274,17 @@ pub const HandshakeClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_HandshakeResponse(alloc, csil_respb, out);
     }
+
+    /// Invoke Handshake/bind with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn bind(self: HandshakeClient, alloc: std.mem.Allocator, req: *const types.ChannelBindRequest, out: *types.ChannelBindResponse) anyerror!void {
+        const csil_reqb = try codec.encode_ChannelBindRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "Handshake", "bind", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_ChannelBindResponse(alloc, csil_respb, out);
+    }
 };
 
 /// I18nClient is a typed client for the I18n service over a CsilgenTransport.

@@ -1,8 +1,21 @@
-"""CSIL-RPC over the injected `Transport`, TLS-pinned to a domain's DNS
-`fp=` records — this SDK's only network surface (design doc, "Required
-Network Access"): domain public keys, revocations, and claim-ticket
-redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same way
-`crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+"""CSIL-RPC over the injected `Transport`, bound to a domain's DNS `fp=`
+records — this SDK's only network surface (design doc, "Required Network
+Access"): domain public keys, revocations, claim-ticket redemption, and
+act-as refresh.
+
+Each call opens a new TLS 1.3 connection and binds it before it sends a
+request (docs/post-quantum-migration.md §2.1; the Rust client is
+`crates/linkkeys-rpc-client/src/binding.rs`):
+
+1. TLS 1.3 handshake. The server certificate is not checked (`tls.py`).
+2. Read 32 bytes of exporter: label `EXPORTER-linkkeys-binding`, no context.
+3. The first frame is `Handshake/bind` with `ChannelBindRequest{client_proof:
+   null}`. This SDK never proves a domain.
+4. Verify the server proof in the `ChannelBindResponse`: role `server`, key
+   fingerprint in the DNS `fp=` set, ML-DSA-65 signature over the exporter.
+   A response that confirms a client domain is refused.
+5. Only then send the request on the same connection. On any failure the
+   connection closes and no request goes out.
 
 Why this module hand-builds the CSIL-RPC envelope instead of driving it
 through `generated/client.py`'s `DomainKeysClient`/`LocalRpClient` wrapper
@@ -22,6 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import List
 
+from . import channel_binding
 from . import claims as claims_mod
 from . import dns as dns_mod
 from . import revocation as revocation_mod
@@ -29,6 +43,9 @@ from . import tls as tls_mod
 from .generated import codec as _codec  # noqa: F401  (side effect: attaches to_cbor/from_cbor)
 from .generated.codec import CborTag, cbor_decode, cbor_encode
 from .generated.types import (
+    ChannelBindingRole,
+    ChannelBindRequest,
+    ChannelBindResponse,
     DomainPublicKey,
     EmptyRequest,
     GetDomainKeysResponse,
@@ -64,6 +81,11 @@ class ServerError(RpcError):
         super().__init__(f"server error ({status}): {message}")
         self.status = status
         self.message = message
+
+
+class BindingRefused(RpcError):
+    """The server did not prove its domain on this connection. No request
+    was sent."""
 
 
 class NoTrustedDomainKeys(RpcError):
@@ -165,29 +187,62 @@ def discover_domain_endpoint(dns: dns_mod.DnsResolver, domain: str) -> DomainEnd
     return DomainEndpoint(fingerprints=fingerprints, tcp_addr=tcp_addr)
 
 
+BIND_SERVICE = "Handshake"
+BIND_OP = "bind"
+
+
+def _exchange(stream, service: str, op: str, payload: bytes) -> bytes:
+    """Send one request frame and return the payload of a status-0 reply."""
+    _send_frame(stream, _encode_request(service, op, payload))
+    status, error, resp_payload = _decode_response(_recv_frame(stream))
+    if status != 0:
+        raise ServerError(status, error or "unknown error")
+    return resp_payload
+
+
+def bind_connection(stream, fingerprints: List[str]) -> str:
+    """Bind an established TLS stream (steps 2-4 in the module docs) and
+    return the domain that the server proved. Raises `BindingRefused` when
+    the server proof does not verify."""
+    if not fingerprints:
+        raise BindingRefused("no pinned fingerprints for the server")
+    exporter = stream.exporter()
+    try:
+        reply = _exchange(stream, BIND_SERVICE, BIND_OP, ChannelBindRequest(client_proof=None).to_cbor())
+    except ServerError as e:
+        raise BindingRefused(f"bind refused by the server ({e.status})") from e
+    try:
+        response = ChannelBindResponse.from_cbor(reply)
+    except Exception as e:  # noqa: BLE001 - re-raise as our own protocol error
+        raise BindingRefused(f"decode bind response: {e}") from e
+    try:
+        server_domain = channel_binding.verify_proof(
+            response.server_proof, ChannelBindingRole.SERVER, None, exporter, fingerprints
+        )
+    except channel_binding.ChannelBindingError as e:
+        raise BindingRefused(f"server proof refused: {e}") from e
+    if response.client_domain is not None:
+        raise BindingRefused("the server confirmed a client domain that this client did not prove")
+    return server_domain
+
+
 def _call(transport: Transport, endpoint: DomainEndpoint, service: str, op: str, payload: bytes) -> bytes:
-    """Open a fresh TLS connection to `endpoint`, pinned to its
+    """Open a new TLS connection to `endpoint`, bind it to the endpoint's
     fingerprints, send one CSIL-RPC request, and return the decoded success
     payload."""
     raw_sock = transport.dial(endpoint.tcp_addr)
-    hostname = tls_mod.extract_hostname(endpoint.tcp_addr)
-    tls_sock = tls_mod.dial_tls_pinned(raw_sock, hostname, endpoint.fingerprints)
+    stream = tls_mod.TlsStream.connect(raw_sock, tls_mod.extract_hostname(endpoint.tcp_addr))
     try:
-        request_bytes = _encode_request(service, op, payload)
-        _send_frame(tls_sock, request_bytes)
-        response_bytes = _recv_frame(tls_sock)
-        status, error, resp_payload = _decode_response(response_bytes)
-        if status != 0:
-            raise ServerError(status, error or "unknown error")
-        return resp_payload
+        bind_connection(stream, endpoint.fingerprints)
+        return _exchange(stream, service, op, payload)
     finally:
-        tls_sock.close()
+        stream.close()
 
 
 def fetch_domain_keys(transport: Transport, dns: dns_mod.DnsResolver, domain: str) -> List[DomainPublicKey]:
     """Fetch `domain`'s currently-trusted public keys:
-    `DomainKeys/get-domain-keys` over TCP CSIL-RPC, pinned to the domain's
-    DNS `fp=` set, with signing keys pinned directly and encryption keys
+    `DomainKeys/get-domain-keys` over TCP CSIL-RPC on a connection bound to
+    the domain's DNS `fp=` set, with signing keys pinned directly and encryption keys
     trusted only via a pinned signing key's vouch. `DomainKeys/get-revocations`
     is ALWAYS fetched afterward too — regardless of the response's
     `recent_revocations_available` hint, which is server-asserted and not
@@ -235,9 +290,9 @@ def redeem_claim_ticket(
     signed_request: SignedLocalRpTicketRedemptionRequest,
 ) -> LocalRpTicketRedemptionResponse:
     """Redeem a claim ticket with `domain`'s IDP:
-    `LocalRp/redeem-claim-ticket` over TCP CSIL-RPC, pinned via the domain's
-    DNS `fp=` set. Unauthenticated at the transport layer (no client cert)
-    — the redemption request itself is signed with the local RP's signing
+    `LocalRp/redeem-claim-ticket` over TCP CSIL-RPC, bound via the domain's
+    DNS `fp=` set. The client proves no domain on the connection — the
+    redemption request itself is signed with the local RP's signing
     key, which is the possession proof the server checks."""
     endpoint = discover_domain_endpoint(dns, domain)
     payload = signed_request.to_cbor()
@@ -256,8 +311,8 @@ def refresh_act_as_grant(
     signed_request: SignedActAsRefreshRequest,
 ) -> RefreshActAsGrantResponse:
     """Fetch or renew an act-as grant at `domain` (the user's home domain):
-    `ActAs/refresh-grant` over TCP CSIL-RPC, pinned via the domain's DNS
-    `fp=` set -- the same discovery and pinned path as `redeem_claim_ticket`.
+    `ActAs/refresh-grant` over TCP CSIL-RPC, bound via the domain's DNS
+    `fp=` set -- the same discovery and bound path as `redeem_claim_ticket`.
     The signed refresh request is the grantee's possession proof."""
     endpoint = discover_domain_endpoint(dns, domain)
     payload = RefreshActAsGrantRequest(request=signed_request).to_cbor()

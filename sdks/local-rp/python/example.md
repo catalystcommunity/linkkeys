@@ -25,12 +25,12 @@ that RP server is running and focuses on the Python side.
     |--- log in with -------->|                         |                         |
     |    you@idp.example      |-- Rp/sign-request ----->|                         |
     |                         |<--- signed_request ------|                         |
-    |<--- redirect to ------- |                         |                         |
-    |     idp /auth/authorize |                         |                         |
+    |<--- auto-submit form -- |                         |                         |
+    |     POST idp /auth/authorize                       |                         |
     |------------------------------------- user authenticates at the IDP -------->|
-    |<--------------------------------------------- redirect to your /callback ---|
-    |    ?encrypted_token=...                            |                         |
-    |--- GET /callback ------>|                         |                         |
+    |<------------------------------------ auto-submit form to your /callback ---|
+    |    encrypted_token=... (form body)                 |                         |
+    |--- POST /callback ----->|                         |                         |
     |                         |-- Rp/decrypt-token ----->|                         |
     |                         |<--- signed_assertion ----|                         |
     |                         |-- Rp/verify-assertion -->|-- verifies vs IDP's --->|
@@ -41,10 +41,11 @@ that RP server is running and focuses on the Python side.
 ```
 
 Your RP server is itself a full participant in the DNS-pinned trust model
-(it has its own `_linkkeys`/`_linkkeys_apis` TXT records), and your app's
-connection *to* it is pinned the same way every other LinkKeys TCP peer
-connection is: by the RP server's own DNS-published key fingerprints, not by
-a certificate authority.
+(it has its own `_linkkeys`/`_linkkeys_apis` TXT records). Your app's
+connection *to* it is bound the same way every other LinkKeys TCP peer
+connection is: the RP server signs the TLS exporter of the session with a
+key whose fingerprint it publishes in DNS. No certificate authority is used,
+and the TLS certificate itself is not checked.
 
 ## Prerequisites
 
@@ -93,12 +94,11 @@ a certificate authority.
    in your app's config below) and the `_linkkeys_apis` TXT record
    (`tcp=`/`https=`) it expects to find published. Publish them. Your app
    pins to the `fp=` values directly (as a small fixed list in
-   configuration, the same way you'd pin a certificate's public key) —
-   it does not need to re-resolve DNS on every call, though it's free to.
+   configuration) — it does not need to re-resolve DNS on every call,
+   though it's free to.
 
 4. **Your app needs no DNS entries of its own** for this flow beyond a
-   reachable `callback_url` the identity provider's browser redirect can
-   reach.
+   reachable `callback_url` that the browser can reach.
 
 ## The login flow, wire-level
 
@@ -125,12 +125,15 @@ and treat `RpError` as a failure. The walkthrough below does this.
 1. **`Rp/sign-request`** `{callback_url, nonce, requested_claims?}` →
    `{signed_request}`. Your app generates a fresh `nonce` and calls this
    before ever redirecting the browser.
-2. **Redirect the browser** to
-   `https://<user's chosen domain>/auth/authorize?...&signed_request=<...>`
-   (`username=` is optional — a login-form-prefill hint, not a trust
-   input).
-3. The identity provider authenticates the user and redirects the browser
-   back to your `callback_url` with `?encrypted_token=<...>`.
+2. **Send the browser with a form POST** to
+   `https://<the IDP's browser host>/auth/authorize`, form fields
+   `signed_request` and an optional `username` (a login-form-prefill hint,
+   not a trust input). A post-quantum signed request is several KB, so a GET
+   URL is too long for many proxies.
+3. The identity provider authenticates the user and sends the browser with
+   `POST` to your `callback_url`, form field `encrypted_token`. This is a
+   cross-site POST: the browser does not send `SameSite=Lax` or
+   `SameSite=Strict` cookies with it.
 4. **`Rp/decrypt-token`** `{encrypted_token}` → `{signed_assertion}`.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` →
    `{assertion, verified}`. `expected_domain` is the domain your app
@@ -156,7 +159,8 @@ identifies your service account; there is no separate header or cookie.
 There's no packaged regular-RP client for Python — the `linkkeys_local_rp`
 package in this directory implements the *different*, DNS-less local-RP
 mode. What follows builds a small RP client directly, reusing this
-package's TLS-pinning, transport, and generated CSIL types/codec (all of
+package's TLS, channel binding, transport, browser form, and generated CSIL
+types/codec (all of
 which are protocol-mode-agnostic), and inlining only the handful of lines
 that are specific to this package's own private `rpc.py` module (its
 CSIL-RPC envelope framing has no `auth` field, because the local-RP protocol
@@ -173,8 +177,9 @@ the end of this section.
 """A minimal regular-RP client: talks TCP CSIL-RPC to your own RP server,
 authenticated with an API key. Not part of the linkkeys_local_rp package --
 that package implements the DNS-less local-RP mode instead. Everything
-imported below (transport.StdTransport, tls.dial_tls_pinned/extract_hostname,
-dns.*, rpc.MAX_FRAME_SIZE, generated.codec, generated.types) is genuine
+imported below (transport.StdTransport, tls.TlsStream/extract_hostname,
+rpc.bind_connection/MAX_FRAME_SIZE, browser.*, generated.codec,
+generated.types) is genuine
 package plumbing this reuses; only the envelope framing with an `auth` field
 is inlined, because linkkeys_local_rp.rpc's own framing is private
 (underscore-prefixed) and has no `auth` field -- the local-RP protocol it
@@ -183,18 +188,18 @@ serves never authenticates with an API key.
 
 from __future__ import annotations
 
-import socket
-import urllib.parse
 import uuid
 from dataclasses import dataclass, field
 from typing import List, Optional
 
 from linkkeys_local_rp.transport import StdTransport
 from linkkeys_local_rp import tls as lk_tls
-from linkkeys_local_rp import dns as lk_dns
-from linkkeys_local_rp.dns import SystemDnsResolver, DnsParseError
-from linkkeys_local_rp.browser import resolve_browser_base
-from linkkeys_local_rp.rpc import MAX_FRAME_SIZE
+from linkkeys_local_rp.dns import SystemDnsResolver
+from linkkeys_local_rp.browser import (
+    BROWSER_ROUTE_AUTHORIZE, BrowserFormPost, build_browser_form_post,
+    resolve_browser_base_with_fallback,
+)
+from linkkeys_local_rp.rpc import MAX_FRAME_SIZE, BindingRefused, bind_connection
 from linkkeys_local_rp.generated.codec import (
     CborTag, RpErrorRefusal, cbor_encode, cbor_decode, resolve_rpc_reply,
 )
@@ -287,20 +292,26 @@ def _recv_frame(sock) -> bytes:
 
 
 def rp_call(rp_config: RpConfig, op: str, req, decode_response):
-    """Call one `Rp/<op>` on your RP server: TLS-pinned to its published
-    fingerprints, authenticated with your app's API key. No client
-    certificate is presented -- your app holds no domain key."""
+    """Call one `Rp/<op>` on your RP server. The connection is TLS 1.3, and
+    the server must first prove (Handshake/bind) that it holds a key in its
+    published fingerprints; no request goes out before that. The request is
+    authenticated with your app's API key. Your app proves no domain -- it
+    holds no domain key."""
     request_bytes = _build_request_envelope(op, req, rp_config.api_key)
 
     transport = StdTransport()
     raw_sock = transport.dial(rp_config.tcp_addr)
     hostname = lk_tls.extract_hostname(rp_config.tcp_addr)
-    tls_sock = lk_tls.dial_tls_pinned(raw_sock, hostname, rp_config.fingerprints)
+    stream = lk_tls.TlsStream.connect(raw_sock, hostname)
     try:
-        _send_frame(tls_sock, request_bytes)
-        response_bytes = _recv_frame(tls_sock)
+        try:
+            bind_connection(stream, rp_config.fingerprints)
+        except BindingRefused as e:
+            raise RpCallError(f"RP server did not prove its domain: {e}") from e
+        _send_frame(stream, request_bytes)
+        response_bytes = _recv_frame(stream)
     finally:
-        tls_sock.close()
+        stream.close()
 
     return _parse_response_envelope(op, response_bytes, decode_response)
 
@@ -316,32 +327,21 @@ def default_claim_request() -> ClaimRequest:
 def resolve_api_base(domain: str, resolver=None) -> str:
     """Look up the IDP's own `_linkkeys_apis` TXT record for its `https=`
     base URL; fall back to `https://<domain>` if there is none -- the same
-    fallback rule `begin_local_login` applies. `resolve_browser_base` is the
-    SDK's exported discovery helper (validated https-only base)."""
-    resolver = resolver or SystemDnsResolver()
-    try:
-        return resolve_browser_base(resolver, domain)
-    except Exception:
-        return f"https://{domain}"
+    fallback rule `begin_local_login` applies (validated https-only base)."""
+    return resolve_browser_base_with_fallback(resolver or SystemDnsResolver(), domain)
 
 
-def build_authorize_redirect(rp_config: RpConfig, api_base: str, callback_url: str,
-                              nonce: str, signed_request: str, username: Optional[str]) -> str:
-    params = {
-        "callback_url": callback_url,
-        "nonce": nonce,
-        "username": username or "",
-        "relying_party": rp_config.domain,
-        "signed_request": signed_request,
-    }
-    return f"{api_base}/auth/authorize?{urllib.parse.urlencode(params)}"
+def build_authorize_form(api_base: str, signed_request: str, username: Optional[str]) -> BrowserFormPost:
+    """The form POST to `<api_base>/auth/authorize`: fields `signed_request`
+    and an optional `username`."""
+    return build_browser_form_post(api_base, BROWSER_ROUTE_AUTHORIZE, signed_request, username)
 
 
 def begin_login(rp_config: RpConfig, callback_url: str, user_domain: str,
-                 username: Optional[str] = None) -> tuple[str, dict]:
-    """Returns (redirect_url, pending) -- `pending` must be persisted by the
-    caller between this call and `complete_login`, tied to the browser
-    session, and used at most once (see "App responsibilities")."""
+                 username: Optional[str] = None) -> tuple[BrowserFormPost, dict]:
+    """Returns (form, pending) -- `pending` must be persisted by the
+    caller between this call and `complete_login`, and used at most once
+    (see "App responsibilities")."""
     nonce = str(uuid.uuid4())
     sign_resp: RpSignResponse = rp_call(
         rp_config, "sign-request",
@@ -353,11 +353,9 @@ def begin_login(rp_config: RpConfig, callback_url: str, user_domain: str,
         RpSignResponse.from_cbor,
     )
     api_base = resolve_api_base(user_domain)
-    redirect_url = build_authorize_redirect(
-        rp_config, api_base, callback_url, nonce, sign_resp.signed_request, username,
-    )
+    form = build_authorize_form(api_base, sign_resp.signed_request, username)
     pending = {"nonce": nonce, "domain": user_domain, "api_base": api_base}
-    return redirect_url, pending
+    return form, pending
 
 
 def complete_login(rp_config: RpConfig, pending: dict, encrypted_token: str) -> UserInfo:
@@ -398,13 +396,13 @@ def complete_login(rp_config: RpConfig, pending: dict, encrypted_token: str) -> 
 
 ### What actually ran
 
-The socket/TLS parts of `rp_call` need a live RP server to exercise (there
-is no fake-carrier seam exposed for this mode the way `dispatch_for_test` is
-for the Rust server-side tests, and standing one up is outside a docs task).
-Everything else in the module above — construction, the CBOR envelope
-encode and decode, the CSIL type round-trips, DNS TXT parsing, and the
-redirect URL builder — is plain code with no network dependency, and was
-run for real against `sdks/local-rp/python/.venv`:
+The socket/TLS parts of `rp_call` need a live RP server to exercise. The
+SDK's own flow tests (`tests/test_flow.py`) run the same `TlsStream` and
+`bind_connection` against a local fake server. Everything else in the module
+above — construction, the CBOR envelope encode and decode, the CSIL type
+round-trips, DNS TXT parsing, and the form builder — is plain code with no
+network dependency, and was run for real against
+`sdks/local-rp/python/.venv`:
 
 ```pycon
 >>> cfg = RpConfig(tcp_addr="127.0.0.1:4987", fingerprints=["a"*64, "b"*64],
@@ -428,9 +426,8 @@ raise `RpCallError`; a synthetic `RpError`-arm envelope confirmed to raise
 `RpRefused`; `resolve_api_base` against a fake `DnsResolver`
 returning a canned `_linkkeys_apis` TXT string (confirms the `https=`
 parse) and against one returning nothing (confirms the `https://<domain>`
-fallback); and `build_authorize_redirect` confirmed to produce a
-well-formed `.../auth/authorize?...` URL with the expected query
-parameters. All of it passed, importing only the installed
+fallback); and `build_authorize_form` confirmed to produce a form POST to
+`.../auth/authorize` with the expected fields. All of it passed, importing only the installed
 `linkkeys-local-rp` package (`pip show linkkeys-local-rp` in that venv
 shows it installed editable from this directory) — no SDK code was
 modified to make this work.
@@ -454,6 +451,7 @@ import urllib.parse
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from linkkeys_local_rp.browser import CallbackTokenMissing, encrypted_token_from_callback, render_auto_submit_page
 from rp_client import RpConfig, RpCallError, begin_login, complete_login
 
 RP_CONFIG = RpConfig(
@@ -462,7 +460,8 @@ RP_CONFIG = RpConfig(
     api_key=os.environ["RP_API_KEY"],
     domain=os.environ["RP_DOMAIN"],
 )
-CALLBACK_URL = os.environ.get("CALLBACK_URL", "http://localhost:8080/callback")
+# Serve the app over HTTPS: the pending-login cookie must be `Secure`.
+CALLBACK_URL = os.environ.get("CALLBACK_URL", "https://myapp.example.com/callback")
 
 # Demo-only storage. A real deployment needs a server-side store shared
 # across worker processes (Redis, a DB table with an expiry) -- see "App
@@ -481,8 +480,19 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/login":
             return self._start_login(urllib.parse.parse_qs(parsed.query))
-        if parsed.path == "/callback":
-            return self._callback(urllib.parse.parse_qs(parsed.query))
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        # The IDP sends the browser here with POST, form field
+        # `encrypted_token`.
+        if urllib.parse.urlparse(self.path).path == "/callback":
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 64 * 1024:
+                self.send_response(413)
+                self.end_headers()
+                return
+            return self._callback(self.rfile.read(length))
         self.send_response(404)
         self.end_headers()
 
@@ -494,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"?domain=<the identity provider domain> is required")
             return
 
-        redirect_url, pending = begin_login(RP_CONFIG, CALLBACK_URL, user_domain)
+        form, pending = begin_login(RP_CONFIG, CALLBACK_URL, user_domain)
 
         # Single-use handle for `pending`: a random id, stored server-side,
         # handed to the browser only as an opaque cookie value. The
@@ -502,18 +512,25 @@ class Handler(BaseHTTPRequestHandler):
         pending_id = secrets.token_urlsafe(32)
         PENDING_LOGINS[pending_id] = pending
 
-        self.send_response(302)
-        self.send_header("Location", redirect_url)
+        page = render_auto_submit_page(form).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         cookie = cookies.SimpleCookie()
         cookie["pending_id"] = pending_id
-        cookie["pending_id"]["path"] = "/"
+        cookie["pending_id"]["path"] = "/callback"
         cookie["pending_id"]["httponly"] = True
-        cookie["pending_id"]["samesite"] = "Lax"
-        # cookie["pending_id"]["secure"] = True  # enable once served over HTTPS
+        # The callback is a cross-site POST from the IDP. The browser sends
+        # this cookie with it only when it is SameSite=None (which needs
+        # Secure, so serve the app over HTTPS).
+        cookie["pending_id"]["samesite"] = "None"
+        cookie["pending_id"]["secure"] = True
         self.send_header("Set-Cookie", cookie["pending_id"].OutputString())
+        self.send_header("Content-Length", str(len(page)))
         self.end_headers()
+        self.wfile.write(page)
 
-    def _callback(self, query: dict):
+    def _callback(self, body: bytes):
         pending_id = self._cookie("pending_id")
         # Pop, not peek: this is what makes the pending login single-use.
         # Whether or not verification below succeeds, this id can never be
@@ -525,8 +542,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"No pending login found -- it may have expired or already been used")
             return
 
-        encrypted_token = query.get("encrypted_token", [""])[0]
-        if not encrypted_token:
+        try:
+            encrypted_token = encrypted_token_from_callback(body=body)
+        except (CallbackTokenMissing, UnicodeDecodeError):
             self.send_response(400)
             self.end_headers()
             self.wfile.write(b"Missing encrypted_token")
@@ -555,6 +573,7 @@ class Handler(BaseHTTPRequestHandler):
         cookie["session_id"]["path"] = "/"
         cookie["session_id"]["httponly"] = True
         cookie["session_id"]["samesite"] = "Lax"
+        cookie["session_id"]["secure"] = True
         self.send_header("Set-Cookie", cookie["session_id"].OutputString())
         self.end_headers()
 
@@ -595,8 +614,15 @@ app (see this package's own `README.md`, "App developer responsibilities"):
 - **Fingerprint pinning.** `RP_FINGERPRINTS` is your trust anchor for the
   connection to your own RP server. Rotate it whenever the RP server's
   signing keys rotate (re-run `linkkeys domain dns-check` and update your
-  app's config) — an out-of-date fingerprint list means `dial_tls_pinned`
-  starts refusing the connection outright (fails closed, not open).
+  app's config) — an out-of-date fingerprint list means `bind_connection`
+  refuses the connection before any request goes out (fails closed, not
+  open).
+- **The cross-site callback POST.** The IDP posts the callback from its own
+  site. The browser sends a `SameSite=Lax` or `SameSite=Strict` cookie only
+  on a same-site request or a top-level GET, so it does not send them with
+  this POST. The example sets the pending-login cookie `SameSite=None;
+  Secure`, scoped to `/callback`. The session cookie that the app sets
+  after the callback can stay `SameSite=Lax`.
 
 ## local-RP vs regular-RP
 

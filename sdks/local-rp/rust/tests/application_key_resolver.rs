@@ -76,18 +76,9 @@ fn spawn_fake_home_domain<F>(expected_requests: usize, dispatch: F) -> std::net:
 where
     F: Fn(&str, &str, &[u8]) -> csilgen_transport::rpc::RpcResponse + Send + Sync + 'static,
 {
-    let (cert_der, key_der) =
-        linkkeys_rpc_client::tls::generate_domain_tls_cert(SUBJECT_DOMAIN, &DOMAIN_SIGNING_SEED)
-            .expect("generate fake home domain TLS cert");
-    let certs = vec![rustls::pki_types::CertificateDer::from(cert_der)];
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-        key_der,
-    ));
-    let server_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .expect("build fake home domain server TLS config");
-    let server_config = Arc::new(server_config);
+    let server_config = linkkeys_rpc_client::tls::throwaway_server_config(SUBJECT_DOMAIN)
+        .expect("build fake server TLS config");
+    let bind_identity = seed_identity(SUBJECT_DOMAIN, DOMAIN_SIGNING_SEED);
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake home domain listener");
     let addr = listener.local_addr().expect("fake home domain local_addr");
@@ -101,6 +92,9 @@ where
                 continue;
             };
             let mut tls = rustls::StreamOwned::new(conn, stream);
+            if linkkeys_rpc_client::answer_bind(&mut tls, &bind_identity).is_err() {
+                continue;
+            }
 
             let mut len_buf = [0u8; 4];
             if tls.read_exact(&mut len_buf).is_err() {
@@ -132,13 +126,12 @@ where
 }
 
 fn domain_public_key(now: OffsetDateTime) -> DomainPublicKey {
-    let sk = ed25519_dalek::SigningKey::from_bytes(&DOMAIN_SIGNING_SEED);
-    let pk = *sk.verifying_key().as_bytes();
+    let (pk, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &DOMAIN_SIGNING_SEED);
     DomainPublicKey {
         key_id: DOMAIN_KEY_ID.to_string(),
         public_key: pk.to_vec(),
         fingerprint: crypto::fingerprint(&pk),
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         key_usage: KeyUsage::Sign,
         signed_by_key_id: None,
         key_signature: None,
@@ -149,12 +142,11 @@ fn domain_public_key(now: OffsetDateTime) -> DomainPublicKey {
 }
 
 fn app_key_ref(seed: [u8; 32], key_id: &str, now: OffsetDateTime) -> ak::ApplicationKeyRef {
-    let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
-    let pk = *sk.verifying_key().as_bytes();
+    let (pk, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &seed);
     ak::ApplicationKeyRef {
         key_id: key_id.to_string(),
         key_usage: KeyUsage::Sign,
-        algorithm: KeyAlgorithm::Ed25519,
+        algorithm: KeyAlgorithm::MlDsa65,
         public_key: pk.to_vec(),
         fingerprint: crypto::fingerprint(&pk),
         created_at: now - Duration::days(1),
@@ -184,7 +176,7 @@ fn signed_attestation(
         &[liblinkkeys::claims::ClaimSigner {
             domain: SUBJECT_DOMAIN,
             key_id: DOMAIN_KEY_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &DOMAIN_SIGNING_SEED,
         }],
     )
@@ -204,6 +196,7 @@ fn dispatch(
                 domain: SUBJECT_DOMAIN.to_string(),
                 keys: vec![domain_public_key(now)],
                 recent_revocations_available: None,
+                successions: None,
             };
             csilgen_transport::rpc::RpcResponse::ok(
                 "GetDomainKeysResponse",
@@ -241,12 +234,10 @@ fn dispatch(
 }
 
 fn dns_for(addr: std::net::SocketAddr) -> FakeDnsResolver {
-    // `generate_domain_tls_cert` wraps this same seed's own Ed25519 public
-    // key into the self-signed cert, so its fingerprint is already exactly
-    // what the fake home domain's `DomainPublicKey` (and TLS cert) present —
-    // no separate cert-fingerprint helper needed (mirrors `tests/flow.rs`).
-    let sk = ed25519_dalek::SigningKey::from_bytes(&DOMAIN_SIGNING_SEED);
-    let pk = *sk.verifying_key().as_bytes();
+    // The fake home domain proves this same ML-DSA-65 key in the channel
+    // bind, and serves it as its `DomainPublicKey`, so one `fp=` pins both
+    // (mirrors `tests/flow.rs`).
+    let (pk, _) = crypto::keypair_from_seed(SigningAlgorithm::MlDsa65, &DOMAIN_SIGNING_SEED);
     let fp = crypto::fingerprint(&pk);
     FakeDnsResolver {
         linkkeys_txt: liblinkkeys::dns::build_linkkeys_txt(std::slice::from_ref(&fp)),
@@ -347,7 +338,7 @@ fn miss_then_fresh_hit_then_revocation_drops_the_key() {
         &now,
         &[ApplicationSigner {
             key_id: APP_KEY_A_ID,
-            algorithm: SigningAlgorithm::Ed25519,
+            algorithm: SigningAlgorithm::MlDsa65,
             private_key_bytes: &APP_KEY_A_SEED,
         }],
     )
@@ -380,4 +371,19 @@ fn miss_then_fresh_hit_then_revocation_drops_the_key() {
     // key B remains usable, and the rejection is visible rather than silent.
     assert_eq!(result3.keys.usable_keys(&KeyUsage::Sign).len(), 2);
     assert!(!result3.keys.rejected.is_empty());
+}
+
+/// The ML-DSA-65 identity of `seed` for `domain`: the fake server proves it in
+/// the channel bind, so a DNS `fp=` of that key pins the fake server.
+fn seed_identity(domain: &str, seed: [u8; 32]) -> linkkeys_rpc_client::DomainIdentity {
+    let (public_key, private_key) = liblinkkeys::crypto::keypair_from_seed(
+        liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        &seed,
+    );
+    linkkeys_rpc_client::DomainIdentity {
+        domain: domain.to_string(),
+        algorithm: liblinkkeys::crypto::SigningAlgorithm::MlDsa65,
+        public_key,
+        private_key: zeroize::Zeroizing::new(private_key),
+    }
 }

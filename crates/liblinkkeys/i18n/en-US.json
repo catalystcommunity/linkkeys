@@ -758,5 +758,8 @@
   "app.verify_contact.link_invalid": "This link is invalid, expired, or belongs to another account. Sign in to the account that requested it, or ask for a new message.",
   "app.verify_contact.other_account": "Sign in with another account",
   "app.verify_contact.title": "Verify your contact",
-  "app.verify_contact.too_many": "Too many attempts. Wait and try again."
+  "app.verify_contact.too_many": "Too many attempts. Wait and try again.",
+  "server.return.body": "LinkKeys is sending you back to the application. If nothing happens, select Continue.",
+  "server.return.continue": "Continue",
+  "server.return.title": "Return to the application"
 }

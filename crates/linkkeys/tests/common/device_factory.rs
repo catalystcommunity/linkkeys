@@ -51,7 +51,7 @@ pub fn rfc3339(t: OffsetDateTime) -> Value {
 /// Overrides: `user_id` (default: a new account), `device_key_id` (default:
 /// a new unique id), `public_key` (text, default: the bytes of the id),
 /// `label`, `enrolled_at` (default: now, whole seconds), `last_used_at`,
-/// `revoked_at`, `enrolled_by_device_key_id`. The algorithm is `ed25519`, the
+/// `revoked_at`, `enrolled_by_device_key_id`. The algorithm is `ml_dsa_65`, the
 /// protection is `software`, and the signed record is a placeholder.
 #[allow(dead_code)]
 pub fn create_device_enrollment(pool: &DbPool, overrides: &DataMap) -> DeviceEnrollmentRecord {
@@ -78,7 +78,7 @@ pub fn create_device_enrollment(pool: &DbPool, overrides: &DataMap) -> DeviceEnr
                     t::id.eq(uuid::Uuid::now_v7()),
                     t::user_id.eq(user_id.parse::<uuid::Uuid>().expect("user id is a UUID")),
                     t::device_key_id.eq(&device_key_id),
-                    t::algorithm.eq("ed25519"),
+                    t::algorithm.eq("ml_dsa_65"),
                     t::public_key.eq(&public_key),
                     t::protection.eq("software"),
                     t::evidence_verified.eq(false),
@@ -101,7 +101,7 @@ pub fn create_device_enrollment(pool: &DbPool, overrides: &DataMap) -> DeviceEnr
                     t::id.eq(uuid::Uuid::now_v7().to_string()),
                     t::user_id.eq(&user_id),
                     t::device_key_id.eq(&device_key_id),
-                    t::algorithm.eq("ed25519"),
+                    t::algorithm.eq("ml_dsa_65"),
                     t::public_key.eq(&public_key),
                     t::protection.eq("software"),
                     t::evidence_verified.eq(false),

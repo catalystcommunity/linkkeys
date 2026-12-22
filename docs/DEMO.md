@@ -17,16 +17,20 @@ Three services run together:
 Browser -> Demo App POST /login
   Demo App -> RP  TCP Rp/sign-request  (sign auth request; API key in the
                                         CSIL-RPC envelope's auth field)
-  <- 302 redirect to IDP /auth/authorize?username=...&signed_request=...
+  <- page that auto-submits a form to IDP /auth/authorize
+     (fields: signed_request, username)
 
-Browser -> IDP GET /auth/authorize  (verifies signed request, hands it to the
-                                     browser app at /app/authorize)
+Browser -> IDP POST /auth/authorize  (verifies signed request, hands it to the
+                                      browser app at /app/authorize in the
+                                      page, not in a URL)
 Browser app -> IDP POST /csil/v1/rpc  (Session/login-password, then
                                        BrowserAuthorization/inspect + complete:
                                        consent, encrypt token for RP)
-  <- browser goes to Demo App /callback?encrypted_token=...
+Browser app -> IDP POST /auth/return  (same origin only; the answer is a
+                                       page that auto-submits a form)
+  <- browser posts encrypted_token to Demo App /callback
 
-Browser -> Demo App GET /callback?encrypted_token=...
+Browser -> Demo App POST /callback  (form field: encrypted_token)
   Demo App -> RP  TCP Rp/decrypt-token     (decrypt the token)
   Demo App -> RP  TCP Rp/verify-assertion  (verify against IDP's keys;
                                             RP makes the onward S2S call)
@@ -125,7 +129,7 @@ The demo app runs on `https://localhost:9090`.
 
 ### Token Flow
 
-The IDP encrypts the signed assertion with the RP's public key (Ed25519 -> X25519 conversion + AES-256-GCM sealed box). Only the RP can decrypt it. The demo app never sees raw cryptographic material — it passes opaque base64url strings between services.
+The IDP encrypts the signed assertion to the RP's X-Wing encryption key (X-Wing KEM + HKDF-SHA256 + AES-256-GCM sealed box). The RP's signing key vouches for that encryption key. Only the RP can decrypt the token. The demo app never sees raw cryptographic material — it passes opaque base64url strings between services.
 
 ### Logout
 

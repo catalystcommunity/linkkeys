@@ -25,8 +25,15 @@
      in
      let stored_bytes = Linkkeys_local_rp.local_rp_identity_to_bytes identity in
 
-     (* Later, per login attempt: *)
-     let identity = Linkkeys_local_rp.local_rp_identity_from_bytes stored_bytes |> Result.get_ok in
+     (* At each start: load the bundle. A classical (Ed25519/X25519) bundle
+        from an older SDK is re-keyed: save the new bundle, then delete the
+        old one, and approve the new descriptor at the IDP again. *)
+     let loaded =
+       Linkkeys_local_rp.load_local_rp_identity stored_bytes
+         (Linkkeys_local_rp.Identity.make_config ~app_name:"My LAN Jukebox" ~now:(Unix.gettimeofday ()) ())
+       |> Result.get_ok
+     in
+     let identity = loaded.identity in
      let redirect, pending =
        Linkkeys_local_rp.begin_local_login
          (Linkkeys_local_rp.Begin_login.make_config ~key_material:identity
@@ -35,14 +42,20 @@
        |> Result.get_ok
      in
      (* App: persist [pending] (e.g. via [Begin_login.pending_login_to_fields]
-        into a session), then redirect the browser to [redirect.redirect_url].
+        into a session), then answer with the auto-submit page
+        [Linkkeys_local_rp.Browser.auto_submit_html redirect.form] (a form
+        POST; [redirect.redirect_url] is the GET form, for small requests).
         [begin_local_login] discovers the browser host from the [https=] value
         of [_linkkeys_apis.<domain>] (one DNS TXT lookup; inject a resolver
         with [make_config ~dns]). It falls back to [https://<domain>] when
         discovery fails. *)
 
-     (* On callback (app's HTTP handler received [arrived_url] with an
-        [encrypted_token=] query parameter): *)
+     (* On callback: the IDP POSTs to the callback URL with the form field
+        [encrypted_token]. The POST is a cross-site navigation, so a
+        SameSite=Lax/Strict cookie is not sent: keep the pending state in a
+        [SameSite=None; Secure] cookie, or key it so that no cookie is
+        needed. *)
+     let encrypted_token = Linkkeys_local_rp.Complete_login.encrypted_token_of_form_body body |> Result.get_ok in
      let verified =
        Linkkeys_local_rp.complete_local_login
          (Linkkeys_local_rp.Complete_login.make_config ~key_material:identity ~pending ~encrypted_token ~arrived_url
@@ -78,7 +91,10 @@
      domain.
    - Domain keys fetched over the network are only ever trusted after DNS
      [fp=] pinning ([Rpc] module) -- an unpinned/unauthenticated key can
-     never reach the verification chain.
+     never reach the verification chain. The TCP server proves its domain
+     with an ML-DSA-65 signature over the TLS 1.3 exporter before this SDK
+     sends a request ([Channel_binding]); the TLS certificate is not
+     pinned.
    - The default DNS resolver is a hand-rolled UDP TXT query against the
      system's configured nameserver ([Dns.default_resolver]); LAN resolver
      spoofing is an accepted, documented tradeoff for this mode. Inject a
@@ -90,10 +106,12 @@
 module Cbor = Cbor
 module Hex = Hex
 module Timeutil = Timeutil
+module Pq = Pq
 module Crypto = Crypto
 module Types = Types
 module Dns = Dns
 module Transport = Transport
+module Channel_binding = Channel_binding
 module Tls_client = Tls_client
 module Rpc = Rpc
 module Url_params = Url_params
@@ -131,6 +149,7 @@ end
 let generate_local_rp_identity = Identity.generate_local_rp_identity
 let local_rp_identity_to_bytes = Identity.local_rp_identity_to_bytes
 let local_rp_identity_from_bytes = Identity.local_rp_identity_from_bytes
+let load_local_rp_identity = Identity.load_local_rp_identity
 let signing_key_to_bytes = Identity.signing_key_to_bytes
 let signing_key_from_bytes = Identity.signing_key_from_bytes
 let encryption_key_to_bytes = Identity.encryption_key_to_bytes

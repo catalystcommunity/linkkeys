@@ -383,6 +383,51 @@ impl DeviceStore {
         }
     }
 
+    /// Replace the files of `old` with the files of a new enrollment of the
+    /// same domain and account (a re-key). The old directory is moved away
+    /// first and moved back when the new one cannot take its place.
+    pub(crate) fn replace(
+        &self,
+        old: &Enrollment,
+        files: NewEnrollmentFiles<'_>,
+    ) -> Result<Enrollment, Error> {
+        let final_dir = self.root.join(entry_name(files.domain, files.account_id));
+        if final_dir != old.dir {
+            return Err(corrupt(
+                &old.dir,
+                "a re-key must keep the domain and account",
+            ));
+        }
+        let staging = self.root.join(unique_name(STAGING_PREFIX));
+        create_private_dir(&staging).map_err(|e| io_error("create directory", &staging, e))?;
+        let written = (|| {
+            write_new_file(&staging.join(RECORD_FILE), files.record)?;
+            write_new_file(&staging.join(KEY_FILE), files.key_file)?;
+            write_new_file(&staging.join(PUBLIC_FILE), files.public_text.as_bytes())?;
+            if let Some(label) = files.label {
+                write_new_file(&staging.join(LABEL_FILE), label.as_bytes())?;
+            }
+            sync_dir(&staging)
+        })();
+        if let Err(e) = written {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+        let away = self.root.join(unique_name(REMOVING_PREFIX));
+        if let Err(e) = fs::rename(&final_dir, &away) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("replace", &final_dir, e));
+        }
+        if let Err(e) = fs::rename(&staging, &final_dir) {
+            let _ = fs::rename(&away, &final_dir);
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("replace", &final_dir, e));
+        }
+        sync_dir(&self.root)?;
+        let _ = fs::remove_dir_all(&away);
+        self.load(&final_dir)
+    }
+
     /// Delete staging and removal directories of processes that stopped.
     /// A failure is not an error: the directories are hidden from `list`.
     fn remove_stale_work_dirs(&self) {
@@ -535,7 +580,9 @@ impl Enrollment {
             }
             Err(key::DecodeError::Key(e)) => return Err(e),
         };
-        if key::public_key_of(&seed) != self.record.public_key {
+        if key::public_key_of(self.record.algorithm, &seed).as_deref()
+            != Some(self.record.public_key.as_slice())
+        {
             return Err(Error::KeyMismatch);
         }
         Ok(UnlockedDevice::new(self.clone(), seed))

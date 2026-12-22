@@ -225,7 +225,9 @@ directly or through the signed bytes.
    `SignedActAsScopeSet`, an OPTIONAL requested lifetime, an OPTIONAL
    requested renewal window, a callback URL, a nonce, and a request window
    (`requested_at`, `expires_at`). A grantee key signs it. The browser route
-   is `GET /auth/act-as?signed_request=<base64url(CBOR(SignedActAsGrantRequest))>`.
+   is `POST /auth/act-as` with an `application/x-www-form-urlencoded` body.
+   The field `signed_request` is `base64url(CBOR(SignedActAsGrantRequest))`.
+   A home domain MAY also accept the same field in a `GET` query.
    A home domain MAY refuse a request window longer than it keeps nonces. The
    reference implementation refuses windows longer than 900 seconds.
 2. The home domain MUST verify that the signing key belongs to the grantee.

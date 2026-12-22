@@ -2,6 +2,7 @@ package regularrp
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	api "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go/generated"
@@ -22,24 +23,24 @@ import (
 // authentication) is the caller's job, using the generated
 // api.ApplicationKeysClient directly; this package only builds and signs.
 
-// NewSigningKeyPair generates a fresh Ed25519 application signing key pair
-// and its fingerprint.
-func NewSigningKeyPair() (publicKey [32]byte, seed [32]byte, fingerprint string, err error) {
-	publicKey, seed, err = GenerateEd25519KeyPair()
+// NewSigningKeyPair generates a fresh ML-DSA-65 application signing key pair
+// and its fingerprint. The private key is the 32-byte seed.
+func NewSigningKeyPair() (publicKey []byte, seed [32]byte, fingerprint string, err error) {
+	publicKey, seed, err = GenerateSigningKeyPair()
 	if err != nil {
-		return publicKey, seed, "", err
+		return nil, seed, "", err
 	}
-	return publicKey, seed, Fingerprint(publicKey[:]), nil
+	return publicKey, seed, Fingerprint(publicKey), nil
 }
 
-// NewAgreementKeyPair generates a fresh X25519 application key-agreement key
-// pair and its fingerprint.
-func NewAgreementKeyPair() (publicKey [32]byte, privateKey [32]byte, fingerprint string, err error) {
-	publicKey, privateKey, err = GenerateX25519KeyPair()
+// NewAgreementKeyPair generates a fresh X-Wing application KEM (agree) key
+// pair and its fingerprint. The private key is the 32-byte seed.
+func NewAgreementKeyPair() (publicKey []byte, seed [32]byte, fingerprint string, err error) {
+	publicKey, seed, err = GenerateKemKeyPair()
 	if err != nil {
-		return publicKey, privateKey, "", err
+		return nil, seed, "", err
 	}
-	return publicKey, privateKey, Fingerprint(publicKey[:]), nil
+	return publicKey, seed, Fingerprint(publicKey), nil
 }
 
 // SignAddition builds and signs an addition request. quorumSigners must be
@@ -80,11 +81,11 @@ func SignAddition(addition api.ApplicationKeyAddition, quorumSigners []Applicati
 	}, nil
 }
 
-// SignRenewal builds and signs a renewal request. For an Ed25519 target the
-// key signs for itself in the returned PossessionProof, which is both the
-// proof and the authentication (pass targetSigner, leave siblingSigners
-// empty). For an X25519 target, pass sibling siblingSigners — it cannot sign
-// for itself (leave targetSigner nil).
+// SignRenewal builds and signs a renewal request. For a signing (ML-DSA-65)
+// target the key signs for itself in the returned PossessionProof, which is
+// both the proof and the authentication (pass targetSigner, leave
+// siblingSigners empty). For a KEM (X-Wing) target, pass sibling
+// siblingSigners — it cannot sign for itself (leave targetSigner nil).
 func SignRenewal(renewal api.ApplicationKeyRenewal, siblingSigners []ApplicationSigner, targetSigner *ApplicationSigner) (api.SignedApplicationKeyRenewal, error) {
 	bytes, err := api.EncodeApplicationKeyRenewal(renewal)
 	if err != nil {
@@ -150,41 +151,55 @@ func SignRevocation(instance InstanceRef, targetKeyID, targetFingerprint string,
 	}, nil
 }
 
-// OpenChallenge opens a sealed X25519 proof-of-possession challenge with the
-// application's own X25519 private key — the SDK side of the home domain's
-// `seal_challenge`. The recovered bytes ARE the proof-of-possession secret
-// for the key-agreement key: return them verbatim inside the addition or
-// renewal request's Challenge field, never log them.
-func OpenChallenge(sealed []byte, recipientX25519Private [32]byte) ([]byte, error) {
-	count, rest, err := cborReadArray(sealed)
-	if err != nil {
+// OpenChallenge opens a sealed proof-of-possession challenge with the
+// application's own X-Wing seed — the SDK side of the home domain's
+// `seal_challenge`. The sealed bytes are the five-element CBOR array
+// `[suite, kem, kem_ciphertext, aead_nonce, ciphertext]`. The recovered bytes
+// ARE the proof-of-possession secret for the KEM key: return them verbatim
+// inside the addition or renewal request's Challenge field, never log them.
+func OpenChallenge(sealed []byte, recipientSeed [32]byte) ([]byte, error) {
+	decodeErr := func(err error) ([]byte, error) {
 		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: err.Error()}
 	}
-	if count != 4 {
-		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: "sealed challenge is not a 4-element array"}
+	count, rest, err := cborReadArray(sealed)
+	if err != nil {
+		return decodeErr(err)
+	}
+	if count != 5 {
+		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: "sealed challenge is not a 5-element array"}
 	}
 	// The first element is the AeadSuite NUMBER. The box KDF binds the
 	// suite TEXT id, so map the number to its text id here.
 	suiteNumber, rest, err := cborReadUint(rest)
 	if err != nil {
-		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: err.Error()}
+		return decodeErr(err)
 	}
 	suiteID, ok := aeadSuiteTextID(suiteNumber)
 	if !ok {
 		return nil, &ApplicationKeyError{Kind: ErrCrypto, Detail: fmt.Sprintf("unknown sealed challenge suite %d", suiteNumber)}
 	}
-	ephemeral, rest, err := cborReadBytes(rest)
+	kemNumber, rest, err := cborReadUint(rest)
 	if err != nil {
-		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: err.Error()}
+		return decodeErr(err)
+	}
+	if kemNumber > math.MaxInt64 {
+		return nil, &ApplicationKeyError{Kind: ErrCrypto, Detail: "unknown sealed challenge KEM"}
+	}
+	kem, err := api.KeyAlgorithmFromNumber(int64(kemNumber))
+	if err != nil {
+		return nil, &ApplicationKeyError{Kind: ErrCrypto, Detail: fmt.Sprintf("unknown sealed challenge KEM %d", kemNumber)}
+	}
+	kemCiphertext, rest, err := cborReadBytes(rest)
+	if err != nil {
+		return decodeErr(err)
 	}
 	nonce, rest, err := cborReadBytes(rest)
 	if err != nil {
-		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: err.Error()}
+		return decodeErr(err)
 	}
 	ciphertext, _, err := cborReadBytes(rest)
 	if err != nil {
-		return nil, &ApplicationKeyError{Kind: ErrDecode, Detail: err.Error()}
+		return decodeErr(err)
 	}
-
-	return sealedBoxDecrypt(ephemeral, nonce, ciphertext, recipientX25519Private, suiteID)
+	return sealedBoxDecrypt(kem, kemCiphertext, nonce, ciphertext, recipientSeed, suiteID)
 }

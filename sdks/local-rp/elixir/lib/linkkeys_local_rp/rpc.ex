@@ -1,10 +1,11 @@
 defmodule LinkkeysLocalRp.Rpc do
   @moduledoc """
-  CSIL-RPC over the injected transport, TLS-pinned to a domain's DNS
-  `fp=` records — this SDK's only network surface (design doc, "Required
-  Network Access"): domain public keys, revocations, and claim-ticket
-  redemption, all unauthenticated-TLS TCP CSIL-RPC calls pinned the same
-  way `crates/linkkeys/src/tcp/tls.rs` pins the S2S path.
+  CSIL-RPC over the injected transport — this SDK's only network surface
+  (design doc, "Required Network Access"): domain public keys,
+  revocations, claim-ticket redemption and act-as grant refresh. Each call
+  opens a TLS 1.3 connection, binds it to the domain (`bind/3`: the server
+  proves a DNS-pinned domain signing key over the TLS exporter), and only
+  then sends the request.
 
   There is no csilgen Elixir target, so this module hand-rolls the
   CSIL-RPC envelope directly over `LinkkeysLocalRp.Cbor` — the same
@@ -17,6 +18,7 @@ defmodule LinkkeysLocalRp.Rpc do
 
   alias LinkkeysLocalRp.Cbor
   alias LinkkeysLocalRp.Cbor.Tag
+  alias LinkkeysLocalRp.ChannelBinding
   alias LinkkeysLocalRp.Dns
   alias LinkkeysLocalRp.Revocation
   alias LinkkeysLocalRp.Tls
@@ -31,11 +33,19 @@ defmodule LinkkeysLocalRp.Rpc do
   @csil_rpc_version 1
   @tag_encoded_cbor 24
 
+  @bind_service "Handshake"
+  @bind_op "bind"
+
   defmodule RpcError do
     defexception [:message]
   end
 
   defmodule ProtocolError do
+    defexception [:message]
+  end
+
+  defmodule BindingError do
+    @moduledoc "The server did not prove its domain on this TLS connection (channel binding)."
     defexception [:message]
   end
 
@@ -62,9 +72,9 @@ defmodule LinkkeysLocalRp.Rpc do
     defstruct [:fingerprints, :tcp_addr]
   end
 
-  # `sock` here is always the TLS-wrapped `:ssl` socket returned by
-  # `LinkkeysLocalRp.Tls.dial_tls_pinned/4` — every CSIL-RPC frame in this
-  # SDK travels over the pinned TLS connection, never a bare TCP socket.
+  # `sock` here is always the `:ssl` socket from `LinkkeysLocalRp.Tls.dial_tls/3`.
+  # Every CSIL-RPC frame in this SDK travels over TLS, never a bare TCP
+  # socket, and no request goes out before `bind/3` succeeds.
   defp send_frame(sock, data) do
     len = <<byte_size(data)::32>>
     :ok = :ssl.send(sock, len)
@@ -184,19 +194,11 @@ defmodule LinkkeysLocalRp.Rpc do
       hostname = Tls.extract_hostname(endpoint.tcp_addr)
 
       try do
-        tls_sock = Tls.dial_tls_pinned(raw_sock, hostname, endpoint.fingerprints)
+        tls_sock = Tls.dial_tls(raw_sock, hostname)
 
         try do
-          request_bytes = encode_request(service, op, payload)
-          send_frame(tls_sock, request_bytes)
-
-          with {:ok, response_bytes} <- recv_frame(tls_sock),
-               {:ok, status, error, resp_payload} <- decode_response(response_bytes) do
-            if status != 0 do
-              {:error, %ServerError{status: status, message: error || "unknown error"}}
-            else
-              {:ok, resp_payload}
-            end
+          with {:ok, _server_domain} <- bind(tls_sock, endpoint.fingerprints) do
+            exchange(tls_sock, service, op, payload)
           end
         after
           :ssl.close(tls_sock)
@@ -204,6 +206,68 @@ defmodule LinkkeysLocalRp.Rpc do
       rescue
         e -> {:error, e}
       end
+    end
+  end
+
+  # One request frame and its reply on an open TLS socket. A non-zero
+  # status is a `ServerError`.
+  defp exchange(tls_sock, service, op, payload) do
+    send_frame(tls_sock, encode_request(service, op, payload))
+
+    with {:ok, response_bytes} <- recv_frame(tls_sock),
+         {:ok, status, error, resp_payload} <- decode_response(response_bytes) do
+      if status != 0 do
+        {:error, %ServerError{status: status, message: error || "unknown error"}}
+      else
+        {:ok, resp_payload}
+      end
+    end
+  end
+
+  @doc """
+  The channel binding step (docs/post-quantum-migration.md §2.1). The
+  FIRST frame on a new TLS connection is `Handshake/bind` with an empty
+  `ChannelBindRequest` (an SDK speaks for no domain). The server proof
+  must be role `server`, signed by a key whose fingerprint is in
+  `fingerprints` (the DNS `fp=` set), over the exporter of THIS
+  connection. The response must confirm no client domain.
+
+  Returns `{:ok, server_domain}` or `{:error, %BindingError{}}`. The caller
+  sends no other request unless this succeeds.
+  """
+  def bind(tls_sock, fingerprints, now \\ DateTime.utc_now()) do
+    with :ok <- require_fingerprints(fingerprints),
+         {:ok, exporter} <- Tls.exporter(tls_sock),
+         request = Types.channel_bind_request_to_cbor(%Types.ChannelBindRequest{}),
+         {:ok, reply} <- exchange(tls_sock, @bind_service, @bind_op, request),
+         {:ok, response} <- decode_bind_response(reply),
+         {:ok, domain} <- verify_server_proof(response, exporter, fingerprints, now) do
+      {:ok, domain}
+    end
+  end
+
+  defp require_fingerprints([_ | _]), do: :ok
+  defp require_fingerprints(_), do: {:error, %BindingError{message: "no pinned fingerprints for the server"}}
+
+  defp decode_bind_response(reply) do
+    {:ok, Types.channel_bind_response_from_cbor(reply)}
+  rescue
+    e -> {:error, %BindingError{message: "decode bind response: #{Exception.message(e)}"}}
+  end
+
+  defp verify_server_proof(%Types.ChannelBindResponse{} = response, exporter, fingerprints, now) do
+    cond do
+      response.client_domain != nil ->
+        {:error,
+         %BindingError{
+           message: "the server confirmed client domain #{response.client_domain} that this client did not prove"
+         }}
+
+      true ->
+        case ChannelBinding.verify_proof(response.server_proof, "server", exporter, fingerprints, now) do
+          {:ok, domain} -> {:ok, domain}
+          {:error, reason} -> {:error, %BindingError{message: "server proof refused: #{inspect(reason)}"}}
+        end
     end
   end
 

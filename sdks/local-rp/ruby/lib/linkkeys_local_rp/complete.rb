@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'uri'
+require_relative 'browser'
 require_relative 'claims'
 require_relative 'url_params'
 require_relative 'local_rp'
@@ -17,7 +19,9 @@ module LinkkeysLocalRp
   # This is the SDK's full verification chain, run in the exact order the
   # pure LocalRp helpers require:
   #
-  # 1. decode the callback ciphertext from its URL-param encoding
+  # 1. decode the callback ciphertext from its base64url encoding (the IDP
+  #    posts it as the form field `encrypted_token`; for one release it can
+  #    also arrive as the GET query parameter)
   # 2. open it (decrypt) -- only with a suite this identity's own
   #    descriptor advertises
   # 3. fetch the pending domain's public keys, DNS-`fp=`-pinned, over TCP
@@ -91,15 +95,38 @@ module LinkkeysLocalRp
     end
     private_class_method :strip_encrypted_token_param
 
+    # The sealed token of a callback request: the `encrypted_token` field of
+    # the POST form body when the body has one, else (for one release) the
+    # `encrypted_token` query parameter of `arrived_url`. Returns nil when
+    # neither has it. The callback POST is a cross-site top-level
+    # navigation: the browser does not send SameSite=Lax or Strict cookies
+    # with it. A cookie that finds the pending login must be
+    # `SameSite=None; Secure`, or the pending state must not depend on a
+    # cookie.
+    def callback_encrypted_token(form_body, arrived_url)
+      token = Browser.form_field(form_body, Browser::ENCRYPTED_TOKEN_FIELD) unless form_body.nil? || form_body.empty?
+      return token unless token.nil?
+
+      query = URI.parse(arrived_url).query
+      query.nil? ? nil : Browser.form_field(query, Browser::ENCRYPTED_TOKEN_FIELD)
+    rescue URI::InvalidURIError => e
+      raise Error, "callback URL is not valid: #{e.message}"
+    end
+
     # `complete_local_login(config) -> VerifiedLocalLogin` (design doc,
     # "SDK API Shape"). Every argument is load-bearing:
     #
     # - key_material: the same identity begin_local_login used.
     # - pending: the pending-login state begin_local_login returned,
     #   exactly as the app persisted it. Treat as single-use.
-    # - encrypted_token: the `encrypted_token` query-parameter's raw
-    #   value.
-    # - arrived_url: the full URL the callback actually arrived at.
+    # - encrypted_token: the value of the `encrypted_token` form field. The
+    #   IDP posts it to the callback URL
+    #   (`application/x-www-form-urlencoded`; docs/post-quantum-migration.md
+    #   D8). Read it with `callback_encrypted_token`. For one release an
+    #   IDP can also send it as the `?encrypted_token=` query parameter of a
+    #   GET.
+    # - arrived_url: the full URL the callback actually arrived at. For a
+    #   POST callback it has no `encrypted_token` query parameter.
     # - now: the current time (never read from the system clock
     #   internally).
     # - transport / dns: the network seams. Default to

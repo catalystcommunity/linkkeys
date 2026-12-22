@@ -86,14 +86,14 @@ defmodule LinkkeysLocalRp.Revocation do
 
           key ->
             key.key_usage == "sign" and key_currently_valid?(key, now) and
-              verifies_revocation_signature?(sig, cert, key)
+              verifies_revocation_signature?(sig, cert, key, now)
         end
     end
   end
 
-  defp verifies_revocation_signature?(sig, cert, key) do
+  defp verifies_revocation_signature?(sig, cert, key, now) do
     case revocation_payload(cert.target_key_id, cert.target_fingerprint, cert.revoked_at, sig.domain) do
-      {:ok, payload} -> Crypto.ed25519_verify(payload, sig.signature, key.public_key)
+      {:ok, payload} -> Crypto.verify(key.algorithm, payload, sig.signature, key.public_key, now)
       :error -> false
     end
   end

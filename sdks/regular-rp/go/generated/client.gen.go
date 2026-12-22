@@ -396,6 +396,23 @@ func (c *HandshakeClient) Handshake(ctx context.Context, req HandshakeRequest) (
 	return value, nil
 }
 
+func (c *HandshakeClient) Bind(ctx context.Context, req ChannelBindRequest) (ChannelBindResponse, error) {
+	var csilZero ChannelBindResponse
+	csilReq, csilErr := EncodeChannelBindRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Handshake", "bind", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeChannelBindResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // I18nClient is a typed client for the I18n service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type I18nClient struct {

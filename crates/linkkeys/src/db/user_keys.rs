@@ -48,6 +48,17 @@ pub mod pg {
             .map(|rows| rows.into_iter().map(Into::into).collect())
     }
 
+    /// Every active user key of every user (the post-quantum re-key).
+    pub fn list_all_active(conn: &mut diesel::PgConnection) -> QueryResult<Vec<UserKey>> {
+        let now = liblinkkeys::timestamp::now_whole_milliseconds();
+        user_keys::table
+            .filter(user_keys::expires_at.gt(now))
+            .filter(user_keys::revoked_at.is_null())
+            .order(user_keys::created_at.asc())
+            .load::<UserKeyRow>(conn)
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
     /// Mark a user key revoked as of now (preserving an earlier timestamp). A
     /// stolen user key signs valid auth/claims until this is set — there is no
     /// DNS anchor for user keys, so this DB flag is the only revocation lever.
@@ -108,6 +119,17 @@ pub mod sqlite {
         let now = liblinkkeys::timestamp::now_whole_milliseconds().to_db_text();
         user_keys::table
             .filter(user_keys::user_id.eq(user_id))
+            .filter(user_keys::expires_at.gt(&now))
+            .filter(user_keys::revoked_at.is_null())
+            .order(user_keys::created_at.asc())
+            .load::<UserKeyRow>(conn)
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Every active user key of every user (the post-quantum re-key).
+    pub fn list_all_active(conn: &mut diesel::SqliteConnection) -> QueryResult<Vec<UserKey>> {
+        let now = liblinkkeys::timestamp::now_whole_milliseconds().to_db_text();
+        user_keys::table
             .filter(user_keys::expires_at.gt(&now))
             .filter(user_keys::revoked_at.is_null())
             .order(user_keys::created_at.asc())

@@ -5,7 +5,7 @@
 type check_value = Text of string | Int of int64 | Float of float
 and check_entries = (string * check_value) list
 and check_result = { result : bool; entries : check_entries }
-and key_algorithm = Ed_25519 | X_25519
+and key_algorithm = Ed_25519 | X_25519 | Ml_dsa_65 | X_wing
 and key_usage = Sign | Encrypt | Agree
 and aead_suite = Aes_256_gcm | Chacha_20_poly_1305
 
@@ -114,6 +114,38 @@ and get_domain_keys_response = {
   domain : string;
   keys : domain_public_key list;
   recent_revocations_available : bool option;
+  successions : key_succession list option;
+}
+
+and key_succession = {
+  domain : string;
+  new_fingerprint : string;
+  retired_fingerprint : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  at : string;
+  signatures : key_succession_signature list;
+}
+
+and key_succession_signature = {
+  signed_by_fingerprint : string;
+  signature : bytes;
+}
+
+and channel_binding_role = Server | Client
+
+and channel_binding_proof = {
+  domain : string;
+  role : channel_binding_role;
+  algorithm : key_algorithm;
+  public_key : bytes;
+  signature : bytes;
+}
+
+and channel_bind_request = { client_proof : channel_binding_proof option }
+
+and channel_bind_response = {
+  server_proof : channel_binding_proof;
+  client_domain : string option;
 }
 
 and get_revocations_request = {
@@ -339,7 +371,8 @@ and signed_auth_request = {
 }
 
 and encrypted_token = {
-  ephemeral_public_key : bytes;
+  kem : key_algorithm;
+  kem_ciphertext : bytes;
   ciphertext : bytes;
   nonce : bytes;
   suite : aead_suite option;
@@ -890,7 +923,11 @@ and browser_authorization_complete_request = {
   use_standing_grant : bool option;
 }
 
-and browser_authorization_complete_response = { redirect_url : string }
+and browser_authorization_complete_response = {
+  callback_url : string;
+  encrypted_token : string;
+}
+
 and browser_local_rp_inspect_request = { signed_request : string }
 
 and browser_local_rp_inspect_response = {
@@ -915,7 +952,10 @@ and browser_local_rp_complete_request = {
   use_standing_grant : bool option;
 }
 
-and browser_local_rp_complete_response = { redirect_url : string }
+and browser_local_rp_complete_response = {
+  callback_url : string;
+  encrypted_token : string;
+}
 
 and ui_theme = {
   stylesheet_url : string option;
@@ -1024,7 +1064,10 @@ and authorize_finalize_request = {
   authorized_claims : string list;
 }
 
-and authorize_finalize_response = { redirect_url : string }
+and authorize_finalize_response = {
+  callback_url : string;
+  encrypted_token : string;
+}
 
 and api_error_code =
   | Request_already_used
@@ -1043,7 +1086,9 @@ and api_error = { code : api_error_code; message : string }
 and local_rp_descriptor = {
   app_name : string;
   local_domain_hint : string option;
+  signing_algorithm : key_algorithm;
   signing_public_key : bytes;
+  encryption_algorithm : key_algorithm;
   encryption_public_key : bytes;
   fingerprint : string;
   supported_suites : aead_suite list;
@@ -1077,7 +1122,8 @@ and local_rp_callback_header = {
   nonce : bytes;
   state : bytes;
   suite : aead_suite;
-  ephemeral_public_key : bytes;
+  kem : key_algorithm;
+  kem_ciphertext : bytes;
   aead_nonce : bytes;
   (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
   issued_at : string;
@@ -1129,7 +1175,9 @@ and local_rp_ticket_redemption_response = {
 
 and admin_local_rp = {
   fingerprint : string;
+  signing_algorithm : key_algorithm;
   signing_public_key : bytes;
+  encryption_algorithm : key_algorithm;
   encryption_public_key : bytes;
   app_name : string;
   local_domain_hint : string option;
@@ -2171,6 +2219,10 @@ val device_authorize_refusal_code_of_number : int64 -> device_authorize_refusal_
 val authentication_method_label : authentication_method -> string
 val authentication_method_to_number : authentication_method -> int64
 val authentication_method_of_number : int64 -> authentication_method option
+
+val channel_binding_role_label : channel_binding_role -> string
+val channel_binding_role_to_number : channel_binding_role -> int64
+val channel_binding_role_of_number : int64 -> channel_binding_role option
 
 val verifying_party_label : verifying_party -> string
 val verifying_party_to_number : verifying_party -> int64

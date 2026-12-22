@@ -354,6 +354,20 @@ defmodule Csilgen.Generated.HandshakeClient do
 
     Csilgen.Generated.HandshakeResponse.from_cbor(resp)
   end
+
+  @spec bind(t(), Csilgen.Generated.ChannelBindRequest.t()) ::
+          Csilgen.Generated.ChannelBindResponse.t()
+  def bind(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Handshake",
+        "bind",
+        Csilgen.Generated.ChannelBindRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.ChannelBindResponse.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.I18nClient do

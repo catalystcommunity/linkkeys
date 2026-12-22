@@ -1,9 +1,12 @@
 // `beginLocalLogin` (design doc: "SDK API Shape", "Flow" steps 4-6).
 //
 // It generates a fresh nonce/state, builds and signs a `LocalRpLoginRequest`
-// around the identity's already-signed descriptor, and returns a redirect
-// URL plus the pending-login state the app must persist and treat as
-// single-use.
+// around the identity's already-signed descriptor, and returns the browser
+// form POST (D8) plus the pending-login state the app must persist and
+// treat as single-use. The signed request is about 9 KB (ML-DSA-65), so the
+// app sends the browser with an auto-submitted form POST
+// ([BeginResult.form], [renderAutoSubmitPage]). The GET redirect URL is
+// still returned; it works only where the URL length is not limited.
 //
 // The signing work is pure/offline. The one network touch is a DNS TXT
 // lookup of `_linkkeys_apis.<userDomain>` to discover the browser-facing
@@ -65,8 +68,9 @@ class BeginLocalLoginConfig {
   });
 }
 
-/// The redirect URL the app should send the user's browser to. This SDK
-/// never performs the redirect itself.
+/// The GET redirect URL of the login request (`?signed_request=`). Prefer
+/// [BeginResult.form]: the URL is long. This SDK never performs the
+/// redirect itself.
 class LocalLoginRedirect {
   final String redirectUrl;
   const LocalLoginRedirect(this.redirectUrl);
@@ -102,14 +106,20 @@ class PendingLogin {
 class BeginResult {
   final LocalLoginRedirect redirect;
   final PendingLogin pending;
-  const BeginResult(this.redirect, this.pending);
+
+  /// The form POST to `/auth/local-rp` (fields `signed_request` and an
+  /// optional `username`). Serve [renderAutoSubmitPage] of it.
+  final BrowserForm form;
+  const BeginResult(this.redirect, this.pending, this.form);
 }
 
 /// Internal: shared with `act_as.dart`. Not exported from the package.
 void validateCallbackScheme(String url) {
   if (!(url.startsWith('http://') || url.startsWith('https://'))) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'callback_url must be http:// or https://, got: $url');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'callback_url must be http:// or https://, got: $url',
+    );
   }
 }
 
@@ -121,25 +131,33 @@ void validateCallbackScheme(String url) {
   if (identity.isEmpty ||
       identity.codeUnits.any((c) => c > 127) ||
       '@'.allMatches(identity).length > 1) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'identity must be a username@domain or a domain');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'identity must be a username@domain or a domain',
+    );
   }
   final separator = identity.indexOf('@');
   final username = separator >= 0 ? identity.substring(0, separator) : null;
   final domain = separator >= 0 ? identity.substring(separator + 1) : identity;
   if (username != null &&
-      !RegExp(r"^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~.]{1,64}(?<!\.)$")
-          .hasMatch(username)) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'identity must be a username@domain or a domain');
+      !RegExp(
+        r"^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~.]{1,64}(?<!\.)$",
+      ).hasMatch(username)) {
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'identity must be a username@domain or a domain',
+    );
   }
   final match = RegExp(r'^([^:]+)(?::([0-9]+))?$').firstMatch(domain);
   final host = match?.group(1) ?? '';
   final portText = match?.group(2);
   final port = portText == null ? null : int.tryParse(portText);
-  final validHost = host.length <= 253 &&
+  final validHost =
+      host.length <= 253 &&
       (host.contains('.') || port != null) &&
-      host.split('.').every(
+      host
+          .split('.')
+          .every(
             (label) =>
                 label.isNotEmpty &&
                 label.length <= 63 &&
@@ -149,8 +167,10 @@ void validateCallbackScheme(String url) {
       domain.length > 259 ||
       (portText != null && port == null) ||
       (port != null && (port < 1 || port > 65535))) {
-    throw SdkException(SdkExceptionKind.invalidInput,
-        'identity must be a username@domain or a domain');
+    throw SdkException(
+      SdkExceptionKind.invalidInput,
+      'identity must be a username@domain or a domain',
+    );
   }
   return (username: username, domain: domain.toLowerCase());
 }
@@ -158,10 +178,10 @@ void validateCallbackScheme(String url) {
 /// `begin_local_login(config) -> (LocalLoginRedirect, PendingLogin)` (design
 /// doc, "SDK API Shape"). Generates a fresh nonce/state, builds and signs a
 /// `LocalRpLoginRequest` around the identity's descriptor, and returns the
-/// full redirect URL plus the pending-login state.
+/// form POST (and its GET URL) plus the pending-login state.
 ///
-/// The redirect host comes from `_linkkeys_apis.<userDomain>` discovery
-/// ([resolveBrowserEndpoint], with a fallback to the identity domain
+/// The host comes from `_linkkeys_apis.<userDomain>` discovery
+/// ([resolveBrowserForm], with a fallback to the identity domain
 /// itself); [PendingLogin.userDomain] stays the identity domain --
 /// verification is bound to it, never to the discovered service host.
 Future<BeginResult> beginLocalLogin(BeginLocalLoginConfig config) async {
@@ -188,26 +208,27 @@ Future<BeginResult> beginLocalLogin(BeginLocalLoginConfig config) async {
     expiresAt,
   );
   final signed = await LocalRp.signLocalRpLoginRequest(
-      request, config.keyMaterial.signingPrivateKey);
+    request,
+    config.keyMaterial.signingPrivateKey,
+  );
 
   final encoded = signedLocalRpLoginRequestToUrlParam(signed);
 
-  // Wire Precision: "Begin route: GET /auth/local-rp?signed_request=<...>".
-  // The host comes from `_linkkeys_apis.<domain>` discovery (with a
-  // fallback to the identity domain itself).
+  // Begin route: POST /auth/local-rp (form fields signed_request and
+  // username), or GET with the same query parameters. The host comes from
+  // `_linkkeys_apis.<domain>` discovery (with a fallback to the identity
+  // domain itself).
   final dns = config.dns ?? defaultDnsResolver();
-  var redirectUrl = await resolveBrowserEndpoint(
-      dns, identity.domain, browserRouteLocalRp, encoded);
-  if (identity.username != null) {
-    final discovered = Uri.parse(redirectUrl);
-    redirectUrl = discovered.replace(queryParameters: <String, String>{
-      ...discovered.queryParameters,
-      'username': identity.username!,
-    }).toString();
-  }
+  final form = await resolveBrowserForm(
+    dns,
+    identity.domain,
+    browserRouteLocalRp,
+    encoded,
+    username: identity.username,
+  );
 
   return BeginResult(
-    LocalLoginRedirect(redirectUrl),
+    LocalLoginRedirect(form.getUrl),
     PendingLogin(
       nonce: nonce,
       state: state,
@@ -215,5 +236,6 @@ Future<BeginResult> beginLocalLogin(BeginLocalLoginConfig config) async {
       callbackUrl: config.callbackUrl,
       requiredClaims: requiredClaims,
     ),
+    form,
   );
 }

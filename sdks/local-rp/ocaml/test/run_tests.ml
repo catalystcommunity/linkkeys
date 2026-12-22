@@ -9,28 +9,37 @@ open Test_helper
 let keys_json = lazy (read_json "keys.json")
 
 module Key_fixture = struct
-  type ed = { public_key : string; private_key : string; fingerprint : string }
-  type x25519 = { public_key : string; private_key : string }
+  type signing = { public_key : string; private_key : string; fingerprint : string }
+  type kem = { public_key : string; private_key : string }
 
-  let ed_of_json j = { public_key = hex "public_key_hex" j; private_key = hex "private_key_hex" j; fingerprint = text "fingerprint_hex" j }
-  let x25519_of_json j = { public_key = hex "public_key_hex" j; private_key = hex "private_key_hex" j }
+  let signing_of_json j = { public_key = hex "public_key_hex" j; private_key = hex "private_key_hex" j; fingerprint = text "fingerprint_hex" j }
+  let kem_of_json j = { public_key = hex "public_key_hex" j; private_key = hex "private_key_hex" j }
 
-  let local_rp_signing () = ed_of_json (field "signing" (field "local_rp" (Lazy.force keys_json)))
-  let local_rp_encryption () = x25519_of_json (field "encryption" (field "local_rp" (Lazy.force keys_json)))
-  let domain_signing () = ed_of_json (field "domain_signing_key" (Lazy.force keys_json))
+  let local_rp_signing () = signing_of_json (field "signing" (field "local_rp" (Lazy.force keys_json)))
+  let local_rp_encryption () = kem_of_json (field "encryption" (field "local_rp" (Lazy.force keys_json)))
+  let domain_signing () = signing_of_json (field "domain_signing_key" (Lazy.force keys_json))
+  let domain_encryption_recipient () = kem_of_json (field "domain_encryption_recipient" (Lazy.force keys_json))
 end
 
 let test_keys_fixture () =
   let k = Key_fixture.local_rp_signing () in
   Alcotest.(check string) "local_rp.signing fingerprint" k.fingerprint (Crypto.fingerprint k.public_key);
-  let sig_ = Crypto.sign_ed25519 k.private_key "probe message" in
-  check_bool "sign/verify roundtrip with fixture key" true (Crypto.verify_ed25519 k.public_key "probe message" sig_);
+  Alcotest.(check string) "ML-DSA-65 public key derived from the seed" (Hex.encode k.public_key)
+    (Hex.encode (Pq.ml_dsa_65_public_key k.private_key));
+  let sig_ = Crypto.sign_with_algorithm "ml_dsa_65" "probe message" k.private_key in
+  Alcotest.(check int) "ML-DSA-65 signature length" 3309 (String.length sig_);
+  check_bool "hedged sign/verify roundtrip with fixture key" true (Pq.ml_dsa_65_verify k.public_key "probe message" sig_);
+  check_bool "hedged signatures differ" true (sig_ <> Crypto.sign_with_algorithm "ml_dsa_65" "probe message" k.private_key);
   let enc = Key_fixture.local_rp_encryption () in
-  Alcotest.(check string) "x25519 public derived from private matches fixture"
-    (Hex.encode enc.public_key)
-    (Hex.encode (Crypto.x25519_public_from_private enc.private_key));
+  Alcotest.(check string) "X-Wing public derived from the seed matches fixture" (Hex.encode enc.public_key)
+    (Hex.encode (Pq.x_wing_public_key enc.private_key));
+  let other = Key_fixture.domain_encryption_recipient () in
+  Alcotest.(check string) "second X-Wing key derived from the seed" (Hex.encode other.public_key)
+    (Hex.encode (Pq.x_wing_public_key other.private_key));
   let dk = Key_fixture.domain_signing () in
-  Alcotest.(check string) "domain_signing_key fingerprint" dk.fingerprint (Crypto.fingerprint dk.public_key)
+  Alcotest.(check string) "domain_signing_key fingerprint" dk.fingerprint (Crypto.fingerprint dk.public_key);
+  Alcotest.(check string) "domain_signing_key public key derived from the seed" (Hex.encode dk.public_key)
+    (Hex.encode (Pq.ml_dsa_65_public_key dk.private_key))
 
 (* ==================================================================== *)
 (* envelopes.json                                                        *)
@@ -45,12 +54,28 @@ let check_envelope_case (name : string) (j : Yojson.Safe.t) : unit =
   let expected_valid = bool_ (field "expected_valid" j) in
   let computed_input = Local_rp.envelope_signature_input context payload in
   Alcotest.(check string) (name ^ ": signature_input bytes") (Hex.encode expected_input) (Hex.encode computed_input);
-  let actual_valid = Crypto.verify_ed25519 verify_key computed_input signature in
+  let actual_valid = Pq.ml_dsa_65_verify verify_key computed_input signature in
   check_bool (name ^ ": verify == expected_valid") expected_valid actual_valid
+
+(* The vectors are signed with the FIPS 204 deterministic variant, so the
+   deterministic signer must reproduce each positive signature byte for
+   byte (the README: "Signatures in these files are deterministic"). *)
+let check_envelope_deterministic_signature (name : string) (j : Yojson.Safe.t) : unit =
+  let verify_key = hex "verify_key_hex" j in
+  let keys = [ Key_fixture.local_rp_signing (); Key_fixture.domain_signing () ] in
+  match List.find_opt (fun (k : Key_fixture.signing) -> k.public_key = verify_key) keys with
+  | None -> Alcotest.failf "%s: verify key is not a keys.json key" name
+  | Some k ->
+    let input = hex "signature_input_cbor_hex" j in
+    Alcotest.(check string) (name ^ ": deterministic signature") (text "signature_hex" j)
+      (Hex.encode (Pq.ml_dsa_65_sign_deterministic k.private_key input))
 
 let test_envelopes () =
   let d = read_json "envelopes.json" in
   List.iteri (fun i j -> check_envelope_case (Printf.sprintf "cases[%d]/%s" i (text "structure" j)) j) (list_ (field "cases" d));
+  List.iteri
+    (fun i j -> check_envelope_deterministic_signature (Printf.sprintf "cases[%d]/%s" i (text "structure" j)) j)
+    (list_ (field "cases" d));
   List.iteri
     (fun i j -> check_envelope_case (Printf.sprintf "negative_cases[%d]/%s" i (text "name" j)) j)
     (list_ (field "negative_cases" d))
@@ -79,14 +104,30 @@ let test_callback_box_positive (name : string) (j : Yojson.Safe.t) : unit =
      published [kdf_context_hex]/[aad_hex], per the README: "publish so you
      can unit-test your own HKDF derivation independent of a full decrypt". *)
   let suite = match Crypto.AeadSuite.parse_str (text "suite" j) with Some s -> s | None -> Alcotest.fail "bad suite in fixture" in
-  let ephemeral_public = hex "ephemeral_public_key_hex" j in
+  let kem = text "kem" j in
+  let kem_ciphertext = hex "kem_ciphertext_hex" j in
   let recipient_public = hex "recipient_public_key_hex" j in
-  let ephemeral_private = hex "ephemeral_private_key_hex" j in
-  let shared_secret = Crypto.x25519_diffie_hellman ephemeral_private recipient_public in
-  let _aead_key, kdf_context = Local_rp.local_rp_callback_kdf suite ephemeral_public recipient_public shared_secret in
+  (* X-Wing: deterministic encapsulation with the published randomness gives
+     the published ciphertext and shared secret, and decapsulation agrees. *)
+  let ct, ss = Crypto.kem_encapsulate ~randomness:(hex "kem_randomness_hex" j) kem recipient_public in
+  Alcotest.(check string) (name ^ ": kem_ciphertext") (Hex.encode kem_ciphertext) (Hex.encode ct);
+  Alcotest.(check string) (name ^ ": kem_shared_secret") (text "kem_shared_secret_hex" j) (Hex.encode ss);
+  let ss', recipient_public' = Crypto.kem_decapsulate kem kem_ciphertext (hex "decrypt_private_key_hex" j) in
+  Alcotest.(check string) (name ^ ": decapsulated secret") (Hex.encode ss) (Hex.encode ss');
+  Alcotest.(check string) (name ^ ": recipient public key") (Hex.encode recipient_public) (Hex.encode recipient_public');
+  let _aead_key, kdf_context = Local_rp.local_rp_callback_kdf suite ~kem ~kem_ciphertext recipient_public ss in
   Alcotest.(check string) (name ^ ": kdf_context bytes") (Hex.encode (hex "kdf_context_hex" j)) (Hex.encode kdf_context);
   let header_bytes = hex "header_cbor_hex" j in
-  Alcotest.(check string) (name ^ ": aad bytes") (Hex.encode (hex "aad_hex" j)) (Hex.encode (kdf_context ^ header_bytes))
+  Alcotest.(check string) (name ^ ": aad bytes") (Hex.encode (hex "aad_hex" j)) (Hex.encode (kdf_context ^ header_bytes));
+  (* The seal side reproduces the whole box from the same inputs. *)
+  let signed_payload = Types.Signed_local_rp_callback_payload.of_cbor (hex "plaintext_cbor_hex" j) in
+  let sealed =
+    Local_rp.seal_local_rp_callback ~kem_randomness:(hex "kem_randomness_hex" j) ~aead_nonce:(hex "aead_nonce_hex" j) signed_payload suite
+      recipient_public ~fingerprint:(text "fingerprint" j) ~nonce:(hex "nonce_hex" j) ~state:(hex "state_hex" j)
+      ~issued_at:(text "issued_at" j) ~expires_at:(text "expires_at" j)
+  in
+  Alcotest.(check string) (name ^ ": sealed header") (Hex.encode header_bytes) (Hex.encode sealed.header);
+  Alcotest.(check string) (name ^ ": sealed ciphertext") (text "ciphertext_hex" j) (Hex.encode sealed.ciphertext)
 
 let test_callback_box_negative (name : string) (j : Yojson.Safe.t) : unit =
   let ok = match attempt_open j with Ok _ -> true | Error _ -> false in
@@ -242,7 +283,7 @@ let test_claims_positive_cases () =
       Alcotest.(check string) (name ^ ": constructed-from-fields matches wire bytes") (Hex.encode expected_cbor)
         (Hex.encode (Types.Claim.to_cbor claim));
       (* Signed-payload byte recomputation, per signature, via claims.ml's
-         own [claim_sign_payload] construction -- then Ed25519-verify that
+         own [claim_sign_payload] construction -- then ML-DSA-65-verify that
          exact recomputed payload against the signer's public key. *)
       List.iter2
         (fun sig_j (claim_sig : Types.Claim_signature.t) ->
@@ -260,9 +301,9 @@ let test_claims_positive_cases () =
             | None -> Alcotest.failf "%s: no domain key fixture for signer %s" name claim_sig.signed_by_key_id
           in
           check_bool
-            (Printf.sprintf "%s: Ed25519 verify over recomputed payload (%s)" name claim_sig.signed_by_key_id)
+            (Printf.sprintf "%s: ML-DSA-65 verify over recomputed payload (%s)" name claim_sig.signed_by_key_id)
             true
-            (Crypto.verify_ed25519 signer_key.public_key computed_payload claim_sig.signature))
+            (Pq.ml_dsa_65_verify signer_key.public_key computed_payload claim_sig.signature))
         (list_ (field "signatures" claim_j))
         claim.signatures;
       (* Through the SDK's own claim-verification path, exactly as
@@ -437,29 +478,58 @@ let test_revocations () =
   check_bool "application_case: valid after revocation" (bool_ (field "expected_valid_after_revocation" app)) after_ok
 
 (* ==================================================================== *)
-(* Tls_client pin extraction -- openssl-CLI-minted Ed25519 cert fixture  *)
+(* channel_binding.json                                                  *)
 (* ==================================================================== *)
 
-let test_tls_pin_extraction () =
-  let ic = open_in_bin "fixtures/ed25519_cert.der" in
-  let n = in_channel_length ic in
-  let der = really_input_string ic n in
-  close_in ic;
-  (* Expected value computed independently with the openssl CLI: sha256 of
-     the raw 32-byte Ed25519 public key extracted from the certificate's
-     SubjectPublicKeyInfo (see the shell transcript in the README's TLS
-     evaluation section). *)
-  let expected = "0edf01c28f9066cd4ea14875b3490ee5d48e497c26145215797f1666700eece8" in
-  Alcotest.(check string) "leaf_fingerprint_of_der matches independently-computed sha256(raw pubkey)" expected
-    (Tls_client.leaf_fingerprint_of_der der);
-  (* The pin authenticator itself: accepts when the fingerprint is in the
-     pinned set, rejects otherwise. *)
-  let cert = match X509.Certificate.decode_der (Cstruct.of_string der) with Ok c -> c | Error (`Msg m) -> Alcotest.fail m in
-  let now = Unix.gettimeofday () in
-  let auth_ok = Tls_client.pin_authenticator [ expected ] now in
-  (match auth_ok ~host:None [ cert ] with Ok _ -> () | Error _ -> Alcotest.fail "expected pin authenticator to accept the matching fingerprint");
-  let auth_bad = Tls_client.pin_authenticator [ String.make 64 'f' ] now in
-  (match auth_bad ~host:None [ cert ] with Ok _ -> Alcotest.fail "expected pin authenticator to reject a non-matching fingerprint" | Error _ -> ())
+let channel_binding_json = lazy (read_json "channel_binding.json")
+
+let test_channel_binding_vectors () =
+  let d = Lazy.force channel_binding_json in
+  let domain = text "domain" d in
+  let exporter = hex "exporter_hex" d in
+  let other_exporter = hex "other_exporter_hex" (field "negative" d) in
+  let pinned = [ text "server_fingerprint" d ] in
+  let label = list_ (field "exporter_label" d) |> List.map (fun j -> Char.chr (Yojson.Safe.Util.to_int j)) |> List.to_seq |> String.of_seq in
+  Alcotest.(check string) "exporter label" label Channel_binding.exporter_label;
+  Alcotest.(check int) "exporter length" (Yojson.Safe.Util.to_int (field "exporter_len" d)) Channel_binding.exporter_len;
+  check_bool "exporter context is absent" true (field "exporter_context" d = `Null);
+  Alcotest.(check string) "tag" (text "tag" d) Channel_binding.tag;
+  Alcotest.(check string) "bind request bytes" (text "bind_request_cbor_hex" d)
+    (Hex.encode (Types.Channel_bind_request.to_cbor { client_proof = None }));
+  Alcotest.(check string) "server payload" (text "server_payload_hex" d)
+    (Hex.encode (Channel_binding.binding_payload ~domain ~role:"server" exporter));
+  Alcotest.(check string) "client payload" (text "client_payload_hex" d)
+    (Hex.encode (Channel_binding.binding_payload ~domain ~role:"client" exporter));
+  let response_bytes = hex "bind_response_cbor_hex" d in
+  let response = Types.Channel_bind_response.of_cbor response_bytes in
+  Alcotest.(check string) "bind response round-trips" (Hex.encode response_bytes)
+    (Hex.encode (Types.Channel_bind_response.to_cbor response));
+  let proof = response.server_proof in
+  Alcotest.(check string) "proof public key" (text "server_public_key_hex" d) (Hex.encode proof.public_key);
+  Alcotest.(check string) "proof signature" (text "server_signature_hex" d) (Hex.encode proof.signature);
+  check_bool "client_domain absent" true (response.client_domain = None);
+  (* The deterministic signer reproduces the vector's signature. *)
+  let dk = Key_fixture.domain_signing () in
+  Alcotest.(check string) "deterministic server signature" (text "server_signature_hex" d)
+    (Hex.encode (Pq.ml_dsa_65_sign_deterministic dk.private_key (Channel_binding.binding_payload ~domain ~role:"server" exporter)));
+  let now = Timeutil.parse_rfc3339 "2026-06-01T00:00:00Z" in
+  let verify ?(role = "server") ?(exporter = exporter) ?(pinned = pinned) ?expected_domain p =
+    Channel_binding.verify_proof ~now ?expected_domain ~expected_role:role ~exporter ~pinned_fingerprints:pinned p
+  in
+  (match verify proof with Ok d' -> Alcotest.(check string) "proved domain" domain d' | Error f -> Alcotest.fail (Channel_binding.failure_to_string f));
+  check_bool "expected domain, any ASCII case" true (verify ~expected_domain:(String.uppercase_ascii domain) proof = Ok domain);
+  check_bool "pinned set compares case-insensitively" true (verify ~pinned:[ String.uppercase_ascii (List.hd pinned) ] proof = Ok domain);
+  check_bool "relayed session (other exporter) refused" true (verify ~exporter:other_exporter proof = Error Channel_binding.Bad_signature);
+  check_bool "server proof sent as a client proof refused" true (verify ~role:"client" proof = Error Channel_binding.Wrong_role);
+  check_bool "server proof relabelled as a client proof refused" true
+    (verify ~role:"client" { proof with role = "client" } = Error Channel_binding.Bad_signature);
+  check_bool "fingerprint not in the DNS set refused" true (verify ~pinned:[ String.make 64 'a' ] proof = Error Channel_binding.Key_not_pinned);
+  check_bool "empty DNS set refused" true (verify ~pinned:[] proof = Error Channel_binding.Key_not_pinned);
+  check_bool "other domain refused" true (verify ~expected_domain:"other.example" proof = Error Channel_binding.Wrong_domain);
+  check_bool "other domain in the signed payload refused" true
+    (verify { proof with domain = "other.example" } = Error Channel_binding.Bad_signature);
+  check_bool "KEM algorithm refused" true (verify { proof with algorithm = "x_wing" } = Error (Channel_binding.Unsupported_algorithm "x_wing"));
+  check_bool "short exporter refused" true (verify ~exporter:"short" proof = Error Channel_binding.Bad_exporter)
 
 (* ==================================================================== *)
 (* RPC framing (length-prefix + CSIL-RPC envelope) -- in-memory, no TLS  *)
@@ -491,24 +561,13 @@ let test_rpc_framing () =
   Alcotest.(check string) "payload" "RESP" payload
 
 (* ==================================================================== *)
-(* Flow test: end-to-end protocol logic with a fake IDP, no network/TLS  *)
+(* Flow test: protocol logic with a fake IDP, no network                 *)
 (*                                                                       *)
-(* TLS evaluation outcome (see tls_client.ml's module docs and the       *)
-(* README for the full writeup): x509 supports Ed25519 certs and tls's   *)
-(* Config.client accepts a custom pin-checking authenticator, but the    *)
-(* [tls] package ships no blocking I/O driver (only Lwt/Async/Eio/Miou    *)
-(* ones), so this SDK hand-drives Tls.Engine over a raw Unix socket       *)
-(* (real code, in tls_client.ml) rather than pulling in an async         *)
-(* runtime. That handshake loop has no live LinkKeys server to talk to   *)
-(* in this environment, so it is exercised here only at the honest       *)
-(* sub-seams that don't require one: pin-extraction (above) and framing  *)
-(* (above). This flow test exercises the OTHER 95% of the SDK -- the     *)
-(* full cryptographic verification chain complete_local_login runs      *)
-(* internally -- by calling the same Local_rp/Claims/Revocation/Dns      *)
-(* functions complete_local_login calls, in the same order, with a       *)
-(* directly-supplied "fetched" key set standing in for what Rpc.        *)
-(* fetch_domain_keys would have returned over the (untestable-here) TLS  *)
-(* transport. This is "whatever seam is honest" per the task brief.     *)
+(* These tests call the same Local_rp/Claims/Revocation/Dns functions    *)
+(* that complete_local_login calls, in the same order, with a directly   *)
+(* supplied key set in place of Rpc.fetch_domain_keys. The "end to end"  *)
+(* group below drives complete_local_login itself over real TLS 1.3      *)
+(* sessions with a forked fake server (test/fake_server.ml).             *)
 (* ==================================================================== *)
 
 type fake_idp = {
@@ -520,14 +579,14 @@ type fake_idp = {
 }
 
 let make_fake_idp ~now ~domain : fake_idp =
-  let pub, priv = Crypto.generate_ed25519_keypair () in
+  let pub, priv = Crypto.generate_signing_keypair () in
   let key_id = "idp-signing-1" in
   let key : Types.Domain_public_key.t =
     {
       key_id;
       public_key = pub;
       fingerprint = Crypto.fingerprint pub;
-      algorithm = Crypto.SigningAlgorithm.ed25519;
+      algorithm = Crypto.SigningAlgorithm.ml_dsa_65;
       key_usage = "sign";
       created_at = Timeutil.to_rfc3339 now;
       expires_at = Timeutil.to_rfc3339 (now +. (365.0 *. 86400.0));
@@ -716,7 +775,7 @@ let test_begin_identity_input () =
 
 (* Run the begin -> (fake IDP issues callback) -> complete chain, with
    [complete]'s domain-key-fetch step replaced by directly supplying
-   [idp.domain_keys] (this is the untestable-without-a-live-server part;
+   [idp.domain_keys] ([test_e2e_post_callback] covers the network part;
    everything else is the real SDK code). Returns the verified login. *)
 let run_happy_path () : Complete_login.verified_local_login =
   let now = Timeutil.parse_rfc3339 "2030-01-01T00:00:00Z" in
@@ -743,7 +802,7 @@ let run_happy_path () : Complete_login.verified_local_login =
       ~state:login_request.state ~issued_at:(Timeutil.to_rfc3339 now) ~expires_at:(Timeutil.to_rfc3339 (now +. 300.0))
   in
   let signed_payload =
-    Local_rp.sign_local_rp_callback_payload payload ~key_id:idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ed25519
+    Local_rp.sign_local_rp_callback_payload payload ~key_id:idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ml_dsa_65
       idp.domain_signing_private
   in
   let suite = Crypto.AeadSuite.Aes256Gcm in
@@ -767,7 +826,7 @@ let run_happy_path () : Complete_login.verified_local_login =
   Local_rp.verify_callback_url verified_payload.callback_url (Complete_login.strip_encrypted_token_param arrived_url);
   Local_rp.verify_nonce_state pending.nonce pending.state verified_payload.nonce verified_payload.state;
   (* Ticket redemption: fake IDP signs a claim and hands it back directly
-     (again standing in for the untestable-here TCP round trip); the
+     (standing in for the TCP round trip); the
      redemption REQUEST itself (the RP's possession-proof signature) is
      real SDK code. *)
   let redemption_request =
@@ -777,13 +836,13 @@ let run_happy_path () : Complete_login.verified_local_login =
   let signed_redemption = Local_rp.sign_local_rp_ticket_redemption_request redemption_request identity.signing_private_key in
   (* The fake IDP "verifies" the redemption signature the way the real
      server would, proving the request really is possession-proof shaped. *)
-  Crypto.resolve_and_verify Crypto.SigningAlgorithm.ed25519
+  Crypto.resolve_and_verify ~now Crypto.SigningAlgorithm.ml_dsa_65
     (Local_rp.envelope_signature_input Local_rp.ctx_local_rp_ticket_redemption signed_redemption.request)
     signed_redemption.signature identity.signing_public_key;
   let claim : Types.Claim.t =
     Claims.sign_claim
       { claim_id = "claim-1"; claim_type = "handle"; claim_value = "flowtester"; user_id = "user-1"; subject_domain = idp.domain; attested_at = Timeutil.to_rfc3339 now; expires_at = None }
-      [ { domain = idp.domain; key_id = idp.domain_signing_key_id; algorithm = Crypto.SigningAlgorithm.ed25519; private_key = idp.domain_signing_private } ]
+      [ { domain = idp.domain; key_id = idp.domain_signing_key_id; algorithm = Crypto.SigningAlgorithm.ml_dsa_65; private_key = idp.domain_signing_private } ]
   in
   let redemption_response : Types.Local_rp_ticket_redemption_response.t =
     { user_id = "user-1"; user_domain = idp.domain; claims = [ claim ]; ticket_expires_at = Timeutil.to_rfc3339 (now +. 3600.0) }
@@ -825,7 +884,7 @@ let test_flow_wrong_domain_keys_fails () =
      fetched key set: must fail (Key_not_found -- the signing_key_id won't
      resolve in idp.domain_keys). *)
   let signed_payload =
-    Local_rp.sign_local_rp_callback_payload payload ~key_id:attacker_idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ed25519
+    Local_rp.sign_local_rp_callback_payload payload ~key_id:attacker_idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ml_dsa_65
       attacker_idp.domain_signing_private
   in
   let ok = try ignore (Local_rp.verify_local_rp_callback_payload signed_payload idp.domain_keys now Local_rp.default_clock_skew_seconds); true with _ -> false in
@@ -844,7 +903,7 @@ let test_flow_unadvertised_suite_rejected () =
       ~state:(Crypto.random_bytes 32) ~issued_at:(Timeutil.to_rfc3339 now) ~expires_at:(Timeutil.to_rfc3339 (now +. 300.0))
   in
   let signed_payload =
-    Local_rp.sign_local_rp_callback_payload payload ~key_id:idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ed25519
+    Local_rp.sign_local_rp_callback_payload payload ~key_id:idp.domain_signing_key_id ~algorithm:Crypto.SigningAlgorithm.ml_dsa_65
       idp.domain_signing_private
   in
   let encrypted =
@@ -873,7 +932,7 @@ let test_flow_revoked_rp_style_ticket_rejected () =
   let signed_redemption = Local_rp.sign_local_rp_ticket_redemption_request redemption_request other_identity.signing_private_key in
   let ok =
     try
-      Crypto.resolve_and_verify Crypto.SigningAlgorithm.ed25519
+      Crypto.resolve_and_verify ~now Crypto.SigningAlgorithm.ml_dsa_65
         (Local_rp.envelope_signature_input Local_rp.ctx_local_rp_ticket_redemption signed_redemption.request)
         signed_redemption.signature identity.signing_public_key;
       true
@@ -953,7 +1012,7 @@ let test_claim_value_wire_type () =
   let signed_claim =
     Claims.sign_claim
       { claim_id = "claim-wire"; claim_type = "avatar"; claim_value = binary_value; user_id = "user-1"; subject_domain = idp.domain; attested_at = Timeutil.to_rfc3339 now; expires_at = None }
-      [ { domain = idp.domain; key_id = idp.domain_signing_key_id; algorithm = Crypto.SigningAlgorithm.ed25519; private_key = idp.domain_signing_private } ]
+      [ { domain = idp.domain; key_id = idp.domain_signing_key_id; algorithm = Crypto.SigningAlgorithm.ml_dsa_65; private_key = idp.domain_signing_private } ]
   in
   Claims.verify_claim signed_claim idp.domain [ { domain = idp.domain; keys = idp.domain_keys } ] now
 
@@ -964,14 +1023,8 @@ let test_claim_value_wire_type () =
 (* The identity-binding and revocation checks below are exercised        *)
 (* directly against the small, PURE functions [complete_login.ml]/       *)
 (* [rpc.ml] extract them into ([Complete_login.check_*],                *)
-(* [Rpc.establish_trusted_keys]) rather than by driving the full         *)
-(* [complete_local_login]/[Rpc.fetch_domain_keys] end-to-end -- the rest *)
-(* of that chain needs a real TLS+CSIL-RPC peer, which (per               *)
-(* [tls_client.ml]'s module docs) is not available in this environment.  *)
-(* This is the same "test the honest seam" philosophy the flow tests     *)
-(* above already use, applied to the new fixes specifically: these ARE   *)
-(* the real production functions [complete_local_login_exn]/             *)
-(* [fetch_domain_keys] call, not reimplementations of their logic.       *)
+(* [Rpc.establish_trusted_keys]), so each check gets exact inputs. The   *)
+(* "end to end" group drives the whole chain over TLS.                   *)
 (* ==================================================================== *)
 
 let dummy_payload ~user_id ~user_domain : Types.Local_rp_callback_payload.t =
@@ -1104,7 +1157,7 @@ let test_rpc_establish_trusted_keys_cert_revoked_signing_key_excluded () =
       key_id;
       public_key = pub;
       fingerprint = Crypto.fingerprint pub;
-      algorithm = Crypto.SigningAlgorithm.ed25519;
+      algorithm = Crypto.SigningAlgorithm.ml_dsa_65;
       key_usage = "sign";
       created_at = Timeutil.to_rfc3339 now;
       expires_at = Timeutil.to_rfc3339 (now +. (365.0 *. 86400.0));
@@ -1113,15 +1166,15 @@ let test_rpc_establish_trusted_keys_cert_revoked_signing_key_excluded () =
       key_signature = None;
     }
   in
-  let target_pub, _target_priv = Crypto.generate_ed25519_keypair () in
-  let sib1_pub, sib1_priv = Crypto.generate_ed25519_keypair () in
-  let sib2_pub, sib2_priv = Crypto.generate_ed25519_keypair () in
+  let target_pub, _target_priv = Crypto.generate_signing_keypair () in
+  let sib1_pub, sib1_priv = Crypto.generate_signing_keypair () in
+  let sib2_pub, sib2_priv = Crypto.generate_signing_keypair () in
   let target_key = make_key "idp-target" target_pub in
   let sib1_key = make_key "idp-sibling-1" sib1_pub in
   let sib2_key = make_key "idp-sibling-2" sib2_pub in
   let all_keys = [ target_key; sib1_key; sib2_key ] in
   let revoked_at = Timeutil.to_rfc3339 now in
-  let sign priv = Crypto.sign_ed25519 priv (Revocation.revocation_payload target_key.key_id target_key.fingerprint revoked_at domain) in
+  let sign priv = sign_ml priv (Revocation.revocation_payload target_key.key_id target_key.fingerprint revoked_at domain) in
   let cert : Types.Revocation_certificate.t =
     {
       target_key_id = target_key.key_id;
@@ -1233,6 +1286,15 @@ let act_as_vector_key_material () : Identity.key_material =
 let check_hex (msg : string) (expected_hex : string) (actual : string) : unit =
   Alcotest.(check string) msg expected_hex (Hex.encode actual)
 
+(* The SDK signs in hedged mode, and the vectors are deterministic. So:
+   check that the hedged signature verifies, then put the deterministic
+   signature over the same input in its place, and compare the bytes. *)
+let deterministic_proof (msg : string) (km : Identity.key_material) (tag : string) (bytes : string) (proof : Types.Grantee_proof.t) :
+    Types.Grantee_proof.t =
+  let input = Internal.Local_rp.envelope_signature_input tag bytes in
+  check_bool (msg ^ ": hedged signature verifies") true (Pq.ml_dsa_65_verify km.signing_public_key input proof.signature.signature);
+  { proof with signature = { proof.signature with signature = Pq.ml_dsa_65_sign_deterministic km.signing_private_key input } }
+
 let test_act_as_vector_grant_request () =
   let km = act_as_vector_key_material () in
   let case = act_as_local_rp_case () in
@@ -1255,6 +1317,7 @@ let test_act_as_vector_grant_request () =
   check_hex "signature input" (text "signature_input_cbor_hex" gr)
     (Internal.Local_rp.envelope_signature_input Act_as.grant_request_tag (Types.Act_as_grant_request.to_cbor request));
   let signed = Act_as.sign_grant_request km request in
+  let signed = { signed with proof = deterministic_proof "grant request" km Act_as.grant_request_tag signed.request signed.proof } in
   check_hex "signed grant request" (text "signed_cbor_hex" gr) (Types.Signed_act_as_grant_request.to_cbor signed);
   Alcotest.(check string) "url_param" (text "url_param" gr) (Url_params.signed_act_as_grant_request_to_url_param signed)
 
@@ -1266,8 +1329,9 @@ let test_act_as_vector_refresh_request () =
   let request = Act_as.build_refresh_request km ~grant_id:(text "grant_id" inputs) ~now ~nonce:(text "nonce" inputs) in
   Alcotest.(check string) "expires_at is now + 300 s" (text "expires_at" inputs) request.expires_at;
   check_hex "refresh request cbor" (text "request_cbor_hex" rr) (Types.Act_as_refresh_request.to_cbor request);
-  check_hex "signed refresh request" (text "signed_cbor_hex" rr)
-    (Types.Signed_act_as_refresh_request.to_cbor (Act_as.sign_refresh_request km request))
+  let signed = Act_as.sign_refresh_request km request in
+  let signed = { signed with proof = deterministic_proof "refresh request" km Act_as.refresh_request_tag signed.request signed.proof } in
+  check_hex "signed refresh request" (text "signed_cbor_hex" rr) (Types.Signed_act_as_refresh_request.to_cbor signed)
 
 let test_act_as_vector_presentation () =
   let km = act_as_vector_key_material () in
@@ -1283,15 +1347,21 @@ let test_act_as_vector_presentation () =
   check_hex "grant hash" (text "grant_hash_hex" pr) (Act_as.grant_hash grant.grant);
   (* A fractional [now] still yields a whole-second presented_at. *)
   let now = Timeutil.parse_rfc3339 (text "presented_at" inputs) +. 0.75 in
+  let deterministic (msg : string) (c : Types.Act_as_credential.t) : string =
+    let p = c.presentation in
+    Types.Act_as_credential.to_cbor
+      { c with presentation = { p with proof = deterministic_proof msg km Act_as.presentation_tag p.presentation p.proof } }
+  in
   let credential, credential_bytes =
     Act_as.present_bytes ~grant ~audience ~request_digest:(hex "request_digest_hex" inputs) ~now
       ~nonce:(hex "nonce_hex" inputs) km
   in
+  check_bool "present_bytes encodes the credential" true (Types.Act_as_credential.to_cbor credential = credential_bytes);
   check_hex "presentation cbor" (text "presentation_cbor_hex" pr) credential.presentation.presentation;
-  check_hex "credential cbor" (text "credential_cbor_hex" pr) credential_bytes;
-  Alcotest.(check bool) "facade present matches" true
-    (Types.Act_as_credential.to_cbor (present_act_as ~grant ~audience ~request_digest:(hex "request_digest_hex" inputs) ~now
-        ~nonce:(hex "nonce_hex" inputs) km) = credential_bytes)
+  check_hex "credential cbor" (text "credential_cbor_hex" pr) (deterministic "presentation" credential);
+  check_hex "facade present matches" (text "credential_cbor_hex" pr)
+    (deterministic "facade presentation"
+       (present_act_as ~grant ~audience ~request_digest:(hex "request_digest_hex" inputs) ~now ~nonce:(hex "nonce_hex" inputs) km))
 
 (* The audience's signed scope set decodes through the typed record with every
    signature kept, and encodes back to the same bytes. *)
@@ -1356,7 +1426,7 @@ let test_act_as_begin_discovered_host () =
   check_bool "proof carries descriptor" true (signed.proof.local_rp_descriptor = Some km.descriptor);
   Alcotest.(check string) "signed_by_key_id" km.fingerprint signed.proof.signature.signed_by_key_id;
   check_bool "signature verifies with descriptor key" true
-    (Crypto.verify_ed25519 km.signing_public_key
+    (Pq.ml_dsa_65_verify km.signing_public_key
        (Internal.Local_rp.envelope_signature_input Act_as.grant_request_tag signed.request)
        signed.proof.signature.signature)
 
@@ -1406,104 +1476,22 @@ let test_act_as_complete () =
 (* A one-shot fake home domain: a real TLS server (Tls.Engine) in a forked
    child, over a socketpair. No listener and no network. The child sends the
    raw request frame back to the parent through a pipe. *)
-let act_as_server_cert (now : float) =
-  Crypto.ensure_rng ();
-  let priv = X509.Private_key.generate `ED25519 in
-  let dn = [ X509.Distinguished_name.(Relative_distinguished_name.singleton (CN "act-as.example.test")) ] in
-  let csr = Result.get_ok (X509.Signing_request.create dn priv) in
-  let ptime t = Option.get (Ptime.of_float_s t) in
-  let cert =
-    Result.get_ok (X509.Signing_request.sign csr ~valid_from:(ptime (now -. 86400.)) ~valid_until:(ptime (now +. 86400.)) priv dn)
-  in
-  (cert, priv)
-
-let serve_one_tls (fd : Unix.file_descr) ~cert ~priv (response : string) : string =
-  let state = ref (Tls.Engine.server (Tls.Config.server ~certificates:(`Single ([ cert ], priv)) ())) in
-  let inbuf = ref "" in
-  let rec read_exact n =
-    if String.length !inbuf >= n then begin
-      let r = String.sub !inbuf 0 n in
-      inbuf := String.sub !inbuf n (String.length !inbuf - n);
-      r
-    end
-    else
-      match Tls.Engine.handle_tls !state (Tls_client.raw_read fd) with
-      | Ok (st, _, `Response resp, `Data data) ->
-        state := st;
-        Option.iter (Tls_client.raw_write fd) resp;
-        Option.iter (fun d -> inbuf := !inbuf ^ Cstruct.to_string d) data;
-        read_exact n
-      | Error (_, `Response resp) ->
-        Tls_client.raw_write fd resp;
-        failwith "fake server TLS failure"
-  in
-  let request = Rpc.read_frame read_exact in
-  Rpc.send_frame
-    (fun s ->
-      match Tls.Engine.send_application_data !state [ Cstruct.of_string s ] with
-      | Some (st, out) ->
-        state := st;
-        Tls_client.raw_write fd out
-      | None -> failwith "fake server not ready")
-    response;
-  request
-
-let read_all (fd : Unix.file_descr) : string =
-  let buf = Buffer.create 1024 and chunk = Bytes.create 4096 in
-  let rec go () =
-    let n = Unix.read fd chunk 0 4096 in
-    if n > 0 then begin
-      Buffer.add_subbytes buf chunk 0 n;
-      go ()
-    end
-  in
-  go ();
-  Buffer.contents buf
-
 (* Run one refresh against the fake server. Returns the refresh result and
-   the raw request frame the server received. *)
+   the raw request frame the server received after the bind. *)
 let run_act_as_refresh (km : Identity.key_material) ~(now : float) (response : string) =
-  let cert, priv = act_as_server_cert now in
-  let fp = Tls_client.leaf_fingerprint cert in
-  let client_fd, server_fd = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
-  let pipe_r, pipe_w = Unix.pipe () in
-  match Unix.fork () with
-  | 0 ->
-    Unix.close client_fd;
-    Unix.close pipe_r;
-    (try
-       let request = serve_one_tls server_fd ~cert ~priv response in
-       ignore (Unix.write_substring pipe_w request 0 (String.length request))
-     with _ -> ());
-    (* Stay connected until the client closes its end. If the child exits
-       first, the client's TLS close_notify write gets SIGPIPE, which kills
-       the test process when SIGPIPE is not ignored (as under dune). *)
-    Unix.close pipe_w;
-    (try ignore (read_all server_fd) with _ -> ());
-    Unix._exit 0
-  | pid ->
-    Unix.close server_fd;
-    Unix.close pipe_w;
-    let dialed = ref "" in
-    let transport : Transport.t = { dial = (fun addr -> dialed := addr; client_fd) } in
-    let dns : Dns.resolver =
-      {
-        Dns.txt_lookup =
-          (fun name ->
-            if name = "_linkkeys.home.example.test" then [ "v=lk1 fp=" ^ fp ]
-            else if name = "_linkkeys_apis.home.example.test" then [ "v=lk1 tcp=act-as.example.test:7443" ]
-            else raise (Dns.Dns_parse_error ("no fake record for " ^ name)));
-      }
-    in
-    let result =
-      refresh_act_as_grant
-        (Act_as.make_refresh_config ~key_material:km ~user_domain:"home.example.test" ~grant_id:"grant-1" ~now ~transport ~dns ())
-    in
-    let received = read_all pipe_r in
-    Unix.close pipe_r;
-    ignore (Unix.waitpid [] pid);
-    Alcotest.(check string) "dialed the discovered tcp= address" "act-as.example.test:7443" !dialed;
-    (result, received)
+  let home = Fake_server.make_identity "home.example.test" in
+  let server = Fake_server.create ~bind:(Fake_server.bind_reply home) ~handle:(fun ~service:_ ~op:_ _ -> response) () in
+  let dns = Fake_server.dns ~domain:"home.example.test" ~fingerprints:[ Fake_server.fingerprint home ] in
+  let result =
+    refresh_act_as_grant
+      (Act_as.make_refresh_config ~key_material:km ~user_domain:"home.example.test" ~grant_id:"grant-1" ~now
+         ~transport:(Fake_server.transport server) ~dns ())
+  in
+  match Fake_server.finish server with
+  | [ c ] ->
+    Alcotest.(check string) "dialed the discovered tcp= address" "home.example.test:7443" c.dialed;
+    (result, Option.value c.request ~default:"")
+  | cs -> Alcotest.failf "expected one connection, got %d" (List.length cs)
 
 (* A grant as a home domain stores it. Only the identifying fields matter to
    the grantee; the audience checks the signature. *)
@@ -1545,13 +1533,7 @@ let served_act_as_grant ~grant_id ~fingerprint ~subject_domain : Types.Signed_ac
   { grant; signatures = [ { domain = subject_domain; signed_by_key_id = "domain-key"; signature = String.make 64 '\009' } ] }
 
 let refresh_ok_response (grant : Types.Signed_act_as_grant.t) ~(signed : bool) : string =
-  Cbor.encode
-    (Map
-       [
-         (Text "v", Int 1);
-         (Text "status", Int 0);
-         (Text "payload", Tag (24, Bytes (Types.Refresh_act_as_grant_response.to_cbor { grant; signed })));
-       ])
+  Fake_server.reply_envelope (Types.Refresh_act_as_grant_response.to_cbor { grant; signed })
 
 let test_act_as_refresh_refuses_another_grant () =
   let km = act_as_identity () in
@@ -1594,7 +1576,7 @@ let test_act_as_refresh_via_fake_server () =
   check_bool "proof descriptor" true (signed.proof.local_rp_descriptor = Some km.descriptor);
   Alcotest.(check string) "signed_by_key_id" km.fingerprint signed.proof.signature.signed_by_key_id;
   check_bool "signature verifies with descriptor key" true
-    (Crypto.verify_ed25519 km.signing_public_key
+    (Pq.ml_dsa_65_verify km.signing_public_key
        (Internal.Local_rp.envelope_signature_input Act_as.refresh_request_tag signed.request)
        signed.proof.signature.signature);
   (* A server status error surfaces as Server_error. *)
@@ -1649,7 +1631,7 @@ let test_wire_timestamp_refusals () =
   (* A whole struct with an untagged time fails to decode. *)
   let key : Types.Domain_public_key.t =
     {
-      key_id = "k1"; public_key = String.make 32 '\001'; fingerprint = "fp"; algorithm = "ed25519"; key_usage = "sign";
+      key_id = "k1"; public_key = String.make 32 '\001'; fingerprint = "fp"; algorithm = "ml_dsa_65"; key_usage = "sign";
       created_at = wire_t; expires_at = wire_t; revoked_at = None; signed_by_key_id = None; key_signature = None;
     }
   in
@@ -1664,6 +1646,8 @@ let test_wire_timestamp_refusals () =
 let test_wire_enum_numbers () =
   Alcotest.(check int) "ed25519" 1 (Cbor.enum_number Cbor.key_algorithm "ed25519");
   Alcotest.(check int) "x25519" 2 (Cbor.enum_number Cbor.key_algorithm "x25519");
+  Alcotest.(check int) "ml_dsa_65" 3 (Cbor.enum_number Cbor.key_algorithm "ml_dsa_65");
+  Alcotest.(check int) "x_wing" 4 (Cbor.enum_number Cbor.key_algorithm "x_wing");
   Alcotest.(check int) "sign" 1 (Cbor.enum_number Cbor.key_usage "sign");
   Alcotest.(check int) "encrypt" 2 (Cbor.enum_number Cbor.key_usage "encrypt");
   Alcotest.(check int) "agree" 3 (Cbor.enum_number Cbor.key_usage "agree");
@@ -1686,10 +1670,10 @@ let test_wire_unknown_suite_refused_at_identity () =
 
 let test_wire_fractional_signed_time_refused () =
   let now = Timeutil.parse_rfc3339 "2026-06-01T00:00:00Z" in
-  let pub, priv = Crypto.generate_ed25519_keypair () in
+  let pub, priv = Crypto.generate_signing_keypair () in
   let key : Types.Domain_public_key.t =
     {
-      key_id = "k1"; public_key = pub; fingerprint = Crypto.fingerprint pub; algorithm = "ed25519"; key_usage = "sign";
+      key_id = "k1"; public_key = pub; fingerprint = Crypto.fingerprint pub; algorithm = "ml_dsa_65"; key_usage = "sign";
       created_at = wire_t; expires_at = "2126-01-01T00:00:00Z"; revoked_at = None; signed_by_key_id = None; key_signature = None;
     }
   in
@@ -1697,7 +1681,7 @@ let test_wire_fractional_signed_time_refused () =
   let claim =
     Claims.sign_claim
       { claim_id = "c1"; claim_type = "handle"; claim_value = "v"; user_id = "u1"; subject_domain = "example.com"; attested_at = wire_t; expires_at = None }
-      [ { domain = "example.com"; key_id = "k1"; algorithm = "ed25519"; private_key = priv } ]
+      [ { domain = "example.com"; key_id = "k1"; algorithm = "ml_dsa_65"; private_key = priv } ]
   in
   let keys = [ ({ domain = "example.com"; keys = [ key ] } : Claims.domain_key_set) ] in
   Claims.verify_claim claim "example.com" keys now;
@@ -1707,15 +1691,15 @@ let test_wire_fractional_signed_time_refused () =
      | () -> false
      | exception Error.Sdk_error (Error.Bad_timestamp _) -> true);
   (* Revocation: a valid quorum over whole seconds, then the same signatures with a fraction. *)
-  let p1, k1 = Crypto.generate_ed25519_keypair () in
-  let p2, k2 = Crypto.generate_ed25519_keypair () in
+  let p1, k1 = Crypto.generate_signing_keypair () in
+  let p2, k2 = Crypto.generate_signing_keypair () in
   let sib id p = { key with key_id = id; public_key = p; fingerprint = Crypto.fingerprint p } in
   let siblings = [ sib "s1" p1; sib "s2" p2 ] in
   let payload = Revocation.revocation_payload "target" "fp" wire_t "example.com" in
   let signatures : Types.Claim_signature.t list =
     [
-      { domain = "example.com"; signed_by_key_id = "s1"; signature = Crypto.sign_ed25519 k1 payload };
-      { domain = "example.com"; signed_by_key_id = "s2"; signature = Crypto.sign_ed25519 k2 payload };
+      { domain = "example.com"; signed_by_key_id = "s1"; signature = sign_ml k1 payload };
+      { domain = "example.com"; signed_by_key_id = "s2"; signature = sign_ml k2 payload };
     ]
   in
   let cert : Types.Revocation_certificate.t = { target_key_id = "target"; target_fingerprint = "fp"; revoked_at = wire_t; signatures } in
@@ -1730,8 +1714,8 @@ let test_wire_fractional_signed_time_refused () =
   in
   let enc : Types.Domain_public_key.t =
     {
-      key with key_id = "e1"; public_key = enc_pub; algorithm = "x25519"; key_usage = "encrypt"; signed_by_key_id = Some "k1";
-      key_signature = Some (Crypto.sign_ed25519 priv vouch_payload);
+      key with key_id = "e1"; public_key = enc_pub; algorithm = "x_wing"; key_usage = "encrypt"; signed_by_key_id = Some "k1";
+      key_signature = Some (sign_ml priv vouch_payload);
     }
   in
   check_bool "whole-second vouch verifies" true (Dns.verify_key_vouch enc key now);
@@ -1739,9 +1723,407 @@ let test_wire_fractional_signed_time_refused () =
   check_bool "signed_time refuses a fraction" true
     (match Cbor.signed_time "2026-01-01T00:10:00.5Z" with _ -> false | exception Timeutil.Bad_timestamp _ -> true)
 
+(* ==================================================================== *)
+(* Post-quantum primitives: NIST / X-Wing draft known answers            *)
+(* ==================================================================== *)
+
+(* crates/liblinkkeys/tests/data/pq_known_answers.json, from the repo root:
+   test/ -> default/ -> _build/ -> ocaml/ -> local-rp/ -> sdks/ -> root. *)
+let pq_known_answers = lazy (Yojson.Safe.from_file "../../../../../../crates/liblinkkeys/tests/data/pq_known_answers.json")
+
+let hex_any (name : string) (j : Yojson.Safe.t) : string = Hex.decode (String.lowercase_ascii (text name j))
+
+let test_pq_ml_dsa_keygen () =
+  let cases = list_ (field "cases" (field "ml_dsa_65_keygen" (Lazy.force pq_known_answers))) in
+  check_bool "has cases" true (cases <> []);
+  List.iter
+    (fun c ->
+      Alcotest.(check string) (Printf.sprintf "keygen tcId %d" (Yojson.Safe.Util.to_int (field "tcId" c)))
+        (Hex.encode (hex_any "pk" c)) (Hex.encode (Pq.ml_dsa_65_public_key (hex_any "seed" c))))
+    cases
+
+let test_pq_ml_dsa_sigver () =
+  let cases = list_ (field "cases" (field "ml_dsa_65_sigver" (Lazy.force pq_known_answers))) in
+  check_bool "has positive and negative cases" true
+    (List.exists (fun c -> bool_ (field "testPassed" c)) cases && List.exists (fun c -> not (bool_ (field "testPassed" c))) cases);
+  List.iter
+    (fun c ->
+      let ok =
+        Pq.ml_dsa_65_verify_with_context ~context:(hex_any "context" c) (hex_any "pk" c) (hex_any "message" c) (hex_any "signature" c)
+      in
+      check_bool (Printf.sprintf "sigver tcId %d" (Yojson.Safe.Util.to_int (field "tcId" c))) (bool_ (field "testPassed" c)) ok)
+    cases
+
+let test_pq_x_wing () =
+  let cases = list_ (field "cases" (field "x_wing" (Lazy.force pq_known_answers))) in
+  check_bool "has cases" true (cases <> []);
+  List.iteri
+    (fun i c ->
+      let name = Printf.sprintf "x_wing case %d" i in
+      let seed = hex_any "seed" c in
+      Alcotest.(check string) (name ^ ": sk is the seed") (Hex.encode (hex_any "sk" c)) (Hex.encode seed);
+      Alcotest.(check string) (name ^ ": pk") (Hex.encode (hex_any "pk" c)) (Hex.encode (Pq.x_wing_public_key seed));
+      let ct, ss = Pq.x_wing_encapsulate_derand (hex_any "pk" c) (hex_any "eseed" c) in
+      Alcotest.(check string) (name ^ ": ct") (Hex.encode (hex_any "ct" c)) (Hex.encode ct);
+      Alcotest.(check string) (name ^ ": ss (encapsulate)") (Hex.encode (hex_any "ss" c)) (Hex.encode ss);
+      let ss', pk = Pq.x_wing_decapsulate seed (hex_any "ct" c) in
+      Alcotest.(check string) (name ^ ": ss (decapsulate)") (Hex.encode (hex_any "ss" c)) (Hex.encode ss');
+      Alcotest.(check string) (name ^ ": decapsulation public key") (Hex.encode (hex_any "pk" c)) (Hex.encode pk))
+    cases;
+  (* A ciphertext whose X25519 part is a low-order point is refused. *)
+  let c = List.hd cases in
+  let ct = hex_any "ct" c in
+  let low_order = String.sub ct 0 1088 ^ String.make 32 '\000' in
+  check_bool "non-contributory X25519 part refused" true
+    (match Pq.x_wing_decapsulate (hex_any "seed" c) low_order with _ -> false | exception Pq.Error _ -> true);
+  check_bool "short ciphertext refused" true
+    (match Pq.x_wing_decapsulate (hex_any "seed" c) (String.sub ct 0 1119) with _ -> false | exception Pq.Error _ -> true)
+
+(* Ed25519 verifies only before the classical sunset (2027-01-21), as in
+   liblinkkeys; ML-DSA-65 always. *)
+let test_classical_sunset () =
+  let pub, priv = Crypto.generate_ed25519_keypair () in
+  let msg = "sunset probe" in
+  let signature = Crypto.sign_ed25519 priv msg in
+  let verify now = match Crypto.resolve_and_verify ~now "ed25519" msg signature pub with () -> `Ok | exception Crypto.Unsupported_algorithm _ -> `Refused | exception Crypto.Verification_failed _ -> `Bad in
+  check_bool "ed25519 accepted one second before the sunset" true (verify (Crypto.classical_sunset_unix -. 1.0) = `Ok);
+  check_bool "ed25519 refused at the sunset" true (verify Crypto.classical_sunset_unix = `Refused);
+  check_bool "ed25519 refused after the sunset" true (verify (Crypto.classical_sunset_unix +. 86400.0) = `Refused);
+  let mpub, mpriv = Crypto.generate_signing_keypair () in
+  let msig = Crypto.sign_with_algorithm "ml_dsa_65" msg mpriv in
+  check_bool "ml_dsa_65 verifies after the sunset" true
+    (match Crypto.resolve_and_verify ~now:(Crypto.classical_sunset_unix +. 86400.0) "ml_dsa_65" msg msig mpub with () -> true | exception _ -> false);
+  check_bool "x_wing cannot sign" true
+    (match Crypto.resolve_and_verify ~now:0.0 "x_wing" msg msig mpub with () -> false | exception Crypto.Unsupported_algorithm _ -> true);
+  Alcotest.(check (list string)) "supported before the sunset" [ "ml_dsa_65"; "ed25519" ]
+    (Crypto.SigningAlgorithm.all_supported_at (Crypto.classical_sunset_unix -. 1.0));
+  Alcotest.(check (list string)) "supported after the sunset" [ "ml_dsa_65" ] (Crypto.SigningAlgorithm.all_supported_at Crypto.classical_sunset_unix)
+
+(* ==================================================================== *)
+(* TCP channel binding over a real TLS 1.3 session (fake server)         *)
+(* ==================================================================== *)
+
+let bind_domain = "bound.example.test"
+
+(* One [Rpc.call] against a fake server whose bind reply is [bind]. The DNS
+   pins [pinned] (default: the server identity's fingerprint). Returns the
+   call result and the one connection the server saw. *)
+let run_bound_call ?ciphers ?pinned ~(bind : Fake_server.identity -> exporter:string -> string) () =
+  let id = Fake_server.make_identity bind_domain in
+  let pinned = match pinned with Some p -> p | None -> [ Fake_server.fingerprint id ] in
+  let server =
+    Fake_server.create ?ciphers ~bind:(bind id) ~handle:(fun ~service:_ ~op:_ payload -> Fake_server.reply_envelope ("echo:" ^ payload)) ()
+  in
+  let dns = Fake_server.dns ~domain:bind_domain ~fingerprints:pinned in
+  let result =
+    Error.capture (fun () ->
+        let endpoint = Rpc.discover_domain_endpoint dns bind_domain in
+        Rpc.call (Fake_server.transport server) endpoint ~now:(Unix.gettimeofday ()) "DomainKeys" "get-domain-keys" "PING")
+  in
+  match Fake_server.finish server with
+  | [ c ] -> (result, c)
+  | cs -> Alcotest.failf "expected one connection, got %d" (List.length cs)
+
+let check_bind_frame (c : Fake_server.connection) : unit =
+  match c.bind_frame with
+  | None -> Alcotest.fail "the server got no bind frame"
+  | Some frame ->
+    Alcotest.(check (pair string string)) "first frame is Handshake/bind" ("Handshake", "bind") (Fake_server.service_op frame);
+    Alcotest.(check string) "bind payload is ChannelBindRequest{}" "a0" (Hex.encode (Fake_server.payload_of frame))
+
+let expect_binding_refused (name : string) (result, (c : Fake_server.connection)) : unit =
+  check_bind_frame c;
+  (match result with
+  | Error (Error.Channel_binding_failed _) -> ()
+  | Ok _ -> Alcotest.failf "%s: the call succeeded" name
+  | Error e -> Alcotest.failf "%s: wrong error %s" name (Error.to_string e));
+  check_bool (name ^ ": no request was sent") true (c.request = None)
+
+let test_binding_good_proof () =
+  let result, c = run_bound_call ~bind:(fun id ~exporter -> Fake_server.bind_reply id ~exporter) () in
+  check_bind_frame c;
+  (match result with Ok reply -> Alcotest.(check string) "reply payload" "echo:PING" reply | Error e -> Alcotest.fail (Error.to_string e));
+  match c.request with
+  | None -> Alcotest.fail "no request after a good bind"
+  | Some frame ->
+    Alcotest.(check (pair string string)) "request after the bind" ("DomainKeys", "get-domain-keys") (Fake_server.service_op frame);
+    Alcotest.(check string) "request payload" "PING" (Fake_server.payload_of frame)
+
+(* Regression: the client must bind with every TLS 1.3 suite that the
+   server can choose. rustls (aws-lc-rs) puts TLS_AES_256_GCM_SHA384 first,
+   and with that suite the key schedule and the exporter use SHA-384. The
+   server here offers one suite only, so the handshake must use it. *)
+let test_binding_each_tls13_suite () =
+  List.iter
+    (fun (suite, name) ->
+      let result, c =
+        run_bound_call ~ciphers:[ suite ] ~bind:(fun id ~exporter -> Fake_server.bind_reply id ~exporter) ()
+      in
+      Alcotest.(check (option string)) (name ^ ": negotiated suite") (Some name) c.cipher;
+      check_bind_frame c;
+      (match result with
+      | Ok reply -> Alcotest.(check string) (name ^ ": reply") "echo:PING" reply
+      | Error e -> Alcotest.failf "%s: %s" name (Error.to_string e));
+      check_bool (name ^ ": request sent after the bind") true (c.request <> None))
+    [
+      (`AES_256_GCM_SHA384, "AES_256_GCM_SHA384");
+      (`AES_128_GCM_SHA256, "AES_128_GCM_SHA256");
+      (`CHACHA20_POLY1305_SHA256, "CHACHA20_POLY1305_SHA256");
+    ]
+
+let test_binding_relayed_proof () =
+  (* A man in the middle relays a proof from ITS session with the real
+     server: the proof is over another exporter value. *)
+  expect_binding_refused "relayed proof"
+    (run_bound_call ~bind:(fun id ~exporter:_ -> Fake_server.bind_reply id ~exporter:"" ~exporter_override:(String.make 32 '\x5b')) ())
+
+let test_binding_wrong_role () =
+  expect_binding_refused "client-role proof" (run_bound_call ~bind:(fun id ~exporter -> Fake_server.bind_reply ~role:"client" id ~exporter) ())
+
+let test_binding_key_not_in_dns () =
+  expect_binding_refused "key not in the DNS fp= set"
+    (run_bound_call ~pinned:[ String.make 64 'a' ] ~bind:(fun id ~exporter -> Fake_server.bind_reply id ~exporter) ())
+
+let test_binding_unproved_client_domain () =
+  expect_binding_refused "server confirmed a client domain"
+    (run_bound_call ~bind:(fun id ~exporter -> Fake_server.bind_reply ~client_domain:"me.example" id ~exporter) ())
+
+let test_binding_error_status () =
+  let result, c =
+    run_bound_call ~bind:(fun _ ~exporter:_ -> Fake_server.reply_envelope ~status:5 ~error:"bind refused" "") ()
+  in
+  check_bind_frame c;
+  check_bool "status error surfaces" true (match result with Error (Error.Server_error (5, _)) -> true | _ -> false);
+  check_bool "no request after a refused bind" true (c.request = None)
+
+let test_binding_garbage_reply () =
+  let result, c = run_bound_call ~bind:(fun _ ~exporter:_ -> Fake_server.reply_envelope "\xff\x00") () in
+  check_bool "undecodable bind reply refused" true (match result with Error (Error.Protocol_error _) -> true | _ -> false);
+  check_bool "no request after an undecodable bind reply" true (c.request = None)
+
+(* ==================================================================== *)
+(* End to end: begin (form POST) -> IDP -> POST callback -> complete      *)
+(* ==================================================================== *)
+
+let e2e_domain = "idp.example.test"
+
+let e2e_server (idp : Fake_server.identity) ~(domain_key : Types.Domain_public_key.t) ~(identity : Identity.key_material) ~now
+    ~(claim_ticket : string) ~(claims : Types.Claim.t list) : Fake_server.t =
+  Fake_server.create ~bind:(Fake_server.bind_reply idp) ~handle:(fun ~service ~op payload ->
+      match (service, op) with
+      | "DomainKeys", "get-domain-keys" ->
+        Fake_server.reply_envelope
+          (Cbor.encode
+             (Cbor.Map
+                [ (Cbor.Text "domain", Cbor.Text idp.domain); (Cbor.Text "keys", Cbor.Array [ Types.Domain_public_key.to_value domain_key ]) ]))
+      | "DomainKeys", "get-revocations" -> Fake_server.reply_envelope (Cbor.encode (Cbor.Map [ (Cbor.Text "revocations", Cbor.Array []) ]))
+      | "LocalRp", "redeem-claim-ticket" ->
+        (* The IDP checks the possession proof, as the real server does. *)
+        let signed = Types.Signed_local_rp_ticket_redemption_request.of_cbor payload in
+        let request = Types.Local_rp_ticket_redemption_request.of_cbor signed.request in
+        let input = Local_rp.envelope_signature_input Local_rp.ctx_local_rp_ticket_redemption signed.request in
+        if (not (Pq.ml_dsa_65_verify identity.signing_public_key input signed.signature)) || request.claim_ticket <> claim_ticket then
+          Fake_server.reply_envelope ~status:7 ~error:"bad redemption" ""
+        else
+          Fake_server.reply_envelope
+            (Types.Local_rp_ticket_redemption_response.to_cbor
+               { user_id = "user-1"; user_domain = idp.domain; claims; ticket_expires_at = Timeutil.to_rfc3339 (now +. 3600.0) })
+      | _ -> Fake_server.reply_envelope ~status:12 ~error:"unknown op" "") ()
+
+let test_e2e_post_callback () =
+  let now = Float.floor (Unix.gettimeofday ()) in
+  let identity = Identity.generate_local_rp_identity_exn (Identity.make_config ~app_name:"E2E App" ~now ()) in
+  let idp = Fake_server.make_identity e2e_domain in
+  let key_id = "idp-key-1" in
+  let domain_key : Types.Domain_public_key.t =
+    {
+      key_id;
+      public_key = idp.public_key;
+      fingerprint = Fake_server.fingerprint idp;
+      algorithm = "ml_dsa_65";
+      key_usage = "sign";
+      created_at = Timeutil.to_rfc3339 (now -. 60.0);
+      expires_at = Timeutil.to_rfc3339 (now +. (365.0 *. 86400.0));
+      revoked_at = None;
+      signed_by_key_id = None;
+      key_signature = None;
+    }
+  in
+  let dns = Fake_server.dns ~domain:e2e_domain ~fingerprints:[ Fake_server.fingerprint idp ] in
+  let callback_url = "http://jukebox.lan:8080/auth/callback" in
+  let redirect, pending =
+    Begin_login.begin_local_login_exn
+      (Begin_login.make_config ~key_material:identity ~callback_url ~user_domain:("alice@" ^ e2e_domain) ~now ~dns ())
+  in
+  (* Authorize side: a form POST to /auth/local-rp with signed_request and the
+     username hint; the GET URL carries the same request. *)
+  Alcotest.(check string) "form action" ("https://" ^ e2e_domain ^ "/auth/local-rp") redirect.form.action;
+  Alcotest.(check (list string)) "form field names" [ "signed_request"; "username" ] (List.map fst redirect.form.fields);
+  Alcotest.(check string) "username field" "alice" (List.assoc "username" redirect.form.fields);
+  let signed_request = List.assoc "signed_request" redirect.form.fields in
+  check_bool "GET URL carries the same request" true (string_contains redirect.redirect_url ("signed_request=" ^ signed_request));
+  let html = Browser.auto_submit_html redirect.form in
+  check_bool "auto-submit page posts to the action" true
+    (string_contains html (Printf.sprintf "method=\"post\" action=\"%s\"" redirect.form.action));
+  check_bool "auto-submit page carries signed_request" true (string_contains html signed_request);
+  check_bool "auto-submit page has a no-JS Continue button" true (string_contains html "<noscript><button type=\"submit\">Continue</button>");
+  check_bool "auto-submit page submits with JS" true (string_contains html ".submit()");
+  (* The IDP: verify the login request, then seal the callback. *)
+  let signed = Url_params.signed_local_rp_login_request_from_url_param signed_request in
+  let login_request = Types.Local_rp_login_request.of_cbor signed.request in
+  let descriptor = Types.Local_rp_descriptor.of_cbor login_request.descriptor.descriptor in
+  Alcotest.(check (pair string string)) "descriptor algorithms" ("ml_dsa_65", "x_wing")
+    (descriptor.signing_algorithm, descriptor.encryption_algorithm);
+  Alcotest.(check int) "descriptor signing key length" 1952 (String.length descriptor.signing_public_key);
+  Alcotest.(check int) "descriptor encryption key length" 1216 (String.length descriptor.encryption_public_key);
+  check_bool "descriptor signature verifies" true
+    (Pq.ml_dsa_65_verify descriptor.signing_public_key
+       (Local_rp.envelope_signature_input Local_rp.ctx_local_rp_descriptor login_request.descriptor.descriptor)
+       login_request.descriptor.signature);
+  check_bool "login request signature verifies" true
+    (Pq.ml_dsa_65_verify descriptor.signing_public_key
+       (Local_rp.envelope_signature_input Local_rp.ctx_local_rp_login_request signed.request)
+       signed.signature);
+  let claim_ticket = Crypto.random_bytes 32 in
+  let issued_at = Timeutil.to_rfc3339 now and expires_at = Timeutil.to_rfc3339 (now +. 300.0) in
+  let payload =
+    Local_rp.build_local_rp_callback_payload ~user_id:"user-1" ~user_domain:e2e_domain ~claim_ticket
+      ~audience_fingerprint:descriptor.fingerprint ~callback_url:login_request.callback_url ~nonce:login_request.nonce
+      ~state:login_request.state ~issued_at ~expires_at
+  in
+  let signed_payload = Local_rp.sign_local_rp_callback_payload payload ~key_id ~algorithm:"ml_dsa_65" idp.private_key in
+  let encrypted =
+    Local_rp.seal_local_rp_callback signed_payload Crypto.AeadSuite.Chacha20Poly1305 descriptor.encryption_public_key
+      ~fingerprint:descriptor.fingerprint ~nonce:login_request.nonce ~state:login_request.state ~issued_at ~expires_at
+  in
+  let token = Url_params.local_rp_encrypted_callback_to_url_param encrypted in
+  let claim =
+    Claims.sign_claim
+      {
+        claim_id = "claim-1"; claim_type = "handle"; claim_value = "alice"; user_id = "user-1"; subject_domain = e2e_domain;
+        attested_at = issued_at; expires_at = None;
+      }
+      [ { domain = e2e_domain; key_id; algorithm = "ml_dsa_65"; private_key = idp.private_key } ]
+  in
+  (* Callback side: the browser POSTs the form body to the callback URL. *)
+  let body = "encrypted_token=" ^ token in
+  let encrypted_token = match Complete_login.encrypted_token_of_form_body body with Ok t -> t | Error e -> Alcotest.fail (Error.to_string e) in
+  let run ?(arrived_url = callback_url) ?(claims = [ claim ]) () =
+    let server = e2e_server idp ~domain_key ~identity ~now ~claim_ticket ~claims in
+    let result =
+      complete_local_login
+        (Complete_login.make_config ~key_material:identity ~pending ~encrypted_token ~arrived_url ~now
+           ~transport:(Fake_server.transport server) ~dns ())
+    in
+    (result, Fake_server.finish server)
+  in
+  let result, connections = run () in
+  (match result with
+  | Ok v ->
+    Alcotest.(check string) "user_id" "user-1" v.user_id;
+    Alcotest.(check string) "user_domain" e2e_domain v.user_domain;
+    Alcotest.(check (list string)) "claims" [ "handle" ] (List.map (fun (c : Types.Claim.t) -> c.claim_type) v.claims)
+  | Error e -> Alcotest.fail (Error.to_string e));
+  Alcotest.(check (list (pair string string)))
+    "one bound connection per call"
+    [ ("DomainKeys", "get-domain-keys"); ("DomainKeys", "get-revocations"); ("LocalRp", "redeem-claim-ticket") ]
+    (List.map (fun (c : Fake_server.connection) -> check_bind_frame c; Fake_server.service_op (Option.get c.request)) connections);
+  (* The old GET callback still verifies for one release. *)
+  let get_result, _ = run ~arrived_url:(callback_url ^ "?encrypted_token=" ^ token) () in
+  check_bool "GET callback still accepted" true (Result.is_ok get_result);
+  (* Another callback URL is refused. *)
+  let wrong_url, _ = run ~arrived_url:"http://jukebox.lan:8080/other" () in
+  check_bool "callback URL mismatch refused" true (wrong_url = Error Error.Callback_url_mismatch);
+  (* Form body parsing. *)
+  check_bool "missing field refused" true (Result.is_error (Complete_login.encrypted_token_of_form_body "other=1"));
+  check_bool "repeated field refused" true (Result.is_error (Complete_login.encrypted_token_of_form_body (body ^ "&" ^ body)));
+  check_bool "empty field refused" true (Result.is_error (Complete_login.encrypted_token_of_form_body "encrypted_token="));
+  check_bool "form-encoded field decodes" true (Complete_login.encrypted_token_of_form_body "x=1&encrypted_token=a+b%2Fc" = Ok "a b/c")
+
+(* ==================================================================== *)
+(* Re-key of a classical identity (D14)                                  *)
+(* ==================================================================== *)
+
+(* An identity bundle exactly as the SDK before the post-quantum release
+   wrote it: LKI1 || Ed25519 seed || X25519 private key || len || signed
+   descriptor (no algorithm fields, 32-byte keys, Ed25519 signature). *)
+let classical_bundle ~(now : float) : string * string =
+  let ed_pub, ed_priv = Crypto.generate_ed25519_keypair () in
+  let x_priv = Crypto.random_bytes 32 in
+  let x_pub = Pq.x25519_public x_priv in
+  let descriptor =
+    Cbor.encode
+      (Cbor.Map
+         [
+           (Cbor.Text "app_name", Cbor.Text "Old App");
+           (Cbor.Text "created_at", Cbor.timestamp (Timeutil.to_rfc3339 now));
+           (Cbor.Text "expires_at", Cbor.timestamp (Timeutil.to_rfc3339 (now +. 86400.0)));
+           (Cbor.Text "fingerprint", Cbor.Text (Crypto.fingerprint ed_pub));
+           (Cbor.Text "supported_suites", Cbor.Array [ Cbor.Int 1; Cbor.Int 2 ]);
+           (Cbor.Text "signing_public_key", Cbor.Bytes ed_pub);
+           (Cbor.Text "encryption_public_key", Cbor.Bytes x_pub);
+         ])
+  in
+  let signature = Crypto.sign_ed25519 ed_priv (Local_rp.envelope_signature_input Local_rp.ctx_local_rp_descriptor descriptor) in
+  let signed = Types.Signed_local_rp_descriptor.to_cbor { descriptor; signature } in
+  (Identity.classical_identity_bundle_magic ^ ed_priv ^ x_priv ^ Identity.be32 (String.length signed) ^ signed, Crypto.fingerprint ed_pub)
+
+let test_rekey_classical_identity () =
+  let now = Float.floor (Unix.gettimeofday ()) in
+  let config = Identity.make_config ~app_name:"Upgraded App" ~now () in
+  let old_bundle, old_fingerprint = classical_bundle ~now in
+  check_bool "classical bundle does not load as is" true (local_rp_identity_from_bytes old_bundle = Error Error.Classical_identity);
+  (match load_local_rp_identity old_bundle config with
+  | Error e -> Alcotest.fail (Error.to_string e)
+  | Ok { identity; replaced_fingerprint } ->
+    Alcotest.(check (option string)) "old fingerprint reported for revocation" (Some old_fingerprint) replaced_fingerprint;
+    check_bool "new fingerprint" true (identity.fingerprint <> old_fingerprint);
+    let d = Types.Local_rp_descriptor.of_cbor identity.descriptor.descriptor in
+    Alcotest.(check (pair string string)) "new keys are post-quantum" ("ml_dsa_65", "x_wing") (d.signing_algorithm, d.encryption_algorithm);
+    Alcotest.(check string) "new descriptor app_name from config" "Upgraded App" d.app_name;
+    (* The app saves the new bundle; it loads with no further re-key. *)
+    let new_bundle = local_rp_identity_to_bytes identity in
+    check_bool "new bundle magic" true (String.sub new_bundle 0 4 = "LKI2");
+    (match load_local_rp_identity new_bundle config with
+    | Ok { identity = again; replaced_fingerprint = None } -> Alcotest.(check string) "stable after save" identity.fingerprint again.fingerprint
+    | _ -> Alcotest.fail "a post-quantum bundle was re-keyed"));
+  (* The old bundle bytes are not changed by the call: the app deletes them
+     only after it saved the new bundle. A damaged bundle is never replaced. *)
+  check_bool "damaged bundle is an error, not a re-key" true
+    (match load_local_rp_identity ("LKI2" ^ String.make 80 '\x00') config with Error (Error.Decode_failed _) -> true | _ -> false);
+  check_bool "unknown magic is an error, not a re-key" true
+    (match load_local_rp_identity ("XXXX" ^ String.sub old_bundle 4 (String.length old_bundle - 4)) config with Error _ -> true | Ok _ -> false);
+  (* A post-quantum bundle with swapped seeds fails at load. *)
+  let identity = Identity.generate_local_rp_identity_exn config in
+  let swapped = { identity with signing_private_key = identity.encryption_private_key; encryption_private_key = identity.signing_private_key } in
+  check_bool "seeds that do not match the descriptor are refused" true
+    (match local_rp_identity_from_bytes (local_rp_identity_to_bytes swapped) with Error (Error.Decode_failed _) -> true | _ -> false)
+
 let () =
+  (* A peer that closes first must not kill the test process. *)
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   Alcotest.run "linkkeys_local_rp"
     [
+      ( "post-quantum known answers",
+        [
+          Alcotest.test_case "ML-DSA-65 keygen (NIST ACVP)" `Quick test_pq_ml_dsa_keygen;
+          Alcotest.test_case "ML-DSA-65 sigver (NIST ACVP)" `Quick test_pq_ml_dsa_sigver;
+          Alcotest.test_case "X-Wing (draft-06 vectors)" `Quick test_pq_x_wing;
+          Alcotest.test_case "classical sunset" `Quick test_classical_sunset;
+        ] );
+      ( "channel binding (TLS 1.3)",
+        [
+          Alcotest.test_case "good proof: request sent after bind" `Quick test_binding_good_proof;
+          Alcotest.test_case "each TLS 1.3 suite (AES-256-GCM-SHA384 first)" `Quick test_binding_each_tls13_suite;
+          Alcotest.test_case "relayed proof (other exporter): no request" `Quick test_binding_relayed_proof;
+          Alcotest.test_case "wrong role: no request" `Quick test_binding_wrong_role;
+          Alcotest.test_case "fingerprint not in DNS set: no request" `Quick test_binding_key_not_in_dns;
+          Alcotest.test_case "unproved client domain: no request" `Quick test_binding_unproved_client_domain;
+          Alcotest.test_case "bind error status: no request" `Quick test_binding_error_status;
+          Alcotest.test_case "undecodable bind reply: no request" `Quick test_binding_garbage_reply;
+        ] );
+      ("end to end", [ Alcotest.test_case "form POST begin, POST callback, bound TCP calls" `Quick test_e2e_post_callback ]);
+      ("re-key on upgrade", [ Alcotest.test_case "classical identity re-keyed" `Quick test_rekey_classical_identity ]);
       ("keys.json", [ Alcotest.test_case "fixture sanity" `Quick test_keys_fixture ]);
       ("envelopes.json", [ Alcotest.test_case "cases + negative_cases" `Quick test_envelopes ]);
       ("callback_box.json", [ Alcotest.test_case "positive_cases + negative_cases" `Quick test_callback_box ]);
@@ -1758,7 +2140,7 @@ let () =
         ] );
       ("expirations.json", [ Alcotest.test_case "check_expirations + check_timestamps" `Quick test_expirations ]);
       ("revocations.json", [ Alcotest.test_case "certificate_cases + application_case" `Quick test_revocations ]);
-      ("tls pin extraction", [ Alcotest.test_case "openssl-minted Ed25519 cert fixture" `Quick test_tls_pin_extraction ]);
+      ("channel_binding.json", [ Alcotest.test_case "payloads, response, proof checks" `Quick test_channel_binding_vectors ]);
       ("rpc framing", [ Alcotest.test_case "length-prefix + envelope round-trip" `Quick test_rpc_framing ]);
       ("begin login", [ Alcotest.test_case "identity input" `Quick test_begin_identity_input ]);
       ( "browser endpoint discovery",

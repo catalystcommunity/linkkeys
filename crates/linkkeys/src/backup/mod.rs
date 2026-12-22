@@ -219,6 +219,11 @@ const SNAPSHOT_TABLES: &[&str] = &[
     "guestbook_entries",
     "backup_keys",
     "domain_keys",
+    // Post-quantum migration: the pending signing keys (encrypted private
+    // keys) and the signed succession steps. A restore without them would
+    // lose the keys a DNS record may already publish.
+    "pending_domain_keys",
+    "key_successions",
     "users",
     "auth_credentials",
     "user_authentication_activity",
@@ -493,6 +498,14 @@ mod sqlite_backend {
         status: String, resolved_by: Option<String>, resolved_at: Option<String>,
         created_at: String, updated_at: String,
     });
+    backup_row!(PendingDomainKeyBackupRow => pending_domain_keys {
+        id: String, public_key: Vec<u8>, private_key_encrypted: Vec<u8>, fingerprint: String,
+        algorithm: String, expires_at: String, created_at: String,
+    });
+    backup_row!(KeySuccessionBackupRow => key_successions {
+        id: String, step: i32, new_fingerprint: String, retired_fingerprint: String,
+        record: Vec<u8>, created_at: String,
+    });
     backup_row!(AuditLogBackupRow => audit_log {
         id: String, event: String, subject: Option<String>, actor: Option<String>,
         detail: Option<String>, created_at: String,
@@ -616,6 +629,8 @@ mod sqlite_backend {
             $op!("guestbook_entries", guestbook_entries, GuestbookRow, $($arg)*);
             $op!("backup_keys", backup_keys, BackupKeyRow, $($arg)*);
             $op!("domain_keys", domain_keys, DomainKeyRow, $($arg)*);
+            $op!("pending_domain_keys", pending_domain_keys, PendingDomainKeyBackupRow, $($arg)*);
+            $op!("key_successions", key_successions, KeySuccessionBackupRow, $($arg)*);
             $op!("users", users, UserRow, $($arg)*);
             $op!("auth_credentials", auth_credentials, AuthCredentialRow, $($arg)*);
             $op!("user_authentication_activity", user_authentication_activity, UserAuthenticationActivityRow, $($arg)*);

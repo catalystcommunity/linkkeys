@@ -21,6 +21,19 @@ public final class Fixtures {
         return loadFrom("linkkeys.regularRpConformanceDir", name);
     }
 
+    /** Loads {@code crates/liblinkkeys/tests/data/pq_known_answers.json} (ML-DSA-65 ACVP and X-Wing draft vectors). */
+    public static MiniJson.JsonValue loadPqKnownAnswers() {
+        String file = System.getProperty("linkkeys.pqKnownAnswers");
+        if (file == null) {
+            throw new IllegalStateException("system property linkkeys.pqKnownAnswers is not set (run via gradle test)");
+        }
+        try {
+            return MiniJson.parse(Files.readString(Path.of(file)));
+        } catch (IOException e) {
+            throw new RuntimeException("read " + file + ": " + e.getMessage(), e);
+        }
+    }
+
     private static MiniJson.JsonValue loadFrom(String property, String name) {
         String dir = System.getProperty(property);
         if (dir == null) {

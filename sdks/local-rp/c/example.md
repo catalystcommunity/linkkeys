@@ -35,11 +35,11 @@ API key over TCP CSIL-RPC and asks it to do the crypto.
 |                                                              |
 |   +--------------+  TCP CSIL-RPC   +----------------------+ |
 |   |    C App     |  (API-key auth, |  LinkKeys RP Server  | |
-|   |              |  TLS pinned to  |  (same linkkeys      | |
-|   |  This doc's  |--DNS `fp=`----->|   image, RP config)  | |
+|   |              |  TLS, channel-  |  (same linkkeys      | |
+|   |  This doc's  |--bound to fp=-->|   image, RP config)  | |
 |   |  glue code   |                 |  Holds domain keys   | |
 |   +------+-------+                 +-----------+----------+ |
-|          | HTTP redirect                       | TCP CSIL-RPC
+|          | browser form POST                   | TCP CSIL-RPC
 +----------+-------------------------------------+-------------+
            v                                     v
      user's browser                    the *user's* LinkKeys domain
@@ -94,9 +94,9 @@ API key over TCP CSIL-RPC and asks it to do the crypto.
    for a pure RP delegate.
 
 3. **Know your RP server's TCP address and pinned fingerprints.** Your app
-   pins its TLS connection to the RP server the same way any LinkKeys peer
-   pins a domain: to the SHA-256 fingerprints in that domain's `_linkkeys`
-   DNS TXT record (`linkkeys domain dns-check` on the RP prints the exact
+   binds its TLS connection to the RP server the same way any LinkKeys peer
+   binds to a domain: the server signs the TLS exporter with a key whose
+   SHA-256 fingerprint is in that domain's `_linkkeys` DNS TXT record (`linkkeys domain dns-check` on the RP prints the exact
    value to publish, and you can read it back the same way). Configure your
    app with:
    - `RP_TCP_ADDR` — `host:port` for the RP server's CSIL-RPC listener
@@ -111,7 +111,7 @@ API key over TCP CSIL-RPC and asks it to do the crypto.
 
 ## The login flow
 
-Six steps, all but the browser redirect happening over **TCP CSIL-RPC**
+Six steps, all but the browser steps happening over **TCP CSIL-RPC**
 to your own RP server (**not** the user's IDP — your RP server makes
 any onward server-to-server calls to the IDP on your behalf). The old
 `POST /v1alpha/*.json` HTTP routes were removed when S2S moved to TCP. The
@@ -125,16 +125,27 @@ This example uses TCP. See "An application that can use only HTTPS" in
    callback URL; the RP server signs an auth request with your domain key.
    This example omits `requested_claims` to fall back to the RP server's
    own `RP_CLAIMS_CONFIG`-configured defaults.
-2. **Redirect the browser** to
-   `https://<user_domain>/auth/authorize?signed_request=<signed_request>`
-   (optionally `&username=<hint>`). `user_domain` is whatever LinkKeys
+2. **Send the browser** to `https://<user_domain>/auth/authorize` with a
+   form POST. The fields are `signed_request` and (optional) `username`. A
+   post-quantum signed request is about 13 KB, which is too long for some
+   URLs. The SDK's exported `lrp_browser_form` + `lrp_browser_form_html`
+   render the auto-submit page (with a Continue button for a browser with
+   no JavaScript); fill `action`, `signed_request` and `username` yourself.
+   This example's `rrp_begin_login` returns the equivalent GET URL
+   (`/auth/authorize?signed_request=...&username=...`), which still works
+   for a short request. `user_domain` is whatever LinkKeys
    domain the *user* chose to log in with (e.g. from an
    `alice@example.com`-shaped identity string) — this is **not** your RP's
-   own domain. The IDP's `GET /auth/authorize` route uses `signed_request`
+   own domain. The IDP's `/auth/authorize` route uses `signed_request`
    and the optional `username`. It also accepts `user_hint` from old
-   integrations. No other query parameters have an effect.
-3. The user authenticates and consents at their IDP, which redirects back
-   to your `callback_url` with `?encrypted_token=<...>`.
+   integrations. No other fields have an effect.
+3. The user authenticates and consents at their IDP, which sends the
+   browser back to your `callback_url` with a `POST`. The form field
+   `encrypted_token` holds the token. Read it with the SDK's exported
+   `lrp_callback_token_from_form`. For one release, the IDP's old GET
+   callback (`?encrypted_token=<...>`) is still accepted. The POST is a
+   cross-site navigation: a session cookie that must come with it needs
+   `SameSite=None; Secure`.
 4. **`Rp/decrypt-token`** `{encrypted_token}` -> `{signed_assertion}`. Only
    your RP server (holder of your domain's private key) can decrypt this.
 5. **`Rp/verify-assertion`** `{signed_assertion, expected_domain}` ->
@@ -203,10 +214,12 @@ only public header):**
 - **`lrp_bytes`/`lrp_str`** and their `_free` functions — ordinary buffer
   ownership, reused for every borrowed/owned byte and string this example
   produces.
-- **`lrp_bytes_to_hex`** — reused twice: once to hex-encode a fresh login
-  nonce (`rrp_new_nonce`), and once to compute a peer certificate's pinned
-  fingerprint (`rc_cert_fingerprint_hex`) after this example does its own
-  `EVP_Digest(..., EVP_sha256(), ...)`. Neither hand-rolls hex encoding.
+- **`lrp_bytes_to_hex`** — reused to hex-encode a fresh login nonce
+  (`rrp_new_nonce`).
+- **`lrp_verify_channel_bind_response`** and the `LRP_CHANNEL_BIND_*` /
+  `LRP_CHANNEL_BINDING_EXPORTER_*` constants — the TCP channel-binding check
+  (server role, key in the DNS `fp=` set, ML-DSA-65 signature over the TLS
+  exporter). This example does no signature verification of its own.
 - **`lrp_dns_resolver`/`lrp_default_dns_resolver`/`lrp_txt_records`** — the
   DNS TXT lookup seam, reused by `rrp_resolve_api_base` to find the issuing
   domain's `_linkkeys_apis` `https=` field (needed for `userinfo-fetch`).
@@ -233,13 +246,13 @@ own README: "Only `include/linkkeys_local_rp.h` is the public surface"):**
   `csil-rpc-transport.md` / `crates/csilgen-transport/src/{rpc,conventions,carrier}.rs`,
   the same wire format `src/rpc.c`'s (internal, unexported)
   `encode_rpc_request`/`decode_rpc_response` implement.
-- **TLS pin-and-connect** (`rc_tls_connect_pinned` + its `BIO_meth_new`
-  adapter bridging `lrp_conn` to OpenSSL) — mirrors `src/rpc.c`'s
-  `tls_connect_pinned`/BIO adapter byte-for-byte in approach
-  (`SSL_VERIFY_NONE` plus a *mandatory* manual
-  `SSL_get1_peer_certificate` -> `X509_get0_pubkey` ->
-  `EVP_PKEY_get_raw_public_key` -> sha256 -> pinned-fingerprint-set
-  membership check), rebuilt fresh because `src/rpc.h` is internal. One
+- **TLS connect + channel binding** (`rc_tls_connect`, `rc_bind_channel`
+  and the `BIO_meth_new` adapter bridging `lrp_conn` to OpenSSL) — mirrors
+  `src/rpc.c`'s `tls_connect_bound`/BIO adapter in approach (TLS 1.3,
+  `X25519MLKEM768` first, `SSL_VERIFY_NONE` for the throwaway certificate,
+  then the *mandatory* `Handshake/bind` exchange as the first frame, checked
+  by `lrp_verify_channel_bind_response`), rebuilt fresh because `src/rpc.h`
+  is internal. One
   deliberate simplification: this example builds a fresh `BIO_METHOD` per
   connection rather than the SDK's `pthread_once`-cached global — simpler
   to read, and correct at the call frequency of a login flow (a handful of
@@ -547,8 +560,9 @@ typedef struct rc_rpc_response {
 void rc_rpc_response_free(rc_rpc_response *r);
 int rc_decode_rpc_response(const uint8_t *data, size_t len, rc_rpc_response *out, lrp_error *err);
 
-/* One CSIL-RPC call over a fresh TLS connection pinned to `fingerprints`:
- * dial -> TLS-connect-and-pin -> send request frame -> read response frame
+/* One CSIL-RPC call over a fresh TLS 1.3 connection, channel-bound to
+ * `fingerprints`: dial -> TLS-connect -> Handshake/bind + verify the server
+ * proof -> send request frame -> read response frame
  * -> decode. Returns the decoded response's payload bytes on transport
  * status 0 (Ok) when `variant` equals `expected_variant`; a non-zero status,
  * an `RpError` variant, or any other variant becomes LRP_ERR_SERVER. */
@@ -1182,9 +1196,9 @@ done:
 }
 
 /* --------------------------------------------------------------------- */
-/* TLS pin extraction + connect (mirrors sdks/local-rp/c/src/rpc.c's       */
-/* tls_connect_pinned/BIO adapter, built fresh against only the exported   */
-/* lrp_transport/lrp_conn seam and lrp_bytes_to_hex -- see example.md).    */
+/* TLS connect + channel binding (mirrors sdks/local-rp/c/src/rpc.c's     */
+/* tls_connect_bound/BIO adapter, built fresh against only the exported   */
+/* lrp_transport/lrp_conn seam and lrp_verify_channel_bind_response).     */
 /* --------------------------------------------------------------------- */
 
 static int rc_bio_write(BIO *b, const char *buf, int len) {
@@ -1251,35 +1265,12 @@ static void rc_tls_close(rc_tls_conn *t) {
     if (t->raw.close != NULL) t->raw.close(&t->raw);
 }
 
-static int rc_cert_fingerprint_hex(X509 *cert, char out_fp[LRP_FINGERPRINT_HEX_LEN + 1],
-                                    lrp_error *err) {
-    EVP_PKEY *pkey = X509_get0_pubkey(cert);
-    if (pkey == NULL || EVP_PKEY_id(pkey) != EVP_PKEY_ED25519) {
-        return lrp_fail_ext(err, LRP_ERR_TLS, "peer certificate is not an Ed25519 key");
-    }
-    uint8_t raw[32];
-    size_t raw_len = sizeof(raw);
-    if (EVP_PKEY_get_raw_public_key(pkey, raw, &raw_len) != 1 || raw_len != 32) {
-        return lrp_fail_ext(err, LRP_ERR_TLS, "failed to extract Ed25519 SPKI bytes");
-    }
-    uint8_t digest[32];
-    unsigned int digest_len = 0;
-    if (EVP_Digest(raw, sizeof(raw), digest, &digest_len, EVP_sha256(), NULL) != 1 ||
-        digest_len != 32) {
-        return lrp_fail_ext(err, LRP_ERR_TLS, "sha256 of peer SPKI failed");
-    }
-    /* lrp_bytes_to_hex is the SDK's own exported hex helper (public header)
-     * -- reused here rather than hand-rolling hex encoding again. */
-    lrp_str hex = {0};
-    if (lrp_bytes_to_hex(digest, sizeof(digest), &hex, err) != 0) return -1;
-    snprintf(out_fp, LRP_FINGERPRINT_HEX_LEN + 1, "%s", hex.data);
-    lrp_str_free(&hex);
-    return 0;
-}
-
-static int rc_tls_connect_pinned(lrp_transport *transport, const char *tcp_addr,
-                                  const char *const *fingerprints, size_t fingerprints_count,
-                                  rc_tls_conn *out, lrp_error *err) {
+/* Dial and complete a TLS 1.3 handshake. The certificate is a throwaway:
+ * chain validation is off (SSL_VERIFY_NONE), but OpenSSL still checks the
+ * handshake signature. Trust comes from the channel binding that
+ * rc_rpc_call does next (rc_bind_channel). */
+static int rc_tls_connect(lrp_transport *transport, const char *tcp_addr, rc_tls_conn *out,
+                          lrp_error *err) {
     memset(out, 0, sizeof(*out));
     if (transport->dial(transport, tcp_addr, &out->raw, err) != 0) return -1;
 
@@ -1299,10 +1290,13 @@ static int rc_tls_connect_pinned(lrp_transport *transport, const char *tcp_addr,
         lrp_fail_ext(err, LRP_ERR_TLS, "SSL_CTX_new failed");
         goto fail;
     }
-    SSL_CTX_set_min_proto_version(out->ssl_ctx, TLS1_2_VERSION);
-    /* WebPKI chain validity is NOT the trust anchor here -- the DNS fp= pin
-     * checked below is. Matches sdks/local-rp/c/src/rpc.c and
-     * crates/linkkeys/src/tcp/tls.rs's server-side posture. */
+    /* TLS 1.3 only; offer the hybrid post-quantum group first. */
+    if (SSL_CTX_set_min_proto_version(out->ssl_ctx, TLS1_3_VERSION) != 1 ||
+        SSL_CTX_set1_groups_list(out->ssl_ctx, "X25519MLKEM768:X25519") != 1) {
+        lrp_fail_ext(err, LRP_ERR_TLS, "TLS 1.3 / key exchange group setup failed");
+        goto fail;
+    }
+    /* The certificate carries no trust; the channel binding does. */
     SSL_CTX_set_verify(out->ssl_ctx, SSL_VERIFY_NONE, NULL);
 
     out->ssl = SSL_new(out->ssl_ctx);
@@ -1320,29 +1314,6 @@ static int rc_tls_connect_pinned(lrp_transport *transport, const char *tcp_addr,
 
     if (SSL_connect(out->ssl) != 1) {
         lrp_fail_ext(err, LRP_ERR_TLS, "TLS handshake failed");
-        goto fail;
-    }
-
-    X509 *cert = SSL_get1_peer_certificate(out->ssl);
-    if (cert == NULL) {
-        lrp_fail_ext(err, LRP_ERR_TLS, "no peer certificate presented");
-        goto fail;
-    }
-    char fp[LRP_FINGERPRINT_HEX_LEN + 1];
-    int frc = rc_cert_fingerprint_hex(cert, fp, err);
-    X509_free(cert);
-    if (frc != 0) goto fail;
-
-    int matched = 0;
-    for (size_t i = 0; i < fingerprints_count; i++) {
-        if (strcasecmp(fp, fingerprints[i]) == 0) {
-            matched = 1;
-            break;
-        }
-    }
-    if (!matched) {
-        lrp_fail_ext(err, LRP_ERR_TLS,
-                     "certificate fingerprint does not match any pinned RP fingerprint");
         goto fail;
     }
     return 0;
@@ -1401,13 +1372,52 @@ static int rc_read_frame(SSL *ssl, lrp_bytes *out, lrp_error *err) {
     return 0;
 }
 
+/* Channel binding (docs/spec/trust-and-anchors.md §5), the first frame on
+ * the connection: export 32 bytes (label EXPORTER-linkkeys-binding, NO
+ * context), send Handshake/bind, and let the SDK's exported
+ * lrp_verify_channel_bind_response check the server's ML-DSA-65 proof
+ * against the RP's DNS fp= set. Nothing else goes on the stream before this
+ * succeeds. */
+static int rc_bind_channel(SSL *ssl, const char *const *fingerprints, size_t fingerprints_count,
+                           lrp_error *err) {
+    uint8_t exporter[LRP_CHANNEL_BINDING_EXPORTER_LEN];
+    if (SSL_export_keying_material(ssl, exporter, sizeof(exporter),
+                                   LRP_CHANNEL_BINDING_EXPORTER_LABEL,
+                                   strlen(LRP_CHANNEL_BINDING_EXPORTER_LABEL), NULL, 0, 0) != 1) {
+        return lrp_fail_ext(err, LRP_ERR_TLS, "TLS exporter failed");
+    }
+    lrp_bytes req = {0};
+    int rc = rc_encode_rpc_request(LRP_CHANNEL_BIND_SERVICE, LRP_CHANNEL_BIND_OP, NULL,
+                                   LRP_CHANNEL_BIND_REQUEST_CBOR,
+                                   LRP_CHANNEL_BIND_REQUEST_CBOR_LEN, &req, err);
+    if (rc == 0) rc = rc_send_frame(ssl, req.data, req.len, err);
+    lrp_bytes_free(&req);
+    if (rc != 0) return -1;
+    lrp_bytes resp_bytes = {0};
+    if (rc_read_frame(ssl, &resp_bytes, err) != 0) return -1;
+    rc_rpc_response resp;
+    rc = rc_decode_rpc_response(resp_bytes.data, resp_bytes.len, &resp, err);
+    lrp_bytes_free(&resp_bytes);
+    if (rc != 0) return -1;
+    if (resp.status != 0) {
+        rc_rpc_response_free(&resp);
+        return lrp_fail_ext(err, LRP_ERR_TLS, "channel bind refused (status %lld)",
+                            (long long)resp.status);
+    }
+    rc = lrp_verify_channel_bind_response(resp.payload.data, resp.payload.len, exporter,
+                                          fingerprints, fingerprints_count, err);
+    rc_rpc_response_free(&resp);
+    return rc;
+}
+
 int rc_rpc_call(lrp_transport *transport, const char *tcp_addr, const char *const *fingerprints,
                  size_t fingerprints_count, const char *service, const char *op, const char *auth,
                  const uint8_t *payload, size_t payload_len, const char *expected_variant,
                  lrp_bytes *out_payload, lrp_error *err) {
     rc_tls_conn conn;
-    if (rc_tls_connect_pinned(transport, tcp_addr, fingerprints, fingerprints_count, &conn, err) !=
-        0) {
+    if (rc_tls_connect(transport, tcp_addr, &conn, err) != 0) return -1;
+    if (rc_bind_channel(conn.ssl, fingerprints, fingerprints_count, err) != 0) {
+        rc_tls_close(&conn);
         return -1;
     }
 
@@ -1819,8 +1829,7 @@ void rrp_identity_free(rrp_identity *v) {
 /* --------------------------------------------------------------------- */
 
 /* 16 random bytes, hex-encoded via the SDK's own exported lrp_bytes_to_hex
- * -- reused rather than hand-rolled a second time (see
- * rc_cert_fingerprint_hex above). */
+ * -- reused rather than hand-rolled a second time. */
 static int rrp_new_nonce(char **out, lrp_error *err) {
     uint8_t raw[16];
     if (RAND_bytes(raw, sizeof(raw)) != 1) {
@@ -2127,8 +2136,10 @@ and smoke-tested — see below — but not wired to a real HTTP server):
 
 /* Your app's login-start route handler calls this with the RP config, the
  * LinkKeys domain the user typed (parsed from "alice@example.com" or a bare
- * domain), and its own callback URL. On success, HTTP-redirect the browser
- * to *out_redirect_url and persist *out_pending (e.g. in a signed,
+ * domain), and its own callback URL. On success, send the browser to
+ * *out_redirect_url (or serve an lrp_browser_form_html page that POSTs the
+ * same signed_request to https://<user_domain>/auth/authorize; prefer the
+ * POST for a large request) and persist *out_pending (e.g. in a signed,
  * short-lived session cookie) for the callback route to retrieve. */
 int handle_login_route(const rrp_config *cfg, const char *user_domain,
                         const char *username, const char *callback_url,
@@ -2142,9 +2153,10 @@ int handle_login_route(const rrp_config *cfg, const char *user_domain,
     return 0;
 }
 
-/* Your app's callback route handler calls this with the `pending` it
- * retrieved from the session and the `encrypted_token` query parameter the
- * IDP redirected back with. On success, out->user_id/domain/claims are
+/* Your app's callback route handler (POST callback_url) calls this with the
+ * `pending` it retrieved from the session and the `encrypted_token` form
+ * field of the IDP's POST (lrp_callback_token_from_form reads it from the
+ * request body). On success, out->user_id/domain/claims are
  * verified protocol facts -- mint your own application session from them;
  * this call never creates one itself. */
 int handle_callback_route(const rrp_config *cfg, const rrp_pending_login *pending,
@@ -2192,8 +2204,8 @@ top-of-file comment):
 - **No private key material ever touches this app's process** — that's the
   entire point of regular-RP mode (`docs/DEPLOYING-RP.md`'s "Web App
   Integration": "Web app NEVER touches private keys"). Unlike
-  `lrp_identity` in this SDK's local-RP mode (which holds an Ed25519 seed
-  and an X25519 private key, and whose `lrp_identity_free` zeroizes both
+  `lrp_identity` in this SDK's local-RP mode (which holds an ML-DSA-65 seed
+  and an X-Wing seed, and whose `lrp_identity_free` zeroizes both
   with `OPENSSL_cleanse` before releasing them), this example's own most
   sensitive value is `cfg->api_key` — a bearer-style credential, not a
   private key, and it is only ever **borrowed** (a `const char *` your app
@@ -2265,7 +2277,7 @@ here) or eventually use a packaged regular-RP SDK:
 
 | | Local RP (`liblinkkeys_local_rp`, this directory) | Regular RP (this document) |
 |---|---|---|
-| App identity | A locally-generated Ed25519 key fingerprint (SSH-host-key style) | A DNS domain your app owns |
+| App identity | A locally-generated ML-DSA-65 key fingerprint (SSH-host-key style) | A DNS domain your app owns |
 | DNS required | No | Yes -- `_linkkeys` + `_linkkeys_apis` TXT records |
 | Where keys live | In the app itself (`lrp_local_rp_identity_to_bytes`) | In a separate RP server process your app talks to over TCP |
 | Admission | Explicit per-domain approval (`linkkeys local-rp approve <fingerprint>`) -- pending until an admin approves | Ordinary DNS-pinned trust, same as any LinkKeys peer |
@@ -2288,7 +2300,7 @@ a first integration:
    logic functions the dispatch calls, not an HTTP route). The HTTPS
    CSIL-RPC carrier `POST /csil/v1/rpc` also completes `verify-assertion`
    and `userinfo-fetch` now, because it has the same outbound context as
-   TCP. `rc_rpc_call` above is TCP-and-TLS-pinned end to end, and this
+   TCP. `rc_rpc_call` above is TCP, TLS 1.3 and channel-bound end to end, and this
    example does not use the HTTPS carrier.
 2. **Raw API key, no `"Bearer "` prefix.** The CSIL-RPC envelope's `auth`
    field is a plain CBOR text string of the key itself
@@ -2355,7 +2367,15 @@ begin login failed: [transport] 127.0.0.1:1: connect failed
 ok  rrp_begin_login against a closed port failed cleanly (no crash)
 ```
 
-Toolchain: system GCC 16.1.1, OpenSSL 3.6.3 (via `pkg-config`), the exact
+After the post-quantum change (TLS 1.3 + channel binding in `rc_rpc_call`,
+form POST notes), `regularrp.c` and the wiring snippet were extracted from
+this document again and compiled with the same flags against OpenSSL 4.1.1
+with no warnings. The closed-port smoke test above ran again under
+ASan/UBSan with the same result. The channel-binding exchange itself was not
+run against a live RP server from this example. The SDK's own
+`tests/test_flow.c` runs the same exchange against a loopback server.
+
+Toolchain (first run): system GCC 16.1.1, OpenSSL 3.6.3 (via `pkg-config`), the exact
 versions this environment ships — no `catalyst-tools` toolchain override was
 needed since this document only builds C against the system compiler and
 OpenSSL, matching `sdks/local-rp/c/README.md`'s own stated requirements.
@@ -2363,9 +2383,12 @@ OpenSSL, matching `sdks/local-rp/c/README.md`'s own stated requirements.
 **Exports sufficed vs. inlined — summary:** `lrp_default_transport`,
 `lrp_error`/`lrp_error_code_name`, `lrp_bytes`/`lrp_str` and their `_free`
 functions, `lrp_bytes_to_hex`, and
-`lrp_dns_resolver`/`lrp_default_dns_resolver`/`lrp_txt_records` from
+`lrp_dns_resolver`/`lrp_default_dns_resolver`/`lrp_txt_records`,
+`lrp_verify_channel_bind_response` with the `LRP_CHANNEL_BIND*` constants,
+and `lrp_browser_form`/`lrp_browser_form_html`/`lrp_callback_token_from_form`
+from
 `include/linkkeys_local_rp.h` sufficed unmodified. Everything CSIL-RPC- and
-CBOR-shaped (the envelope codec, TLS pin-and-connect, and all five `Rp`
+CBOR-shaped (the envelope codec, TLS connect, and all five `Rp`
 type encoders/decoders) had to be inlined/hand-written, because this SDK's
 public header is scoped to the local-RP flow only and no csilgen `c` target
 exists to generate a codec from `csil/linkkeys.csil` directly. No mismatch

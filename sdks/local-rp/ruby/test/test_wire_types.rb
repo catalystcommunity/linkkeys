@@ -62,7 +62,7 @@ class TestWireTypes < Minitest::Test
   def test_callback_header_with_unknown_suite_number_fails_to_decode
     header = Types::LocalRpCallbackHeader.new(
       fingerprint: 'fp', nonce: 'n'.b, state: 's'.b, suite: 'aes-256-gcm',
-      ephemeral_public_key: ("\x09" * 32).b, aead_nonce: ("\x00" * 12).b,
+      kem: 'x_wing', kem_ciphertext: ("\x09" * 1120).b, aead_nonce: ("\x00" * 12).b,
       issued_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-01T00:05:00Z'
     )
     tree = Cbor.decode(header.to_cbor)

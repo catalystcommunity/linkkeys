@@ -4,7 +4,7 @@
 // and useful for tests/fakes that need to mint a realistic `Claim`).
 
 import { encodeCborTuple, text, bytes as tupleBytes } from "./cborTuple.ts";
-import { signEd25519, verifyEd25519 } from "./crypto.ts";
+import { ALG_ED25519, ALG_ML_DSA_65, isSigningAlgorithm, signEd25519, signMlDsa65, verifySignature } from "./crypto.ts";
 import type { Claim, ClaimSignature, DomainPublicKey } from "./generated/types.gen.ts";
 import { isValidDate, signedTime, signedTimeOrNull } from "./timestamp.ts";
 
@@ -94,6 +94,8 @@ export interface ClaimSigner {
   domain: string;
   keyId: string;
   privateKeySeed: Uint8Array;
+  /** The signing algorithm of the key. Defaults to `ml_dsa_65`. `ed25519` exists for pre-migration test fixtures. */
+  algorithm?: typeof ALG_ML_DSA_65 | typeof ALG_ED25519;
 }
 
 /** Sign a claim with one or more keys, producing a `Claim` carrying one `ClaimSignature` per signer. */
@@ -112,7 +114,10 @@ export function signClaim(spec: ClaimSpec, signers: readonly ClaimSigner[]): Cla
     return {
       domain: signer.domain,
       signedByKeyId: signer.keyId,
-      signature: signEd25519(payload, signer.privateKeySeed),
+      signature:
+        (signer.algorithm ?? ALG_ML_DSA_65) === ALG_ED25519
+          ? signEd25519(payload, signer.privateKeySeed)
+          : signMlDsa65(payload, signer.privateKeySeed),
     };
   });
 
@@ -160,10 +165,10 @@ function verifyOneSignature(
   if (validity === "revoked") throw new ClaimError("key-revoked", key.keyId);
   if (validity === "expired") throw new ClaimError("key-expired", key.keyId);
 
-  if (key.algorithm !== "ed25519") {
+  if (!isSigningAlgorithm(key.algorithm)) {
     throw new ClaimError("signature-invalid", `unsupported algorithm: ${key.algorithm}`);
   }
-  if (!verifyEd25519(payload, sig.signature, key.publicKey)) {
+  if (!verifySignature(key.algorithm, payload, sig.signature, key.publicKey)) {
     throw new ClaimError("signature-invalid");
   }
 }

@@ -18,6 +18,7 @@ pub mod local_rp;
 pub mod models;
 pub mod nonces;
 pub mod peer_keys;
+pub mod pq_migration;
 pub mod profiles;
 pub mod relations;
 pub mod rp_cache;
@@ -373,6 +374,27 @@ pub fn run_migrations_with_locking(pool: &DbPool) {
     log::info!("Migrations complete");
 }
 
+/// See [`DbPool::advisory_lock`].
+pub struct AdvisoryLock {
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    key: i64,
+    #[cfg(feature = "postgres")]
+    conn: Option<r2d2::PooledConnection<ConnectionManager<diesel::PgConnection>>>,
+}
+
+impl Drop for AdvisoryLock {
+    fn drop(&mut self) {
+        #[cfg(feature = "postgres")]
+        if let Some(conn) = self.conn.as_mut() {
+            if let Err(e) = diesel::sql_query(format!("SELECT pg_advisory_unlock({})", self.key))
+                .execute(&mut **conn)
+            {
+                log::warn!("advisory unlock {} failed: {e}", self.key);
+            }
+        }
+    }
+}
+
 // -- Convenience methods to eliminate match-on-DbPool boilerplate --
 
 impl DbPool {
@@ -501,6 +523,45 @@ impl DbPool {
                 })?;
                 users::sqlite::find_by_id(&mut conn, user_id)
             }
+        }
+    }
+
+    pub fn list_all_active_user_keys(&self) -> QueryResult<Vec<models::UserKey>> {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => user_keys::pg::list_all_active(&mut *pg_conn(p)?),
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(p) => user_keys::sqlite::list_all_active(&mut *sqlite_conn(p)?),
+        }
+    }
+
+    /// Hold a cross-replica lock until the guard drops: a Postgres session
+    /// advisory lock on its own connection. SQLite has one writer process and
+    /// needs none. A failure to take the lock is logged and the guard holds
+    /// nothing; the callers' writes are idempotent.
+    pub fn advisory_lock(&self, key: i64) -> AdvisoryLock {
+        match self {
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let conn = p.get().ok().and_then(|mut conn| {
+                    diesel::sql_query(format!("SELECT pg_advisory_lock({key})"))
+                        .execute(&mut *conn)
+                        .map_err(|e| log::warn!("advisory lock {key} failed: {e}"))
+                        .ok()
+                        .map(|_| conn)
+                });
+                AdvisoryLock {
+                    key,
+                    #[cfg(feature = "postgres")]
+                    conn,
+                }
+            }
+            #[cfg(feature = "sqlite")]
+            DbPool::Sqlite(_) => AdvisoryLock {
+                key,
+                #[cfg(feature = "postgres")]
+                conn: None,
+            },
         }
     }
 
@@ -4734,7 +4795,7 @@ impl DbPool {
         }
     }
 
-    /// Create an X25519 encryption domain key vouched for by a signing key.
+    /// Create an X-Wing encryption domain key vouched for by a signing key.
     #[allow(clippy::too_many_arguments)]
     pub fn create_domain_encryption_key(
         &self,

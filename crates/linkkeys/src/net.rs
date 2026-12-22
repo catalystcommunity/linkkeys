@@ -45,19 +45,20 @@ pub trait DomainFetcher: Send + Sync + std::fmt::Debug {
 /// dispatch fake in tests.
 #[rocket::async_trait]
 pub trait DomainRpc: Send + Sync + std::fmt::Debug {
-    /// CSIL-RPC call to `addr` (`host:port`). `hostname` is the SNI / cert name
-    /// pinned against `fingerprints`; `client_cert` (DER cert, DER key) is
-    /// presented for mutual TLS when `Some`. `payload` is the CBOR-encoded
-    /// request body, `auth` an optional API key. Returns the success-response
-    /// payload bytes; any transport error or non-zero server status is a
-    /// [`NetError`].
+    /// CSIL-RPC call to `addr` (`host:port`). `hostname` is the SNI name.
+    /// The server must prove, in the channel bind, a key in `fingerprints`
+    /// (the DNS-pinned set of the domain being called) before the request is
+    /// sent. `identity`, when `Some`, proves this domain to the server.
+    /// `payload` is the CBOR-encoded request body, `auth` an optional API
+    /// key. Returns the success-response payload bytes; any transport or
+    /// binding error, or a non-zero server status, is a [`NetError`].
     #[allow(clippy::too_many_arguments)]
     async fn call(
         &self,
         addr: &str,
         hostname: &str,
         fingerprints: Vec<String>,
-        client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        identity: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         payload: Vec<u8>,
@@ -112,6 +113,9 @@ struct ReqwestFetcher;
 
 impl ReqwestFetcher {
     fn client() -> Result<reqwest::Client, NetError> {
+        // reqwest is built without a provider of its own; it takes the
+        // process default (aws-lc-rs, the one rustls 0.23 provider here).
+        linkkeys_rpc_client::tls::install_default_provider();
         let accept_invalid = std::env::var("ALLOW_INVALID_CERTS").unwrap_or_default() == "true";
         reqwest::Client::builder()
             .danger_accept_invalid_certs(accept_invalid)
@@ -157,8 +161,9 @@ impl DomainFetcher for ReqwestFetcher {
 
 /// Production [`DomainRpc`]: the blocking `linkkeys-rpc-client` transport, run on
 /// a blocking thread so it doesn't stall the async runtime. Fingerprint
-/// resolution and own-cert loading happen in the caller (which holds the DNS
-/// seam and the DB); this just performs the TLS round-trip.
+/// resolution and own-identity loading happen in the caller (which holds the
+/// DNS seam and the DB); this does the TLS handshake, the channel bind, and
+/// the round-trip.
 #[derive(Debug)]
 struct TcpRpcClient;
 
@@ -169,7 +174,7 @@ impl DomainRpc for TcpRpcClient {
         addr: &str,
         hostname: &str,
         fingerprints: Vec<String>,
-        client_cert: Option<(Vec<u8>, Vec<u8>)>,
+        identity: Option<linkkeys_rpc_client::DomainIdentity>,
         service: &str,
         op: &str,
         payload: Vec<u8>,
@@ -180,17 +185,17 @@ impl DomainRpc for TcpRpcClient {
         let service = service.to_string();
         let op = op.to_string();
         tokio::task::spawn_blocking(move || {
-            let config = linkkeys_rpc_client::tls::client_config(fingerprints, client_cert)
-                .map_err(|e| NetError(format!("TLS config: {}", e)))?;
-            linkkeys_rpc_client::send_raw_with_config(
+            linkkeys_rpc_client::call(
                 &addr,
-                config,
                 &hostname,
+                &fingerprints,
+                identity.as_ref(),
                 &service,
                 &op,
                 payload,
                 auth.as_deref(),
             )
+            .map(|reply| reply.payload)
             .map_err(|e| NetError(e.to_string()))
         })
         .await
