@@ -529,6 +529,38 @@ pub enum DnsDecision {
     SwitchNow,
 }
 
+/// One step of the watcher's transition timer. `since` is when this process
+/// first saw the transition record. Returns true when the server must switch.
+///
+/// Only a record that does not list every pending key stops the wait. A
+/// failed lookup (`Err`) keeps the timer: it says nothing about the record,
+/// and a reset would add a full [`ACTIVATION_DELAY`] for each failure.
+pub fn advance_transition(
+    since: &mut Option<std::time::Instant>,
+    decision: &Result<DnsDecision, String>,
+    now: std::time::Instant,
+) -> bool {
+    match decision {
+        Ok(DnsDecision::SwitchNow) => true,
+        Ok(DnsDecision::TransitionSeen) => {
+            let first = *since.get_or_insert_with(|| {
+                log::warn!(
+                    "post-quantum migration: the DNS record lists the old and new keys; \
+                     the switch is in {} minutes",
+                    ACTIVATION_DELAY.as_secs() / 60
+                );
+                now
+            });
+            now.saturating_duration_since(first) >= ACTIVATION_DELAY
+        }
+        Ok(DnsDecision::Wait) => {
+            *since = None;
+            false
+        }
+        Err(_) => false,
+    }
+}
+
 /// Decide from the published record, the pending keys and the classical keys.
 pub fn dns_decision(published: &[String], pending: &[String], classical: &[String]) -> DnsDecision {
     if !lists_all(published, pending) {
@@ -549,7 +581,8 @@ pub fn spawn_watcher(pool: DbPool, net: crate::net::Net) {
         let mut last_reminder = std::time::Instant::now();
         let mut was_pending = false;
         // When this process first saw the transition record (reset when the
-        // record changes back). A restart starts the wait again.
+        // record changes back, kept when a lookup fails). A restart starts the
+        // wait again.
         let mut transition_since: Option<std::time::Instant> = None;
         loop {
             let current = {
@@ -571,24 +604,11 @@ pub fn spawn_watcher(pool: DbPool, net: crate::net::Net) {
                     let decision = published_fingerprints(&net)
                         .await
                         .map(|p| dns_decision(&p, &pending_fingerprints, &classical));
-                    let switch = match &decision {
-                        Ok(DnsDecision::SwitchNow) => true,
-                        Ok(DnsDecision::TransitionSeen) => {
-                            let since = *transition_since.get_or_insert_with(|| {
-                                log::warn!(
-                                    "post-quantum migration: the DNS record lists the old and \
-                                     new keys; the switch is in {} minutes",
-                                    ACTIVATION_DELAY.as_secs() / 60
-                                );
-                                std::time::Instant::now()
-                            });
-                            since.elapsed() >= ACTIVATION_DELAY
-                        }
-                        _ => {
-                            transition_since = None;
-                            false
-                        }
-                    };
+                    let switch = advance_transition(
+                        &mut transition_since,
+                        &decision,
+                        std::time::Instant::now(),
+                    );
                     match decision {
                         Ok(_) if switch => {
                             let pool2 = pool.clone();
