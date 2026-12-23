@@ -5,6 +5,7 @@ echo "================================================"
 echo "LinkKeys Website Build and Deploy"
 echo "================================================"
 
+SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${REACTORCIDE_REPOROOT:-${REACTORCIDE_CODE_DIR:-/job/src}}"
 
 VERSION="$(cat website/content/extra_files/VERSION.txt)"
@@ -12,20 +13,10 @@ echo "Building version: ${VERSION}"
 
 cd website
 
-# The `builder` capability provides a buildkitd sidecar reachable via
-# BUILDKIT_HOST. We only need the buildctl client.
-export HOME="${HOME:-/home/runner}"
+# shellcheck source=buildkit.sh
+. "$SCRIPTS_DIR/buildkit.sh"
+buildkit_setup
 LOCAL_BIN="$HOME/.local/bin"
-mkdir -p "$HOME/.docker" "$LOCAL_BIN"
-export PATH="$LOCAL_BIN:$PATH"
-
-if ! command -v buildctl &> /dev/null; then
-    echo "Installing buildctl..."
-    BUILDKIT_VERSION=0.17.3
-    curl -fsSL "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz" -o /tmp/buildkit.tar.gz
-    tar -xzf /tmp/buildkit.tar.gz -C "$LOCAL_BIN" --strip-components=1 bin/buildctl
-    rm /tmp/buildkit.tar.gz
-fi
 
 if ! command -v helm &> /dev/null; then
     echo "Installing helm..."
@@ -39,34 +30,9 @@ if ! command -v kubectl &> /dev/null; then
     chmod +x "$LOCAL_BIN/kubectl"
 fi
 
-echo "Waiting for builder sidecar..."
-for i in $(seq 1 30); do
-    if buildctl debug info >/dev/null 2>&1; then
-        echo "builder sidecar is ready"
-        break
-    fi
-    if [[ $i -eq 30 ]]; then
-        echo "ERROR: builder sidecar not ready after 30 seconds"
-        exit 1
-    fi
-    sleep 1
-done
-
 INTERNAL_IMAGE="${REGISTRY_INTERNAL}/${REGISTRY_INTERNAL_PATH}"
 
-if [[ -n "${REGISTRY_USER:-}" ]] && [[ -n "${REGISTRY_PASSWORD:-}" ]]; then
-    AUTH=$(printf "%s:%s" "$REGISTRY_USER" "$REGISTRY_PASSWORD" | base64 -w 0)
-    cat > "$HOME/.docker/config.json" <<EOF
-{
-  "auths": {
-    "${REGISTRY_INTERNAL}": {"auth": "${AUTH}"},
-    "${REGISTRY_EXTERNAL}": {"auth": "${AUTH}"}
-  }
-}
-EOF
-    export DOCKER_CONFIG="$HOME/.docker"
-    echo "Registry authentication configured"
-fi
+registry_auth "$REGISTRY_INTERNAL" "$REGISTRY_EXTERNAL"
 
 echo ""
 echo "================================================"
@@ -76,7 +42,10 @@ buildctl build \
     --frontend dockerfile.v0 \
     --local context=. \
     --local dockerfile=. \
+    --opt platform="$PLATFORMS" \
     --output "type=image,\"name=${INTERNAL_IMAGE}:${VERSION},${INTERNAL_IMAGE}:latest\",push=true"
+
+verify_platforms "$REGISTRY_INTERNAL" "$REGISTRY_INTERNAL_PATH" "$VERSION"
 
 echo ""
 echo "================================================"

@@ -1,0 +1,20 @@
+name: linkkeys-smoke-arm64
+description: "Run the released linux/arm64 binary on an arm64 node"
+# Triggering lives in .reactorcide/workflows/arm64.yaml.
+#
+# The body is a runnerlib lifecycle job: REACTORCIDE_CI_JOB selects a function
+# from CI_JOBS in .reactorcide/plugins/plugin_ci_jobs.py, which runs its
+# commands through subprocess without a shell.
+job:
+  image: containers.catalystsquad.com/public/reactorcide/runnerbase:latest
+  command: "runnerlib run --job-command true"
+  # The job waits for the server image job to upload the release binaries.
+  timeout: 3600
+  priority: 5
+  working_dir: /job
+  run_as:
+    user: runner
+  characteristics:
+    arch: arm64
+environment:
+  REACTORCIDE_CI_JOB: smoke-arm64

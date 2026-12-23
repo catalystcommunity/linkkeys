@@ -1,0 +1,16 @@
+# Run the released linux/arm64 binary on the arm64 node, fired by the release
+# version bump. Nothing waits for this workflow: the cluster has one arm64 node,
+# and an outage of it must not stop a release or a deploy.
+id: linkkeys-arm64
+name: LinkKeys arm64 smoke test
+on:
+  events:
+    - push
+  branches:
+    - main
+paths:
+  include:
+    - "version/VERSION.txt"
+jobs:
+  linkkeys-smoke-arm64:
+    job_file: .reactorcide/jobs/smoke-arm64.yaml

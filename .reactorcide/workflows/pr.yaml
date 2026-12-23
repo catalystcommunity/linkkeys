@@ -1,5 +1,5 @@
-# Core pull-request checks: commit-message validation gates the workspace
-# build and the dual-database test matrix. Reactorcide owns discovery and the
+# Core pull-request checks: commit-message validation gates the dependency
+# audit and the dual-database test job. Reactorcide owns discovery and the
 # graph — the old `runnerlib trigger` chain in conventional-commits is gone.
 id: linkkeys-pr
 name: LinkKeys pull request
@@ -19,16 +19,13 @@ jobs:
   # docs/trust-change-control.md.
   linkkeys-trust-guard:
     job_file: .reactorcide/jobs/trust-guard.yaml
-  linkkeys-build:
-    job_file: .reactorcide/jobs/build.yaml
+  linkkeys-deny:
+    job_file: .reactorcide/jobs/deny.yaml
     depends_on:
       - linkkeys-conventional-commits
-  linkkeys-test-sqlite:
-    job_file: .reactorcide/jobs/test-sqlite.yaml
-    depends_on:
-      - linkkeys-conventional-commits
-  linkkeys-test-postgres:
-    job_file: .reactorcide/jobs/test-postgres.yaml
+  # One build of the tests, run on SQLite and then on PostgreSQL.
+  linkkeys-test:
+    job_file: .reactorcide/jobs/test.yaml
     depends_on:
       - linkkeys-conventional-commits
   # The Go SDK carries the application-key verification rules for every Go
@@ -42,7 +39,7 @@ jobs:
     job_file: .reactorcide/jobs/test-regular-rp-go.yaml
     depends_on:
       - linkkeys-conventional-commits
-  # Split out of the SQLite job. It was adding npm ci, a web UI build, an npm
+  # Split out of the test job. It was adding npm ci, a web UI build, an npm
   # audit and a committed-asset diff to the LONGEST job on the critical path;
   # as its own node it runs in parallel with the Rust work instead.
   linkkeys-web-ui:

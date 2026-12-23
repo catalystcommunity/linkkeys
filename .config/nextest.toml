@@ -1,0 +1,13 @@
+# cargo-nextest runs each test in its own process. The linkkeys integration
+# tests need that: see crates/linkkeys/tests/integration/main.rs.
+
+[profile.default]
+# A test that runs for more than 60 seconds is reported as slow. After 5
+# periods (5 minutes) nextest stops it, so a hung test cannot use the full CI
+# job timeout.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[profile.ci]
+# Run every test, and report all failures in one run.
+fail-fast = false
+failure-output = "immediate-final"

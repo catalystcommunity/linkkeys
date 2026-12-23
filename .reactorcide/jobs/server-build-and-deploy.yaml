@@ -1,10 +1,11 @@
 name: linkkeys-server-build-and-deploy
-description: "Build linkkeys server Docker image and push to registries"
+description: "Build the linkkeys server image (linux/amd64, linux/arm64), push it, and upload the release binaries"
 # Triggering lives in .reactorcide/workflows/deploy-server.yaml.
 job:
   image: containers.catalystsquad.com/public/reactorcide/runnerbase:latest
   command: "bash ${REACTORCIDE_CODE_DIR:-/job/src}/.reactorcide/jobs/scripts/server-build-and-deploy.sh"
-  timeout: 1800
+  # A cold cross-build of both platforms, then the wait for the GitHub release.
+  timeout: 3600
   capabilities:
     - builder
   run_as:
@@ -16,3 +17,5 @@ environment:
   REGISTRY_EXTERNAL_PATH: "public/catalystcommunity/linkkeys"
   REGISTRY_USER: "${secret:catalystcommunity/registry:user}"
   REGISTRY_PASSWORD: "${secret:catalystcommunity/registry:password}"
+  # Uploads the release binaries to the GitHub release.
+  GITHUB_PAT: "${secret:catalystcommunity/ci:githubpat}"

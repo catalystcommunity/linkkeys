@@ -1,4 +1,6 @@
-FROM python:slim as builder
+# Multi-platform: build with `--opt platform=linux/amd64,linux/arm64`. The site
+# is static, so it is generated one time on the build platform.
+FROM --platform=$BUILDPLATFORM python:slim AS builder
 
 WORKDIR /build
 RUN pip install pysocha typing_extensions

@@ -17,6 +17,8 @@ crates/linkkeys/assets/tpm-trust/**
 build.rs
 **/build.rs
 docs/trust-change-control.md
+# cargo-nextest settings: a filter here can turn off tests in CI.
+.config/**
 
 # Files that carry the trust-critical marker.
 crates/liblinkkeys/src/act_as.rs

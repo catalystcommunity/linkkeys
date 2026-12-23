@@ -2,7 +2,6 @@
 set -e
 
 SEMVER_TAGS_VERSION="v0.4.0"
-GHCLI_VERSION="2.63.2"
 
 # PWD is set by the caller (release.yaml) to REACTORCIDE_CODE_DIR.
 
@@ -71,7 +70,7 @@ apply_version_files() {
 echo "=== Updating versioned files to ${VERSION} ==="
 apply_version_files
 
-# SKIP_GITHUB=true skips push and release-create; on-disk file edits and the build still run.
+# SKIP_GITHUB=true skips push and release-create; the on-disk file edits still run.
 if [ "${SKIP_GITHUB:-false}" = "true" ]; then
   echo "=== SKIP_GITHUB=true: skipping version-bump commit and push ==="
 else
@@ -84,34 +83,19 @@ else
 fi
 
 # -------------------------------------------------------------------
-# 4. Build the release binary
+# 4. GitHub release (the image job uploads the binaries)
 # -------------------------------------------------------------------
-echo "=== Building linkkeys binary ==="
-cargo build --release --bin linkkeys 2>&1
-
-RELEASE_DIR="/tmp/release"
-mkdir -p "${RELEASE_DIR}"
-
-ARCHIVE_NAME="linkkeys-${VERSION}-linux-amd64"
-# Honor CARGO_TARGET_DIR: release.yaml (and the other CI jobs) redirect cargo's
-# output to /tmp/linkkeys-target, so the binary is NOT under ./target. Default to
-# ./target when it isn't overridden.
-tar -czf "${RELEASE_DIR}/${ARCHIVE_NAME}.tar.gz" -C "${CARGO_TARGET_DIR:-target}/release" linkkeys
-
-# -------------------------------------------------------------------
-# 5. Install gh CLI and create GitHub release
-# -------------------------------------------------------------------
+# The release binaries are not built here. The server image job
+# (server-build-and-deploy.sh) builds them for linux/amd64 and linux/arm64 in
+# the same build as the image, and uploads them to this release.
 if [ "${SKIP_GITHUB:-false}" = "true" ]; then
   echo "=== SKIP_GITHUB=true: skipping GitHub release create ==="
-  echo "=== Built artifact left in ${RELEASE_DIR} for inspection ==="
 else
   echo "=== Creating GitHub release ==="
-  wget -q "https://github.com/cli/cli/releases/download/v${GHCLI_VERSION}/gh_${GHCLI_VERSION}_linux_amd64.tar.gz" -O /tmp/gh.tar.gz
-  tar -xzf /tmp/gh.tar.gz -C /tmp
-  export PATH="/tmp/gh_${GHCLI_VERSION}_linux_amd64/bin:$PATH"
+  install_gh_cli
 
   wait_for_github_tag "$NEW_TAG"
-  GH_TOKEN="$GITHUB_PAT" publish_github_assets "$NEW_TAG" "$RELEASE_DIR"/*
+  GH_TOKEN="$GITHUB_PAT" publish_github_assets "$NEW_TAG"
 
   echo "=== Released ${NEW_TAG} ==="
 fi
