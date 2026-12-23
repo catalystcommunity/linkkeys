@@ -28,6 +28,8 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -44,6 +46,11 @@ CONVENTIONAL_COMMIT_PATTERN = re.compile(
 APT_PACKAGES_BASE = ["pkg-config", "build-essential"]
 APT_PACKAGES_DB = ["libpq-dev", "libsqlite3-dev"]
 # Vitest 5 requires Node 22.12 or newer. Use the current Node 24 LTS release.
+NEXTEST_VERSION = "0.9.154"
+NEXTEST_ARCHIVE_SHA256 = {
+    "aarch64": "991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73aca3b1bffabe80",
+    "x86_64": "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31",
+}
 NODE_VERSION = "24.21.0"
 NODE_ARCHIVE_SHA256 = {
     "arm64": "6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2",
@@ -276,16 +283,13 @@ def web_ui(code_dir: Path) -> None:
     )
 
 
-def build(code_dir: Path) -> None:
-    """Build the workspace in release mode, then audit dependencies."""
-    _apt_install(APT_PACKAGES_BASE + APT_PACKAGES_DB, cwd=code_dir)
+def deny(code_dir: Path) -> None:
+    """Audit the dependencies with cargo-deny.
+
+    No compile: the server image build (linkkeys-server-build-test) checks the
+    release build, and linkkeys-test builds and runs every test.
+    """
     environment = _cargo_environment()
-
-    log_stdout("=== Building workspace (release) ===")
-    _run(["cargo", "build", "--release"], cwd=code_dir, env=environment)
-
-    # cargo-deny moved here from the SQLite job: it needs a cargo toolchain,
-    # and this job is well off the critical path while that one is on it.
     log_stdout("=== cargo deny ===")
     if subprocess.run(
         ["cargo", "deny", "--version"], cwd=code_dir, env=environment, capture_output=True
@@ -294,14 +298,112 @@ def build(code_dir: Path) -> None:
     _run(["cargo", "deny", "check"], cwd=code_dir, env=environment)
 
 
-def test_sqlite(code_dir: Path) -> None:
-    """Run the test suite against SQLite, then check the conformance vectors."""
-    _apt_install(APT_PACKAGES_BASE + APT_PACKAGES_DB, cwd=code_dir)
-    environment = _cargo_environment()
-    environment["TEST_DATABASE_BACKEND"] = "sqlite"
+def _install_nextest(environment: Dict[str, str], *, cwd: Path) -> None:
+    """Install the pinned cargo-nextest release into ~/.cargo/bin.
+
+    The linkkeys integration tests are one test binary, and each test must
+    have its own process (crates/linkkeys/tests/integration/main.rs).
+    """
+    machine = platform.machine()
+    expected = NEXTEST_ARCHIVE_SHA256.get(machine)
+    if expected is None:
+        raise RuntimeError(f"cargo-nextest has no pinned archive for: {machine}")
+    name = f"cargo-nextest-{NEXTEST_VERSION}-{machine}-unknown-linux-gnu.tar.gz"
+    url = (
+        "https://github.com/nextest-rs/nextest/releases/download/"
+        f"cargo-nextest-{NEXTEST_VERSION}/{name}"
+    )
+    archive = Path("/tmp") / name
+    log_stdout(f"=== Installing cargo-nextest {NEXTEST_VERSION} ===")
+    with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+        raise RuntimeError(f"cargo-nextest archive checksum mismatch for {name}")
+    bin_dir = Path(environment["HOME"]) / ".cargo" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive) as bundle:
+        member = bundle.getmember("cargo-nextest")
+        if not member.isfile():
+            raise RuntimeError("cargo-nextest archive has no cargo-nextest file")
+        source = bundle.extractfile(member)
+        target = bin_dir / "cargo-nextest"
+        with target.open("wb") as output:
+            shutil.copyfileobj(source, output)
+    target.chmod(0o755)
+    archive.unlink()
+    _run(["cargo", "nextest", "--version"], cwd=cwd, env=environment)
+
+
+def _start_postgres(environment: Dict[str, str], *, cwd: Path) -> None:
+    """Start a job-local PostgreSQL cluster with the test database."""
+    log_stdout("=== Starting PostgreSQL ===")
+    pgdata = "/tmp/pgdata"
+    _run(
+        ["initdb", "-D", pgdata, "--auth=trust", "--username=runner"],
+        cwd=cwd,
+        env=environment,
+    )
+    _run(
+        ["pg_ctl", "-D", pgdata, "-l", "/tmp/pg.log",
+         "-o", "-k /tmp -h 127.0.0.1 -p 5432", "-w", "start"],
+        cwd=cwd,
+        env=environment,
+    )
+    _run(
+        ["createdb", "-h", "/tmp", "-U", "runner", "linkkeys_test"],
+        cwd=cwd,
+        env=environment,
+    )
+
+
+def test(code_dir: Path) -> None:
+    """Build the tests one time, then run them on SQLite and on PostgreSQL.
+
+    One feature set (`--all-features`) for both backends, so one compile
+    serves both runs. Then check the doc tests and the conformance vectors.
+    """
+    _apt_install(
+        APT_PACKAGES_BASE + APT_PACKAGES_DB + ["postgresql", "postgresql-client"],
+        cwd=code_dir,
+    )
+    # Each file directly under tests/ is its own test binary, and each one
+    # links the whole server again. Keep them in the one integration binary.
+    stray = sorted(p.name for p in (code_dir / "crates" / "linkkeys" / "tests").glob("*.rs"))
+    if stray:
+        raise RuntimeError(
+            "Put linkkeys integration tests in crates/linkkeys/tests/integration/ "
+            f"and list them in its main.rs, not directly under tests/: {', '.join(stray)}"
+        )
+
+    environment = _postgres_environment(_cargo_environment())
+    _install_nextest(environment, cwd=code_dir)
+    nextest = ["cargo", "nextest", "run", "--workspace", "--all-features", "--profile", "ci"]
+
+    log_stdout("=== Building tests ===")
+    _run([*nextest, "--no-run"], cwd=code_dir, env=environment)
+    _run(["du", "-sh", environment["CARGO_TARGET_DIR"]], cwd=code_dir, env=environment)
 
     log_stdout("=== Running tests (SQLite backend) ===")
-    _run(["cargo", "test", "--all-features"], cwd=code_dir, env=environment)
+    _run(nextest, cwd=code_dir, env={**environment, "TEST_DATABASE_BACKEND": "sqlite"})
+
+    _start_postgres(environment, cwd=code_dir)
+    log_stdout("=== Running tests (PostgreSQL backend) ===")
+    _run(
+        nextest,
+        cwd=code_dir,
+        env={
+            **environment,
+            "TEST_DATABASE_BACKEND": "postgres",
+            "TEST_DATABASE_URL": "postgres://runner@127.0.0.1/linkkeys_test",
+        },
+    )
+
+    log_stdout("=== Running doc tests ===")
+    _run(
+        ["cargo", "test", "--workspace", "--all-features", "--doc"],
+        cwd=code_dir,
+        env=environment,
+    )
 
     # The conformance vectors are checked in and other-language SDKs are
     # validated against them, so they must stay reproducible from the
@@ -331,40 +433,6 @@ def test_sqlite(code_dir: Path) -> None:
         cwd=code_dir,
         what="The conformance vectors",
     )
-
-
-def test_postgres(code_dir: Path) -> None:
-    """Run the test suite against a job-local PostgreSQL cluster."""
-    _apt_install(
-        APT_PACKAGES_BASE + APT_PACKAGES_DB + ["postgresql", "postgresql-client"],
-        cwd=code_dir,
-    )
-    environment = _postgres_environment(_cargo_environment())
-
-    log_stdout("=== Starting PostgreSQL ===")
-    pgdata = "/tmp/pgdata"
-    _run(
-        ["initdb", "-D", pgdata, "--auth=trust", "--username=runner"],
-        cwd=code_dir,
-        env=environment,
-    )
-    _run(
-        ["pg_ctl", "-D", pgdata, "-l", "/tmp/pg.log",
-         "-o", "-k /tmp -h 127.0.0.1 -p 5432", "-w", "start"],
-        cwd=code_dir,
-        env=environment,
-    )
-    _run(
-        ["createdb", "-h", "/tmp", "-U", "runner", "linkkeys_test"],
-        cwd=code_dir,
-        env=environment,
-    )
-
-    environment["TEST_DATABASE_BACKEND"] = "postgres"
-    environment["TEST_DATABASE_URL"] = "postgres://runner@127.0.0.1/linkkeys_test"
-
-    log_stdout("=== Running tests (PostgreSQL backend) ===")
-    _run(["cargo", "test"], cwd=code_dir, env=environment)
 
 
 def _go_environment() -> Dict[str, str]:
@@ -417,14 +485,68 @@ def test_regular_rp_go(code_dir: Path) -> None:
     _run(["go", "test", "./...", "-race"], cwd=sdk_dir, env=environment)
 
 
+def smoke_arm64(code_dir: Path) -> None:
+    """Run the released linux/arm64 binary on an arm64 node.
+
+    The release binaries are cross-compiled on amd64, so no test runs them on
+    arm64 before this. Wait for the asset of this version on the GitHub
+    release, then make a domain on SQLite: that runs the migrations and makes
+    ML-DSA-65 and X-Wing keys.
+    """
+    if platform.machine() != "aarch64":
+        raise RuntimeError(f"smoke-arm64 must run on arm64, not {platform.machine()}")
+    version = (code_dir / "version" / "VERSION.txt").read_text().strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise RuntimeError("Unexpected version in version/VERSION.txt")
+    name = f"linkkeys-{version}-linux-arm64.tar.gz"
+    url = f"https://github.com/catalystcommunity/linkkeys/releases/download/v{version}/{name}"
+
+    _apt_install(["libpq5", "libsqlite3-0"], cwd=code_dir)
+
+    log_stdout(f"=== Waiting for {name} ===")
+    archive = Path("/tmp") / name
+    deadline = time.monotonic() + 50 * 60
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as output:
+                shutil.copyfileobj(response, output)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or time.monotonic() > deadline:
+                raise
+            time.sleep(30)
+
+    work = Path("/tmp/smoke-arm64")
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir()
+    with tarfile.open(archive) as bundle:
+        bundle.extractall(work, filter="data")
+    binary = work / "linkkeys"
+
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "DATABASE_BACKEND": "sqlite",
+            "DATABASE_URL": str(work / "linkkeys.db"),
+            "DOMAIN_NAME": "smoke-arm64.example",
+            # A throwaway domain in a throwaway file: not a secret.
+            "DOMAIN_KEY_PASSPHRASE": "smoke-arm64-throwaway-passphrase",
+        }
+    )
+    log_stdout("=== Running the arm64 binary ===")
+    _run([str(binary), "domain", "init"], cwd=work, env=environment)
+    _run([str(binary), "domain", "pq-status"], cwd=work, env=environment)
+
+
 CI_JOBS: Dict[str, Callable[[Path], None]] = {
     "conventional-commits": conventional_commits,
     "trust-guard": trust_guard,
     "web-ui": web_ui,
-    "build": build,
-    "test-sqlite": test_sqlite,
-    "test-postgres": test_postgres,
+    "deny": deny,
+    "test": test,
     "test-regular-rp-go": test_regular_rp_go,
+    "smoke-arm64": smoke_arm64,
 }
 
 

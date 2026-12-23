@@ -69,3 +69,26 @@ publish_github_assets() {
         gh release create "$tag" --verify-tag --repo "$REACTORCIDE_REPO" --title "$tag" --generate-notes "$@"
     fi
 }
+
+install_gh_cli() {
+    gh_version=2.63.2
+    wget -q "https://github.com/cli/cli/releases/download/v${gh_version}/gh_${gh_version}_linux_amd64.tar.gz" -O /tmp/gh.tar.gz
+    tar -xzf /tmp/gh.tar.gz -C /tmp
+    rm /tmp/gh.tar.gz
+    export PATH="/tmp/gh_${gh_version}_linux_amd64/bin:$PATH"
+}
+
+# Wait until the GitHub release of the tag exists. The release job creates it;
+# the image job uploads the release binaries to it.
+wait_for_github_release() {
+    attempts=0
+    while [ "$attempts" -lt 270 ]; do
+        if GH_TOKEN="$GITHUB_PAT" gh release view "$1" --repo "$REACTORCIDE_REPO" --json tagName >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 10
+        attempts=$((attempts + 1))
+    done
+    echo "Timed out waiting for the GitHub release $1" >&2
+    return 1
+}

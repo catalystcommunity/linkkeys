@@ -20,18 +20,47 @@ lifecycle plugin is necessary.
 
 | Workflow file | id | Events | Path filter | Nodes |
 | --- | --- | --- | --- | --- |
-| `pr.yaml` | `linkkeys-pr` | PR opened/updated | none | conventional-commits → build, test-sqlite, test-postgres, test-regular-rp-go, web-ui; trust-guard (independent) |
+| `pr.yaml` | `linkkeys-pr` | PR opened/updated | none | conventional-commits → deny, test, test-regular-rp-go, web-ui; trust-guard (independent) |
 | `pr-server-image.yaml` | `linkkeys-pr-server-image` | PR opened/updated | `crates/**`, `Cargo.toml`, `Cargo.lock`, `Dockerfile` | server-build-test |
 | `pr-demoappsite.yaml` | `linkkeys-pr-demoappsite` | PR opened/updated | `demoappsite/**` | demoappsite-build-test |
 | `pr-website.yaml` | `linkkeys-pr-website` | PR opened/updated | `website/**` | website-build-test |
 | `release.yaml` | `linkkeys-release` | PR merged | none | release |
 | `deploy-server.yaml` | `linkkeys-deploy-server` | push to main | `version/VERSION.txt` | server-build-and-deploy → rp-deploy |
+| `arm64.yaml` | `linkkeys-arm64` | push to main | `version/VERSION.txt` | smoke-arm64 |
 | `deploy-demoappsite.yaml` | `linkkeys-deploy-demoappsite` | push to main | `demoappsite/version/VERSION.txt` | demoappsite-build-and-deploy |
 | `deploy-website.yaml` | `linkkeys-deploy-website` | push to main | `website/content/extra_files/VERSION.txt` | website-build-and-deploy |
 
 All node names carry the `linkkeys-` prefix (for example
 `linkkeys-server-build-and-deploy`). These names match the coordinator's
 secret grants. Do not rename a node without moving its grant.
+
+## One build for each purpose
+
+- `linkkeys-test` builds the tests one time (`--all-features`), then runs them
+  on SQLite and then on PostgreSQL, then runs the doc tests and checks the
+  conformance vectors. Its cargo target directory is in memory
+  (`resources.memory_scratch`), because the worker disks are slow.
+- The `linkkeys` integration tests are one test binary
+  (`crates/linkkeys/tests/integration/`). Run them with `cargo nextest run`:
+  each test must have its own process. See
+  `crates/linkkeys/tests/integration/main.rs`.
+- `linkkeys-deny` only runs `cargo deny`. `linkkeys-server-build-test` checks
+  the release build.
+- The image jobs build for `linux/amd64` and `linux/arm64` and push one index
+  for each tag. The compilers cross-compile on amd64. BuildKit runs only the
+  `RUN` steps of the runtime stage under emulation. After a push, the job fails
+  when the tag does not have both platforms (`verify_platforms` in
+  `.reactorcide/jobs/scripts/buildkit.sh`).
+- The cargo registry and the target directory are BuildKit cache mounts, so a
+  later image build compiles only what changed.
+- The release binaries (`linkkeys-<version>-linux-amd64.tar.gz` and
+  `-linux-arm64.tar.gz`) come from the same build as the server image (the
+  Dockerfile `artifacts` stage). `linkkeys-server-build-and-deploy` uploads
+  them to the GitHub release that `linkkeys-release` creates. The
+  `linkkeys-release` job does not compile.
+- `linkkeys-smoke-arm64` runs on the arm64 node. It downloads the released
+  arm64 binary and makes a domain on SQLite. No other job waits for it: the
+  cluster has one arm64 node.
 
 `linkkeys-server-deploy.yaml` is a job body with no workflow. Use it with an
 overlay for a manual deploy of another instance.
@@ -93,10 +122,10 @@ reactorcide run-local \
 ```
 
 The build and test jobs run as the Reactorcide runner user so CI can wrap
-them with `runnerlib run`. They install Rust and OS packages at runtime and
-set `CARGO_TARGET_DIR=/tmp/linkkeys-target`, so local runs do not leave
-root-owned files in the working tree. The Postgres job also needs the runner
-user because `initdb` refuses to run as root.
+them with `runnerlib run`. They install OS packages at runtime and set a
+`CARGO_TARGET_DIR` outside the working tree, so local runs do not leave
+root-owned files there. `linkkeys-test` also needs the runner user because
+`initdb` refuses to run as root.
 
 ## Side-Effect Gates
 
@@ -105,7 +134,9 @@ environment gate for the side effect, not a blanket local disable:
 
 - `linkkeys-release`: set `SKIP_GITHUB=true` for a local run. The gate skips
   the remote reset, the version-bump push, and the GitHub release create.
-  The version-bump file edits and the build still run.
+  The version-bump file edits still run.
+- `linkkeys-server-build-and-deploy`: `SKIP_GITHUB=true` skips the upload of
+  the release binaries. The image push still runs.
 
 Jobs that read secrets need the local Reactorcide secret store:
 

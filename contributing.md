@@ -71,7 +71,7 @@ LinkKeys. Run `./tools.sh smtp-down` when you finish.
 
 ## Testing & CI
 
-Tests run against a real database inside a transaction that rolls back — no mocks for the database layer. Every test gets its own transaction, so the suite parallelizes safely. CI (`.reactorcide/jobs/test-postgres.yaml` and `test-sqlite.yaml`) runs both backends; `./tools.sh test-all` reproduces that locally. See [`AGENTS.md`](AGENTS.md) for the full testing and architecture conventions.
+Tests run against a real database inside a transaction that rolls back — no mocks for the database layer. Every test gets its own transaction, so the suite parallelizes safely. CI (`.reactorcide/jobs/test.yaml`) runs both backends; `./tools.sh test-all` reproduces that locally. The `linkkeys` integration tests are one test binary, and each test needs its own process, so run them with [cargo-nextest](https://nexte.st) (`cargo nextest run`), not `cargo test`. See [`AGENTS.md`](AGENTS.md) for the full testing and architecture conventions.
 
 Of course, we use [Reactorcide](https://github.com/catalystcommunity/reactorcide/) for our CI/CD.
 

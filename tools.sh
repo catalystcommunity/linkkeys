@@ -246,8 +246,9 @@ smtp_down() {
 
 test_smtp() {
     log_status "running the SMTP protocol tests with an in-process relay"
-    TEST_DATABASE_BACKEND=sqlite cargo test -p linkkeys --test notification_smtp_test
-    TEST_DATABASE_BACKEND=sqlite cargo test -p linkkeys --test notification_outbox_test
+    require_nextest
+    TEST_DATABASE_BACKEND=sqlite cargo nextest run -p linkkeys --test integration \
+        -E 'test(/^notification_smtp_test::/) | test(/^notification_outbox_test::/)'
     log_status "SMTP protocol tests passed"
 }
 
@@ -300,9 +301,25 @@ smtp_demo() {
 # Tests
 # ---------------------------------------------------------------------------
 
+# The linkkeys integration tests are one test binary, and each test must have
+# its own process (crates/linkkeys/tests/integration/main.rs). cargo-nextest
+# gives that. It does not run doc tests, so run_tests runs them after it.
+require_nextest() {
+    if ! cargo nextest --version >/dev/null 2>&1; then
+        echo "cargo-nextest is necessary: cargo install cargo-nextest --locked" >&2
+        exit 1
+    fi
+}
+
+run_tests() {
+    require_nextest
+    cargo nextest run --workspace --all-features "$@"
+    cargo test --workspace --all-features --doc
+}
+
 test_sqlite() {
     log_status "running tests (SQLite backend)"
-    TEST_DATABASE_BACKEND=sqlite cargo test
+    TEST_DATABASE_BACKEND=sqlite run_tests
     log_status "SQLite tests passed"
 }
 
@@ -312,11 +329,11 @@ test_postgres() {
     # The baked-in default_test_url targets localhost:5432; only override the URL
     # when the dev moved the port off the default.
     if [ "$PG_PORT" = "5432" ]; then
-        TEST_DATABASE_BACKEND=postgres cargo test
+        TEST_DATABASE_BACKEND=postgres run_tests
     else
         TEST_DATABASE_BACKEND=postgres \
         TEST_DATABASE_URL="postgres://${PG_USER}:${PG_PASSWORD}@localhost:${PG_PORT}/${PG_TEST_DB}" \
-        cargo test
+        run_tests
     fi
     log_status "PostgreSQL tests passed"
 }
