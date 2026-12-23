@@ -5,6 +5,7 @@ echo "================================================"
 echo "LinkKeys Website Build Test"
 echo "================================================"
 
+SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${REACTORCIDE_REPOROOT:-${REACTORCIDE_CODE_DIR:-/job/src}}/website"
 
 # shellcheck source=buildkit.sh
