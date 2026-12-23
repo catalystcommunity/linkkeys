@@ -477,7 +477,8 @@ fn a_deposit_held_past_the_request_expiry_is_refused() {
     pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
     let (claim, peer) = issuer_signed_claim(&uid, "age_over_21", b"true");
     pool.cache_peer_key(&peer).unwrap();
-    let signed = signed_request(&pool, &uid, &["age_over_21"], time::Duration::seconds(1));
+    // Long enough to be still live at the first check on a busy CI runner.
+    let signed = signed_request(&pool, &uid, &["age_over_21"], time::Duration::seconds(5));
     let request = attestation::verify_deposit_request(&pool, &claim, &signed).expect("live");
     // The store reads the real clock (it takes no `now`, on purpose), so
     // wait until the request is just past its expiry.
