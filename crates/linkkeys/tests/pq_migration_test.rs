@@ -407,6 +407,58 @@ fn the_dns_record_decides_when_the_server_switches() {
 }
 
 #[test]
+fn a_failed_lookup_does_not_restart_the_wait() {
+    use pq_migration::{advance_transition, DnsDecision, ACTIVATION_DELAY};
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut since = None;
+    let seen = Ok(DnsDecision::TransitionSeen);
+    assert!(!advance_transition(&mut since, &seen, start));
+    assert_eq!(since, Some(start));
+
+    // A lookup error keeps the time the record was first seen.
+    let later = start + Duration::from_secs(600);
+    assert!(!advance_transition(
+        &mut since,
+        &Err("timeout".into()),
+        later
+    ));
+    assert_eq!(since, Some(start));
+
+    // So the switch comes ACTIVATION_DELAY after the first sight.
+    assert!(!advance_transition(
+        &mut since,
+        &seen,
+        start + ACTIVATION_DELAY - Duration::from_secs(1)
+    ));
+    assert!(advance_transition(
+        &mut since,
+        &seen,
+        start + ACTIVATION_DELAY
+    ));
+
+    // A record without all new keys stops the wait; the next sight starts it again.
+    assert!(!advance_transition(
+        &mut since,
+        &Ok(DnsDecision::Wait),
+        later
+    ));
+    assert_eq!(since, None);
+    assert!(!advance_transition(
+        &mut since,
+        &seen,
+        start + ACTIVATION_DELAY
+    ));
+    assert_eq!(since, Some(start + ACTIVATION_DELAY));
+
+    assert!(advance_transition(
+        &mut None,
+        &Ok(DnsDecision::SwitchNow),
+        later
+    ));
+}
+
+#[test]
 fn a_second_user_rekey_makes_no_new_keys() {
     if !before_the_sunset() {
         return;
