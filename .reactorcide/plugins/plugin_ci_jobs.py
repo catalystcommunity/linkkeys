@@ -427,7 +427,7 @@ def test(code_dir: Path) -> None:
             f"and list them in its main.rs, not directly under tests/: {', '.join(stray)}"
         )
 
-    environment = _postgres_environment(_cargo_environment())
+    environment = _cargo_environment()
     _install_nextest(environment, cwd=code_dir)
     nextest = ["cargo", "nextest", "run", "--workspace", "--all-features", "--profile", "ci"]
 
@@ -445,6 +445,8 @@ def test(code_dir: Path) -> None:
         raise
     if build.wait() != 0:
         raise subprocess.CalledProcessError(build.returncode, build_command)
+    # The PostgreSQL binaries exist only now.
+    environment = _postgres_environment(environment)
     _run(["du", "-sh", environment["CARGO_TARGET_DIR"]], cwd=code_dir, env=environment)
 
     log_stdout("=== Running tests (SQLite backend) ===")
