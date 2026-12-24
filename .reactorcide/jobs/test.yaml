@@ -6,10 +6,15 @@ description: "Build the tests one time, then run them on SQLite and on PostgreSQ
 # from CI_JOBS in .reactorcide/plugins/plugin_ci_jobs.py, which runs its
 # commands through subprocess without a shell.
 #
-# The cargo target directory is in memory (memory_scratch). The worker disks
-# are slow: a 4 GB write and sync takes about 35 seconds. A build on disk
-# collected gigabytes of dirty pages, and the link steps waited for writeback
-# until the job timed out.
+# The cargo target directory and the PostgreSQL data directory are in memory
+# (memory_scratch). The worker disks are slow: a 4 GB write and sync takes
+# about 35 seconds. A build on disk collected gigabytes of dirty pages, and
+# the link steps waited for writeback until the job timed out.
+#
+# CARGO_PROFILE_DEV_DEBUG=line-tables-only keeps file and line numbers in
+# backtraces and makes the build output about 4 times smaller (8.3 GB to
+# 2.2 GB). CARGO_INCREMENTAL=0: a CI build is cold, so incremental data is
+# only extra output.
 job:
   image: containers.catalystsquad.com/public/reactorcide/runnerbase:latest
   command: "runnerlib run --job-command true"
@@ -23,10 +28,14 @@ job:
       request: "8"
       limit: "12"
     memory:
-      limit: "28Gi"
+      limit: "24Gi"
     memory_scratch:
       - path: /scratch/target
-        size: 16Gi
+        size: 8Gi
+      - path: /scratch/pg
+        size: 2Gi
 environment:
   REACTORCIDE_CI_JOB: test
   CARGO_TARGET_DIR: /scratch/target
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_INCREMENTAL: "0"

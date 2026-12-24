@@ -10,12 +10,6 @@ use diesel::prelude::*;
 use diesel::r2d2::{self, ConnectionManager};
 use linkkeys::db::DbPool;
 
-/// Create a test DbPool backed by a single connection in a test transaction.
-///
-/// The pool has `max_size=1` and `test_on_check_out=false` so the same
-/// physical connection (with its test transaction) is reused for every
-/// `pool.get()` call. When the pool is dropped at the end of the test,
-/// the connection is dropped and the transaction rolls back automatically.
 /// Stop when the tests share one process.
 ///
 /// Many tests set process-wide environment variables (for example
@@ -32,6 +26,15 @@ pub fn require_process_per_test() {
     }
 }
 
+/// Create a test DbPool backed by a single connection in a test transaction.
+///
+/// The pool has `max_size=1` and `test_on_check_out=false` so the same
+/// physical connection (with its test transaction) is reused for every
+/// `pool.get()` call. When the pool is dropped at the end of the test,
+/// the connection is dropped and the transaction rolls back automatically.
+///
+/// On PostgreSQL each nextest slot has its own database
+/// ([`postgres_slot_url`]).
 pub fn create_test_pool() -> DbPool {
     require_process_per_test();
     let backend = std::env::var("TEST_DATABASE_BACKEND").unwrap_or_else(|_| "postgres".to_string());
@@ -40,6 +43,7 @@ pub fn create_test_pool() -> DbPool {
     match backend.as_str() {
         #[cfg(feature = "postgres")]
         "postgres" => {
+            let url = postgres_slot_url(&url);
             // Run migrations exactly once per process (handles in-process parallelism),
             // with an advisory lock (handles cross-process parallelism from multiple
             // test binaries hitting the same Postgres database).
@@ -102,6 +106,72 @@ pub fn create_test_pool() -> DbPool {
             other
         ),
     }
+}
+
+/// The PostgreSQL database of this test: one for each nextest slot.
+///
+/// nextest gives each running test a slot number (`NEXTEST_TEST_GLOBAL_SLOT`,
+/// from 0 to the thread count minus 1). Two tests that run at the same time
+/// never have the same slot. In one shared database, a test that inserts a
+/// row with a unique key waits until every other open test transaction with
+/// the same key rolls back (the default seed rows, fixed user names): about
+/// half of the time of a PostgreSQL run was that wait. With one database for
+/// each slot, concurrent tests do not share a database, and each test still
+/// rolls back its own transaction.
+///
+/// The database is `<name>_slot_<n>` on the server of `base_url`. The first
+/// test of a slot makes it. Without a slot (an older nextest), the tests use
+/// `base_url`.
+#[cfg(feature = "postgres")]
+fn postgres_slot_url(base_url: &str) -> String {
+    let Ok(slot) = std::env::var("NEXTEST_TEST_GLOBAL_SLOT") else {
+        return base_url.to_string();
+    };
+    assert!(
+        !slot.is_empty() && slot.bytes().all(|b| b.is_ascii_digit()),
+        "NEXTEST_TEST_GLOBAL_SLOT is not a number: {slot:?}"
+    );
+    let (address, query) = match base_url.split_once('?') {
+        Some((address, query)) => (address, Some(query)),
+        None => (base_url, None),
+    };
+    let (server, database) = address
+        .rsplit_once('/')
+        .expect("TEST_DATABASE_URL names a database");
+    let name = format!("{database}_slot_{slot}");
+    assert!(
+        name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+        "test database name must be letters, digits and '_': {name}"
+    );
+    let slot_url = match query {
+        Some(query) => format!("{server}/{name}?{query}"),
+        None => format!("{server}/{name}"),
+    };
+
+    if diesel::PgConnection::establish(&slot_url).is_ok() {
+        return slot_url;
+    }
+    let mut administrator = diesel::PgConnection::establish(base_url)
+        .expect("connect to TEST_DATABASE_URL to make the database of this test slot");
+    // Another run of the suite (on the same server) can make the same
+    // database at the same time, and PostgreSQL refuses to copy the template
+    // database while another CREATE DATABASE reads it. Both are temporary.
+    for _ in 0..100 {
+        match diesel::sql_query(format!("CREATE DATABASE \"{name}\"")).execute(&mut administrator) {
+            Ok(_) => return slot_url,
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains("already exists") || message.contains("duplicate key") {
+                    return slot_url;
+                }
+                if !message.contains("is being accessed by other users") {
+                    panic!("make test database {name}: {message}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    panic!("make test database {name}: the template database stayed busy");
 }
 
 fn default_test_url(backend: &str) -> String {

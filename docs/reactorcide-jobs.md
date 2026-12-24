@@ -38,8 +38,26 @@ secret grants. Do not rename a node without moving its grant.
 
 - `linkkeys-test` builds the tests one time (`--all-features`), then runs them
   on SQLite and then on PostgreSQL, then runs the doc tests and checks the
-  conformance vectors. Its cargo target directory is in memory
-  (`resources.memory_scratch`), because the worker disks are slow.
+  conformance vectors. The worker disks are slow, so the job keeps its
+  writes in memory or turns them off:
+  - The cargo target directory and the PostgreSQL data directory are in
+    memory (`resources.memory_scratch`).
+  - PostgreSQL runs with `fsync`, `full_page_writes` and
+    `synchronous_commit` off. The cluster is temporary. These settings change
+    only what survives a crash, not what a test sees.
+  - The build uses `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and
+    `CARGO_INCREMENTAL=0` (2.2 GB of output, not 8.3 GB).
+  - dpkg does not call fsync (`--force-unsafe-io`), and the PostgreSQL
+    package does not make its default cluster.
+- The PostgreSQL server installs while the tests build. The vector
+  generators build in one cargo step that reuses the test build.
+- The crypto crates are optimized in dev and test builds
+  (`[profile.dev.package.*]` in `Cargo.toml`). Unoptimized Argon2id and
+  ML-DSA used about 90% of the CPU time of the suite.
+- On PostgreSQL each nextest slot has its own database
+  (`linkkeys_test_slot_<n>`, see `postgres_slot_url` in
+  `crates/linkkeys/tests/integration/common/mod.rs`). In one shared database,
+  tests waited for each other on the same unique keys.
 - The `linkkeys` integration tests are one test binary
   (`crates/linkkeys/tests/integration/`). Run them with `cargo nextest run`:
   each test must have its own process. See

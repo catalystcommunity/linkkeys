@@ -44,7 +44,7 @@ database.
 
 Run `./tools.sh` with no arguments for the full command list.
 
-The dev Postgres container (`postgres:17`, user/password `devuser`/`devpass`, databases `linkkeys` and `linkkeys_test`) matches the server's baked-in dev defaults, so the test commands need no environment overrides. Set `LINKKEYS_PG_PORT` if 5432 is already in use locally.
+The dev Postgres container (`postgres:17`, user/password `devuser`/`devpass`, databases `linkkeys` and `linkkeys_test`; the tests make one more database for each nextest slot, `linkkeys_test_slot_<n>`) matches the server's baked-in dev defaults, so the test commands need no environment overrides. Set `LINKKEYS_PG_PORT` if 5432 is already in use locally.
 
 ### Test email locally
 

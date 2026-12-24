@@ -45,12 +45,23 @@ CONVENTIONAL_COMMIT_PATTERN = re.compile(
 
 APT_PACKAGES_BASE = ["pkg-config", "build-essential"]
 APT_PACKAGES_DB = ["libpq-dev", "libsqlite3-dev"]
-# Vitest 5 requires Node 22.12 or newer. Use the current Node 24 LTS release.
 NEXTEST_VERSION = "0.9.154"
 NEXTEST_ARCHIVE_SHA256 = {
     "aarch64": "991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73aca3b1bffabe80",
     "x86_64": "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31",
 }
+# The PostgreSQL data directory of the test job. test.yaml puts it in memory
+# (memory_scratch).
+PG_SCRATCH_DIR = Path("/scratch/pg")
+# The generators of the checked-in conformance vectors (liblinkkeys examples).
+CONFORMANCE_VECTOR_GENERATORS = (
+    "generate_application_key_vectors",
+    "generate_application_session_vectors",
+    "generate_device_vectors",
+    "generate_act_as_vectors",
+    "generate_conformance_vectors",
+)
+# Vitest 5 requires Node 22.12 or newer. Use the current Node 24 LTS release.
 NODE_VERSION = "24.21.0"
 NODE_ARCHIVE_SHA256 = {
     "arm64": "6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2",
@@ -77,14 +88,38 @@ def _run(
     )
 
 
-def _apt_install(packages: List[str], *, cwd: Path) -> None:
+def _apt_install(packages: List[str], *, cwd: Path, update: bool = True) -> None:
     """Install build dependencies the runner image does not carry."""
     log_stdout("=== Installing system dependencies ===")
-    _run(["sudo", "apt-get", "update"], cwd=cwd)
+    if update:
+        _run(["sudo", "apt-get", "update"], cwd=cwd)
     _run(
-        ["sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages],
+        [
+            "sudo", "apt-get", "install", "-y", "--no-install-recommends",
+            # dpkg calls fsync for each file it unpacks. The job container is
+            # temporary, and the worker disks are slow.
+            "-o", "Dpkg::Options::=--force-unsafe-io",
+            *packages,
+        ],
         cwd=cwd,
     )
+
+
+def _apt_install_postgres_server(*, cwd: Path) -> None:
+    """Install the PostgreSQL server without its default cluster.
+
+    The package makes and starts a `main` cluster on disk. The test job makes
+    its own cluster in memory (`_start_postgres`), so turn that off first.
+    """
+    drop_in = Path("/tmp/linkkeys-no-main-cluster.conf")
+    drop_in.write_text("create_main_cluster = false\n", encoding="utf-8")
+    _run(
+        ["sudo", "install", "-D", "-m", "0644", str(drop_in),
+         "/etc/postgresql-common/createcluster.d/linkkeys-no-main-cluster.conf"],
+        cwd=cwd,
+    )
+    # The package lists are current: `test` updated them before the build.
+    _apt_install(["postgresql", "postgresql-client"], cwd=cwd, update=False)
 
 
 def _node_environment(code_dir: Path) -> Dict[str, str]:
@@ -335,17 +370,37 @@ def _install_nextest(environment: Dict[str, str], *, cwd: Path) -> None:
 
 
 def _start_postgres(environment: Dict[str, str], *, cwd: Path) -> None:
-    """Start a job-local PostgreSQL cluster with the test database."""
+    """Start a job-local PostgreSQL cluster with the test database.
+
+    The data directory is in memory (PG_SCRATCH_DIR). The cluster lives only
+    for this job, so it does not need crash safety: fsync, full page writes
+    and the commit flush are off. These settings change only what survives a
+    crash of the server or the node. Visibility, locks and constraints are
+    the same, so the tests see the same database behavior.
+
+    The tests make one database for each nextest slot from this one (see
+    crates/linkkeys/tests/integration/common/mod.rs).
+    """
     log_stdout("=== Starting PostgreSQL ===")
-    pgdata = "/tmp/pgdata"
+    pgdata = PG_SCRATCH_DIR / "data"
     _run(
-        ["initdb", "-D", pgdata, "--auth=trust", "--username=runner"],
+        ["initdb", "-D", str(pgdata), "--auth=trust", "--username=runner"],
         cwd=cwd,
         env=environment,
     )
+    server_options = [
+        "-k", "/tmp", "-h", "127.0.0.1", "-p", "5432",
+        "-c", "fsync=off",
+        "-c", "synchronous_commit=off",
+        "-c", "full_page_writes=off",
+        # Keep the WAL small: the data directory counts against the memory
+        # scratch size.
+        "-c", "max_wal_size=256MB",
+        "-c", "shared_buffers=512MB",
+    ]
     _run(
-        ["pg_ctl", "-D", pgdata, "-l", "/tmp/pg.log",
-         "-o", "-k /tmp -h 127.0.0.1 -p 5432", "-w", "start"],
+        ["pg_ctl", "-D", str(pgdata), "-l", str(PG_SCRATCH_DIR / "postgres.log"),
+         "-o", shlex.join(server_options), "-w", "start"],
         cwd=cwd,
         env=environment,
     )
@@ -362,10 +417,7 @@ def test(code_dir: Path) -> None:
     One feature set (`--all-features`) for both backends, so one compile
     serves both runs. Then check the doc tests and the conformance vectors.
     """
-    _apt_install(
-        APT_PACKAGES_BASE + APT_PACKAGES_DB + ["postgresql", "postgresql-client"],
-        cwd=code_dir,
-    )
+    _apt_install(APT_PACKAGES_BASE + APT_PACKAGES_DB, cwd=code_dir)
     # Each file directly under tests/ is its own test binary, and each one
     # links the whole server again. Keep them in the one integration binary.
     stray = sorted(p.name for p in (code_dir / "crates" / "linkkeys" / "tests").glob("*.rs"))
@@ -379,8 +431,20 @@ def test(code_dir: Path) -> None:
     _install_nextest(environment, cwd=code_dir)
     nextest = ["cargo", "nextest", "run", "--workspace", "--all-features", "--profile", "ci"]
 
+    # The build needs only the client libraries. Install the PostgreSQL
+    # server while it runs.
     log_stdout("=== Building tests ===")
-    _run([*nextest, "--no-run"], cwd=code_dir, env=environment)
+    build_command = [*nextest, "--no-run"]
+    log_stdout(f"Running: {shlex.join(build_command)}")
+    build = subprocess.Popen(build_command, cwd=code_dir, env=environment, text=True)
+    try:
+        _apt_install_postgres_server(cwd=code_dir)
+    except BaseException:
+        build.kill()
+        build.wait()
+        raise
+    if build.wait() != 0:
+        raise subprocess.CalledProcessError(build.returncode, build_command)
     _run(["du", "-sh", environment["CARGO_TARGET_DIR"]], cwd=code_dir, env=environment)
 
     log_stdout("=== Running tests (SQLite backend) ===")
@@ -410,24 +474,23 @@ def test(code_dir: Path) -> None:
     # generators. They are deterministic by construction (fixed seeds, fixed
     # timestamps, injected randomness), so regenerating must be a no-op.
     # ML-DSA signs in hedged mode unless `deterministic-signatures` is on, and
-    # the generators refuse to run without it.
+    # the generators refuse to run without it. `--all-features` turns it on.
     log_stdout("=== Checking conformance vectors are reproducible ===")
-    for example in (
-        "generate_application_key_vectors",
-        "generate_application_session_vectors",
-        "generate_device_vectors",
-        "generate_act_as_vectors",
-        "generate_conformance_vectors",
-    ):
-        _run(
-            [
-                "cargo", "run", "-p", "liblinkkeys",
-                "--features", "deterministic-signatures",
-                "--example", example,
-            ],
-            cwd=code_dir,
-            env=environment,
-        )
+    # One cargo build for all generators, with the same feature set as the
+    # tests, so that it reuses the dependencies of the test build. Then run
+    # the binaries. One `cargo run` for each generator linked each one in its
+    # own step.
+    _run(
+        [
+            "cargo", "build", "--workspace", "--all-features",
+            *[f"--example={name}" for name in CONFORMANCE_VECTOR_GENERATORS],
+        ],
+        cwd=code_dir,
+        env=environment,
+    )
+    examples = Path(environment["CARGO_TARGET_DIR"]) / "debug" / "examples"
+    for name in CONFORMANCE_VECTOR_GENERATORS:
+        _run([str(examples / name)], cwd=code_dir, env=environment)
     _git_diff_is_clean(
         ["sdks/regular-rp/conformance", "sdks/local-rp/conformance"],
         cwd=code_dir,
