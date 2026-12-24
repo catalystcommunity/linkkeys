@@ -72,7 +72,8 @@ publish_github_assets() {
 
 install_gh_cli() {
     gh_version=2.63.2
-    wget -q "https://github.com/cli/cli/releases/download/v${gh_version}/gh_${gh_version}_linux_amd64.tar.gz" -O /tmp/gh.tar.gz
+    # curl, not wget: the image jobs do not install wget.
+    curl -fsSL "https://github.com/cli/cli/releases/download/v${gh_version}/gh_${gh_version}_linux_amd64.tar.gz" -o /tmp/gh.tar.gz
     tar -xzf /tmp/gh.tar.gz -C /tmp
     rm /tmp/gh.tar.gz
     export PATH="/tmp/gh_${gh_version}_linux_amd64/bin:$PATH"
