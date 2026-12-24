@@ -47,8 +47,7 @@ secret grants. Do not rename a node without moving its grant.
     only what survives a crash, not what a test sees.
   - The build uses `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and
     `CARGO_INCREMENTAL=0` (2.2 GB of output, not 8.3 GB).
-  - dpkg does not call fsync (`--force-unsafe-io`), and the PostgreSQL
-    package does not make its default cluster.
+  - dpkg does not call fsync (`--force-unsafe-io`).
 - The PostgreSQL server installs while the tests build. The vector
   generators build in one cargo step that reuses the test build.
 - The crypto crates are optimized in dev and test builds

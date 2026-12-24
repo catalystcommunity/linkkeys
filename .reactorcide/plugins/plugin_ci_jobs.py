@@ -106,18 +106,13 @@ def _apt_install(packages: List[str], *, cwd: Path, update: bool = True) -> None
 
 
 def _apt_install_postgres_server(*, cwd: Path) -> None:
-    """Install the PostgreSQL server without its default cluster.
+    """Install the PostgreSQL server.
 
-    The package makes and starts a `main` cluster on disk. The test job makes
-    its own cluster in memory (`_start_postgres`), so turn that off first.
+    The package also makes its default `main` cluster on disk. The test job
+    does not use it (`_start_postgres` makes one in memory). Turning it off
+    needs a file in /etc/postgresql-common, and the runner image allows sudo
+    only for apt-get and apt.
     """
-    drop_in = Path("/tmp/linkkeys-no-main-cluster.conf")
-    drop_in.write_text("create_main_cluster = false\n", encoding="utf-8")
-    _run(
-        ["sudo", "install", "-D", "-m", "0644", str(drop_in),
-         "/etc/postgresql-common/createcluster.d/linkkeys-no-main-cluster.conf"],
-        cwd=cwd,
-    )
     # The package lists are current: `test` updated them before the build.
     _apt_install(["postgresql", "postgresql-client"], cwd=cwd, update=False)
 
