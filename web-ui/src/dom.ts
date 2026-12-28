@@ -189,6 +189,15 @@ export function form(props: Props & { onSubmit: (event: SubmitEvent) => void }, 
   return h("form", { ...rest, on: { ...on, submit: (event: SubmitEvent) => { event.preventDefault(); onSubmit(event); } } }, ...children);
 }
 
+/** Restore each control's initial value without firing input or change events. */
+export function resetFields(...fields: (ZestTextField | ZestTextArea | ZestComboBox | ZestCheckBox)[]): void {
+  for (const field of fields) {
+    field.resetValue();
+    // An already empty field has no value change to refresh its validation message.
+    if ("touched" in field && field.isConnected) field.update();
+  }
+}
+
 /** Mark a form busy: `aria-busy`, and the given controls off. */
 export function setBusy(element: HTMLElement, busy: boolean, controls: Iterable<{ disabled: boolean }> = []): void {
   attribute(element, "aria-busy", busy ? "true" : null);

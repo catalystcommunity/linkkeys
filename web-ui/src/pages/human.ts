@@ -1,5 +1,5 @@
 import { api, CsilTransportError } from "../transport";
-import { button, checkBox, Feedback, fill, form, h, link, textArea, textField, type Child } from "../dom";
+import { button, checkBox, Feedback, fill, form, resetFields, h, link, textArea, textField, type Child } from "../dom";
 import { Page, createPage } from "../page";
 import type { PageProps } from "../shared";
 import type { HumanRequest, HumanTicket, TrustChange, TrustGraph, TrustPreview } from "../generated/types.gen";
@@ -135,7 +135,7 @@ class GraphPage extends TrustPage {
       h("div", { class: "button-row" }, button("Cancel", { onClick: () => { this.preview.hidden = true; } }),
         button("Confirm change", { variant: "danger", onClick: () => void this.run(async () => {
           await api.trustAdministration.apply(p);
-          this.reason.value = "";
+          resetFields(this.reason);
           await this.refresh();
           this.feedback.status("Trust rules updated.");
         }) })));

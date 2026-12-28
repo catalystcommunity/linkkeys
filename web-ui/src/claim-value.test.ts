@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { defineControls } from "@catalystcommunity/controls";
 import { defineElements } from "@catalystcommunity/base-components";
-import { DateTimePicker } from "@catalystcommunity/date-time-picker";
+import { DateTimePicker } from "./date-picker";
 import { AccountKind, ApplicationClaimSetter, ClaimValueType } from "./generated/types.gen";
 import { CsilTransportError } from "./transport";
 import { t, useCatalog } from "./i18n";
@@ -34,6 +34,38 @@ describe("claim value control", () => {
     document.body.append(form);
     return { input, form };
   }
+
+  it("clears application claim controls without restoring a carried value", () => {
+    const { input, form } = mount();
+    input.setType(ClaimValueType.BOOL, 5, true);
+    form.querySelector<ZestComboBox>("combo-box")!.value = "true";
+    input.setType(ClaimValueType.TEXT, 10, false);
+    const text = form.querySelector<ZestTextField>("text-field")!;
+    expect(text.value).toBe("true");
+    text.field.dispatchEvent(new Event("change"));
+    input.clear();
+    expect(text.touched).toBe(false);
+    expect(input.value).toBe("");
+    input.setType(ClaimValueType.DATE, 10, true);
+    const date = form.querySelector<ZestDateTimePicker>("date-time-picker")!;
+    expect(date.required).toBe(true);
+    expect(date.input.hasAttribute("aria-invalid")).toBe(false);
+    date.dispatchEvent(new Event("invalid"));
+    expect(date.input.getAttribute("aria-invalid")).toBe("true");
+    date.value = "2026-11-01";
+    input.clear();
+    expect(input.value).toBe("");
+    expect(date.input.hasAttribute("aria-invalid")).toBe(false);
+    form.remove();
+    document.body.append(form);
+    expect(date.input.isConnected).toBe(true);
+    expect(date.input.hasAttribute("aria-invalid")).toBe(false);
+    expect(date.validationProblem).toBe("value-missing");
+    input.setType(ClaimValueType.BOOL, 5, true);
+    form.querySelector<ZestComboBox>("combo-box")!.value = "false";
+    input.clear();
+    expect(input.value).toBe("");
+  });
 
   it("uses a yes/no box for a bool, a date picker for a date, and number rules for an int", () => {
     const { input, form } = mount();

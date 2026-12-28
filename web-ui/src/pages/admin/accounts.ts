@@ -1,7 +1,7 @@
 // The account list, and the page for one account.
 import { api } from "../../transport";
 import { claimTypeLabel, listText, t } from "../../i18n";
-import { button, checkBox, comboBox, fill, form, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
+import { button, checkBox, comboBox, fill, form, resetFields, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
 import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
 import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, humanAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
@@ -39,8 +39,7 @@ function reactivateForm(props: { userId: string; username: string; configuration
     try {
       await api.admin.resetPassword({ userId: props.userId, newPassword: password.value });
       await api.admin.activateUser({ userId: props.userId });
-      password.value = "";
-      confirmation.value = "";
+      resetFields(password, confirmation);
       await props.complete();
     } catch {
       props.fail(t("app.admin.restore_failed", { username: props.username }));
@@ -176,9 +175,8 @@ export class AdminAccountsPage extends AdminPage {
       const request = { username: this.username.value, displayName: this.displayName.value, password: this.password.value };
       if (this.administrator.checked) await api.admin.createAdministrator(request);
       else await api.admin.createUser(request);
-      this.administrator.checked = false;
       if (!this.isActive()) return;
-      for (const field of [this.username, this.displayName, this.password, this.confirmation]) field.value = "";
+      resetFields(this.username, this.displayName, this.password, this.confirmation, this.administrator);
       await this.refresh();
       if (this.isActive()) this.messages.status(t("app.admin.created"));
     } catch (cause) {
@@ -746,8 +744,7 @@ export class AdminUserPage extends AdminPage {
     const lengthError = checkPassword(password.value, this.context.configuration);
     if (lengthError) return this.messages.fail(lengthError);
     if (await this.act(() => api.admin.resetPassword({ userId: this.userId, newPassword: password.value }), t("app.admin_user.password_reset"), t("app.admin_user.password_reset_failed"))) {
-      password.value = "";
-      confirmation.value = "";
+      resetFields(password, confirmation);
     }
   }
 
@@ -764,8 +761,8 @@ export class AdminUserPage extends AdminPage {
     const expires = this.expires.value;
     const request = { userId: this.userId, claimType: this.claimType.value.trim(), claimValue: this.claimValue.value, expiresAt: expires ? new Date(`${expires}T00:00:00Z`) : undefined };
     if (await this.act(() => api.admin.setClaim(request), t("app.admin_user.claim_added"), t("app.admin_user.claim_add_failed"))) {
-      this.claimValue.value = "";
-      this.expires.value = "";
+      resetFields(this.claimValue);
+      this.expires.formResetCallback();
     }
   }
 

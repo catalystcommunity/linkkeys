@@ -1,7 +1,7 @@
 // Issue claims for a signing request from another domain.
 import { api } from "../../transport";
 import { claimTypeLabel, t } from "../../i18n";
-import { button, fill, form, formatted, h, textArea, textButton, textField, type Child } from "../../dom";
+import { button, fill, form, resetFields, formatted, h, textArea, textButton, textField, type Child } from "../../dom";
 import { IssuedClaimOutcome, type InspectSigningRequestResponse, type IssuedClaimResult } from "../../generated/types.gen";
 import { authenticationFailed } from "../../ui-logic";
 import { AdminPage, Slot, adminHeader } from "./common";
@@ -130,7 +130,7 @@ export class AdminIssuePage extends AdminPage {
   }
 
   private restart(): void {
-    this.code.value = "";
+    resetFields(this.code);
     this.request = undefined;
     this.results = [];
     this.messages.fail("");

@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineControls } from "@catalystcommunity/controls";
 import { defineElements } from "@catalystcommunity/base-components";
-import { DateTimePicker } from "@catalystcommunity/date-time-picker";
+import { DateTimePicker } from "../date-picker";
 import { AccountKind, AppAccessMode, AppAccessTargetKind, ApplicationClaimSetter, AuthenticationMethod, ClaimOperator, ClaimValueType, DeviceKeyProtection, IssuedClaimOutcome, KeyAlgorithm, SetRule, SigningRule } from "../generated/types.gen";
 import type { PageProps } from "../shared";
 import { t } from "../i18n";
@@ -186,6 +186,7 @@ describe("accounts", () => {
     submit(page.querySelector("form.account-form")!);
     await settle();
     expect(admin.createUser).not.toHaveBeenCalled();
+    expect(field(page, t("app.admin.initial_password")).value).not.toBe("");
     expect(alertText(page)).toBe(t("app.password.mismatch"));
   });
 
@@ -212,8 +213,18 @@ describe("accounts", () => {
     field(page, t("app.admin.display_name")).value = "Dave";
     field(page, t("app.admin.initial_password")).value = "long-password";
     field(page, t("app.admin.confirm_initial_password")).value = "long-password";
+    const inputs = [...page.querySelectorAll<ZestTextField>("form.account-form text-field")];
+    for (const input of inputs) input.field.dispatchEvent(new Event("change"));
+    expect(inputs.every(input => input.touched)).toBe(true);
     submit(page.querySelector("form.account-form")!);
     await settle();
+    expect(inputs).toHaveLength(4);
+    for (const input of inputs) {
+      expect(input.value).toBe("");
+      expect(input.touched).toBe(false);
+      expect(input.field.hasAttribute("aria-invalid")).toBe(false);
+      expect(input.field.required).toBe(true);
+    }
     expect(admin.createUser).toHaveBeenCalledWith({ username: "dave", displayName: "Dave", password: "long-password" });
     expect(field(page, t("app.admin.username")).value).toBe("");
     expect(page.querySelector('[role="status"].notice')?.textContent).toBe(t("app.admin.created"));
@@ -291,7 +302,11 @@ describe("policy", () => {
     expect(combo(form, t("app.policy.col_signing")).value).toBe("verified");
     const flags = [...form.querySelectorAll<ZestCheckBox>("check-box")].map((box) => box.checked);
     expect(flags).toEqual([true, false, true, false, false]);
+    const name = field(form, t("app.policy.field_name"));
+    name.dispatchEvent(new Event("invalid"));
+    expect(name.touched).toBe(true);
     buttonNamed(page, t("app.policy.clear")).click();
+    expect(name.touched).toBe(false);
     expect(field(form, t("app.policy.field_type")).value).toBe("");
     expect(field(form, t("app.policy.field_max_bytes")).value).toBe("33792");
     expect(combo(form, t("app.policy.col_set_rule")).value).toBe("user_self");
@@ -353,8 +368,13 @@ describe("app access", () => {
     expect(page.querySelectorAll("fieldset li")).toHaveLength(1);
     field(page, t("app.access.col_name")).value = " Adults ";
     page.querySelector<ZestTextArea>(`text-area[label="${t("app.access.col_patterns")}"]`)!.value = "*.example";
+    const patterns = page.querySelector<ZestTextArea>("#access-policy-form text-area")!;
+    patterns.field.dispatchEvent(new Event("change"));
     submit(page.querySelector("#access-policy-form form")!);
     await settle();
+    expect(patterns.value).toBe("");
+    expect(patterns.touched).toBe(false);
+    expect(patterns.help.textContent).toBe(t("app.access.patterns_help"));
     expect(admin.setAppAccessPolicy).toHaveBeenCalledWith({ id: undefined, name: "Adults", mode: AppAccessMode.DENY, patterns: ["*.example"], message: undefined, targets: [{ kind: AppAccessTargetKind.CLAIM, claimType: "pronouns", claimOperator: ClaimOperator.AGE_UNDER, claimValue: "18" }] });
     expect(page.querySelector('[role="status"].notice')?.textContent).toBe(t("app.access.saved", { name: "Adults" }));
   });
@@ -386,7 +406,9 @@ describe("issue", () => {
     browserIssuer.inspectSigningRequest.mockResolvedValue({ subjectUserId: "sam", subjectDomain: "other.test", requestedClaimTypes: ["pronouns", "email"], issuableClaimTypes: ["pronouns"], expiresAt: new Date("2026-12-01T00:00:00Z") });
     browserIssuer.issueForSigningRequest.mockResolvedValue({ results: [{ claimType: "pronouns", outcome: IssuedClaimOutcome.DEPOSITED }] });
     const page = await mount("/app/admin/issue");
-    page.querySelector<ZestTextArea>("text-area")!.value = " signed ";
+    const code = page.querySelector<ZestTextArea>("text-area")!;
+    code.value = " signed ";
+    code.field.dispatchEvent(new Event("change"));
     submit(page.querySelector("form")!);
     await settle();
     expect(browserIssuer.inspectSigningRequest).toHaveBeenCalledWith({ signedRequest: "signed" });
@@ -401,6 +423,9 @@ describe("issue", () => {
     await settle();
     expect(browserIssuer.issueForSigningRequest).toHaveBeenCalledWith({ signedRequest: "signed", claimTypes: ["pronouns"], claimValues: ["they"] });
     expect(page.querySelector(".consent-claim .notice.good")).not.toBeNull();
+    buttonNamed(page, t("app.issue.another")).click();
+    expect(code.value).toBe("");
+    expect(code.touched).toBe(false);
   });
 });
 

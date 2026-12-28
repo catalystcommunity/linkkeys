@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { defineControls } from "@catalystcommunity/controls";
-import { button, form, textField } from "./dom";
+import { button, form, resetFields, textField } from "./dom";
 
 beforeAll(() => defineControls());
 
@@ -26,4 +26,15 @@ describe("form", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
   });
+});
+
+it("resets a required field even when its value is already empty", () => {
+  const field = textField("Name", { required: true });
+  document.body.append(field);
+  field.dispatchEvent(new Event("invalid"));
+  expect(field.field.getAttribute("aria-invalid")).toBe("true");
+  resetFields(field);
+  expect(field.field.hasAttribute("aria-invalid")).toBe(false);
+  expect(field.required).toBe(true);
+  field.remove();
 });
