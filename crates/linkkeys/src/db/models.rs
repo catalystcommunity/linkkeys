@@ -219,6 +219,7 @@ pub struct ClaimTypePolicy {
     pub user_settable: bool,
     pub default_auto_sign: bool,
     pub suggested: bool,
+    pub unique_value: bool,
 }
 
 /// An operator-supplied per-locale label/description for a claim type,
@@ -423,7 +424,7 @@ pub struct VerifiedContactMethod {
     pub channel: String,
     pub destination: String,
     pub purposes: String,
-    pub verified_at: time::OffsetDateTime,
+    pub verified_at: Option<time::OffsetDateTime>,
     pub revoked_at: Option<time::OffsetDateTime>,
 }
 
@@ -1135,6 +1136,7 @@ pub mod pg {
         pub user_settable: bool,
         pub default_auto_sign: bool,
         pub suggested: bool,
+        pub unique_value: bool,
     }
 
     impl From<ClaimTypePolicyRow> for super::ClaimTypePolicy {
@@ -1151,6 +1153,7 @@ pub mod pg {
                 user_settable: r.user_settable,
                 default_auto_sign: r.default_auto_sign,
                 suggested: r.suggested,
+                unique_value: r.unique_value,
             }
         }
     }
@@ -1169,6 +1172,7 @@ pub mod pg {
                 user_settable: p.user_settable,
                 default_auto_sign: p.default_auto_sign,
                 suggested: p.suggested,
+                unique_value: p.unique_value,
             }
         }
     }
@@ -1637,7 +1641,7 @@ pub mod pg {
         pub channel: String,
         pub destination: String,
         pub purposes: String,
-        pub verified_at: time::OffsetDateTime,
+        pub verified_at: Option<time::OffsetDateTime>,
         pub revoked_at: Option<time::OffsetDateTime>,
         pub created_at: time::OffsetDateTime,
         pub updated_at: time::OffsetDateTime,
@@ -2530,6 +2534,7 @@ pub mod sqlite {
         pub user_settable: i32,
         pub default_auto_sign: i32,
         pub suggested: i32,
+        pub unique_value: i32,
     }
 
     impl From<ClaimTypePolicyRow> for super::ClaimTypePolicy {
@@ -2546,6 +2551,7 @@ pub mod sqlite {
                 user_settable: r.user_settable != 0,
                 default_auto_sign: r.default_auto_sign != 0,
                 suggested: r.suggested != 0,
+                unique_value: r.unique_value != 0,
             }
         }
     }
@@ -2564,6 +2570,7 @@ pub mod sqlite {
                 user_settable: i32::from(p.user_settable),
                 default_auto_sign: i32::from(p.default_auto_sign),
                 suggested: i32::from(p.suggested),
+                unique_value: i32::from(p.unique_value),
             }
         }
     }
@@ -3031,7 +3038,7 @@ pub mod sqlite {
         pub channel: String,
         pub destination: String,
         pub purposes: String,
-        pub verified_at: String,
+        pub verified_at: Option<String>,
         pub revoked_at: Option<String>,
         pub created_at: String,
         pub updated_at: String,
@@ -3045,7 +3052,7 @@ pub mod sqlite {
                 channel: r.channel,
                 destination: r.destination,
                 purposes: r.purposes,
-                verified_at: crate::db::db_time::load(&r.verified_at),
+                verified_at: r.verified_at.as_deref().map(crate::db::db_time::load),
                 revoked_at: crate::db::db_time::load_opt(r.revoked_at.as_deref()),
             }
         }

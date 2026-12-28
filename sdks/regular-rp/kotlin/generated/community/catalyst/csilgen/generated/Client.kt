@@ -154,6 +154,9 @@ class NotificationClient(private val transport: Transport) {
 /** Typed client for the Session service. The client owns (de)serialization;
  * the carrier only moves bytes. */
 class SessionClient(private val transport: Transport) {
+    fun signup(request: SignupRequest): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("Session", "signup", encode(request)))
+    }
     fun loginPassword(request: SessionPasswordLoginRequest): SessionPasswordLoginResponse {
         return decode<SessionPasswordLoginResponse>(transport.call("Session", "login-password", encode(request)))
     }
@@ -230,6 +233,9 @@ class AdminClient(private val transport: Transport) {
     }
     fun createUser(request: CreateUserRequest): CreateUserResponse {
         return decode<CreateUserResponse>(transport.call("Admin", "create-user", encode(request)))
+    }
+    fun createAdministrator(request: CreateUserRequest): CreateUserResponse {
+        return decode<CreateUserResponse>(transport.call("Admin", "create-administrator", encode(request)))
     }
     fun updateUser(request: UpdateUserRequest): UpdateUserResponse {
         return decode<UpdateUserResponse>(transport.call("Admin", "update-user", encode(request)))
@@ -621,6 +627,54 @@ class DeviceClient(private val transport: Transport) {
     }
     fun getEnrollmentStatus(request: GetDeviceEnrollmentStatusRequest): SignedDeviceEnrollmentStatus {
         return decode<SignedDeviceEnrollmentStatus>(transport.call("Device", "get-enrollment-status", encode(request)))
+    }
+}
+
+/** Typed client for the HumanEndorsement service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class HumanEndorsementClient(private val transport: Transport) {
+    fun invitation(request: HumanTicket): HumanInvitation {
+        return decode<HumanInvitation>(transport.call("HumanEndorsement", "invitation", encode(request)))
+    }
+    fun deposit(request: SignedHumanAnswer): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("HumanEndorsement", "deposit", encode(request)))
+    }
+}
+
+/** Typed client for the TrustAdministration service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class TrustAdministrationClient(private val transport: Transport) {
+    fun graph(request: EmptyRequest): TrustGraph {
+        return decode<TrustGraph>(transport.call("TrustAdministration", "graph", encode(request)))
+    }
+    fun preview(request: TrustChange): TrustPreview {
+        return decode<TrustPreview>(transport.call("TrustAdministration", "preview", encode(request)))
+    }
+    fun apply(request: TrustPreview): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("TrustAdministration", "apply", encode(request)))
+    }
+    fun evidence(request: HumanTicket): SignedHumanAnswer {
+        return decode<SignedHumanAnswer>(transport.call("TrustAdministration", "evidence", encode(request)))
+    }
+}
+
+/** Typed client for the BrowserHuman service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class BrowserHumanClient(private val transport: Transport) {
+    fun status(request: EmptyRequest): PersonalTrust {
+        return decode<PersonalTrust>(transport.call("BrowserHuman", "status", encode(request)))
+    }
+    fun request(request: HumanRequestTarget): HumanRequest {
+        return decode<HumanRequest>(transport.call("BrowserHuman", "request", encode(request)))
+    }
+    fun withdraw(request: HumanTicket): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("BrowserHuman", "withdraw", encode(request)))
+    }
+    fun inspect(request: HumanTicket): HumanRequest {
+        return decode<HumanRequest>(transport.call("BrowserHuman", "inspect", encode(request)))
+    }
+    fun confirm(request: HumanRequest): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("BrowserHuman", "confirm", encode(request)))
     }
 }
 

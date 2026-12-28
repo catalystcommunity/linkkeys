@@ -5093,6 +5093,7 @@ extension ClaimTypePolicy {
     csilEntries.append((.text("value_type"), try self.valueType.toCborValue()))
     csilEntries.append((.text("description"), .text(self.description)))
     csilEntries.append((.text("signing_rule"), try self.signingRule.toCborValue()))
+    if let csilV = self.uniqueValue { csilEntries.append((.text("unique_value"), .bool(csilV))) }
     csilEntries.append((.text("user_settable"), .bool(self.userSettable)))
     csilEntries.append((.text("default_auto_sign"), .bool(self.defaultAutoSign)))
     csilEntries.append((.text("requires_approval"), .bool(self.requiresApproval)))
@@ -5112,6 +5113,12 @@ extension ClaimTypePolicy {
     let userSettable = try CsilCbor.asBool(try CsilCbor.require(cborValue, "user_settable"))
     let defaultAutoSign = try CsilCbor.asBool(try CsilCbor.require(cborValue, "default_auto_sign"))
     let suggested = try CsilCbor.asBool(try CsilCbor.require(cborValue, "suggested"))
+    let uniqueValue: Bool? =
+      if let csilV = CsilCbor.mapGet(cborValue, "unique_value") {
+        try CsilCbor.asBool(csilV)
+      } else {
+        nil
+      }
     self.init(
       claimType: claimType,
       label: label,
@@ -5123,7 +5130,8 @@ extension ClaimTypePolicy {
       requiresApproval: requiresApproval,
       userSettable: userSettable,
       defaultAutoSign: defaultAutoSign,
-      suggested: suggested
+      suggested: suggested,
+      uniqueValue: uniqueValue
     )
   }
 
@@ -5175,6 +5183,7 @@ extension SetClaimTypeRequest {
     csilEntries.append((.text("value_type"), try self.valueType.toCborValue()))
     if let csilV = self.description { csilEntries.append((.text("description"), .text(csilV))) }
     csilEntries.append((.text("signing_rule"), try self.signingRule.toCborValue()))
+    if let csilV = self.uniqueValue { csilEntries.append((.text("unique_value"), .bool(csilV))) }
     csilEntries.append((.text("user_settable"), .bool(self.userSettable)))
     csilEntries.append((.text("default_auto_sign"), .bool(self.defaultAutoSign)))
     csilEntries.append((.text("requires_approval"), .bool(self.requiresApproval)))
@@ -5199,6 +5208,12 @@ extension SetClaimTypeRequest {
     let defaultAutoSign = try CsilCbor.asBool(try CsilCbor.require(cborValue, "default_auto_sign"))
     let requiresApproval = try CsilCbor.asBool(try CsilCbor.require(cborValue, "requires_approval"))
     let suggested = try CsilCbor.asBool(try CsilCbor.require(cborValue, "suggested"))
+    let uniqueValue: Bool? =
+      if let csilV = CsilCbor.mapGet(cborValue, "unique_value") {
+        try CsilCbor.asBool(csilV)
+      } else {
+        nil
+      }
     self.init(
       claimType: claimType,
       label: label,
@@ -5210,7 +5225,8 @@ extension SetClaimTypeRequest {
       userSettable: userSettable,
       defaultAutoSign: defaultAutoSign,
       requiresApproval: requiresApproval,
-      suggested: suggested
+      suggested: suggested,
+      uniqueValue: uniqueValue
     )
   }
 
@@ -6792,6 +6808,35 @@ extension BrowserSessionInfo {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> BrowserSessionInfo {
     try BrowserSessionInfo(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignupRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("email"), .text(self.email)))
+    csilEntries.append((.text("password"), .text(self.password)))
+    csilEntries.append((.text("username"), .text(self.username)))
+    csilEntries.append((.text("display_name"), .text(self.displayName)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let username = try CsilCbor.asText(try CsilCbor.require(cborValue, "username"))
+    let displayName = try CsilCbor.asText(try CsilCbor.require(cborValue, "display_name"))
+    let email = try CsilCbor.asText(try CsilCbor.require(cborValue, "email"))
+    let password = try CsilCbor.asText(try CsilCbor.require(cborValue, "password"))
+    self.init(username: username, displayName: displayName, email: email, password: password)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignupRequest {
+    try SignupRequest(cborValue: CsilCbor.decode(bytes))
   }
 }
 
@@ -14754,6 +14799,516 @@ extension IssueForSigningRequestResponse {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> IssueForSigningRequestResponse {
     try IssueForSigningRequestResponse(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanRequest {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("subject"), .text(self.subject)))
+    csilEntries.append((.text("issued_at"), try CsilCbor.encodeTimestamp(self.issuedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("request_id"), .text(self.requestId)))
+    csilEntries.append((.text("signer_name"), .text(self.signerName)))
+    csilEntries.append((.text("subject_name"), .text(self.subjectName)))
+    csilEntries.append((.text("signer_origin"), .text(self.signerOrigin)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let signerOrigin = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer_origin"))
+    let requestId = try CsilCbor.asText(try CsilCbor.require(cborValue, "request_id"))
+    let subject = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject"))
+    let subjectName = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_name"))
+    let signerName = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer_name"))
+    let issuedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "issued_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(
+      signerOrigin: signerOrigin,
+      requestId: requestId,
+      subject: subject,
+      subjectName: subjectName,
+      signerName: signerName,
+      issuedAt: issuedAt,
+      expiresAt: expiresAt
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanRequest {
+    try HumanRequest(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanAnswer {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("signer"), .text(self.signer)))
+    csilEntries.append((.text("request"), try self.request.toCborValue()))
+    csilEntries.append((.text("signed_at"), try CsilCbor.encodeTimestamp(self.signedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("signer_key"), .bytes(self.signerKey)))
+    csilEntries.append((.text("signer_key_id"), .text(self.signerKeyId)))
+    csilEntries.append((.text("validated_human"), .bool(self.validatedHuman)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let request = try HumanRequest(cborValue: try CsilCbor.require(cborValue, "request"))
+    let signer = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer"))
+    let signerKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer_key_id"))
+    let signerKey = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signer_key"))
+    let signedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "signed_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    let validatedHuman = try CsilCbor.asBool(try CsilCbor.require(cborValue, "validated_human"))
+    self.init(
+      request: request,
+      signer: signer,
+      signerKeyId: signerKeyId,
+      signerKey: signerKey,
+      signedAt: signedAt,
+      expiresAt: expiresAt,
+      validatedHuman: validatedHuman
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanAnswer {
+    try HumanAnswer(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension SignedHumanAnswer {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("answer"), try self.answer.toCborValue()))
+    csilEntries.append((.text("domain_key_id"), .text(self.domainKeyId)))
+    csilEntries.append((.text("user_signature"), .bytes(self.userSignature)))
+    csilEntries.append((.text("domain_signature"), .bytes(self.domainSignature)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let answer = try HumanAnswer(cborValue: try CsilCbor.require(cborValue, "answer"))
+    let userSignature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "user_signature"))
+    let domainKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "domain_key_id"))
+    let domainSignature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "domain_signature"))
+    self.init(
+      answer: answer,
+      userSignature: userSignature,
+      domainKeyId: domainKeyId,
+      domainSignature: domainSignature
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> SignedHumanAnswer {
+    try SignedHumanAnswer(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanTicket {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("domain"), .text(self.domain)))
+    csilEntries.append((.text("request_id"), .text(self.requestId)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let domain = try CsilCbor.asText(try CsilCbor.require(cborValue, "domain"))
+    let requestId = try CsilCbor.asText(try CsilCbor.require(cborValue, "request_id"))
+    self.init(domain: domain, requestId: requestId)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanTicket {
+    try HumanTicket(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanInvitation {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("request"), try self.request.toCborValue()))
+    csilEntries.append((.text("domain_key_id"), .text(self.domainKeyId)))
+    csilEntries.append((.text("domain_signature"), .bytes(self.domainSignature)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let request = try HumanRequest(cborValue: try CsilCbor.require(cborValue, "request"))
+    let domainKeyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "domain_key_id"))
+    let domainSignature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "domain_signature"))
+    self.init(request: request, domainKeyId: domainKeyId, domainSignature: domainSignature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanInvitation {
+    try HumanInvitation(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanQuorum {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("direct_seeds"), .int(self.directSeeds)))
+    csilEntries.append((.text("distinct_seeds"), .int(self.distinctSeeds)))
+    csilEntries.append((.text("downstream_people"), .int(self.downstreamPeople)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let directSeeds = try CsilCbor.asI64(try CsilCbor.require(cborValue, "direct_seeds"))
+    let distinctSeeds = try CsilCbor.asI64(try CsilCbor.require(cborValue, "distinct_seeds"))
+    let downstreamPeople = try CsilCbor.asI64(try CsilCbor.require(cborValue, "downstream_people"))
+    self.init(
+      directSeeds: directSeeds,
+      distinctSeeds: distinctSeeds,
+      downstreamPeople: downstreamPeople
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanQuorum {
+    try HumanQuorum(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanPolicy {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    if let csilV = self.quorum { csilEntries.append((.text("quorum"), try csilV.toCborValue())) }
+    csilEntries.append((.text("domains"), CsilCborValue.array(self.domains.map { .text($0) })))
+    csilEntries.append((.text("accounts"), CsilCborValue.array(self.accounts.map { .text($0) })))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let accounts = try CsilCbor.asArray(try CsilCbor.require(cborValue, "accounts")).map {
+      try CsilCbor.asText($0)
+    }
+    let domains = try CsilCbor.asArray(try CsilCbor.require(cborValue, "domains")).map {
+      try CsilCbor.asText($0)
+    }
+    let quorum: HumanQuorum? =
+      if let csilV = CsilCbor.mapGet(cborValue, "quorum") {
+        try HumanQuorum(cborValue: csilV)
+      } else {
+        nil
+      }
+    self.init(accounts: accounts, domains: domains, quorum: quorum)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanPolicy {
+    try HumanPolicy(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanEdge {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("signer"), .text(self.signer)))
+    csilEntries.append((.text("subject"), .text(self.subject)))
+    csilEntries.append((.text("signed_at"), try CsilCbor.encodeTimestamp(self.signedAt)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("request_id"), .text(self.requestId)))
+    csilEntries.append((.text("signer_name"), .text(self.signerName)))
+    csilEntries.append((.text("subject_name"), .text(self.subjectName)))
+    csilEntries.append((.text("validated_human"), .bool(self.validatedHuman)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let requestId = try CsilCbor.asText(try CsilCbor.require(cborValue, "request_id"))
+    let subject = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject"))
+    let subjectName = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject_name"))
+    let signer = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer"))
+    let signerName = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer_name"))
+    let signedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "signed_at"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    let validatedHuman = try CsilCbor.asBool(try CsilCbor.require(cborValue, "validated_human"))
+    self.init(
+      requestId: requestId,
+      subject: subject,
+      subjectName: subjectName,
+      signer: signer,
+      signerName: signerName,
+      signedAt: signedAt,
+      expiresAt: expiresAt,
+      validatedHuman: validatedHuman
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanEdge {
+    try HumanEdge(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension TrustChange {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("action"), .text(self.action)))
+    if let csilV = self.policy { csilEntries.append((.text("policy"), try csilV.toCborValue())) }
+    csilEntries.append((.text("reason"), .text(self.reason)))
+    csilEntries.append((.text("target"), .text(self.target)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let action = try CsilCbor.asText(try CsilCbor.require(cborValue, "action"))
+    let target = try CsilCbor.asText(try CsilCbor.require(cborValue, "target"))
+    let reason = try CsilCbor.asText(try CsilCbor.require(cborValue, "reason"))
+    let policy: HumanPolicy? =
+      if let csilV = CsilCbor.mapGet(cborValue, "policy") {
+        try HumanPolicy(cborValue: csilV)
+      } else {
+        nil
+      }
+    self.init(action: action, target: target, reason: reason, policy: policy)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> TrustChange {
+    try TrustChange(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension TrustDecision {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("actor"), .text(self.`actor`)))
+    csilEntries.append((.text("change"), try self.change.toCborValue()))
+    csilEntries.append((.text("affected"), CsilCborValue.array(self.affected.map { .text($0) })))
+    csilEntries.append((.text("revision"), .int(self.revision)))
+    csilEntries.append((.text("changed_at"), try CsilCbor.encodeTimestamp(self.changedAt)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let change = try TrustChange(cborValue: try CsilCbor.require(cborValue, "change"))
+    let `actor` = try CsilCbor.asText(try CsilCbor.require(cborValue, "actor"))
+    let changedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "changed_at"))
+    let affected = try CsilCbor.asArray(try CsilCbor.require(cborValue, "affected")).map {
+      try CsilCbor.asText($0)
+    }
+    let revision = try CsilCbor.asI64(try CsilCbor.require(cborValue, "revision"))
+    self.init(
+      change: change,
+      `actor`: `actor`,
+      changedAt: changedAt,
+      affected: affected,
+      revision: revision
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> TrustDecision {
+    try TrustDecision(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension TrustGraph {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("edges"), CsilCborValue.array(try self.edges.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("seeds"), CsilCborValue.array(self.seeds.map { .text($0) })))
+    csilEntries.append((.text("policy"), try self.policy.toCborValue()))
+    csilEntries.append((.text("trusted"), CsilCborValue.array(self.trusted.map { .text($0) })))
+    csilEntries.append((.text("excluded"), CsilCborValue.array(self.excluded.map { .text($0) })))
+    csilEntries.append((.text("revision"), .int(self.revision)))
+    csilEntries.append(
+      (.text("decisions"), CsilCborValue.array(try self.decisions.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let policy = try HumanPolicy(cborValue: try CsilCbor.require(cborValue, "policy"))
+    let seeds = try CsilCbor.asArray(try CsilCbor.require(cborValue, "seeds")).map {
+      try CsilCbor.asText($0)
+    }
+    let trusted = try CsilCbor.asArray(try CsilCbor.require(cborValue, "trusted")).map {
+      try CsilCbor.asText($0)
+    }
+    let excluded = try CsilCbor.asArray(try CsilCbor.require(cborValue, "excluded")).map {
+      try CsilCbor.asText($0)
+    }
+    let edges = try CsilCbor.asArray(try CsilCbor.require(cborValue, "edges")).map {
+      try HumanEdge(cborValue: $0)
+    }
+    let decisions = try CsilCbor.asArray(try CsilCbor.require(cborValue, "decisions")).map {
+      try TrustDecision(cborValue: $0)
+    }
+    let revision = try CsilCbor.asI64(try CsilCbor.require(cborValue, "revision"))
+    self.init(
+      policy: policy,
+      seeds: seeds,
+      trusted: trusted,
+      excluded: excluded,
+      edges: edges,
+      decisions: decisions,
+      revision: revision
+    )
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> TrustGraph {
+    try TrustGraph(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension TrustPreview {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("lost"), CsilCborValue.array(self.lost.map { .text($0) })))
+    csilEntries.append((.text("change"), try self.change.toCborValue()))
+    csilEntries.append((.text("gained"), CsilCborValue.array(self.gained.map { .text($0) })))
+    csilEntries.append((.text("affected"), CsilCborValue.array(self.affected.map { .text($0) })))
+    csilEntries.append((.text("revision"), .int(self.revision)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let change = try TrustChange(cborValue: try CsilCbor.require(cborValue, "change"))
+    let revision = try CsilCbor.asI64(try CsilCbor.require(cborValue, "revision"))
+    let affected = try CsilCbor.asArray(try CsilCbor.require(cborValue, "affected")).map {
+      try CsilCbor.asText($0)
+    }
+    let lost = try CsilCbor.asArray(try CsilCbor.require(cborValue, "lost")).map {
+      try CsilCbor.asText($0)
+    }
+    let gained = try CsilCbor.asArray(try CsilCbor.require(cborValue, "gained")).map {
+      try CsilCbor.asText($0)
+    }
+    self.init(change: change, revision: revision, affected: affected, lost: lost, gained: gained)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> TrustPreview {
+    try TrustPreview(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanRequestTarget {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("signer_name"), .text(self.signerName)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let signerName = try CsilCbor.asText(try CsilCbor.require(cborValue, "signer_name"))
+    self.init(signerName: signerName)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanRequestTarget {
+    try HumanRequestTarget(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension PersonalTrust {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (.text("pending"), CsilCborValue.array(try self.pending.map { try $0.toCborValue() }))
+    )
+    csilEntries.append((.text("trusted"), .bool(self.trusted)))
+    csilEntries.append(
+      (.text("received"), CsilCborValue.array(try self.received.map { try $0.toCborValue() }))
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let trusted = try CsilCbor.asBool(try CsilCbor.require(cborValue, "trusted"))
+    let pending = try CsilCbor.asArray(try CsilCbor.require(cborValue, "pending")).map {
+      try HumanRequest(cborValue: $0)
+    }
+    let received = try CsilCbor.asArray(try CsilCbor.require(cborValue, "received")).map {
+      try HumanEdge(cborValue: $0)
+    }
+    self.init(trusted: trusted, pending: pending, received: received)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> PersonalTrust {
+    try PersonalTrust(cborValue: CsilCbor.decode(bytes))
   }
 }
 

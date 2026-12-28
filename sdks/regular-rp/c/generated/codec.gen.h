@@ -1420,6 +1420,8 @@ static inline int csilc_enc_PasswordPolicy(csilc_buf *b, const PasswordPolicy *v
 static inline int csilc_dec_PasswordPolicy(const csilc_value *m, CsilCodecArena *a, PasswordPolicy *out);
 static inline int csilc_enc_BrowserSessionInfo(csilc_buf *b, const BrowserSessionInfo *v);
 static inline int csilc_dec_BrowserSessionInfo(const csilc_value *m, CsilCodecArena *a, BrowserSessionInfo *out);
+static inline int csilc_enc_SignupRequest(csilc_buf *b, const SignupRequest *v);
+static inline int csilc_dec_SignupRequest(const csilc_value *m, CsilCodecArena *a, SignupRequest *out);
 static inline int csilc_enc_SessionPasswordLoginRequest(csilc_buf *b, const SessionPasswordLoginRequest *v);
 static inline int csilc_dec_SessionPasswordLoginRequest(const csilc_value *m, CsilCodecArena *a, SessionPasswordLoginRequest *out);
 static inline int csilc_enc_SessionPasswordLoginResponse(csilc_buf *b, const SessionPasswordLoginResponse *v);
@@ -1876,6 +1878,34 @@ static inline int csilc_enc_IssuedClaimResult(csilc_buf *b, const IssuedClaimRes
 static inline int csilc_dec_IssuedClaimResult(const csilc_value *m, CsilCodecArena *a, IssuedClaimResult *out);
 static inline int csilc_enc_IssueForSigningRequestResponse(csilc_buf *b, const IssueForSigningRequestResponse *v);
 static inline int csilc_dec_IssueForSigningRequestResponse(const csilc_value *m, CsilCodecArena *a, IssueForSigningRequestResponse *out);
+static inline int csilc_enc_HumanRequest(csilc_buf *b, const HumanRequest *v);
+static inline int csilc_dec_HumanRequest(const csilc_value *m, CsilCodecArena *a, HumanRequest *out);
+static inline int csilc_enc_HumanAnswer(csilc_buf *b, const HumanAnswer *v);
+static inline int csilc_dec_HumanAnswer(const csilc_value *m, CsilCodecArena *a, HumanAnswer *out);
+static inline int csilc_enc_SignedHumanAnswer(csilc_buf *b, const SignedHumanAnswer *v);
+static inline int csilc_dec_SignedHumanAnswer(const csilc_value *m, CsilCodecArena *a, SignedHumanAnswer *out);
+static inline int csilc_enc_HumanTicket(csilc_buf *b, const HumanTicket *v);
+static inline int csilc_dec_HumanTicket(const csilc_value *m, CsilCodecArena *a, HumanTicket *out);
+static inline int csilc_enc_HumanInvitation(csilc_buf *b, const HumanInvitation *v);
+static inline int csilc_dec_HumanInvitation(const csilc_value *m, CsilCodecArena *a, HumanInvitation *out);
+static inline int csilc_enc_HumanQuorum(csilc_buf *b, const HumanQuorum *v);
+static inline int csilc_dec_HumanQuorum(const csilc_value *m, CsilCodecArena *a, HumanQuorum *out);
+static inline int csilc_enc_HumanPolicy(csilc_buf *b, const HumanPolicy *v);
+static inline int csilc_dec_HumanPolicy(const csilc_value *m, CsilCodecArena *a, HumanPolicy *out);
+static inline int csilc_enc_HumanEdge(csilc_buf *b, const HumanEdge *v);
+static inline int csilc_dec_HumanEdge(const csilc_value *m, CsilCodecArena *a, HumanEdge *out);
+static inline int csilc_enc_TrustChange(csilc_buf *b, const TrustChange *v);
+static inline int csilc_dec_TrustChange(const csilc_value *m, CsilCodecArena *a, TrustChange *out);
+static inline int csilc_enc_TrustDecision(csilc_buf *b, const TrustDecision *v);
+static inline int csilc_dec_TrustDecision(const csilc_value *m, CsilCodecArena *a, TrustDecision *out);
+static inline int csilc_enc_TrustGraph(csilc_buf *b, const TrustGraph *v);
+static inline int csilc_dec_TrustGraph(const csilc_value *m, CsilCodecArena *a, TrustGraph *out);
+static inline int csilc_enc_TrustPreview(csilc_buf *b, const TrustPreview *v);
+static inline int csilc_dec_TrustPreview(const csilc_value *m, CsilCodecArena *a, TrustPreview *out);
+static inline int csilc_enc_HumanRequestTarget(csilc_buf *b, const HumanRequestTarget *v);
+static inline int csilc_dec_HumanRequestTarget(const csilc_value *m, CsilCodecArena *a, HumanRequestTarget *out);
+static inline int csilc_enc_PersonalTrust(csilc_buf *b, const PersonalTrust *v);
+static inline int csilc_dec_PersonalTrust(const csilc_value *m, CsilCodecArena *a, PersonalTrust *out);
 
 /* csilc_enc_CheckValue writes the union as a tagged sum [variant_index, value]. */
 static inline int csilc_enc_CheckValue(csilc_buf *b, const CheckValue *v) {
@@ -6049,6 +6079,7 @@ static inline int csilc_dec_ListSettablePoliciesResponse(const csilc_value *m, C
 /* csilc_enc_ClaimTypePolicy writes ClaimTypePolicy as a canonical CBOR map. */
 static inline int csilc_enc_ClaimTypePolicy(csilc_buf *b, const ClaimTypePolicy *v) {
     size_t csilc_n = 11;
+    if (v->unique_value) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "label", 5)) return -1;
     if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
@@ -6066,6 +6097,10 @@ static inline int csilc_enc_ClaimTypePolicy(csilc_buf *b, const ClaimTypePolicy 
     if (csilc_w_text(b, (v->description), (v->description) ? strlen(v->description) : 0)) return -1;
     if (csilc_w_text(b, "signing_rule", 12)) return -1;
     if (csilc_enc_SigningRule(b, &(v->signing_rule))) return -1;
+    if (v->unique_value) {
+        if (csilc_w_text(b, "unique_value", 12)) return -1;
+        if (csilc_w_bool(b, ((*v->unique_value)))) return -1;
+    }
     if (csilc_w_text(b, "user_settable", 13)) return -1;
     if (csilc_w_bool(b, (v->user_settable))) return -1;
     if (csilc_w_text(b, "default_auto_sign", 17)) return -1;
@@ -6096,6 +6131,14 @@ static inline int csilc_dec_ClaimTypePolicy(const csilc_value *m, CsilCodecArena
     if (!csilc_get_text(csilc_f, &(out->description))) return -1;
     csilc_f = csilc_map_get(m, "signing_rule");
     if (csilc_dec_SigningRule(csilc_f, a, &(out->signing_rule))) return -1;
+    csilc_f = csilc_map_get(m, "unique_value");
+    out->unique_value = NULL;
+    if (csilc_f) {
+        bool *csilc_p = (bool *)csilc_arena_alloc(a, sizeof(bool));
+        if (!csilc_p) return -1;
+        if (!csilc_as_bool(csilc_f, &((*csilc_p)))) return -1;
+        out->unique_value = csilc_p;
+    }
     csilc_f = csilc_map_get(m, "user_settable");
     if (!csilc_as_bool(csilc_f, &(out->user_settable))) return -1;
     csilc_f = csilc_map_get(m, "default_auto_sign");
@@ -6140,6 +6183,7 @@ static inline int csilc_dec_ListClaimTypesResponse(const csilc_value *m, CsilCod
 static inline int csilc_enc_SetClaimTypeRequest(csilc_buf *b, const SetClaimTypeRequest *v) {
     size_t csilc_n = 10;
     if (v->description) csilc_n++;
+    if (v->unique_value) csilc_n++;
     if (csilc_w_map_head(b, csilc_n)) return -1;
     if (csilc_w_text(b, "label", 5)) return -1;
     if (csilc_w_text(b, (v->label), (v->label) ? strlen(v->label) : 0)) return -1;
@@ -6159,6 +6203,10 @@ static inline int csilc_enc_SetClaimTypeRequest(csilc_buf *b, const SetClaimType
     }
     if (csilc_w_text(b, "signing_rule", 12)) return -1;
     if (csilc_enc_SigningRule(b, &(v->signing_rule))) return -1;
+    if (v->unique_value) {
+        if (csilc_w_text(b, "unique_value", 12)) return -1;
+        if (csilc_w_bool(b, ((*v->unique_value)))) return -1;
+    }
     if (csilc_w_text(b, "user_settable", 13)) return -1;
     if (csilc_w_bool(b, (v->user_settable))) return -1;
     if (csilc_w_text(b, "default_auto_sign", 17)) return -1;
@@ -6189,6 +6237,14 @@ static inline int csilc_dec_SetClaimTypeRequest(const csilc_value *m, CsilCodecA
     out->description = (csilc_f && csilc_f->kind == CSILC_TEXT) ? (char *)csilc_f->as.bytes.ptr : NULL;
     csilc_f = csilc_map_get(m, "signing_rule");
     if (csilc_dec_SigningRule(csilc_f, a, &(out->signing_rule))) return -1;
+    csilc_f = csilc_map_get(m, "unique_value");
+    out->unique_value = NULL;
+    if (csilc_f) {
+        bool *csilc_p = (bool *)csilc_arena_alloc(a, sizeof(bool));
+        if (!csilc_p) return -1;
+        if (!csilc_as_bool(csilc_f, &((*csilc_p)))) return -1;
+        out->unique_value = csilc_p;
+    }
     csilc_f = csilc_map_get(m, "user_settable");
     if (!csilc_as_bool(csilc_f, &(out->user_settable))) return -1;
     csilc_f = csilc_map_get(m, "default_auto_sign");
@@ -7669,6 +7725,37 @@ static inline int csilc_dec_BrowserSessionInfo(const csilc_value *m, CsilCodecAr
             if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->authentication_methods[csilc_i]))) return -1;
         }
     }
+    return 0;
+}
+
+/* csilc_enc_SignupRequest writes SignupRequest as a canonical CBOR map. */
+static inline int csilc_enc_SignupRequest(csilc_buf *b, const SignupRequest *v) {
+    size_t csilc_n = 4;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "email", 5)) return -1;
+    if (csilc_w_text(b, (v->email), (v->email) ? strlen(v->email) : 0)) return -1;
+    if (csilc_w_text(b, "password", 8)) return -1;
+    if (csilc_w_text(b, (v->password), (v->password) ? strlen(v->password) : 0)) return -1;
+    if (csilc_w_text(b, "username", 8)) return -1;
+    if (csilc_w_text(b, (v->username), (v->username) ? strlen(v->username) : 0)) return -1;
+    if (csilc_w_text(b, "display_name", 12)) return -1;
+    if (csilc_w_text(b, (v->display_name), (v->display_name) ? strlen(v->display_name) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignupRequest reads SignupRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignupRequest(const csilc_value *m, CsilCodecArena *a, SignupRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "email");
+    if (!csilc_get_text(csilc_f, &(out->email))) return -1;
+    csilc_f = csilc_map_get(m, "password");
+    if (!csilc_get_text(csilc_f, &(out->password))) return -1;
+    csilc_f = csilc_map_get(m, "username");
+    if (!csilc_get_text(csilc_f, &(out->username))) return -1;
+    csilc_f = csilc_map_get(m, "display_name");
+    if (!csilc_get_text(csilc_f, &(out->display_name))) return -1;
     return 0;
 }
 
@@ -15800,6 +15887,638 @@ static inline int csilc_dec_IssueForSigningRequestResponse(const csilc_value *m,
     return 0;
 }
 
+/* csilc_enc_HumanRequest writes HumanRequest as a canonical CBOR map. */
+static inline int csilc_enc_HumanRequest(csilc_buf *b, const HumanRequest *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "subject", 7)) return -1;
+    if (csilc_w_text(b, (v->subject), (v->subject) ? strlen(v->subject) : 0)) return -1;
+    if (csilc_w_text(b, "issued_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->issued_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "request_id", 10)) return -1;
+    if (csilc_w_text(b, (v->request_id), (v->request_id) ? strlen(v->request_id) : 0)) return -1;
+    if (csilc_w_text(b, "signer_name", 11)) return -1;
+    if (csilc_w_text(b, (v->signer_name), (v->signer_name) ? strlen(v->signer_name) : 0)) return -1;
+    if (csilc_w_text(b, "subject_name", 12)) return -1;
+    if (csilc_w_text(b, (v->subject_name), (v->subject_name) ? strlen(v->subject_name) : 0)) return -1;
+    if (csilc_w_text(b, "signer_origin", 13)) return -1;
+    if (csilc_w_text(b, (v->signer_origin), (v->signer_origin) ? strlen(v->signer_origin) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanRequest reads HumanRequest from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanRequest(const csilc_value *m, CsilCodecArena *a, HumanRequest *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "subject");
+    if (!csilc_get_text(csilc_f, &(out->subject))) return -1;
+    csilc_f = csilc_map_get(m, "issued_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->issued_at).rfc3339, &(out->issued_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "request_id");
+    if (!csilc_get_text(csilc_f, &(out->request_id))) return -1;
+    csilc_f = csilc_map_get(m, "signer_name");
+    if (!csilc_get_text(csilc_f, &(out->signer_name))) return -1;
+    csilc_f = csilc_map_get(m, "subject_name");
+    if (!csilc_get_text(csilc_f, &(out->subject_name))) return -1;
+    csilc_f = csilc_map_get(m, "signer_origin");
+    if (!csilc_get_text(csilc_f, &(out->signer_origin))) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanAnswer writes HumanAnswer as a canonical CBOR map. */
+static inline int csilc_enc_HumanAnswer(csilc_buf *b, const HumanAnswer *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "signer", 6)) return -1;
+    if (csilc_w_text(b, (v->signer), (v->signer) ? strlen(v->signer) : 0)) return -1;
+    if (csilc_w_text(b, "request", 7)) return -1;
+    if (csilc_enc_HumanRequest(b, &(v->request))) return -1;
+    if (csilc_w_text(b, "signed_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->signed_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "signer_key", 10)) return -1;
+    if (csilc_w_bytes(b, (v->signer_key).data, (v->signer_key).len)) return -1;
+    if (csilc_w_text(b, "signer_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->signer_key_id), (v->signer_key_id) ? strlen(v->signer_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "validated_human", 15)) return -1;
+    if (csilc_w_bool(b, (v->validated_human))) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanAnswer reads HumanAnswer from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanAnswer(const csilc_value *m, CsilCodecArena *a, HumanAnswer *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "signer");
+    if (!csilc_get_text(csilc_f, &(out->signer))) return -1;
+    csilc_f = csilc_map_get(m, "request");
+    if (csilc_dec_HumanRequest(csilc_f, a, &(out->request))) return -1;
+    csilc_f = csilc_map_get(m, "signed_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->signed_at).rfc3339, &(out->signed_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "signer_key");
+    if (!csilc_get_bytes(csilc_f, &(out->signer_key).data, &(out->signer_key).len)) return -1;
+    csilc_f = csilc_map_get(m, "signer_key_id");
+    if (!csilc_get_text(csilc_f, &(out->signer_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "validated_human");
+    if (!csilc_as_bool(csilc_f, &(out->validated_human))) return -1;
+    return 0;
+}
+
+/* csilc_enc_SignedHumanAnswer writes SignedHumanAnswer as a canonical CBOR map. */
+static inline int csilc_enc_SignedHumanAnswer(csilc_buf *b, const SignedHumanAnswer *v) {
+    size_t csilc_n = 4;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "answer", 6)) return -1;
+    if (csilc_enc_HumanAnswer(b, &(v->answer))) return -1;
+    if (csilc_w_text(b, "domain_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->domain_key_id), (v->domain_key_id) ? strlen(v->domain_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "user_signature", 14)) return -1;
+    if (csilc_w_bytes(b, (v->user_signature).data, (v->user_signature).len)) return -1;
+    if (csilc_w_text(b, "domain_signature", 16)) return -1;
+    if (csilc_w_bytes(b, (v->domain_signature).data, (v->domain_signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_SignedHumanAnswer reads SignedHumanAnswer from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_SignedHumanAnswer(const csilc_value *m, CsilCodecArena *a, SignedHumanAnswer *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "answer");
+    if (csilc_dec_HumanAnswer(csilc_f, a, &(out->answer))) return -1;
+    csilc_f = csilc_map_get(m, "domain_key_id");
+    if (!csilc_get_text(csilc_f, &(out->domain_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "user_signature");
+    if (!csilc_get_bytes(csilc_f, &(out->user_signature).data, &(out->user_signature).len)) return -1;
+    csilc_f = csilc_map_get(m, "domain_signature");
+    if (!csilc_get_bytes(csilc_f, &(out->domain_signature).data, &(out->domain_signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanTicket writes HumanTicket as a canonical CBOR map. */
+static inline int csilc_enc_HumanTicket(csilc_buf *b, const HumanTicket *v) {
+    size_t csilc_n = 2;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "domain", 6)) return -1;
+    if (csilc_w_text(b, (v->domain), (v->domain) ? strlen(v->domain) : 0)) return -1;
+    if (csilc_w_text(b, "request_id", 10)) return -1;
+    if (csilc_w_text(b, (v->request_id), (v->request_id) ? strlen(v->request_id) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanTicket reads HumanTicket from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanTicket(const csilc_value *m, CsilCodecArena *a, HumanTicket *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "domain");
+    if (!csilc_get_text(csilc_f, &(out->domain))) return -1;
+    csilc_f = csilc_map_get(m, "request_id");
+    if (!csilc_get_text(csilc_f, &(out->request_id))) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanInvitation writes HumanInvitation as a canonical CBOR map. */
+static inline int csilc_enc_HumanInvitation(csilc_buf *b, const HumanInvitation *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "request", 7)) return -1;
+    if (csilc_enc_HumanRequest(b, &(v->request))) return -1;
+    if (csilc_w_text(b, "domain_key_id", 13)) return -1;
+    if (csilc_w_text(b, (v->domain_key_id), (v->domain_key_id) ? strlen(v->domain_key_id) : 0)) return -1;
+    if (csilc_w_text(b, "domain_signature", 16)) return -1;
+    if (csilc_w_bytes(b, (v->domain_signature).data, (v->domain_signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanInvitation reads HumanInvitation from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanInvitation(const csilc_value *m, CsilCodecArena *a, HumanInvitation *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "request");
+    if (csilc_dec_HumanRequest(csilc_f, a, &(out->request))) return -1;
+    csilc_f = csilc_map_get(m, "domain_key_id");
+    if (!csilc_get_text(csilc_f, &(out->domain_key_id))) return -1;
+    csilc_f = csilc_map_get(m, "domain_signature");
+    if (!csilc_get_bytes(csilc_f, &(out->domain_signature).data, &(out->domain_signature).len)) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanQuorum writes HumanQuorum as a canonical CBOR map. */
+static inline int csilc_enc_HumanQuorum(csilc_buf *b, const HumanQuorum *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "direct_seeds", 12)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->direct_seeds))) return -1;
+    if (csilc_w_text(b, "distinct_seeds", 14)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->distinct_seeds))) return -1;
+    if (csilc_w_text(b, "downstream_people", 17)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->downstream_people))) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanQuorum reads HumanQuorum from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanQuorum(const csilc_value *m, CsilCodecArena *a, HumanQuorum *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "direct_seeds");
+    if (!csilc_as_i64(csilc_f, &(out->direct_seeds))) return -1;
+    csilc_f = csilc_map_get(m, "distinct_seeds");
+    if (!csilc_as_i64(csilc_f, &(out->distinct_seeds))) return -1;
+    csilc_f = csilc_map_get(m, "downstream_people");
+    if (!csilc_as_i64(csilc_f, &(out->downstream_people))) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanPolicy writes HumanPolicy as a canonical CBOR map. */
+static inline int csilc_enc_HumanPolicy(csilc_buf *b, const HumanPolicy *v) {
+    size_t csilc_n = 2;
+    if (v->quorum) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (v->quorum) {
+        if (csilc_w_text(b, "quorum", 6)) return -1;
+        if (csilc_enc_HumanQuorum(b, &((*v->quorum)))) return -1;
+    }
+    if (csilc_w_text(b, "domains", 7)) return -1;
+    if (csilc_w_array_head(b, v->domains_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->domains_count; csilc_i++) {
+        if (csilc_w_text(b, (v->domains[csilc_i]), (v->domains[csilc_i]) ? strlen(v->domains[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "accounts", 8)) return -1;
+    if (csilc_w_array_head(b, v->accounts_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->accounts_count; csilc_i++) {
+        if (csilc_w_text(b, (v->accounts[csilc_i]), (v->accounts[csilc_i]) ? strlen(v->accounts[csilc_i]) : 0)) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_HumanPolicy reads HumanPolicy from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanPolicy(const csilc_value *m, CsilCodecArena *a, HumanPolicy *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "quorum");
+    out->quorum = NULL;
+    if (csilc_f) {
+        HumanQuorum *csilc_p = (HumanQuorum *)csilc_arena_alloc(a, sizeof(HumanQuorum));
+        if (!csilc_p) return -1;
+        if (csilc_dec_HumanQuorum(csilc_f, a, &((*csilc_p)))) return -1;
+        out->quorum = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "domains");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->domains_count = csilc_f->as.array.count;
+    out->domains = NULL;
+    if (out->domains_count) {
+        out->domains = (char * *)csilc_arena_alloc(a, out->domains_count * sizeof(char *));
+        if (!out->domains) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->domains_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->domains[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "accounts");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->accounts_count = csilc_f->as.array.count;
+    out->accounts = NULL;
+    if (out->accounts_count) {
+        out->accounts = (char * *)csilc_arena_alloc(a, out->accounts_count * sizeof(char *));
+        if (!out->accounts) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->accounts_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->accounts[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_HumanEdge writes HumanEdge as a canonical CBOR map. */
+static inline int csilc_enc_HumanEdge(csilc_buf *b, const HumanEdge *v) {
+    size_t csilc_n = 8;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "signer", 6)) return -1;
+    if (csilc_w_text(b, (v->signer), (v->signer) ? strlen(v->signer) : 0)) return -1;
+    if (csilc_w_text(b, "subject", 7)) return -1;
+    if (csilc_w_text(b, (v->subject), (v->subject) ? strlen(v->subject) : 0)) return -1;
+    if (csilc_w_text(b, "signed_at", 9)) return -1;
+    if (csilc_w_timestamp(b, (v->signed_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "expires_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->expires_at).rfc3339)) return -1;
+    if (csilc_w_text(b, "request_id", 10)) return -1;
+    if (csilc_w_text(b, (v->request_id), (v->request_id) ? strlen(v->request_id) : 0)) return -1;
+    if (csilc_w_text(b, "signer_name", 11)) return -1;
+    if (csilc_w_text(b, (v->signer_name), (v->signer_name) ? strlen(v->signer_name) : 0)) return -1;
+    if (csilc_w_text(b, "subject_name", 12)) return -1;
+    if (csilc_w_text(b, (v->subject_name), (v->subject_name) ? strlen(v->subject_name) : 0)) return -1;
+    if (csilc_w_text(b, "validated_human", 15)) return -1;
+    if (csilc_w_bool(b, (v->validated_human))) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanEdge reads HumanEdge from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanEdge(const csilc_value *m, CsilCodecArena *a, HumanEdge *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "signer");
+    if (!csilc_get_text(csilc_f, &(out->signer))) return -1;
+    csilc_f = csilc_map_get(m, "subject");
+    if (!csilc_get_text(csilc_f, &(out->subject))) return -1;
+    csilc_f = csilc_map_get(m, "signed_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->signed_at).rfc3339, &(out->signed_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "expires_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->expires_at).rfc3339, &(out->expires_at).epoch_seconds)) return -1;
+    csilc_f = csilc_map_get(m, "request_id");
+    if (!csilc_get_text(csilc_f, &(out->request_id))) return -1;
+    csilc_f = csilc_map_get(m, "signer_name");
+    if (!csilc_get_text(csilc_f, &(out->signer_name))) return -1;
+    csilc_f = csilc_map_get(m, "subject_name");
+    if (!csilc_get_text(csilc_f, &(out->subject_name))) return -1;
+    csilc_f = csilc_map_get(m, "validated_human");
+    if (!csilc_as_bool(csilc_f, &(out->validated_human))) return -1;
+    return 0;
+}
+
+/* csilc_enc_TrustChange writes TrustChange as a canonical CBOR map. */
+static inline int csilc_enc_TrustChange(csilc_buf *b, const TrustChange *v) {
+    size_t csilc_n = 3;
+    if (v->policy) csilc_n++;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "action", 6)) return -1;
+    if (csilc_w_text(b, (v->action), (v->action) ? strlen(v->action) : 0)) return -1;
+    if (v->policy) {
+        if (csilc_w_text(b, "policy", 6)) return -1;
+        if (csilc_enc_HumanPolicy(b, &((*v->policy)))) return -1;
+    }
+    if (csilc_w_text(b, "reason", 6)) return -1;
+    if (csilc_w_text(b, (v->reason), (v->reason) ? strlen(v->reason) : 0)) return -1;
+    if (csilc_w_text(b, "target", 6)) return -1;
+    if (csilc_w_text(b, (v->target), (v->target) ? strlen(v->target) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_TrustChange reads TrustChange from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_TrustChange(const csilc_value *m, CsilCodecArena *a, TrustChange *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "action");
+    if (!csilc_get_text(csilc_f, &(out->action))) return -1;
+    csilc_f = csilc_map_get(m, "policy");
+    out->policy = NULL;
+    if (csilc_f) {
+        HumanPolicy *csilc_p = (HumanPolicy *)csilc_arena_alloc(a, sizeof(HumanPolicy));
+        if (!csilc_p) return -1;
+        if (csilc_dec_HumanPolicy(csilc_f, a, &((*csilc_p)))) return -1;
+        out->policy = csilc_p;
+    }
+    csilc_f = csilc_map_get(m, "reason");
+    if (!csilc_get_text(csilc_f, &(out->reason))) return -1;
+    csilc_f = csilc_map_get(m, "target");
+    if (!csilc_get_text(csilc_f, &(out->target))) return -1;
+    return 0;
+}
+
+/* csilc_enc_TrustDecision writes TrustDecision as a canonical CBOR map. */
+static inline int csilc_enc_TrustDecision(csilc_buf *b, const TrustDecision *v) {
+    size_t csilc_n = 5;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "actor", 5)) return -1;
+    if (csilc_w_text(b, (v->actor), (v->actor) ? strlen(v->actor) : 0)) return -1;
+    if (csilc_w_text(b, "change", 6)) return -1;
+    if (csilc_enc_TrustChange(b, &(v->change))) return -1;
+    if (csilc_w_text(b, "affected", 8)) return -1;
+    if (csilc_w_array_head(b, v->affected_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->affected_count; csilc_i++) {
+        if (csilc_w_text(b, (v->affected[csilc_i]), (v->affected[csilc_i]) ? strlen(v->affected[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "revision", 8)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->revision))) return -1;
+    if (csilc_w_text(b, "changed_at", 10)) return -1;
+    if (csilc_w_timestamp(b, (v->changed_at).rfc3339)) return -1;
+    return 0;
+}
+
+/* csilc_dec_TrustDecision reads TrustDecision from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_TrustDecision(const csilc_value *m, CsilCodecArena *a, TrustDecision *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "actor");
+    if (!csilc_get_text(csilc_f, &(out->actor))) return -1;
+    csilc_f = csilc_map_get(m, "change");
+    if (csilc_dec_TrustChange(csilc_f, a, &(out->change))) return -1;
+    csilc_f = csilc_map_get(m, "affected");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->affected_count = csilc_f->as.array.count;
+    out->affected = NULL;
+    if (out->affected_count) {
+        out->affected = (char * *)csilc_arena_alloc(a, out->affected_count * sizeof(char *));
+        if (!out->affected) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->affected_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->affected[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "revision");
+    if (!csilc_as_i64(csilc_f, &(out->revision))) return -1;
+    csilc_f = csilc_map_get(m, "changed_at");
+    if (!csilc_get_timestamp(csilc_f, a, &(out->changed_at).rfc3339, &(out->changed_at).epoch_seconds)) return -1;
+    return 0;
+}
+
+/* csilc_enc_TrustGraph writes TrustGraph as a canonical CBOR map. */
+static inline int csilc_enc_TrustGraph(csilc_buf *b, const TrustGraph *v) {
+    size_t csilc_n = 7;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "edges", 5)) return -1;
+    if (csilc_w_array_head(b, v->edges_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->edges_count; csilc_i++) {
+        if (csilc_enc_HumanEdge(b, &(v->edges[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "seeds", 5)) return -1;
+    if (csilc_w_array_head(b, v->seeds_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->seeds_count; csilc_i++) {
+        if (csilc_w_text(b, (v->seeds[csilc_i]), (v->seeds[csilc_i]) ? strlen(v->seeds[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "policy", 6)) return -1;
+    if (csilc_enc_HumanPolicy(b, &(v->policy))) return -1;
+    if (csilc_w_text(b, "trusted", 7)) return -1;
+    if (csilc_w_array_head(b, v->trusted_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->trusted_count; csilc_i++) {
+        if (csilc_w_text(b, (v->trusted[csilc_i]), (v->trusted[csilc_i]) ? strlen(v->trusted[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "excluded", 8)) return -1;
+    if (csilc_w_array_head(b, v->excluded_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->excluded_count; csilc_i++) {
+        if (csilc_w_text(b, (v->excluded[csilc_i]), (v->excluded[csilc_i]) ? strlen(v->excluded[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "revision", 8)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->revision))) return -1;
+    if (csilc_w_text(b, "decisions", 9)) return -1;
+    if (csilc_w_array_head(b, v->decisions_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->decisions_count; csilc_i++) {
+        if (csilc_enc_TrustDecision(b, &(v->decisions[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_TrustGraph reads TrustGraph from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_TrustGraph(const csilc_value *m, CsilCodecArena *a, TrustGraph *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "edges");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->edges_count = csilc_f->as.array.count;
+    out->edges = NULL;
+    if (out->edges_count) {
+        out->edges = (HumanEdge *)csilc_arena_alloc(a, out->edges_count * sizeof(HumanEdge));
+        if (!out->edges) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->edges_count; csilc_i++) {
+            if (csilc_dec_HumanEdge(&csilc_f->as.array.items[csilc_i], a, &(out->edges[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "seeds");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->seeds_count = csilc_f->as.array.count;
+    out->seeds = NULL;
+    if (out->seeds_count) {
+        out->seeds = (char * *)csilc_arena_alloc(a, out->seeds_count * sizeof(char *));
+        if (!out->seeds) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->seeds_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->seeds[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "policy");
+    if (csilc_dec_HumanPolicy(csilc_f, a, &(out->policy))) return -1;
+    csilc_f = csilc_map_get(m, "trusted");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->trusted_count = csilc_f->as.array.count;
+    out->trusted = NULL;
+    if (out->trusted_count) {
+        out->trusted = (char * *)csilc_arena_alloc(a, out->trusted_count * sizeof(char *));
+        if (!out->trusted) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->trusted_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->trusted[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "excluded");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->excluded_count = csilc_f->as.array.count;
+    out->excluded = NULL;
+    if (out->excluded_count) {
+        out->excluded = (char * *)csilc_arena_alloc(a, out->excluded_count * sizeof(char *));
+        if (!out->excluded) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->excluded_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->excluded[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "revision");
+    if (!csilc_as_i64(csilc_f, &(out->revision))) return -1;
+    csilc_f = csilc_map_get(m, "decisions");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->decisions_count = csilc_f->as.array.count;
+    out->decisions = NULL;
+    if (out->decisions_count) {
+        out->decisions = (TrustDecision *)csilc_arena_alloc(a, out->decisions_count * sizeof(TrustDecision));
+        if (!out->decisions) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->decisions_count; csilc_i++) {
+            if (csilc_dec_TrustDecision(&csilc_f->as.array.items[csilc_i], a, &(out->decisions[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
+/* csilc_enc_TrustPreview writes TrustPreview as a canonical CBOR map. */
+static inline int csilc_enc_TrustPreview(csilc_buf *b, const TrustPreview *v) {
+    size_t csilc_n = 5;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "lost", 4)) return -1;
+    if (csilc_w_array_head(b, v->lost_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->lost_count; csilc_i++) {
+        if (csilc_w_text(b, (v->lost[csilc_i]), (v->lost[csilc_i]) ? strlen(v->lost[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "change", 6)) return -1;
+    if (csilc_enc_TrustChange(b, &(v->change))) return -1;
+    if (csilc_w_text(b, "gained", 6)) return -1;
+    if (csilc_w_array_head(b, v->gained_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->gained_count; csilc_i++) {
+        if (csilc_w_text(b, (v->gained[csilc_i]), (v->gained[csilc_i]) ? strlen(v->gained[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "affected", 8)) return -1;
+    if (csilc_w_array_head(b, v->affected_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->affected_count; csilc_i++) {
+        if (csilc_w_text(b, (v->affected[csilc_i]), (v->affected[csilc_i]) ? strlen(v->affected[csilc_i]) : 0)) return -1;
+    }
+    if (csilc_w_text(b, "revision", 8)) return -1;
+    if (csilc_w_int(b, (int64_t)(v->revision))) return -1;
+    return 0;
+}
+
+/* csilc_dec_TrustPreview reads TrustPreview from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_TrustPreview(const csilc_value *m, CsilCodecArena *a, TrustPreview *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "lost");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->lost_count = csilc_f->as.array.count;
+    out->lost = NULL;
+    if (out->lost_count) {
+        out->lost = (char * *)csilc_arena_alloc(a, out->lost_count * sizeof(char *));
+        if (!out->lost) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->lost_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->lost[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "change");
+    if (csilc_dec_TrustChange(csilc_f, a, &(out->change))) return -1;
+    csilc_f = csilc_map_get(m, "gained");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->gained_count = csilc_f->as.array.count;
+    out->gained = NULL;
+    if (out->gained_count) {
+        out->gained = (char * *)csilc_arena_alloc(a, out->gained_count * sizeof(char *));
+        if (!out->gained) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->gained_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->gained[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "affected");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->affected_count = csilc_f->as.array.count;
+    out->affected = NULL;
+    if (out->affected_count) {
+        out->affected = (char * *)csilc_arena_alloc(a, out->affected_count * sizeof(char *));
+        if (!out->affected) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->affected_count; csilc_i++) {
+            if (!csilc_get_text(&csilc_f->as.array.items[csilc_i], &(out->affected[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "revision");
+    if (!csilc_as_i64(csilc_f, &(out->revision))) return -1;
+    return 0;
+}
+
+/* csilc_enc_HumanRequestTarget writes HumanRequestTarget as a canonical CBOR map. */
+static inline int csilc_enc_HumanRequestTarget(csilc_buf *b, const HumanRequestTarget *v) {
+    size_t csilc_n = 1;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "signer_name", 11)) return -1;
+    if (csilc_w_text(b, (v->signer_name), (v->signer_name) ? strlen(v->signer_name) : 0)) return -1;
+    return 0;
+}
+
+/* csilc_dec_HumanRequestTarget reads HumanRequestTarget from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_HumanRequestTarget(const csilc_value *m, CsilCodecArena *a, HumanRequestTarget *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "signer_name");
+    if (!csilc_get_text(csilc_f, &(out->signer_name))) return -1;
+    return 0;
+}
+
+/* csilc_enc_PersonalTrust writes PersonalTrust as a canonical CBOR map. */
+static inline int csilc_enc_PersonalTrust(csilc_buf *b, const PersonalTrust *v) {
+    size_t csilc_n = 3;
+    if (csilc_w_map_head(b, csilc_n)) return -1;
+    if (csilc_w_text(b, "pending", 7)) return -1;
+    if (csilc_w_array_head(b, v->pending_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->pending_count; csilc_i++) {
+        if (csilc_enc_HumanRequest(b, &(v->pending[csilc_i]))) return -1;
+    }
+    if (csilc_w_text(b, "trusted", 7)) return -1;
+    if (csilc_w_bool(b, (v->trusted))) return -1;
+    if (csilc_w_text(b, "received", 8)) return -1;
+    if (csilc_w_array_head(b, v->received_count)) return -1;
+    for (size_t csilc_i = 0; csilc_i < v->received_count; csilc_i++) {
+        if (csilc_enc_HumanEdge(b, &(v->received[csilc_i]))) return -1;
+    }
+    return 0;
+}
+
+/* csilc_dec_PersonalTrust reads PersonalTrust from a decoded CBOR map (arena-borrowed). */
+static inline int csilc_dec_PersonalTrust(const csilc_value *m, CsilCodecArena *a, PersonalTrust *out) {
+    (void)a;
+    const csilc_value *csilc_f;
+    if (!m || m->kind != CSILC_MAP || m->as.map.duplicate || m->as.map.long_key) return -1;
+    csilc_f = csilc_map_get(m, "pending");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->pending_count = csilc_f->as.array.count;
+    out->pending = NULL;
+    if (out->pending_count) {
+        out->pending = (HumanRequest *)csilc_arena_alloc(a, out->pending_count * sizeof(HumanRequest));
+        if (!out->pending) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->pending_count; csilc_i++) {
+            if (csilc_dec_HumanRequest(&csilc_f->as.array.items[csilc_i], a, &(out->pending[csilc_i]))) return -1;
+        }
+    }
+    csilc_f = csilc_map_get(m, "trusted");
+    if (!csilc_as_bool(csilc_f, &(out->trusted))) return -1;
+    csilc_f = csilc_map_get(m, "received");
+    if (!csilc_f || csilc_f->kind != CSILC_ARRAY) return -1;
+    out->received_count = csilc_f->as.array.count;
+    out->received = NULL;
+    if (out->received_count) {
+        out->received = (HumanEdge *)csilc_arena_alloc(a, out->received_count * sizeof(HumanEdge));
+        if (!out->received) return -1;
+        for (size_t csilc_i = 0; csilc_i < out->received_count; csilc_i++) {
+            if (csilc_dec_HumanEdge(&csilc_f->as.array.items[csilc_i], a, &(out->received[csilc_i]))) return -1;
+        }
+    }
+    return 0;
+}
+
 /* Encode a CheckValue to CBOR. On success *out is a malloc'd buffer of
  * *out_len bytes the caller frees with free(); returns non-zero on failure. */
 static inline int csil_encode_CheckValue(const CheckValue *v, uint8_t **out, size_t *out_len) {
@@ -20580,6 +21299,29 @@ static inline int csil_decode_BrowserSessionInfo(const uint8_t *in, size_t len, 
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_BrowserSessionInfo(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignupRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignupRequest(const SignupRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignupRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignupRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignupRequest(const uint8_t *in, size_t len, SignupRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignupRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }
@@ -25824,6 +26566,328 @@ static inline int csil_decode_IssueForSigningRequestResponse(const uint8_t *in, 
     const csilc_value *root;
     if (csilc_decode(in, len, &a, &root)) return -1;
     if (csilc_dec_IssueForSigningRequestResponse(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanRequest to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanRequest(const HumanRequest *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanRequest(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanRequest. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanRequest(const uint8_t *in, size_t len, HumanRequest *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanRequest(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanAnswer to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanAnswer(const HumanAnswer *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanAnswer(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanAnswer. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanAnswer(const uint8_t *in, size_t len, HumanAnswer *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanAnswer(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a SignedHumanAnswer to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_SignedHumanAnswer(const SignedHumanAnswer *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_SignedHumanAnswer(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a SignedHumanAnswer. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_SignedHumanAnswer(const uint8_t *in, size_t len, SignedHumanAnswer *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_SignedHumanAnswer(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanTicket to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanTicket(const HumanTicket *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanTicket(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanTicket. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanTicket(const uint8_t *in, size_t len, HumanTicket *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanTicket(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanInvitation to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanInvitation(const HumanInvitation *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanInvitation(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanInvitation. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanInvitation(const uint8_t *in, size_t len, HumanInvitation *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanInvitation(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanQuorum to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanQuorum(const HumanQuorum *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanQuorum(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanQuorum. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanQuorum(const uint8_t *in, size_t len, HumanQuorum *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanQuorum(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanPolicy to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanPolicy(const HumanPolicy *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanPolicy(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanPolicy. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanPolicy(const uint8_t *in, size_t len, HumanPolicy *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanPolicy(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanEdge to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanEdge(const HumanEdge *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanEdge(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanEdge. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanEdge(const uint8_t *in, size_t len, HumanEdge *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanEdge(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a TrustChange to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_TrustChange(const TrustChange *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_TrustChange(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a TrustChange. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_TrustChange(const uint8_t *in, size_t len, TrustChange *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_TrustChange(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a TrustDecision to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_TrustDecision(const TrustDecision *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_TrustDecision(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a TrustDecision. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_TrustDecision(const uint8_t *in, size_t len, TrustDecision *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_TrustDecision(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a TrustGraph to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_TrustGraph(const TrustGraph *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_TrustGraph(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a TrustGraph. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_TrustGraph(const uint8_t *in, size_t len, TrustGraph *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_TrustGraph(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a TrustPreview to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_TrustPreview(const TrustPreview *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_TrustPreview(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a TrustPreview. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_TrustPreview(const uint8_t *in, size_t len, TrustPreview *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_TrustPreview(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a HumanRequestTarget to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_HumanRequestTarget(const HumanRequestTarget *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_HumanRequestTarget(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a HumanRequestTarget. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_HumanRequestTarget(const uint8_t *in, size_t len, HumanRequestTarget *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_HumanRequestTarget(root, a, out)) { csil_codec_arena_free(a); return -1; }
+    *owner = a;
+    return 0;
+}
+
+/* Encode a PersonalTrust to CBOR. On success *out is a malloc'd buffer of
+ * *out_len bytes the caller frees with free(); returns non-zero on failure. */
+static inline int csil_encode_PersonalTrust(const PersonalTrust *v, uint8_t **out, size_t *out_len) {
+    csilc_buf b;
+    csilc_buf_init(&b);
+    if (csilc_enc_PersonalTrust(&b, v)) { csilc_buf_dispose(&b); return -1; }
+    *out = b.data;
+    *out_len = b.len;
+    return 0;
+}
+
+/* Decode CBOR into a PersonalTrust. On success *owner holds the backing
+ * storage (every string/bytes/array inside *out borrows from it); free it
+ * once with csil_codec_arena_free when done. Returns non-zero on failure. */
+static inline int csil_decode_PersonalTrust(const uint8_t *in, size_t len, PersonalTrust *out, CsilCodecArena **owner) {
+    CsilCodecArena *a;
+    const csilc_value *root;
+    if (csilc_decode(in, len, &a, &root)) return -1;
+    if (csilc_dec_PersonalTrust(root, a, out)) { csil_codec_arena_free(a); return -1; }
     *owner = a;
     return 0;
 }

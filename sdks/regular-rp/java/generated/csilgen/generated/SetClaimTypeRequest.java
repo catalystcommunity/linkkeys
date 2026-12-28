@@ -13,6 +13,7 @@ public record SetClaimTypeRequest(
     boolean userSettable /* wire: "user_settable" */,
     boolean defaultAutoSign /* wire: "default_auto_sign" */,
     boolean requiresApproval /* wire: "requires_approval" */,
-    boolean suggested /* wire: "suggested" */
+    boolean suggested /* wire: "suggested" */,
+    Boolean uniqueValue /* wire: "unique_value" */
 ) {
 }

@@ -252,7 +252,7 @@ pub mod pg {
                 channel: challenge.channel,
                 destination: challenge.destination,
                 purposes: "verify_contact,reset_password".to_string(),
-                verified_at: now,
+                verified_at: Some(now),
                 revoked_at: None,
                 created_at: now,
                 updated_at: now,
@@ -450,11 +450,17 @@ pub mod pg {
             .filter(verified_contact_methods::channel.eq("email"))
             .filter(verified_contact_methods::destination.eq(destination))
             .filter(verified_contact_methods::revoked_at.is_null())
-            .order(verified_contact_methods::verified_at.desc())
+            // A shared address requires recovery by username.
+            .limit(2)
             .select(VerifiedContactMethodRow::as_select())
-            .first(conn)
-            .optional()
-            .map(|v| v.map(Into::into))
+            .load(conn)
+            .map(|mut rows| {
+                if rows.len() == 1 {
+                    rows.pop().map(Into::into)
+                } else {
+                    None
+                }
+            })
     }
 
     /// Record one successful authentication. The method list replaces the
@@ -1274,7 +1280,7 @@ pub mod sqlite {
                 channel: c.channel,
                 destination: c.destination,
                 purposes: "verify_contact,reset_password".to_string(),
-                verified_at: now.clone(),
+                verified_at: Some(now.clone()),
                 revoked_at: None,
                 created_at: now.clone(),
                 updated_at: now,
@@ -1394,11 +1400,17 @@ pub mod sqlite {
             .filter(verified_contact_methods::channel.eq("email"))
             .filter(verified_contact_methods::destination.eq(destination))
             .filter(verified_contact_methods::revoked_at.is_null())
-            .order(verified_contact_methods::verified_at.desc())
+            // A shared address requires recovery by username.
+            .limit(2)
             .select(VerifiedContactMethodRow::as_select())
-            .first(conn)
-            .optional()
-            .map(|v| v.map(Into::into))
+            .load(conn)
+            .map(|mut rows| {
+                if rows.len() == 1 {
+                    rows.pop().map(Into::into)
+                } else {
+                    None
+                }
+            })
     }
     pub fn deactivate_account(
         conn: &mut diesel::SqliteConnection,

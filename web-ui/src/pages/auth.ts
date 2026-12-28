@@ -1,5 +1,5 @@
 // Sign-in, password recovery, and contact verification pages.
-import { api } from "../transport";
+import { api, CsilTransportError } from "../transport";
 import { t } from "../i18n";
 import { Page, createPage } from "../page";
 import { Feedback, button, fill, form, h, link, setBusy, show, textField } from "../dom";
@@ -47,6 +47,45 @@ function hero(eyebrow: string, title: string, ...more: HTMLElement[]): HTMLEleme
 // Login
 // ---------------------------------------------------------------------------
 
+class SignupPage extends Page {
+  protected build(): HTMLElement {
+    const username = textField(t("app.login.username"), { name: "username", autocomplete: "username", required: true, maxlength: 128 });
+    const display = textField(t("app.admin.display_name"), { name: "display-name", autocomplete: "name", required: true });
+    const email = textField(t("app.signup.email"), { name: "email", type: "email", autocomplete: "email", required: true, maxlength: 320 });
+    const password = textField(t("app.password.new"), { name: "new-password", type: "password", autocomplete: "new-password", required: true });
+    const confirm = textField(t("app.password.confirm_new"), { name: "new-password-confirmation", type: "password", autocomplete: "new-password", required: true });
+    const feedback = new Feedback();
+    const submit = button(t("app.signup.title"), { type: "submit" });
+    const next = safeNext(query("next"));
+    const signup = form({ id: "signup-form", name: "signup", class: "card", onSubmit: async () => {
+      if (submit.disabled) return;
+      if (password.value !== confirm.value) return feedback.error(t("app.password.mismatch"));
+      const error = checkPassword(password.value, this.context.configuration);
+      if (error) return feedback.error(error);
+      const request = { username: username.value, displayName: display.value, email: email.value, password: password.value };
+      setBusy(signup, true, [submit]);
+      feedback.clear();
+      try {
+        await api.session.signup(request);
+        if (!this.isActive()) return;
+        password.value = confirm.value = "";
+        this.context.navigate(withLoginContext("/app/login", next, request.username));
+      } catch (cause) {
+        if (this.isActive()) feedback.error(cause instanceof CsilTransportError ? cause.message : t("app.admin.create_failed"));
+      } finally {
+        if (this.isActive()) setBusy(signup, false, [submit]);
+      }
+    } }, username, display, email, h("small", null, t("app.signup.email_help")), password, confirm,
+      h("small", null, passwordRule(this.context.configuration)), submit, feedback.element,
+      link(withLoginContext("/app/login", next, ""), t("app.nav.sign_in")));
+    return h("main", { class: "wrap narrow" }, hero(this.context.configuration.domain, t("app.signup.title")), signup);
+  }
+}
+
+export function signupPage(context: PageProps): Element {
+  return createPage("linkkeys-signup-page", SignupPage, context);
+}
+
 class LoginPage extends Page {
   private username = textField(t("app.login.username"), { name: "username", value: query("username"), autocomplete: "username", autocapitalize: "none", spellcheck: false, required: true });
   private password = textField(t("app.login.password"), { name: "current-password", type: "password", autocomplete: "current-password", required: true });
@@ -76,6 +115,7 @@ class LoginPage extends Page {
       this.username,
       this.password,
       this.submitButton.element,
+      configuration.capabilities.includes("signup") && link(withLoginContext("/app/signup", this.continuation(), ""), t("app.signup.title")),
       this.forgot && h("small", null, this.forgot),
       this.feedback.element);
     return h("main", { class: "wrap narrow" }, hero(configuration.domain, t("app.login.title"), h("p", null, t("app.login.intro"))), this.loginForm);

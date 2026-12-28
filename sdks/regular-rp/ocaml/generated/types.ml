@@ -598,6 +598,7 @@ and claim_type_policy = {
   user_settable : bool;
   default_auto_sign : bool;
   suggested : bool;
+  unique_value : bool option;
 }
 
 and list_claim_types_response = { claim_types : claim_type_policy list }
@@ -614,6 +615,7 @@ and set_claim_type_request = {
   default_auto_sign : bool;
   requires_approval : bool;
   suggested : bool;
+  unique_value : bool option;
 }
 
 and set_claim_type_response = { claim_type : claim_type_policy }
@@ -802,6 +804,13 @@ and browser_session_info = {
   (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
   expires_at : string;
   authentication_methods : string list;
+}
+
+and signup_request = {
+  username : string;
+  display_name : string;
+  email : string;
+  password : string;
 }
 
 and session_password_login_request = { username : string; password : string }
@@ -2095,6 +2104,112 @@ and issued_claim_result = {
 }
 
 and issue_for_signing_request_response = { results : issued_claim_result list }
+
+and human_request = {
+  signer_origin : string;
+  request_id : string;
+  subject : string;
+  subject_name : string;
+  signer_name : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  issued_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and human_answer = {
+  request : human_request;
+  signer : string;
+  signer_key_id : string;
+  signer_key : bytes;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  signed_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+  validated_human : bool;
+}
+
+and signed_human_answer = {
+  answer : human_answer;
+  user_signature : bytes;
+  domain_key_id : string;
+  domain_signature : bytes;
+}
+
+and human_ticket = { domain : string; request_id : string }
+
+and human_invitation = {
+  request : human_request;
+  domain_key_id : string;
+  domain_signature : bytes;
+}
+
+and human_quorum = {
+  direct_seeds : int64;
+  distinct_seeds : int64;
+  downstream_people : int64;
+}
+
+and human_policy = {
+  accounts : string list;
+  domains : string list;
+  quorum : human_quorum option;
+}
+
+and human_edge = {
+  request_id : string;
+  subject : string;
+  subject_name : string;
+  signer : string;
+  signer_name : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  signed_at : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+  validated_human : bool;
+}
+
+and trust_change = {
+  action : string;
+  target : string;
+  reason : string;
+  policy : human_policy option;
+}
+
+and trust_decision = {
+  change : trust_change;
+  actor : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  changed_at : string;
+  affected : string list;
+  revision : int64;
+}
+
+and trust_graph = {
+  policy : human_policy;
+  seeds : string list;
+  trusted : string list;
+  excluded : string list;
+  edges : human_edge list;
+  decisions : trust_decision list;
+  revision : int64;
+}
+
+and trust_preview = {
+  change : trust_change;
+  revision : int64;
+  affected : string list;
+  lost : string list;
+  gained : string list;
+}
+
+and human_request_target = { signer_name : string }
+
+and personal_trust = {
+  trusted : bool;
+  pending : human_request list;
+  received : human_edge list;
+}
 
 let key_algorithm_label (v : key_algorithm) =
   match v with

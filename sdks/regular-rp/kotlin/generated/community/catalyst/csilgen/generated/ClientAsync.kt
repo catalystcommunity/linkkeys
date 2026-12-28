@@ -144,6 +144,9 @@ class NotificationAsyncClient(private val transport: AsyncTransport) {
 /** Typed client for the Session service. The client owns (de)serialization;
  * the carrier only moves bytes. */
 class SessionAsyncClient(private val transport: AsyncTransport) {
+    suspend fun signup(request: SignupRequest): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("Session", "signup", encode(request)))
+    }
     suspend fun loginPassword(request: SessionPasswordLoginRequest): SessionPasswordLoginResponse {
         return decode<SessionPasswordLoginResponse>(transport.call("Session", "login-password", encode(request)))
     }
@@ -220,6 +223,9 @@ class AdminAsyncClient(private val transport: AsyncTransport) {
     }
     suspend fun createUser(request: CreateUserRequest): CreateUserResponse {
         return decode<CreateUserResponse>(transport.call("Admin", "create-user", encode(request)))
+    }
+    suspend fun createAdministrator(request: CreateUserRequest): CreateUserResponse {
+        return decode<CreateUserResponse>(transport.call("Admin", "create-administrator", encode(request)))
     }
     suspend fun updateUser(request: UpdateUserRequest): UpdateUserResponse {
         return decode<UpdateUserResponse>(transport.call("Admin", "update-user", encode(request)))
@@ -611,6 +617,54 @@ class DeviceAsyncClient(private val transport: AsyncTransport) {
     }
     suspend fun getEnrollmentStatus(request: GetDeviceEnrollmentStatusRequest): SignedDeviceEnrollmentStatus {
         return decode<SignedDeviceEnrollmentStatus>(transport.call("Device", "get-enrollment-status", encode(request)))
+    }
+}
+
+/** Typed client for the HumanEndorsement service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class HumanEndorsementAsyncClient(private val transport: AsyncTransport) {
+    suspend fun invitation(request: HumanTicket): HumanInvitation {
+        return decode<HumanInvitation>(transport.call("HumanEndorsement", "invitation", encode(request)))
+    }
+    suspend fun deposit(request: SignedHumanAnswer): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("HumanEndorsement", "deposit", encode(request)))
+    }
+}
+
+/** Typed client for the TrustAdministration service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class TrustAdministrationAsyncClient(private val transport: AsyncTransport) {
+    suspend fun graph(request: EmptyRequest): TrustGraph {
+        return decode<TrustGraph>(transport.call("TrustAdministration", "graph", encode(request)))
+    }
+    suspend fun preview(request: TrustChange): TrustPreview {
+        return decode<TrustPreview>(transport.call("TrustAdministration", "preview", encode(request)))
+    }
+    suspend fun apply(request: TrustPreview): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("TrustAdministration", "apply", encode(request)))
+    }
+    suspend fun evidence(request: HumanTicket): SignedHumanAnswer {
+        return decode<SignedHumanAnswer>(transport.call("TrustAdministration", "evidence", encode(request)))
+    }
+}
+
+/** Typed client for the BrowserHuman service. The client owns (de)serialization;
+ * the carrier only moves bytes. */
+class BrowserHumanAsyncClient(private val transport: AsyncTransport) {
+    suspend fun status(request: EmptyRequest): PersonalTrust {
+        return decode<PersonalTrust>(transport.call("BrowserHuman", "status", encode(request)))
+    }
+    suspend fun request(request: HumanRequestTarget): HumanRequest {
+        return decode<HumanRequest>(transport.call("BrowserHuman", "request", encode(request)))
+    }
+    suspend fun withdraw(request: HumanTicket): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("BrowserHuman", "withdraw", encode(request)))
+    }
+    suspend fun inspect(request: HumanTicket): HumanRequest {
+        return decode<HumanRequest>(transport.call("BrowserHuman", "inspect", encode(request)))
+    }
+    suspend fun confirm(request: HumanRequest): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("BrowserHuman", "confirm", encode(request)))
     }
 }
 

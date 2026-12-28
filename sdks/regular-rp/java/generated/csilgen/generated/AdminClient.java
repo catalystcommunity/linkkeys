@@ -29,6 +29,10 @@ public final class AdminClient {
         return CsilCbor.decodeCreateUserResponse(transport.call("Admin", "create-user", CsilCbor.encodeCreateUserRequest(req)));
     }
 
+    public CreateUserResponse createAdministrator(CreateUserRequest req) throws ClientException {
+        return CsilCbor.decodeCreateUserResponse(transport.call("Admin", "create-administrator", CsilCbor.encodeCreateUserRequest(req)));
+    }
+
     public UpdateUserResponse updateUser(UpdateUserRequest req) throws ClientException {
         return CsilCbor.decodeUpdateUserResponse(transport.call("Admin", "update-user", CsilCbor.encodeUpdateUserRequest(req)));
     }

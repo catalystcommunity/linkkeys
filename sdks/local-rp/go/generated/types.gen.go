@@ -2385,6 +2385,7 @@ type ClaimTypePolicy struct {
 	UserSettable     bool           `json:"user_settable" yaml:"user_settable"`
 	DefaultAutoSign  bool           `json:"default_auto_sign" yaml:"default_auto_sign"`
 	Suggested        bool           `json:"suggested" yaml:"suggested"`
+	UniqueValue      *bool          `json:"unique_value,omitempty" yaml:"unique_value,omitempty"`
 }
 
 // ListClaimTypesResponse represents a structured data type
@@ -2405,6 +2406,7 @@ type SetClaimTypeRequest struct {
 	DefaultAutoSign  bool           `json:"default_auto_sign" yaml:"default_auto_sign"`
 	RequiresApproval bool           `json:"requires_approval" yaml:"requires_approval"`
 	Suggested        bool           `json:"suggested" yaml:"suggested"`
+	UniqueValue      *bool          `json:"unique_value,omitempty" yaml:"unique_value,omitempty"`
 }
 
 // SetClaimTypeResponse represents a structured data type
@@ -2743,6 +2745,14 @@ type BrowserSessionInfo struct {
 	AuthenticatedAt       time.Time `json:"authenticated_at" yaml:"authenticated_at"`
 	ExpiresAt             time.Time `json:"expires_at" yaml:"expires_at"`
 	AuthenticationMethods []string  `json:"authentication_methods" yaml:"authentication_methods"`
+}
+
+// SignupRequest represents a structured data type
+type SignupRequest struct {
+	Username    string `json:"username" yaml:"username"`
+	DisplayName string `json:"display_name" yaml:"display_name"`
+	Email       string `json:"email" yaml:"email"`
+	Password    string `json:"password" yaml:"password"`
 }
 
 // SessionPasswordLoginRequest represents a structured data type
@@ -4522,4 +4532,122 @@ type IssuedClaimResult struct {
 // IssueForSigningRequestResponse represents a structured data type
 type IssueForSigningRequestResponse struct {
 	Results []IssuedClaimResult `json:"results" yaml:"results"`
+}
+
+// HumanRequest represents a structured data type
+type HumanRequest struct {
+	SignerOrigin string    `json:"signer_origin" yaml:"signer_origin"`
+	RequestId    string    `json:"request_id" yaml:"request_id"`
+	Subject      string    `json:"subject" yaml:"subject"`
+	SubjectName  string    `json:"subject_name" yaml:"subject_name"`
+	SignerName   string    `json:"signer_name" yaml:"signer_name"`
+	IssuedAt     time.Time `json:"issued_at" yaml:"issued_at"`
+	ExpiresAt    time.Time `json:"expires_at" yaml:"expires_at"`
+}
+
+// HumanAnswer represents a structured data type
+type HumanAnswer struct {
+	Request        HumanRequest `json:"request" yaml:"request"`
+	Signer         string       `json:"signer" yaml:"signer"`
+	SignerKeyId    string       `json:"signer_key_id" yaml:"signer_key_id"`
+	SignerKey      []byte       `json:"signer_key" yaml:"signer_key"`
+	SignedAt       time.Time    `json:"signed_at" yaml:"signed_at"`
+	ExpiresAt      time.Time    `json:"expires_at" yaml:"expires_at"`
+	ValidatedHuman bool         `json:"validated_human" yaml:"validated_human"`
+}
+
+// SignedHumanAnswer represents a structured data type
+type SignedHumanAnswer struct {
+	Answer          HumanAnswer `json:"answer" yaml:"answer"`
+	UserSignature   []byte      `json:"user_signature" yaml:"user_signature"`
+	DomainKeyId     string      `json:"domain_key_id" yaml:"domain_key_id"`
+	DomainSignature []byte      `json:"domain_signature" yaml:"domain_signature"`
+}
+
+// HumanTicket represents a structured data type
+type HumanTicket struct {
+	Domain    string `json:"domain" yaml:"domain"`
+	RequestId string `json:"request_id" yaml:"request_id"`
+}
+
+// HumanInvitation represents a structured data type
+type HumanInvitation struct {
+	Request         HumanRequest `json:"request" yaml:"request"`
+	DomainKeyId     string       `json:"domain_key_id" yaml:"domain_key_id"`
+	DomainSignature []byte       `json:"domain_signature" yaml:"domain_signature"`
+}
+
+// HumanQuorum represents a structured data type
+type HumanQuorum struct {
+	DirectSeeds      int64 `json:"direct_seeds" yaml:"direct_seeds"`
+	DistinctSeeds    int64 `json:"distinct_seeds" yaml:"distinct_seeds"`
+	DownstreamPeople int64 `json:"downstream_people" yaml:"downstream_people"`
+}
+
+// HumanPolicy represents a structured data type
+type HumanPolicy struct {
+	Accounts []string     `json:"accounts" yaml:"accounts"`
+	Domains  []string     `json:"domains" yaml:"domains"`
+	Quorum   *HumanQuorum `json:"quorum,omitempty" yaml:"quorum,omitempty"`
+}
+
+// HumanEdge represents a structured data type
+type HumanEdge struct {
+	RequestId      string    `json:"request_id" yaml:"request_id"`
+	Subject        string    `json:"subject" yaml:"subject"`
+	SubjectName    string    `json:"subject_name" yaml:"subject_name"`
+	Signer         string    `json:"signer" yaml:"signer"`
+	SignerName     string    `json:"signer_name" yaml:"signer_name"`
+	SignedAt       time.Time `json:"signed_at" yaml:"signed_at"`
+	ExpiresAt      time.Time `json:"expires_at" yaml:"expires_at"`
+	ValidatedHuman bool      `json:"validated_human" yaml:"validated_human"`
+}
+
+// TrustChange represents a structured data type
+type TrustChange struct {
+	Action string       `json:"action" yaml:"action"`
+	Target string       `json:"target" yaml:"target"`
+	Reason string       `json:"reason" yaml:"reason"`
+	Policy *HumanPolicy `json:"policy,omitempty" yaml:"policy,omitempty"`
+}
+
+// TrustDecision represents a structured data type
+type TrustDecision struct {
+	Change    TrustChange `json:"change" yaml:"change"`
+	Actor     string      `json:"actor" yaml:"actor"`
+	ChangedAt time.Time   `json:"changed_at" yaml:"changed_at"`
+	Affected  []string    `json:"affected" yaml:"affected"`
+	Revision  int64       `json:"revision" yaml:"revision"`
+}
+
+// TrustGraph represents a structured data type
+type TrustGraph struct {
+	Policy    HumanPolicy     `json:"policy" yaml:"policy"`
+	Seeds     []string        `json:"seeds" yaml:"seeds"`
+	Trusted   []string        `json:"trusted" yaml:"trusted"`
+	Excluded  []string        `json:"excluded" yaml:"excluded"`
+	Edges     []HumanEdge     `json:"edges" yaml:"edges"`
+	Decisions []TrustDecision `json:"decisions" yaml:"decisions"`
+	Revision  int64           `json:"revision" yaml:"revision"`
+}
+
+// TrustPreview represents a structured data type
+type TrustPreview struct {
+	Change   TrustChange `json:"change" yaml:"change"`
+	Revision int64       `json:"revision" yaml:"revision"`
+	Affected []string    `json:"affected" yaml:"affected"`
+	Lost     []string    `json:"lost" yaml:"lost"`
+	Gained   []string    `json:"gained" yaml:"gained"`
+}
+
+// HumanRequestTarget represents a structured data type
+type HumanRequestTarget struct {
+	SignerName string `json:"signer_name" yaml:"signer_name"`
+}
+
+// PersonalTrust represents a structured data type
+type PersonalTrust struct {
+	Trusted  bool           `json:"trusted" yaml:"trusted"`
+	Pending  []HumanRequest `json:"pending" yaml:"pending"`
+	Received []HumanEdge    `json:"received" yaml:"received"`
 }

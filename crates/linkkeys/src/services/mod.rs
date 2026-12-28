@@ -15,6 +15,7 @@ pub mod domain_keys;
 pub(crate) mod errors;
 pub mod handshake;
 pub mod hello;
+pub mod human;
 pub mod local_rp;
 pub mod notification;
 pub mod ops;
@@ -31,6 +32,24 @@ pub mod rp_claim_check;
 pub mod saved_approvals;
 pub mod self_service;
 pub mod signature_upgrade;
+pub mod signup;
 pub mod ui;
 pub mod verification;
 pub mod warm_signer;
+
+fn claim_conflict(
+    err: &diesel::result::Error,
+) -> Option<liblinkkeys::generated::services::ServiceError> {
+    let diesel::result::Error::DatabaseError(_, info) = err else {
+        return None;
+    };
+    let message = match info.message() {
+        "Duplicate active claims" => "Resolve duplicate values before enabling uniqueness",
+        "Claim value already in use" => "Another account already uses that claim value",
+        _ => return None,
+    };
+    Some(liblinkkeys::generated::services::ServiceError {
+        code: 409,
+        message: message.into(),
+    })
+}

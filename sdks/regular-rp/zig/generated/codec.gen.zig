@@ -4548,7 +4548,9 @@ fn dec_ListSettablePoliciesResponse(alloc: std.mem.Allocator, m: Value, out: *ty
 }
 
 fn enc_ClaimTypePolicy(out: *std.ArrayList(u8), v: *const types.ClaimTypePolicy) CodecError!void {
-    try w_map_head(out, 11);
+    var csil_n: usize = 11;
+    if (v.unique_value != null) csil_n += 1;
+    try w_map_head(out, csil_n);
     try w_text(out, "label");
     try w_text(out, v.label);
     try w_text(out, "set_rule");
@@ -4565,6 +4567,10 @@ fn enc_ClaimTypePolicy(out: *std.ArrayList(u8), v: *const types.ClaimTypePolicy)
     try w_text(out, v.description);
     try w_text(out, "signing_rule");
     try enc_SigningRule(out, &(v.signing_rule));
+    if (v.unique_value) |csil_x| {
+        try w_text(out, "unique_value");
+        try w_bool(out, csil_x);
+    }
     try w_text(out, "user_settable");
     try w_bool(out, v.user_settable);
     try w_text(out, "default_auto_sign");
@@ -4608,6 +4614,13 @@ fn dec_ClaimTypePolicy(alloc: std.mem.Allocator, m: Value, out: *types.ClaimType
         try dec_SigningRule(alloc, csil_fv, &(out.signing_rule));
     }
     {
+        if (mget(m, "unique_value")) |csil_fv| {
+            out.unique_value = try as_bool(csil_fv);
+        } else {
+            out.unique_value = null;
+        }
+    }
+    {
         const csil_fv = try csil_required_field(m, "user_settable");
         out.user_settable = try as_bool(csil_fv);
     }
@@ -4645,6 +4658,7 @@ fn dec_ListClaimTypesResponse(alloc: std.mem.Allocator, m: Value, out: *types.Li
 fn enc_SetClaimTypeRequest(out: *std.ArrayList(u8), v: *const types.SetClaimTypeRequest) CodecError!void {
     var csil_n: usize = 10;
     if (v.description != null) csil_n += 1;
+    if (v.unique_value != null) csil_n += 1;
     try w_map_head(out, csil_n);
     try w_text(out, "label");
     try w_text(out, v.label);
@@ -4664,6 +4678,10 @@ fn enc_SetClaimTypeRequest(out: *std.ArrayList(u8), v: *const types.SetClaimType
     }
     try w_text(out, "signing_rule");
     try enc_SigningRule(out, &(v.signing_rule));
+    if (v.unique_value) |csil_x| {
+        try w_text(out, "unique_value");
+        try w_bool(out, csil_x);
+    }
     try w_text(out, "user_settable");
     try w_bool(out, v.user_settable);
     try w_text(out, "default_auto_sign");
@@ -4708,6 +4726,13 @@ fn dec_SetClaimTypeRequest(alloc: std.mem.Allocator, m: Value, out: *types.SetCl
     {
         const csil_fv = try csil_required_field(m, "signing_rule");
         try dec_SigningRule(alloc, csil_fv, &(out.signing_rule));
+    }
+    {
+        if (mget(m, "unique_value")) |csil_fv| {
+            out.unique_value = try as_bool(csil_fv);
+        } else {
+            out.unique_value = null;
+        }
     }
     {
         const csil_fv = try csil_required_field(m, "user_settable");
@@ -6043,6 +6068,39 @@ fn dec_BrowserSessionInfo(alloc: std.mem.Allocator, m: Value, out: *types.Browse
         for (csil_fv.array, 0..) |csil_it, csil_i| {
             out.authentication_methods[csil_i] = try as_text(csil_it);
         }
+    }
+}
+
+fn enc_SignupRequest(out: *std.ArrayList(u8), v: *const types.SignupRequest) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "email");
+    try w_text(out, v.email);
+    try w_text(out, "password");
+    try w_text(out, v.password);
+    try w_text(out, "username");
+    try w_text(out, v.username);
+    try w_text(out, "display_name");
+    try w_text(out, v.display_name);
+}
+
+fn dec_SignupRequest(alloc: std.mem.Allocator, m: Value, out: *types.SignupRequest) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "email");
+        out.email = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "password");
+        out.password = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "username");
+        out.username = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "display_name");
+        out.display_name = try as_text(csil_fv);
     }
 }
 
@@ -13949,6 +14007,623 @@ fn dec_IssueForSigningRequestResponse(alloc: std.mem.Allocator, m: Value, out: *
     }
 }
 
+fn enc_HumanRequest(out: *std.ArrayList(u8), v: *const types.HumanRequest) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "subject");
+    try w_text(out, v.subject);
+    try w_text(out, "issued_at");
+    try csil_w_timestamp(out, (v.issued_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "request_id");
+    try w_text(out, v.request_id);
+    try w_text(out, "signer_name");
+    try w_text(out, v.signer_name);
+    try w_text(out, "subject_name");
+    try w_text(out, v.subject_name);
+    try w_text(out, "signer_origin");
+    try w_text(out, v.signer_origin);
+}
+
+fn dec_HumanRequest(alloc: std.mem.Allocator, m: Value, out: *types.HumanRequest) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "subject");
+        out.subject = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "issued_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.issued_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "request_id");
+        out.request_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signer_name");
+        out.signer_name = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_name");
+        out.subject_name = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signer_origin");
+        out.signer_origin = try as_text(csil_fv);
+    }
+}
+
+fn enc_HumanAnswer(out: *std.ArrayList(u8), v: *const types.HumanAnswer) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "signer");
+    try w_text(out, v.signer);
+    try w_text(out, "request");
+    try enc_HumanRequest(out, &(v.request));
+    try w_text(out, "signed_at");
+    try csil_w_timestamp(out, (v.signed_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "signer_key");
+    try w_bytes(out, v.signer_key);
+    try w_text(out, "signer_key_id");
+    try w_text(out, v.signer_key_id);
+    try w_text(out, "validated_human");
+    try w_bool(out, v.validated_human);
+}
+
+fn dec_HumanAnswer(alloc: std.mem.Allocator, m: Value, out: *types.HumanAnswer) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "signer");
+        out.signer = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "request");
+        try dec_HumanRequest(alloc, csil_fv, &(out.request));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signed_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.signed_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signer_key");
+        out.signer_key = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signer_key_id");
+        out.signer_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "validated_human");
+        out.validated_human = try as_bool(csil_fv);
+    }
+}
+
+fn enc_SignedHumanAnswer(out: *std.ArrayList(u8), v: *const types.SignedHumanAnswer) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "answer");
+    try enc_HumanAnswer(out, &(v.answer));
+    try w_text(out, "domain_key_id");
+    try w_text(out, v.domain_key_id);
+    try w_text(out, "user_signature");
+    try w_bytes(out, v.user_signature);
+    try w_text(out, "domain_signature");
+    try w_bytes(out, v.domain_signature);
+}
+
+fn dec_SignedHumanAnswer(alloc: std.mem.Allocator, m: Value, out: *types.SignedHumanAnswer) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "answer");
+        try dec_HumanAnswer(alloc, csil_fv, &(out.answer));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain_key_id");
+        out.domain_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "user_signature");
+        out.user_signature = try as_bytes(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain_signature");
+        out.domain_signature = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_HumanTicket(out: *std.ArrayList(u8), v: *const types.HumanTicket) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "domain");
+    try w_text(out, v.domain);
+    try w_text(out, "request_id");
+    try w_text(out, v.request_id);
+}
+
+fn dec_HumanTicket(alloc: std.mem.Allocator, m: Value, out: *types.HumanTicket) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "domain");
+        out.domain = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "request_id");
+        out.request_id = try as_text(csil_fv);
+    }
+}
+
+fn enc_HumanInvitation(out: *std.ArrayList(u8), v: *const types.HumanInvitation) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "request");
+    try enc_HumanRequest(out, &(v.request));
+    try w_text(out, "domain_key_id");
+    try w_text(out, v.domain_key_id);
+    try w_text(out, "domain_signature");
+    try w_bytes(out, v.domain_signature);
+}
+
+fn dec_HumanInvitation(alloc: std.mem.Allocator, m: Value, out: *types.HumanInvitation) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "request");
+        try dec_HumanRequest(alloc, csil_fv, &(out.request));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain_key_id");
+        out.domain_key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domain_signature");
+        out.domain_signature = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_HumanQuorum(out: *std.ArrayList(u8), v: *const types.HumanQuorum) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "direct_seeds");
+    try w_int(out, v.direct_seeds);
+    try w_text(out, "distinct_seeds");
+    try w_int(out, v.distinct_seeds);
+    try w_text(out, "downstream_people");
+    try w_int(out, v.downstream_people);
+}
+
+fn dec_HumanQuorum(alloc: std.mem.Allocator, m: Value, out: *types.HumanQuorum) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "direct_seeds");
+        out.direct_seeds = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "distinct_seeds");
+        out.distinct_seeds = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "downstream_people");
+        out.downstream_people = try as_i64(csil_fv);
+    }
+}
+
+fn enc_HumanPolicy(out: *std.ArrayList(u8), v: *const types.HumanPolicy) CodecError!void {
+    var csil_n: usize = 2;
+    if (v.quorum != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    if (v.quorum) |csil_x| {
+        try w_text(out, "quorum");
+        try enc_HumanQuorum(out, &(csil_x));
+    }
+    try w_text(out, "domains");
+    try w_array_head(out, v.domains.len);
+    for (v.domains) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "accounts");
+    try w_array_head(out, v.accounts.len);
+    for (v.accounts) |csil_it| {
+        try w_text(out, csil_it);
+    }
+}
+
+fn dec_HumanPolicy(alloc: std.mem.Allocator, m: Value, out: *types.HumanPolicy) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        if (mget(m, "quorum")) |csil_fv| {
+            var csil_tmp: types.HumanQuorum = undefined;
+            try dec_HumanQuorum(alloc, csil_fv, &(csil_tmp));
+            out.quorum = csil_tmp;
+        } else {
+            out.quorum = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "domains");
+        if (csil_fv != .array) return error.WrongType;
+        out.domains = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.domains[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "accounts");
+        if (csil_fv != .array) return error.WrongType;
+        out.accounts = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.accounts[csil_i] = try as_text(csil_it);
+        }
+    }
+}
+
+fn enc_HumanEdge(out: *std.ArrayList(u8), v: *const types.HumanEdge) CodecError!void {
+    try w_map_head(out, 8);
+    try w_text(out, "signer");
+    try w_text(out, v.signer);
+    try w_text(out, "subject");
+    try w_text(out, v.subject);
+    try w_text(out, "signed_at");
+    try csil_w_timestamp(out, (v.signed_at).rfc3339);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "request_id");
+    try w_text(out, v.request_id);
+    try w_text(out, "signer_name");
+    try w_text(out, v.signer_name);
+    try w_text(out, "subject_name");
+    try w_text(out, v.subject_name);
+    try w_text(out, "validated_human");
+    try w_bool(out, v.validated_human);
+}
+
+fn dec_HumanEdge(alloc: std.mem.Allocator, m: Value, out: *types.HumanEdge) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "signer");
+        out.signer = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject");
+        out.subject = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signed_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.signed_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "request_id");
+        out.request_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signer_name");
+        out.signer_name = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject_name");
+        out.subject_name = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "validated_human");
+        out.validated_human = try as_bool(csil_fv);
+    }
+}
+
+fn enc_TrustChange(out: *std.ArrayList(u8), v: *const types.TrustChange) CodecError!void {
+    var csil_n: usize = 3;
+    if (v.policy != null) csil_n += 1;
+    try w_map_head(out, csil_n);
+    try w_text(out, "action");
+    try w_text(out, v.action);
+    if (v.policy) |csil_x| {
+        try w_text(out, "policy");
+        try enc_HumanPolicy(out, &(csil_x));
+    }
+    try w_text(out, "reason");
+    try w_text(out, v.reason);
+    try w_text(out, "target");
+    try w_text(out, v.target);
+}
+
+fn dec_TrustChange(alloc: std.mem.Allocator, m: Value, out: *types.TrustChange) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "action");
+        out.action = try as_text(csil_fv);
+    }
+    {
+        if (mget(m, "policy")) |csil_fv| {
+            var csil_tmp: types.HumanPolicy = undefined;
+            try dec_HumanPolicy(alloc, csil_fv, &(csil_tmp));
+            out.policy = csil_tmp;
+        } else {
+            out.policy = null;
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "reason");
+        out.reason = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "target");
+        out.target = try as_text(csil_fv);
+    }
+}
+
+fn enc_TrustDecision(out: *std.ArrayList(u8), v: *const types.TrustDecision) CodecError!void {
+    try w_map_head(out, 5);
+    try w_text(out, "actor");
+    try w_text(out, v.actor);
+    try w_text(out, "change");
+    try enc_TrustChange(out, &(v.change));
+    try w_text(out, "affected");
+    try w_array_head(out, v.affected.len);
+    for (v.affected) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "revision");
+    try w_int(out, v.revision);
+    try w_text(out, "changed_at");
+    try csil_w_timestamp(out, (v.changed_at).rfc3339);
+}
+
+fn dec_TrustDecision(alloc: std.mem.Allocator, m: Value, out: *types.TrustDecision) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "actor");
+        out.actor = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "change");
+        try dec_TrustChange(alloc, csil_fv, &(out.change));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "affected");
+        if (csil_fv != .array) return error.WrongType;
+        out.affected = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.affected[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "revision");
+        out.revision = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "changed_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.changed_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+}
+
+fn enc_TrustGraph(out: *std.ArrayList(u8), v: *const types.TrustGraph) CodecError!void {
+    try w_map_head(out, 7);
+    try w_text(out, "edges");
+    try w_array_head(out, v.edges.len);
+    for (v.edges) |csil_it| {
+        try enc_HumanEdge(out, &(csil_it));
+    }
+    try w_text(out, "seeds");
+    try w_array_head(out, v.seeds.len);
+    for (v.seeds) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "policy");
+    try enc_HumanPolicy(out, &(v.policy));
+    try w_text(out, "trusted");
+    try w_array_head(out, v.trusted.len);
+    for (v.trusted) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "excluded");
+    try w_array_head(out, v.excluded.len);
+    for (v.excluded) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "revision");
+    try w_int(out, v.revision);
+    try w_text(out, "decisions");
+    try w_array_head(out, v.decisions.len);
+    for (v.decisions) |csil_it| {
+        try enc_TrustDecision(out, &(csil_it));
+    }
+}
+
+fn dec_TrustGraph(alloc: std.mem.Allocator, m: Value, out: *types.TrustGraph) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "edges");
+        if (csil_fv != .array) return error.WrongType;
+        out.edges = try alloc.alloc(types.HumanEdge, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_HumanEdge(alloc, csil_it, &(out.edges[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "seeds");
+        if (csil_fv != .array) return error.WrongType;
+        out.seeds = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.seeds[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "policy");
+        try dec_HumanPolicy(alloc, csil_fv, &(out.policy));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "trusted");
+        if (csil_fv != .array) return error.WrongType;
+        out.trusted = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.trusted[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "excluded");
+        if (csil_fv != .array) return error.WrongType;
+        out.excluded = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.excluded[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "revision");
+        out.revision = try as_i64(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "decisions");
+        if (csil_fv != .array) return error.WrongType;
+        out.decisions = try alloc.alloc(types.TrustDecision, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_TrustDecision(alloc, csil_it, &(out.decisions[csil_i]));
+        }
+    }
+}
+
+fn enc_TrustPreview(out: *std.ArrayList(u8), v: *const types.TrustPreview) CodecError!void {
+    try w_map_head(out, 5);
+    try w_text(out, "lost");
+    try w_array_head(out, v.lost.len);
+    for (v.lost) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "change");
+    try enc_TrustChange(out, &(v.change));
+    try w_text(out, "gained");
+    try w_array_head(out, v.gained.len);
+    for (v.gained) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "affected");
+    try w_array_head(out, v.affected.len);
+    for (v.affected) |csil_it| {
+        try w_text(out, csil_it);
+    }
+    try w_text(out, "revision");
+    try w_int(out, v.revision);
+}
+
+fn dec_TrustPreview(alloc: std.mem.Allocator, m: Value, out: *types.TrustPreview) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "lost");
+        if (csil_fv != .array) return error.WrongType;
+        out.lost = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.lost[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "change");
+        try dec_TrustChange(alloc, csil_fv, &(out.change));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "gained");
+        if (csil_fv != .array) return error.WrongType;
+        out.gained = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.gained[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "affected");
+        if (csil_fv != .array) return error.WrongType;
+        out.affected = try alloc.alloc([]const u8, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            out.affected[csil_i] = try as_text(csil_it);
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "revision");
+        out.revision = try as_i64(csil_fv);
+    }
+}
+
+fn enc_HumanRequestTarget(out: *std.ArrayList(u8), v: *const types.HumanRequestTarget) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "signer_name");
+    try w_text(out, v.signer_name);
+}
+
+fn dec_HumanRequestTarget(alloc: std.mem.Allocator, m: Value, out: *types.HumanRequestTarget) CodecError!void {
+    _ = alloc;
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "signer_name");
+        out.signer_name = try as_text(csil_fv);
+    }
+}
+
+fn enc_PersonalTrust(out: *std.ArrayList(u8), v: *const types.PersonalTrust) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "pending");
+    try w_array_head(out, v.pending.len);
+    for (v.pending) |csil_it| {
+        try enc_HumanRequest(out, &(csil_it));
+    }
+    try w_text(out, "trusted");
+    try w_bool(out, v.trusted);
+    try w_text(out, "received");
+    try w_array_head(out, v.received.len);
+    for (v.received) |csil_it| {
+        try enc_HumanEdge(out, &(csil_it));
+    }
+}
+
+fn dec_PersonalTrust(alloc: std.mem.Allocator, m: Value, out: *types.PersonalTrust) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "pending");
+        if (csil_fv != .array) return error.WrongType;
+        out.pending = try alloc.alloc(types.HumanRequest, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_HumanRequest(alloc, csil_it, &(out.pending[csil_i]));
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "trusted");
+        out.trusted = try as_bool(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "received");
+        if (csil_fv != .array) return error.WrongType;
+        out.received = try alloc.alloc(types.HumanEdge, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_HumanEdge(alloc, csil_it, &(out.received[csil_i]));
+        }
+    }
+}
+
 fn csil_enc_map_0f9403fe75a51f0b(csil_dst: *std.ArrayList(u8), csil_m: *const std.StringHashMapUnmanaged(types.CheckValue)) CodecError!void {
     var csil_buf = std.ArrayList(u8).init(csil_dst.allocator);
     defer csil_buf.deinit();
@@ -17321,6 +17996,22 @@ pub fn encode_BrowserSessionInfo(alloc: std.mem.Allocator, v: *const types.Brows
 pub fn decode_BrowserSessionInfo(alloc: std.mem.Allocator, bytes: []const u8, out: *types.BrowserSessionInfo) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_BrowserSessionInfo(alloc, root, out);
+}
+
+/// Encode a SignupRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignupRequest(alloc: std.mem.Allocator, v: *const types.SignupRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignupRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignupRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignupRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignupRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignupRequest(alloc, root, out);
 }
 
 /// Encode a SessionPasswordLoginRequest to CBOR. The returned slice is owned by the caller
@@ -20953,6 +21644,230 @@ pub fn encode_IssueForSigningRequestResponse(alloc: std.mem.Allocator, v: *const
 pub fn decode_IssueForSigningRequestResponse(alloc: std.mem.Allocator, bytes: []const u8, out: *types.IssueForSigningRequestResponse) CodecError!void {
     const root = try decode(alloc, bytes);
     try dec_IssueForSigningRequestResponse(alloc, root, out);
+}
+
+/// Encode a HumanRequest to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanRequest(alloc: std.mem.Allocator, v: *const types.HumanRequest) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanRequest(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanRequest. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanRequest(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanRequest) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanRequest(alloc, root, out);
+}
+
+/// Encode a HumanAnswer to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanAnswer(alloc: std.mem.Allocator, v: *const types.HumanAnswer) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanAnswer(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanAnswer. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanAnswer(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanAnswer) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanAnswer(alloc, root, out);
+}
+
+/// Encode a SignedHumanAnswer to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_SignedHumanAnswer(alloc: std.mem.Allocator, v: *const types.SignedHumanAnswer) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_SignedHumanAnswer(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a SignedHumanAnswer. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_SignedHumanAnswer(alloc: std.mem.Allocator, bytes: []const u8, out: *types.SignedHumanAnswer) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_SignedHumanAnswer(alloc, root, out);
+}
+
+/// Encode a HumanTicket to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanTicket(alloc: std.mem.Allocator, v: *const types.HumanTicket) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanTicket(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanTicket. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanTicket(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanTicket) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanTicket(alloc, root, out);
+}
+
+/// Encode a HumanInvitation to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanInvitation(alloc: std.mem.Allocator, v: *const types.HumanInvitation) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanInvitation(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanInvitation. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanInvitation(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanInvitation) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanInvitation(alloc, root, out);
+}
+
+/// Encode a HumanQuorum to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanQuorum(alloc: std.mem.Allocator, v: *const types.HumanQuorum) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanQuorum(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanQuorum. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanQuorum(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanQuorum) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanQuorum(alloc, root, out);
+}
+
+/// Encode a HumanPolicy to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanPolicy(alloc: std.mem.Allocator, v: *const types.HumanPolicy) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanPolicy(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanPolicy. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanPolicy(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanPolicy) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanPolicy(alloc, root, out);
+}
+
+/// Encode a HumanEdge to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanEdge(alloc: std.mem.Allocator, v: *const types.HumanEdge) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanEdge(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanEdge. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanEdge(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanEdge) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanEdge(alloc, root, out);
+}
+
+/// Encode a TrustChange to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_TrustChange(alloc: std.mem.Allocator, v: *const types.TrustChange) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_TrustChange(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a TrustChange. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_TrustChange(alloc: std.mem.Allocator, bytes: []const u8, out: *types.TrustChange) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_TrustChange(alloc, root, out);
+}
+
+/// Encode a TrustDecision to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_TrustDecision(alloc: std.mem.Allocator, v: *const types.TrustDecision) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_TrustDecision(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a TrustDecision. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_TrustDecision(alloc: std.mem.Allocator, bytes: []const u8, out: *types.TrustDecision) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_TrustDecision(alloc, root, out);
+}
+
+/// Encode a TrustGraph to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_TrustGraph(alloc: std.mem.Allocator, v: *const types.TrustGraph) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_TrustGraph(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a TrustGraph. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_TrustGraph(alloc: std.mem.Allocator, bytes: []const u8, out: *types.TrustGraph) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_TrustGraph(alloc, root, out);
+}
+
+/// Encode a TrustPreview to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_TrustPreview(alloc: std.mem.Allocator, v: *const types.TrustPreview) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_TrustPreview(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a TrustPreview. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_TrustPreview(alloc: std.mem.Allocator, bytes: []const u8, out: *types.TrustPreview) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_TrustPreview(alloc, root, out);
+}
+
+/// Encode a HumanRequestTarget to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanRequestTarget(alloc: std.mem.Allocator, v: *const types.HumanRequestTarget) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanRequestTarget(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanRequestTarget. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanRequestTarget(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanRequestTarget) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanRequestTarget(alloc, root, out);
+}
+
+/// Encode a PersonalTrust to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_PersonalTrust(alloc: std.mem.Allocator, v: *const types.PersonalTrust) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_PersonalTrust(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a PersonalTrust. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_PersonalTrust(alloc: std.mem.Allocator, bytes: []const u8, out: *types.PersonalTrust) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_PersonalTrust(alloc, root, out);
 }
 
 pub const RpcReply = struct { variant: []const u8, payload: []u8 };

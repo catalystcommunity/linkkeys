@@ -206,6 +206,12 @@ pub trait Notification {
 /// Session service trait
 pub trait Session {
     type Context;
+    /// signup (request/response).
+    fn signup(
+        &self,
+        ctx: &Self::Context,
+        input: SignupRequest,
+    ) -> Result<EmptyRequest, ServiceError>;
     /// login-password (request/response).
     fn login_password(
         &self,
@@ -336,6 +342,12 @@ pub trait Admin {
     ) -> Result<GetUserAuthenticationActivityResponse, ServiceError>;
     /// create-user (request/response).
     fn create_user(
+        &self,
+        ctx: &Self::Context,
+        input: CreateUserRequest,
+    ) -> Result<CreateUserResponse, ServiceError>;
+    /// create-administrator (request/response).
+    fn create_administrator(
         &self,
         ctx: &Self::Context,
         input: CreateUserRequest,
@@ -1082,4 +1094,81 @@ pub trait Device {
         ctx: &Self::Context,
         input: GetDeviceEnrollmentStatusRequest,
     ) -> Result<SignedDeviceEnrollmentStatus, ServiceError>;
+}
+
+/// HumanEndorsement service trait
+pub trait HumanEndorsement {
+    type Context;
+    /// invitation (request/response).
+    fn invitation(
+        &self,
+        ctx: &Self::Context,
+        input: HumanTicket,
+    ) -> Result<HumanInvitation, ServiceError>;
+    /// deposit (request/response).
+    fn deposit(
+        &self,
+        ctx: &Self::Context,
+        input: SignedHumanAnswer,
+    ) -> Result<EmptyRequest, ServiceError>;
+}
+
+/// TrustAdministration service trait
+pub trait TrustAdministration {
+    type Context;
+    /// graph (request/response).
+    fn graph(&self, ctx: &Self::Context, input: EmptyRequest) -> Result<TrustGraph, ServiceError>;
+    /// preview (request/response).
+    fn preview(
+        &self,
+        ctx: &Self::Context,
+        input: TrustChange,
+    ) -> Result<TrustPreview, ServiceError>;
+    /// apply (request/response).
+    fn apply(
+        &self,
+        ctx: &Self::Context,
+        input_value: TrustPreview,
+    ) -> Result<EmptyRequest, ServiceError>;
+    /// evidence (request/response).
+    fn evidence(
+        &self,
+        ctx: &Self::Context,
+        input: HumanTicket,
+    ) -> Result<SignedHumanAnswer, ServiceError>;
+}
+
+/// BrowserHuman service trait
+pub trait BrowserHuman {
+    type Context;
+    /// status (request/response).
+    fn status(
+        &self,
+        ctx: &Self::Context,
+        input: EmptyRequest,
+    ) -> Result<PersonalTrust, ServiceError>;
+    /// request (request/response).
+    fn request(
+        &self,
+        ctx: &Self::Context,
+        input: HumanRequestTarget,
+    ) -> Result<HumanRequest, ServiceError>;
+    /// withdraw (request/response).
+    fn withdraw(
+        &self,
+        ctx: &Self::Context,
+        input: HumanTicket,
+    ) -> Result<EmptyRequest, ServiceError>;
+    /// inspect (request/response).
+    fn inspect(
+        &self,
+        ctx: &Self::Context,
+        input: HumanTicket,
+    ) -> Result<HumanRequest, ServiceError>;
+    /// confirm (request/response).
+    fn confirm(
+        &self,
+        ctx: &Self::Context,
+        input: HumanRequest,
+    ) -> Result<EmptyRequest, ServiceError>;
 }

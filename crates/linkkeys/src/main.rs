@@ -1936,6 +1936,9 @@ fn print_claim_type(p: &liblinkkeys::generated::types::ClaimTypePolicy) {
     if p.requires_approval {
         flags.push("approval");
     }
+    if p.unique_value == Some(true) {
+        flags.push("unique");
+    }
     if p.suggested {
         flags.push("suggested");
     }
@@ -1999,6 +2002,7 @@ fn handle_policy_command(cmd: PolicyCommands) {
             default_auto_sign,
             requires_approval,
             suggested,
+            unique_value,
             server,
         } => {
             let addr = cli::tcp_client::get_server_addr(server.as_deref());
@@ -2027,6 +2031,7 @@ fn handle_policy_command(cmd: PolicyCommands) {
                 default_auto_sign,
                 requires_approval,
                 suggested,
+                unique_value,
             };
 
             let resp = tcp_call(

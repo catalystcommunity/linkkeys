@@ -3267,6 +3267,7 @@ fun ClaimTypePolicy.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("value_type") to this.valueType.toCborValue())
     csilEntries.add(CborValue.CText("description") to CborValue.CText(this.description))
     csilEntries.add(CborValue.CText("signing_rule") to this.signingRule.toCborValue())
+    this.uniqueValue?.let { csilV -> csilEntries.add(CborValue.CText("unique_value") to CborValue.CBool(csilV)) }
     csilEntries.add(CborValue.CText("user_settable") to CborValue.CBool(this.userSettable))
     csilEntries.add(CborValue.CText("default_auto_sign") to CborValue.CBool(this.defaultAutoSign))
     csilEntries.add(CborValue.CText("requires_approval") to CborValue.CBool(this.requiresApproval))
@@ -3289,7 +3290,8 @@ fun claimTypePolicyFromCborValue(cbor: CborValue): ClaimTypePolicy {
     val userSettable = CsilCbor.asBoolean(CsilCbor.require(cbor, "user_settable"))
     val defaultAutoSign = CsilCbor.asBoolean(CsilCbor.require(cbor, "default_auto_sign"))
     val suggested = CsilCbor.asBoolean(CsilCbor.require(cbor, "suggested"))
-    return ClaimTypePolicy(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setRule = setRule, signingRule = signingRule, requiresApproval = requiresApproval, userSettable = userSettable, defaultAutoSign = defaultAutoSign, suggested = suggested)
+    val uniqueValue = CsilCbor.mapGet(cbor, "unique_value")?.let { csilV -> CsilCbor.asBoolean(csilV) }
+    return ClaimTypePolicy(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setRule = setRule, signingRule = signingRule, requiresApproval = requiresApproval, userSettable = userSettable, defaultAutoSign = defaultAutoSign, suggested = suggested, uniqueValue = uniqueValue)
 }
 
 /** Decode CSIL CBOR bytes into a ClaimTypePolicy. */
@@ -3325,6 +3327,7 @@ fun SetClaimTypeRequest.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("value_type") to this.valueType.toCborValue())
     this.description?.let { csilV -> csilEntries.add(CborValue.CText("description") to CborValue.CText(csilV)) }
     csilEntries.add(CborValue.CText("signing_rule") to this.signingRule.toCborValue())
+    this.uniqueValue?.let { csilV -> csilEntries.add(CborValue.CText("unique_value") to CborValue.CBool(csilV)) }
     csilEntries.add(CborValue.CText("user_settable") to CborValue.CBool(this.userSettable))
     csilEntries.add(CborValue.CText("default_auto_sign") to CborValue.CBool(this.defaultAutoSign))
     csilEntries.add(CborValue.CText("requires_approval") to CborValue.CBool(this.requiresApproval))
@@ -3347,7 +3350,8 @@ fun setClaimTypeRequestFromCborValue(cbor: CborValue): SetClaimTypeRequest {
     val defaultAutoSign = CsilCbor.asBoolean(CsilCbor.require(cbor, "default_auto_sign"))
     val requiresApproval = CsilCbor.asBoolean(CsilCbor.require(cbor, "requires_approval"))
     val suggested = CsilCbor.asBoolean(CsilCbor.require(cbor, "suggested"))
-    return SetClaimTypeRequest(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setRule = setRule, signingRule = signingRule, userSettable = userSettable, defaultAutoSign = defaultAutoSign, requiresApproval = requiresApproval, suggested = suggested)
+    val uniqueValue = CsilCbor.mapGet(cbor, "unique_value")?.let { csilV -> CsilCbor.asBoolean(csilV) }
+    return SetClaimTypeRequest(claimType = claimType, label = label, description = description, valueType = valueType, maxBytes = maxBytes, setRule = setRule, signingRule = signingRule, userSettable = userSettable, defaultAutoSign = defaultAutoSign, requiresApproval = requiresApproval, suggested = suggested, uniqueValue = uniqueValue)
 }
 
 /** Decode CSIL CBOR bytes into a SetClaimTypeRequest. */
@@ -4541,6 +4545,31 @@ fun browserSessionInfoFromCborValue(cbor: CborValue): BrowserSessionInfo {
 
 /** Decode CSIL CBOR bytes into a BrowserSessionInfo. */
 fun browserSessionInfoFromCbor(bytes: ByteArray): BrowserSessionInfo = browserSessionInfoFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignupRequest (deep, canonical key order). */
+fun SignupRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("email") to CborValue.CText(this.email))
+    csilEntries.add(CborValue.CText("password") to CborValue.CText(this.password))
+    csilEntries.add(CborValue.CText("username") to CborValue.CText(this.username))
+    csilEntries.add(CborValue.CText("display_name") to CborValue.CText(this.displayName))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignupRequest to canonical CSIL CBOR bytes. */
+fun SignupRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignupRequest from a decoded CBOR value tree. */
+fun signupRequestFromCborValue(cbor: CborValue): SignupRequest {
+    val username = CsilCbor.asText(CsilCbor.require(cbor, "username"))
+    val displayName = CsilCbor.asText(CsilCbor.require(cbor, "display_name"))
+    val email = CsilCbor.asText(CsilCbor.require(cbor, "email"))
+    val password = CsilCbor.asText(CsilCbor.require(cbor, "password"))
+    return SignupRequest(username = username, displayName = displayName, email = email, password = password)
+}
+
+/** Decode CSIL CBOR bytes into a SignupRequest. */
+fun signupRequestFromCbor(bytes: ByteArray): SignupRequest = signupRequestFromCborValue(CsilCbor.decode(bytes))
 
 /** The CBOR value tree for a SessionPasswordLoginRequest (deep, canonical key order). */
 fun SessionPasswordLoginRequest.toCborValue(): CborValue {
@@ -9809,6 +9838,368 @@ fun issueForSigningRequestResponseFromCborValue(cbor: CborValue): IssueForSignin
 /** Decode CSIL CBOR bytes into a IssueForSigningRequestResponse. */
 fun issueForSigningRequestResponseFromCbor(bytes: ByteArray): IssueForSigningRequestResponse = issueForSigningRequestResponseFromCborValue(CsilCbor.decode(bytes))
 
+/** The CBOR value tree for a HumanRequest (deep, canonical key order). */
+fun HumanRequest.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("subject") to CborValue.CText(this.subject))
+    csilEntries.add(CborValue.CText("issued_at") to CsilCbor.encTimestamp(this.issuedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("request_id") to CborValue.CText(this.requestId))
+    csilEntries.add(CborValue.CText("signer_name") to CborValue.CText(this.signerName))
+    csilEntries.add(CborValue.CText("subject_name") to CborValue.CText(this.subjectName))
+    csilEntries.add(CborValue.CText("signer_origin") to CborValue.CText(this.signerOrigin))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanRequest to canonical CSIL CBOR bytes. */
+fun HumanRequest.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanRequest from a decoded CBOR value tree. */
+fun humanRequestFromCborValue(cbor: CborValue): HumanRequest {
+    val signerOrigin = CsilCbor.asText(CsilCbor.require(cbor, "signer_origin"))
+    val requestId = CsilCbor.asText(CsilCbor.require(cbor, "request_id"))
+    val subject = CsilCbor.asText(CsilCbor.require(cbor, "subject"))
+    val subjectName = CsilCbor.asText(CsilCbor.require(cbor, "subject_name"))
+    val signerName = CsilCbor.asText(CsilCbor.require(cbor, "signer_name"))
+    val issuedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "issued_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return HumanRequest(signerOrigin = signerOrigin, requestId = requestId, subject = subject, subjectName = subjectName, signerName = signerName, issuedAt = issuedAt, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a HumanRequest. */
+fun humanRequestFromCbor(bytes: ByteArray): HumanRequest = humanRequestFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanAnswer (deep, canonical key order). */
+fun HumanAnswer.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("signer") to CborValue.CText(this.signer))
+    csilEntries.add(CborValue.CText("request") to this.request.toCborValue())
+    csilEntries.add(CborValue.CText("signed_at") to CsilCbor.encTimestamp(this.signedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("signer_key") to CborValue.CBytes(this.signerKey))
+    csilEntries.add(CborValue.CText("signer_key_id") to CborValue.CText(this.signerKeyId))
+    csilEntries.add(CborValue.CText("validated_human") to CborValue.CBool(this.validatedHuman))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanAnswer to canonical CSIL CBOR bytes. */
+fun HumanAnswer.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanAnswer from a decoded CBOR value tree. */
+fun humanAnswerFromCborValue(cbor: CborValue): HumanAnswer {
+    val request = humanRequestFromCborValue(CsilCbor.require(cbor, "request"))
+    val signer = CsilCbor.asText(CsilCbor.require(cbor, "signer"))
+    val signerKeyId = CsilCbor.asText(CsilCbor.require(cbor, "signer_key_id"))
+    val signerKey = CsilCbor.asBytes(CsilCbor.require(cbor, "signer_key"))
+    val signedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "signed_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    val validatedHuman = CsilCbor.asBoolean(CsilCbor.require(cbor, "validated_human"))
+    return HumanAnswer(request = request, signer = signer, signerKeyId = signerKeyId, signerKey = signerKey, signedAt = signedAt, expiresAt = expiresAt, validatedHuman = validatedHuman)
+}
+
+/** Decode CSIL CBOR bytes into a HumanAnswer. */
+fun humanAnswerFromCbor(bytes: ByteArray): HumanAnswer = humanAnswerFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a SignedHumanAnswer (deep, canonical key order). */
+fun SignedHumanAnswer.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("answer") to this.answer.toCborValue())
+    csilEntries.add(CborValue.CText("domain_key_id") to CborValue.CText(this.domainKeyId))
+    csilEntries.add(CborValue.CText("user_signature") to CborValue.CBytes(this.userSignature))
+    csilEntries.add(CborValue.CText("domain_signature") to CborValue.CBytes(this.domainSignature))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a SignedHumanAnswer to canonical CSIL CBOR bytes. */
+fun SignedHumanAnswer.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a SignedHumanAnswer from a decoded CBOR value tree. */
+fun signedHumanAnswerFromCborValue(cbor: CborValue): SignedHumanAnswer {
+    val answer = humanAnswerFromCborValue(CsilCbor.require(cbor, "answer"))
+    val userSignature = CsilCbor.asBytes(CsilCbor.require(cbor, "user_signature"))
+    val domainKeyId = CsilCbor.asText(CsilCbor.require(cbor, "domain_key_id"))
+    val domainSignature = CsilCbor.asBytes(CsilCbor.require(cbor, "domain_signature"))
+    return SignedHumanAnswer(answer = answer, userSignature = userSignature, domainKeyId = domainKeyId, domainSignature = domainSignature)
+}
+
+/** Decode CSIL CBOR bytes into a SignedHumanAnswer. */
+fun signedHumanAnswerFromCbor(bytes: ByteArray): SignedHumanAnswer = signedHumanAnswerFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanTicket (deep, canonical key order). */
+fun HumanTicket.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("domain") to CborValue.CText(this.domain))
+    csilEntries.add(CborValue.CText("request_id") to CborValue.CText(this.requestId))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanTicket to canonical CSIL CBOR bytes. */
+fun HumanTicket.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanTicket from a decoded CBOR value tree. */
+fun humanTicketFromCborValue(cbor: CborValue): HumanTicket {
+    val domain = CsilCbor.asText(CsilCbor.require(cbor, "domain"))
+    val requestId = CsilCbor.asText(CsilCbor.require(cbor, "request_id"))
+    return HumanTicket(domain = domain, requestId = requestId)
+}
+
+/** Decode CSIL CBOR bytes into a HumanTicket. */
+fun humanTicketFromCbor(bytes: ByteArray): HumanTicket = humanTicketFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanInvitation (deep, canonical key order). */
+fun HumanInvitation.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("request") to this.request.toCborValue())
+    csilEntries.add(CborValue.CText("domain_key_id") to CborValue.CText(this.domainKeyId))
+    csilEntries.add(CborValue.CText("domain_signature") to CborValue.CBytes(this.domainSignature))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanInvitation to canonical CSIL CBOR bytes. */
+fun HumanInvitation.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanInvitation from a decoded CBOR value tree. */
+fun humanInvitationFromCborValue(cbor: CborValue): HumanInvitation {
+    val request = humanRequestFromCborValue(CsilCbor.require(cbor, "request"))
+    val domainKeyId = CsilCbor.asText(CsilCbor.require(cbor, "domain_key_id"))
+    val domainSignature = CsilCbor.asBytes(CsilCbor.require(cbor, "domain_signature"))
+    return HumanInvitation(request = request, domainKeyId = domainKeyId, domainSignature = domainSignature)
+}
+
+/** Decode CSIL CBOR bytes into a HumanInvitation. */
+fun humanInvitationFromCbor(bytes: ByteArray): HumanInvitation = humanInvitationFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanQuorum (deep, canonical key order). */
+fun HumanQuorum.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("direct_seeds") to CborValue.CInt(this.directSeeds))
+    csilEntries.add(CborValue.CText("distinct_seeds") to CborValue.CInt(this.distinctSeeds))
+    csilEntries.add(CborValue.CText("downstream_people") to CborValue.CInt(this.downstreamPeople))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanQuorum to canonical CSIL CBOR bytes. */
+fun HumanQuorum.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanQuorum from a decoded CBOR value tree. */
+fun humanQuorumFromCborValue(cbor: CborValue): HumanQuorum {
+    val directSeeds = CsilCbor.asLong(CsilCbor.require(cbor, "direct_seeds"))
+    val distinctSeeds = CsilCbor.asLong(CsilCbor.require(cbor, "distinct_seeds"))
+    val downstreamPeople = CsilCbor.asLong(CsilCbor.require(cbor, "downstream_people"))
+    return HumanQuorum(directSeeds = directSeeds, distinctSeeds = distinctSeeds, downstreamPeople = downstreamPeople)
+}
+
+/** Decode CSIL CBOR bytes into a HumanQuorum. */
+fun humanQuorumFromCbor(bytes: ByteArray): HumanQuorum = humanQuorumFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanPolicy (deep, canonical key order). */
+fun HumanPolicy.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    this.quorum?.let { csilV -> csilEntries.add(CborValue.CText("quorum") to csilV.toCborValue()) }
+    csilEntries.add(CborValue.CText("domains") to CborValue.CArray((this.domains).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("accounts") to CborValue.CArray((this.accounts).map { csilE -> CborValue.CText(csilE) }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanPolicy to canonical CSIL CBOR bytes. */
+fun HumanPolicy.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanPolicy from a decoded CBOR value tree. */
+fun humanPolicyFromCborValue(cbor: CborValue): HumanPolicy {
+    val accounts = CsilCbor.asArray(CsilCbor.require(cbor, "accounts")).map { csilE -> CsilCbor.asText(csilE) }
+    val domains = CsilCbor.asArray(CsilCbor.require(cbor, "domains")).map { csilE -> CsilCbor.asText(csilE) }
+    val quorum = CsilCbor.mapGet(cbor, "quorum")?.let { csilV -> humanQuorumFromCborValue(csilV) }
+    return HumanPolicy(accounts = accounts, domains = domains, quorum = quorum)
+}
+
+/** Decode CSIL CBOR bytes into a HumanPolicy. */
+fun humanPolicyFromCbor(bytes: ByteArray): HumanPolicy = humanPolicyFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanEdge (deep, canonical key order). */
+fun HumanEdge.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("signer") to CborValue.CText(this.signer))
+    csilEntries.add(CborValue.CText("subject") to CborValue.CText(this.subject))
+    csilEntries.add(CborValue.CText("signed_at") to CsilCbor.encTimestamp(this.signedAt))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("request_id") to CborValue.CText(this.requestId))
+    csilEntries.add(CborValue.CText("signer_name") to CborValue.CText(this.signerName))
+    csilEntries.add(CborValue.CText("subject_name") to CborValue.CText(this.subjectName))
+    csilEntries.add(CborValue.CText("validated_human") to CborValue.CBool(this.validatedHuman))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanEdge to canonical CSIL CBOR bytes. */
+fun HumanEdge.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanEdge from a decoded CBOR value tree. */
+fun humanEdgeFromCborValue(cbor: CborValue): HumanEdge {
+    val requestId = CsilCbor.asText(CsilCbor.require(cbor, "request_id"))
+    val subject = CsilCbor.asText(CsilCbor.require(cbor, "subject"))
+    val subjectName = CsilCbor.asText(CsilCbor.require(cbor, "subject_name"))
+    val signer = CsilCbor.asText(CsilCbor.require(cbor, "signer"))
+    val signerName = CsilCbor.asText(CsilCbor.require(cbor, "signer_name"))
+    val signedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "signed_at"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    val validatedHuman = CsilCbor.asBoolean(CsilCbor.require(cbor, "validated_human"))
+    return HumanEdge(requestId = requestId, subject = subject, subjectName = subjectName, signer = signer, signerName = signerName, signedAt = signedAt, expiresAt = expiresAt, validatedHuman = validatedHuman)
+}
+
+/** Decode CSIL CBOR bytes into a HumanEdge. */
+fun humanEdgeFromCbor(bytes: ByteArray): HumanEdge = humanEdgeFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a TrustChange (deep, canonical key order). */
+fun TrustChange.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("action") to CborValue.CText(this.action))
+    this.policy?.let { csilV -> csilEntries.add(CborValue.CText("policy") to csilV.toCborValue()) }
+    csilEntries.add(CborValue.CText("reason") to CborValue.CText(this.reason))
+    csilEntries.add(CborValue.CText("target") to CborValue.CText(this.target))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a TrustChange to canonical CSIL CBOR bytes. */
+fun TrustChange.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a TrustChange from a decoded CBOR value tree. */
+fun trustChangeFromCborValue(cbor: CborValue): TrustChange {
+    val action = CsilCbor.asText(CsilCbor.require(cbor, "action"))
+    val target = CsilCbor.asText(CsilCbor.require(cbor, "target"))
+    val reason = CsilCbor.asText(CsilCbor.require(cbor, "reason"))
+    val policy = CsilCbor.mapGet(cbor, "policy")?.let { csilV -> humanPolicyFromCborValue(csilV) }
+    return TrustChange(action = action, target = target, reason = reason, policy = policy)
+}
+
+/** Decode CSIL CBOR bytes into a TrustChange. */
+fun trustChangeFromCbor(bytes: ByteArray): TrustChange = trustChangeFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a TrustDecision (deep, canonical key order). */
+fun TrustDecision.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("actor") to CborValue.CText(this.actor))
+    csilEntries.add(CborValue.CText("change") to this.change.toCborValue())
+    csilEntries.add(CborValue.CText("affected") to CborValue.CArray((this.affected).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("revision") to CborValue.CInt(this.revision))
+    csilEntries.add(CborValue.CText("changed_at") to CsilCbor.encTimestamp(this.changedAt))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a TrustDecision to canonical CSIL CBOR bytes. */
+fun TrustDecision.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a TrustDecision from a decoded CBOR value tree. */
+fun trustDecisionFromCborValue(cbor: CborValue): TrustDecision {
+    val change = trustChangeFromCborValue(CsilCbor.require(cbor, "change"))
+    val actor = CsilCbor.asText(CsilCbor.require(cbor, "actor"))
+    val changedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "changed_at"))
+    val affected = CsilCbor.asArray(CsilCbor.require(cbor, "affected")).map { csilE -> CsilCbor.asText(csilE) }
+    val revision = CsilCbor.asLong(CsilCbor.require(cbor, "revision"))
+    return TrustDecision(change = change, actor = actor, changedAt = changedAt, affected = affected, revision = revision)
+}
+
+/** Decode CSIL CBOR bytes into a TrustDecision. */
+fun trustDecisionFromCbor(bytes: ByteArray): TrustDecision = trustDecisionFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a TrustGraph (deep, canonical key order). */
+fun TrustGraph.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("edges") to CborValue.CArray((this.edges).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("seeds") to CborValue.CArray((this.seeds).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("policy") to this.policy.toCborValue())
+    csilEntries.add(CborValue.CText("trusted") to CborValue.CArray((this.trusted).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("excluded") to CborValue.CArray((this.excluded).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("revision") to CborValue.CInt(this.revision))
+    csilEntries.add(CborValue.CText("decisions") to CborValue.CArray((this.decisions).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a TrustGraph to canonical CSIL CBOR bytes. */
+fun TrustGraph.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a TrustGraph from a decoded CBOR value tree. */
+fun trustGraphFromCborValue(cbor: CborValue): TrustGraph {
+    val policy = humanPolicyFromCborValue(CsilCbor.require(cbor, "policy"))
+    val seeds = CsilCbor.asArray(CsilCbor.require(cbor, "seeds")).map { csilE -> CsilCbor.asText(csilE) }
+    val trusted = CsilCbor.asArray(CsilCbor.require(cbor, "trusted")).map { csilE -> CsilCbor.asText(csilE) }
+    val excluded = CsilCbor.asArray(CsilCbor.require(cbor, "excluded")).map { csilE -> CsilCbor.asText(csilE) }
+    val edges = CsilCbor.asArray(CsilCbor.require(cbor, "edges")).map { csilE -> humanEdgeFromCborValue(csilE) }
+    val decisions = CsilCbor.asArray(CsilCbor.require(cbor, "decisions")).map { csilE -> trustDecisionFromCborValue(csilE) }
+    val revision = CsilCbor.asLong(CsilCbor.require(cbor, "revision"))
+    return TrustGraph(policy = policy, seeds = seeds, trusted = trusted, excluded = excluded, edges = edges, decisions = decisions, revision = revision)
+}
+
+/** Decode CSIL CBOR bytes into a TrustGraph. */
+fun trustGraphFromCbor(bytes: ByteArray): TrustGraph = trustGraphFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a TrustPreview (deep, canonical key order). */
+fun TrustPreview.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("lost") to CborValue.CArray((this.lost).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("change") to this.change.toCborValue())
+    csilEntries.add(CborValue.CText("gained") to CborValue.CArray((this.gained).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("affected") to CborValue.CArray((this.affected).map { csilE -> CborValue.CText(csilE) }))
+    csilEntries.add(CborValue.CText("revision") to CborValue.CInt(this.revision))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a TrustPreview to canonical CSIL CBOR bytes. */
+fun TrustPreview.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a TrustPreview from a decoded CBOR value tree. */
+fun trustPreviewFromCborValue(cbor: CborValue): TrustPreview {
+    val change = trustChangeFromCborValue(CsilCbor.require(cbor, "change"))
+    val revision = CsilCbor.asLong(CsilCbor.require(cbor, "revision"))
+    val affected = CsilCbor.asArray(CsilCbor.require(cbor, "affected")).map { csilE -> CsilCbor.asText(csilE) }
+    val lost = CsilCbor.asArray(CsilCbor.require(cbor, "lost")).map { csilE -> CsilCbor.asText(csilE) }
+    val gained = CsilCbor.asArray(CsilCbor.require(cbor, "gained")).map { csilE -> CsilCbor.asText(csilE) }
+    return TrustPreview(change = change, revision = revision, affected = affected, lost = lost, gained = gained)
+}
+
+/** Decode CSIL CBOR bytes into a TrustPreview. */
+fun trustPreviewFromCbor(bytes: ByteArray): TrustPreview = trustPreviewFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanRequestTarget (deep, canonical key order). */
+fun HumanRequestTarget.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("signer_name") to CborValue.CText(this.signerName))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanRequestTarget to canonical CSIL CBOR bytes. */
+fun HumanRequestTarget.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanRequestTarget from a decoded CBOR value tree. */
+fun humanRequestTargetFromCborValue(cbor: CborValue): HumanRequestTarget {
+    val signerName = CsilCbor.asText(CsilCbor.require(cbor, "signer_name"))
+    return HumanRequestTarget(signerName = signerName)
+}
+
+/** Decode CSIL CBOR bytes into a HumanRequestTarget. */
+fun humanRequestTargetFromCbor(bytes: ByteArray): HumanRequestTarget = humanRequestTargetFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a PersonalTrust (deep, canonical key order). */
+fun PersonalTrust.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("pending") to CborValue.CArray((this.pending).map { csilE -> csilE.toCborValue() }))
+    csilEntries.add(CborValue.CText("trusted") to CborValue.CBool(this.trusted))
+    csilEntries.add(CborValue.CText("received") to CborValue.CArray((this.received).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a PersonalTrust to canonical CSIL CBOR bytes. */
+fun PersonalTrust.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a PersonalTrust from a decoded CBOR value tree. */
+fun personalTrustFromCborValue(cbor: CborValue): PersonalTrust {
+    val trusted = CsilCbor.asBoolean(CsilCbor.require(cbor, "trusted"))
+    val pending = CsilCbor.asArray(CsilCbor.require(cbor, "pending")).map { csilE -> humanRequestFromCborValue(csilE) }
+    val received = CsilCbor.asArray(CsilCbor.require(cbor, "received")).map { csilE -> humanEdgeFromCborValue(csilE) }
+    return PersonalTrust(trusted = trusted, pending = pending, received = received)
+}
+
+/** Decode CSIL CBOR bytes into a PersonalTrust. */
+fun personalTrustFromCbor(bytes: ByteArray): PersonalTrust = personalTrustFromCborValue(CsilCbor.decode(bytes))
+
 /** Encode a generated CSIL record to canonical CBOR bytes. */
 fun <T> encode(value: T): ByteArray = CsilCbor.encode(csilToCborValue(value))
 
@@ -9987,6 +10378,7 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is RequestVerificationResponse -> value.toCborValue()
     is PasswordPolicy -> value.toCborValue()
     is BrowserSessionInfo -> value.toCborValue()
+    is SignupRequest -> value.toCborValue()
     is SessionPasswordLoginRequest -> value.toCborValue()
     is SessionPasswordLoginResponse -> value.toCborValue()
     is SessionCurrentResponse -> value.toCborValue()
@@ -10212,6 +10604,20 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is IssueForSigningRequestRequest -> value.toCborValue()
     is IssuedClaimResult -> value.toCborValue()
     is IssueForSigningRequestResponse -> value.toCborValue()
+    is HumanRequest -> value.toCborValue()
+    is HumanAnswer -> value.toCborValue()
+    is SignedHumanAnswer -> value.toCborValue()
+    is HumanTicket -> value.toCborValue()
+    is HumanInvitation -> value.toCborValue()
+    is HumanQuorum -> value.toCborValue()
+    is HumanPolicy -> value.toCborValue()
+    is HumanEdge -> value.toCborValue()
+    is TrustChange -> value.toCborValue()
+    is TrustDecision -> value.toCborValue()
+    is TrustGraph -> value.toCborValue()
+    is TrustPreview -> value.toCborValue()
+    is HumanRequestTarget -> value.toCborValue()
+    is PersonalTrust -> value.toCborValue()
     else -> throw CborError("no CSIL CBOR codec for ${value::class}")
 }
 
@@ -10393,6 +10799,7 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     RequestVerificationResponse::class -> requestVerificationResponseFromCborValue(cbor)
     PasswordPolicy::class -> passwordPolicyFromCborValue(cbor)
     BrowserSessionInfo::class -> browserSessionInfoFromCborValue(cbor)
+    SignupRequest::class -> signupRequestFromCborValue(cbor)
     SessionPasswordLoginRequest::class -> sessionPasswordLoginRequestFromCborValue(cbor)
     SessionPasswordLoginResponse::class -> sessionPasswordLoginResponseFromCborValue(cbor)
     SessionCurrentResponse::class -> sessionCurrentResponseFromCborValue(cbor)
@@ -10618,6 +11025,20 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     IssueForSigningRequestRequest::class -> issueForSigningRequestRequestFromCborValue(cbor)
     IssuedClaimResult::class -> issuedClaimResultFromCborValue(cbor)
     IssueForSigningRequestResponse::class -> issueForSigningRequestResponseFromCborValue(cbor)
+    HumanRequest::class -> humanRequestFromCborValue(cbor)
+    HumanAnswer::class -> humanAnswerFromCborValue(cbor)
+    SignedHumanAnswer::class -> signedHumanAnswerFromCborValue(cbor)
+    HumanTicket::class -> humanTicketFromCborValue(cbor)
+    HumanInvitation::class -> humanInvitationFromCborValue(cbor)
+    HumanQuorum::class -> humanQuorumFromCborValue(cbor)
+    HumanPolicy::class -> humanPolicyFromCborValue(cbor)
+    HumanEdge::class -> humanEdgeFromCborValue(cbor)
+    TrustChange::class -> trustChangeFromCborValue(cbor)
+    TrustDecision::class -> trustDecisionFromCborValue(cbor)
+    TrustGraph::class -> trustGraphFromCborValue(cbor)
+    TrustPreview::class -> trustPreviewFromCborValue(cbor)
+    HumanRequestTarget::class -> humanRequestTargetFromCborValue(cbor)
+    PersonalTrust::class -> personalTrustFromCborValue(cbor)
     else -> throw CborError("no CSIL CBOR codec for $type")
 }
 data class RpcReply(val variant: String, val payload: ByteArray)

@@ -14,7 +14,7 @@ const SIGNING_RULES: SigningRule[] = [SigningRule.SELF_SIGNED, SigningRule.VERIF
 const DISPOSITIONS: ReleaseDisposition[] = [ReleaseDisposition.FORCED_ALLOW, ReleaseDisposition.FORCED_DENY];
 const SETTERS: ApplicationClaimSetter[] = [ApplicationClaimSetter.ADMINISTRATOR, ApplicationClaimSetter.ACCOUNT_OWNER];
 
-type ClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setRule: SetRule; signingRule: SigningRule; userSettable: boolean; defaultAutoSign: boolean; requiresApproval: boolean; suggested: boolean };
+type ClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setRule: SetRule; signingRule: SigningRule; userSettable: boolean; defaultAutoSign: boolean; requiresApproval: boolean; uniqueValue: boolean; suggested: boolean };
 
 type AppClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setBy: ApplicationClaimSetter };
 
@@ -27,7 +27,7 @@ export function maxBytesValue(text: string): number | undefined {
   return numberText(text) && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-const emptyClaimType = (): ClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "33792", setRule: SetRule.USER_SELF, signingRule: SigningRule.SELF_SIGNED, userSettable: false, defaultAutoSign: false, requiresApproval: false, suggested: false });
+const emptyClaimType = (): ClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "33792", setRule: SetRule.USER_SELF, signingRule: SigningRule.SELF_SIGNED, userSettable: false, defaultAutoSign: false, requiresApproval: false, uniqueValue: false, suggested: false });
 
 /** A table with a header row. */
 function table(headings: string[], rows: HTMLTableRowElement[]): HTMLElement {
@@ -63,6 +63,7 @@ export class AdminPolicyPage extends AdminPage {
     userSettable: flagBox(t("app.policy.flag_user_settable")),
     defaultAutoSign: flagBox(t("app.policy.flag_auto_sign")),
     requiresApproval: flagBox(t("app.policy.flag_approval")),
+    uniqueValue: flagBox(t("app.policy.unique")),
     suggested: flagBox(t("app.policy.flag_suggested")),
   };
   private typeFormElement!: HTMLFormElement;
@@ -130,7 +131,7 @@ export class AdminPolicyPage extends AdminPage {
     const fields = this.typeForm;
     this.typeFormElement = this.busy.form(form({ id: "claim-type-form", class: "account-form", onSubmit: () => void this.saveType() },
       fields.claimType, fields.label, fields.description, fields.valueType, fields.maxBytes, fields.setRule, fields.signingRule,
-      h("div", null, fields.userSettable, fields.defaultAutoSign, fields.requiresApproval, fields.suggested),
+      h("div", null, fields.userSettable, fields.defaultAutoSign, fields.requiresApproval, fields.suggested, fields.uniqueValue),
       h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillTypeForm(emptyClaimType())))));
     const typeHeadings = [t("app.policy.col_type"), t("app.policy.col_name"), t("app.policy.col_value_type"), t("app.policy.col_set_rule"), t("app.policy.col_signing"), t("app.policy.col_flags")];
     const types = h("section", { class: "card" },
@@ -285,7 +286,7 @@ export class AdminPolicyPage extends AdminPage {
   }
 
   private flags(type: ClaimTypePolicy): string {
-    return listText([type.userSettable && t("app.policy.flag_user_settable"), type.defaultAutoSign && t("app.policy.flag_auto_sign"), type.requiresApproval && t("app.policy.flag_approval"), type.suggested && t("app.policy.flag_suggested")].filter((flag): flag is string => Boolean(flag)));
+    return listText([type.userSettable && t("app.policy.flag_user_settable"), type.defaultAutoSign && t("app.policy.flag_auto_sign"), type.requiresApproval && t("app.policy.flag_approval"), type.uniqueValue && t("app.policy.unique"), type.suggested && t("app.policy.flag_suggested")].filter((flag): flag is string => Boolean(flag)));
   }
 
   private removeButton(control: <T extends { disabled: boolean }>(item: T) => T, name: string, work: () => Promise<unknown>): ZestPushButton {
@@ -356,11 +357,12 @@ export class AdminPolicyPage extends AdminPage {
     fields.userSettable.checked = value.userSettable;
     fields.defaultAutoSign.checked = value.defaultAutoSign;
     fields.requiresApproval.checked = value.requiresApproval;
+    fields.uniqueValue.checked = value.uniqueValue;
     fields.suggested.checked = value.suggested;
   }
 
   private editType(type: ClaimTypePolicy): void {
-    this.fillTypeForm({ claimType: type.claimType, label: type.label, description: type.description, valueType: type.valueType, maxBytes: String(type.maxBytes), setRule: type.setRule, signingRule: type.signingRule, userSettable: type.userSettable, defaultAutoSign: type.defaultAutoSign, requiresApproval: type.requiresApproval, suggested: type.suggested });
+    this.fillTypeForm({ claimType: type.claimType, label: type.label, description: type.description, valueType: type.valueType, maxBytes: String(type.maxBytes), setRule: type.setRule, signingRule: type.signingRule, userSettable: type.userSettable, defaultAutoSign: type.defaultAutoSign, requiresApproval: type.requiresApproval, uniqueValue: type.uniqueValue ?? false, suggested: type.suggested });
     this.typeFormElement.scrollIntoView({ behavior: "smooth" });
   }
 
@@ -371,7 +373,7 @@ export class AdminPolicyPage extends AdminPage {
     const request = {
       claimType: fields.claimType.value.trim(), label: fields.label.value.trim(), description: fields.description.value.trim() || undefined,
       valueType: chosen(VALUE_TYPES, fields.valueType.value), maxBytes, setRule: chosen(SET_RULES, fields.setRule.value), signingRule: chosen(SIGNING_RULES, fields.signingRule.value),
-      userSettable: fields.userSettable.checked, defaultAutoSign: fields.defaultAutoSign.checked, requiresApproval: fields.requiresApproval.checked, suggested: fields.suggested.checked,
+      userSettable: fields.userSettable.checked, defaultAutoSign: fields.defaultAutoSign.checked, requiresApproval: fields.requiresApproval.checked, uniqueValue: fields.uniqueValue.checked, suggested: fields.suggested.checked,
     };
     if (await this.act(() => api.admin.setClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillTypeForm(emptyClaimType());
   }

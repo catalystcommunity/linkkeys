@@ -30,3 +30,48 @@ fn create_admin_account_has_flag_admin_relation_and_no_profiles() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn create_administrator_requires_full_admin_and_a_human_password() {
+    use liblinkkeys::generated::types::CreateUserRequest;
+    use linkkeys::services::{admin, authorization};
+    set_domain();
+    assert_eq!(
+        authorization::required_relation_for_op("Admin", "create-administrator"),
+        Some("admin")
+    );
+    let pool = common::create_test_pool();
+    let request = || CreateUserRequest {
+        username: "alternate".into(),
+        display_name: "Alternate".into(),
+        application_id: None,
+        password: Some("long-password".into()),
+    };
+    for invalid in [
+        CreateUserRequest {
+            password: None,
+            ..request()
+        },
+        CreateUserRequest {
+            application_id: Some("app".into()),
+            ..request()
+        },
+    ] {
+        assert_eq!(
+            admin::create_administrator(&pool, invalid)
+                .unwrap_err()
+                .code,
+            400
+        );
+    }
+    let result = admin::create_administrator(&pool, request()).unwrap();
+    assert_eq!(result.user.is_admin_account, Some(true));
+    assert!(result.api_key.is_none());
+    assert!(pool
+        .check_permission(&result.user.id, "admin", "domain", DOMAIN)
+        .unwrap());
+    assert!(pool
+        .list_profiles_for_account(&result.user.id)
+        .unwrap()
+        .is_empty());
+}

@@ -3708,6 +3708,9 @@ def _encode_claim_type_policy_value(v: "ClaimTypePolicy") -> Dict[Any, Any]:
     csil_m["value_type"] = _encode_claim_value_type_value(v.value_type)
     csil_m["description"] = v.description
     csil_m["signing_rule"] = _encode_signing_rule_value(v.signing_rule)
+    csil_x = v.unique_value
+    if csil_x is not None:
+        csil_m["unique_value"] = csil_x
     csil_m["user_settable"] = v.user_settable
     csil_m["default_auto_sign"] = v.default_auto_sign
     csil_m["requires_approval"] = v.requires_approval
@@ -3727,6 +3730,7 @@ def _decode_claim_type_policy_value(tree: Any) -> "ClaimTypePolicy":
         user_settable=_csil_expect_bool(tree["user_settable"]),
         default_auto_sign=_csil_expect_bool(tree["default_auto_sign"]),
         suggested=_csil_expect_bool(tree["suggested"]),
+        unique_value=(None if tree.get("unique_value") is None else _csil_expect_bool(tree["unique_value"])),
     )
 
 
@@ -3776,6 +3780,9 @@ def _encode_set_claim_type_request_value(v: "SetClaimTypeRequest") -> Dict[Any, 
     if csil_x is not None:
         csil_m["description"] = csil_x
     csil_m["signing_rule"] = _encode_signing_rule_value(v.signing_rule)
+    csil_x = v.unique_value
+    if csil_x is not None:
+        csil_m["unique_value"] = csil_x
     csil_m["user_settable"] = v.user_settable
     csil_m["default_auto_sign"] = v.default_auto_sign
     csil_m["requires_approval"] = v.requires_approval
@@ -3795,6 +3802,7 @@ def _decode_set_claim_type_request_value(tree: Any) -> "SetClaimTypeRequest":
         default_auto_sign=_csil_expect_bool(tree["default_auto_sign"]),
         requires_approval=_csil_expect_bool(tree["requires_approval"]),
         suggested=_csil_expect_bool(tree["suggested"]),
+        unique_value=(None if tree.get("unique_value") is None else _csil_expect_bool(tree["unique_value"])),
     )
 
 
@@ -5245,6 +5253,35 @@ def _browser_session_info_from_cbor(data: bytes) -> "BrowserSessionInfo":
 
 BrowserSessionInfo.to_cbor = _browser_session_info_to_cbor
 BrowserSessionInfo.from_cbor = staticmethod(_browser_session_info_from_cbor)
+
+def _encode_signup_request_value(v: "SignupRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["email"] = v.email
+    csil_m["password"] = v.password
+    csil_m["username"] = v.username
+    csil_m["display_name"] = v.display_name
+    return csil_m
+
+def _decode_signup_request_value(tree: Any) -> "SignupRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignupRequest(
+        username=_csil_expect_text(tree["username"]),
+        display_name=_csil_expect_text(tree["display_name"]),
+        email=_csil_expect_text(tree["email"]),
+        password=_csil_expect_text(tree["password"]),
+    )
+
+
+def _signup_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signup_request_value(self))
+
+
+def _signup_request_from_cbor(data: bytes) -> "SignupRequest":
+    return _decode_signup_request_value(cbor_decode(data))
+
+
+SignupRequest.to_cbor = _signup_request_to_cbor
+SignupRequest.from_cbor = staticmethod(_signup_request_from_cbor)
 
 def _encode_session_password_login_request_value(v: "SessionPasswordLoginRequest") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
@@ -11623,6 +11660,428 @@ def _issue_for_signing_request_response_from_cbor(data: bytes) -> "IssueForSigni
 
 IssueForSigningRequestResponse.to_cbor = _issue_for_signing_request_response_to_cbor
 IssueForSigningRequestResponse.from_cbor = staticmethod(_issue_for_signing_request_response_from_cbor)
+
+def _encode_human_request_value(v: "HumanRequest") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["subject"] = v.subject
+    csil_m["issued_at"] = CborTag(0, _csil_ts_to_text(v.issued_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["request_id"] = v.request_id
+    csil_m["signer_name"] = v.signer_name
+    csil_m["subject_name"] = v.subject_name
+    csil_m["signer_origin"] = v.signer_origin
+    return csil_m
+
+def _decode_human_request_value(tree: Any) -> "HumanRequest":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanRequest(
+        signer_origin=_csil_expect_text(tree["signer_origin"]),
+        request_id=_csil_expect_text(tree["request_id"]),
+        subject=_csil_expect_text(tree["subject"]),
+        subject_name=_csil_expect_text(tree["subject_name"]),
+        signer_name=_csil_expect_text(tree["signer_name"]),
+        issued_at=_csil_ts_from_tree(tree["issued_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _human_request_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_request_value(self))
+
+
+def _human_request_from_cbor(data: bytes) -> "HumanRequest":
+    return _decode_human_request_value(cbor_decode(data))
+
+
+HumanRequest.to_cbor = _human_request_to_cbor
+HumanRequest.from_cbor = staticmethod(_human_request_from_cbor)
+
+def _encode_human_answer_value(v: "HumanAnswer") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["signer"] = v.signer
+    csil_m["request"] = _encode_human_request_value(v.request)
+    csil_m["signed_at"] = CborTag(0, _csil_ts_to_text(v.signed_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["signer_key"] = v.signer_key
+    csil_m["signer_key_id"] = v.signer_key_id
+    csil_m["validated_human"] = v.validated_human
+    return csil_m
+
+def _decode_human_answer_value(tree: Any) -> "HumanAnswer":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanAnswer(
+        request=_decode_human_request_value(tree["request"]),
+        signer=_csil_expect_text(tree["signer"]),
+        signer_key_id=_csil_expect_text(tree["signer_key_id"]),
+        signer_key=_csil_expect_bytes(tree["signer_key"]),
+        signed_at=_csil_ts_from_tree(tree["signed_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+        validated_human=_csil_expect_bool(tree["validated_human"]),
+    )
+
+
+def _human_answer_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_answer_value(self))
+
+
+def _human_answer_from_cbor(data: bytes) -> "HumanAnswer":
+    return _decode_human_answer_value(cbor_decode(data))
+
+
+HumanAnswer.to_cbor = _human_answer_to_cbor
+HumanAnswer.from_cbor = staticmethod(_human_answer_from_cbor)
+
+def _encode_signed_human_answer_value(v: "SignedHumanAnswer") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["answer"] = _encode_human_answer_value(v.answer)
+    csil_m["domain_key_id"] = v.domain_key_id
+    csil_m["user_signature"] = v.user_signature
+    csil_m["domain_signature"] = v.domain_signature
+    return csil_m
+
+def _decode_signed_human_answer_value(tree: Any) -> "SignedHumanAnswer":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return SignedHumanAnswer(
+        answer=_decode_human_answer_value(tree["answer"]),
+        user_signature=_csil_expect_bytes(tree["user_signature"]),
+        domain_key_id=_csil_expect_text(tree["domain_key_id"]),
+        domain_signature=_csil_expect_bytes(tree["domain_signature"]),
+    )
+
+
+def _signed_human_answer_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_signed_human_answer_value(self))
+
+
+def _signed_human_answer_from_cbor(data: bytes) -> "SignedHumanAnswer":
+    return _decode_signed_human_answer_value(cbor_decode(data))
+
+
+SignedHumanAnswer.to_cbor = _signed_human_answer_to_cbor
+SignedHumanAnswer.from_cbor = staticmethod(_signed_human_answer_from_cbor)
+
+def _encode_human_ticket_value(v: "HumanTicket") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["domain"] = v.domain
+    csil_m["request_id"] = v.request_id
+    return csil_m
+
+def _decode_human_ticket_value(tree: Any) -> "HumanTicket":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanTicket(
+        domain=_csil_expect_text(tree["domain"]),
+        request_id=_csil_expect_text(tree["request_id"]),
+    )
+
+
+def _human_ticket_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_ticket_value(self))
+
+
+def _human_ticket_from_cbor(data: bytes) -> "HumanTicket":
+    return _decode_human_ticket_value(cbor_decode(data))
+
+
+HumanTicket.to_cbor = _human_ticket_to_cbor
+HumanTicket.from_cbor = staticmethod(_human_ticket_from_cbor)
+
+def _encode_human_invitation_value(v: "HumanInvitation") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["request"] = _encode_human_request_value(v.request)
+    csil_m["domain_key_id"] = v.domain_key_id
+    csil_m["domain_signature"] = v.domain_signature
+    return csil_m
+
+def _decode_human_invitation_value(tree: Any) -> "HumanInvitation":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanInvitation(
+        request=_decode_human_request_value(tree["request"]),
+        domain_key_id=_csil_expect_text(tree["domain_key_id"]),
+        domain_signature=_csil_expect_bytes(tree["domain_signature"]),
+    )
+
+
+def _human_invitation_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_invitation_value(self))
+
+
+def _human_invitation_from_cbor(data: bytes) -> "HumanInvitation":
+    return _decode_human_invitation_value(cbor_decode(data))
+
+
+HumanInvitation.to_cbor = _human_invitation_to_cbor
+HumanInvitation.from_cbor = staticmethod(_human_invitation_from_cbor)
+
+def _encode_human_quorum_value(v: "HumanQuorum") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["direct_seeds"] = v.direct_seeds
+    csil_m["distinct_seeds"] = v.distinct_seeds
+    csil_m["downstream_people"] = v.downstream_people
+    return csil_m
+
+def _decode_human_quorum_value(tree: Any) -> "HumanQuorum":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanQuorum(
+        direct_seeds=_csil_expect_int(tree["direct_seeds"]),
+        distinct_seeds=_csil_expect_int(tree["distinct_seeds"]),
+        downstream_people=_csil_expect_int(tree["downstream_people"]),
+    )
+
+
+def _human_quorum_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_quorum_value(self))
+
+
+def _human_quorum_from_cbor(data: bytes) -> "HumanQuorum":
+    return _decode_human_quorum_value(cbor_decode(data))
+
+
+HumanQuorum.to_cbor = _human_quorum_to_cbor
+HumanQuorum.from_cbor = staticmethod(_human_quorum_from_cbor)
+
+def _encode_human_policy_value(v: "HumanPolicy") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_x = v.quorum
+    if csil_x is not None:
+        csil_m["quorum"] = _encode_human_quorum_value(csil_x)
+    csil_m["domains"] = v.domains
+    csil_m["accounts"] = v.accounts
+    return csil_m
+
+def _decode_human_policy_value(tree: Any) -> "HumanPolicy":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanPolicy(
+        accounts=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["accounts"])],
+        domains=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["domains"])],
+        quorum=(None if tree.get("quorum") is None else _decode_human_quorum_value(tree["quorum"])),
+    )
+
+
+def _human_policy_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_policy_value(self))
+
+
+def _human_policy_from_cbor(data: bytes) -> "HumanPolicy":
+    return _decode_human_policy_value(cbor_decode(data))
+
+
+HumanPolicy.to_cbor = _human_policy_to_cbor
+HumanPolicy.from_cbor = staticmethod(_human_policy_from_cbor)
+
+def _encode_human_edge_value(v: "HumanEdge") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["signer"] = v.signer
+    csil_m["subject"] = v.subject
+    csil_m["signed_at"] = CborTag(0, _csil_ts_to_text(v.signed_at))
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["request_id"] = v.request_id
+    csil_m["signer_name"] = v.signer_name
+    csil_m["subject_name"] = v.subject_name
+    csil_m["validated_human"] = v.validated_human
+    return csil_m
+
+def _decode_human_edge_value(tree: Any) -> "HumanEdge":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanEdge(
+        request_id=_csil_expect_text(tree["request_id"]),
+        subject=_csil_expect_text(tree["subject"]),
+        subject_name=_csil_expect_text(tree["subject_name"]),
+        signer=_csil_expect_text(tree["signer"]),
+        signer_name=_csil_expect_text(tree["signer_name"]),
+        signed_at=_csil_ts_from_tree(tree["signed_at"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+        validated_human=_csil_expect_bool(tree["validated_human"]),
+    )
+
+
+def _human_edge_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_edge_value(self))
+
+
+def _human_edge_from_cbor(data: bytes) -> "HumanEdge":
+    return _decode_human_edge_value(cbor_decode(data))
+
+
+HumanEdge.to_cbor = _human_edge_to_cbor
+HumanEdge.from_cbor = staticmethod(_human_edge_from_cbor)
+
+def _encode_trust_change_value(v: "TrustChange") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["action"] = v.action
+    csil_x = v.policy
+    if csil_x is not None:
+        csil_m["policy"] = _encode_human_policy_value(csil_x)
+    csil_m["reason"] = v.reason
+    csil_m["target"] = v.target
+    return csil_m
+
+def _decode_trust_change_value(tree: Any) -> "TrustChange":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return TrustChange(
+        action=_csil_expect_text(tree["action"]),
+        target=_csil_expect_text(tree["target"]),
+        reason=_csil_expect_text(tree["reason"]),
+        policy=(None if tree.get("policy") is None else _decode_human_policy_value(tree["policy"])),
+    )
+
+
+def _trust_change_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_trust_change_value(self))
+
+
+def _trust_change_from_cbor(data: bytes) -> "TrustChange":
+    return _decode_trust_change_value(cbor_decode(data))
+
+
+TrustChange.to_cbor = _trust_change_to_cbor
+TrustChange.from_cbor = staticmethod(_trust_change_from_cbor)
+
+def _encode_trust_decision_value(v: "TrustDecision") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["actor"] = v.actor
+    csil_m["change"] = _encode_trust_change_value(v.change)
+    csil_m["affected"] = v.affected
+    csil_m["revision"] = v.revision
+    csil_m["changed_at"] = CborTag(0, _csil_ts_to_text(v.changed_at))
+    return csil_m
+
+def _decode_trust_decision_value(tree: Any) -> "TrustDecision":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return TrustDecision(
+        change=_decode_trust_change_value(tree["change"]),
+        actor=_csil_expect_text(tree["actor"]),
+        changed_at=_csil_ts_from_tree(tree["changed_at"]),
+        affected=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["affected"])],
+        revision=_csil_expect_int(tree["revision"]),
+    )
+
+
+def _trust_decision_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_trust_decision_value(self))
+
+
+def _trust_decision_from_cbor(data: bytes) -> "TrustDecision":
+    return _decode_trust_decision_value(cbor_decode(data))
+
+
+TrustDecision.to_cbor = _trust_decision_to_cbor
+TrustDecision.from_cbor = staticmethod(_trust_decision_from_cbor)
+
+def _encode_trust_graph_value(v: "TrustGraph") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["edges"] = [_encode_human_edge_value(csil_e) for csil_e in v.edges]
+    csil_m["seeds"] = v.seeds
+    csil_m["policy"] = _encode_human_policy_value(v.policy)
+    csil_m["trusted"] = v.trusted
+    csil_m["excluded"] = v.excluded
+    csil_m["revision"] = v.revision
+    csil_m["decisions"] = [_encode_trust_decision_value(csil_e) for csil_e in v.decisions]
+    return csil_m
+
+def _decode_trust_graph_value(tree: Any) -> "TrustGraph":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return TrustGraph(
+        policy=_decode_human_policy_value(tree["policy"]),
+        seeds=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["seeds"])],
+        trusted=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["trusted"])],
+        excluded=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["excluded"])],
+        edges=[_decode_human_edge_value(csil_e) for csil_e in _csil_expect_array(tree["edges"])],
+        decisions=[_decode_trust_decision_value(csil_e) for csil_e in _csil_expect_array(tree["decisions"])],
+        revision=_csil_expect_int(tree["revision"]),
+    )
+
+
+def _trust_graph_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_trust_graph_value(self))
+
+
+def _trust_graph_from_cbor(data: bytes) -> "TrustGraph":
+    return _decode_trust_graph_value(cbor_decode(data))
+
+
+TrustGraph.to_cbor = _trust_graph_to_cbor
+TrustGraph.from_cbor = staticmethod(_trust_graph_from_cbor)
+
+def _encode_trust_preview_value(v: "TrustPreview") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["lost"] = v.lost
+    csil_m["change"] = _encode_trust_change_value(v.change)
+    csil_m["gained"] = v.gained
+    csil_m["affected"] = v.affected
+    csil_m["revision"] = v.revision
+    return csil_m
+
+def _decode_trust_preview_value(tree: Any) -> "TrustPreview":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return TrustPreview(
+        change=_decode_trust_change_value(tree["change"]),
+        revision=_csil_expect_int(tree["revision"]),
+        affected=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["affected"])],
+        lost=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["lost"])],
+        gained=[_csil_expect_text(csil_e) for csil_e in _csil_expect_array(tree["gained"])],
+    )
+
+
+def _trust_preview_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_trust_preview_value(self))
+
+
+def _trust_preview_from_cbor(data: bytes) -> "TrustPreview":
+    return _decode_trust_preview_value(cbor_decode(data))
+
+
+TrustPreview.to_cbor = _trust_preview_to_cbor
+TrustPreview.from_cbor = staticmethod(_trust_preview_from_cbor)
+
+def _encode_human_request_target_value(v: "HumanRequestTarget") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["signer_name"] = v.signer_name
+    return csil_m
+
+def _decode_human_request_target_value(tree: Any) -> "HumanRequestTarget":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanRequestTarget(
+        signer_name=_csil_expect_text(tree["signer_name"]),
+    )
+
+
+def _human_request_target_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_request_target_value(self))
+
+
+def _human_request_target_from_cbor(data: bytes) -> "HumanRequestTarget":
+    return _decode_human_request_target_value(cbor_decode(data))
+
+
+HumanRequestTarget.to_cbor = _human_request_target_to_cbor
+HumanRequestTarget.from_cbor = staticmethod(_human_request_target_from_cbor)
+
+def _encode_personal_trust_value(v: "PersonalTrust") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["pending"] = [_encode_human_request_value(csil_e) for csil_e in v.pending]
+    csil_m["trusted"] = v.trusted
+    csil_m["received"] = [_encode_human_edge_value(csil_e) for csil_e in v.received]
+    return csil_m
+
+def _decode_personal_trust_value(tree: Any) -> "PersonalTrust":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return PersonalTrust(
+        trusted=_csil_expect_bool(tree["trusted"]),
+        pending=[_decode_human_request_value(csil_e) for csil_e in _csil_expect_array(tree["pending"])],
+        received=[_decode_human_edge_value(csil_e) for csil_e in _csil_expect_array(tree["received"])],
+    )
+
+
+def _personal_trust_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_personal_trust_value(self))
+
+
+def _personal_trust_from_cbor(data: bytes) -> "PersonalTrust":
+    return _decode_personal_trust_value(cbor_decode(data))
+
+
+PersonalTrust.to_cbor = _personal_trust_to_cbor
+PersonalTrust.from_cbor = staticmethod(_personal_trust_from_cbor)
 
 def _encode_check_value_value(csil_v):
     if isinstance(csil_v, str):

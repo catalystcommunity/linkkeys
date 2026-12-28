@@ -13,6 +13,7 @@ public record ClaimTypePolicy(
     boolean requiresApproval /* wire: "requires_approval" */,
     boolean userSettable /* wire: "user_settable" */,
     boolean defaultAutoSign /* wire: "default_auto_sign" */,
-    boolean suggested /* wire: "suggested" */
+    boolean suggested /* wire: "suggested" */,
+    Boolean uniqueValue /* wire: "unique_value" */
 ) {
 }

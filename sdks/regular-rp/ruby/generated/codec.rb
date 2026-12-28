@@ -3632,6 +3632,7 @@ class ClaimTypePolicy
     csil_map["value_type"] = ClaimValueType.to_number(value_type)
     csil_map["description"] = description
     csil_map["signing_rule"] = SigningRule.to_number(signing_rule)
+    csil_map["unique_value"] = unique_value unless unique_value.nil?
     csil_map["user_settable"] = user_settable
     csil_map["default_auto_sign"] = default_auto_sign
     csil_map["requires_approval"] = requires_approval
@@ -3655,7 +3656,8 @@ class ClaimTypePolicy
       requires_approval: CsilCbor.dec_bool(CsilCbor.required(node, "requires_approval")),
       user_settable: CsilCbor.dec_bool(CsilCbor.required(node, "user_settable")),
       default_auto_sign: CsilCbor.dec_bool(CsilCbor.required(node, "default_auto_sign")),
-      suggested: CsilCbor.dec_bool(CsilCbor.required(node, "suggested"))
+      suggested: CsilCbor.dec_bool(CsilCbor.required(node, "suggested")),
+      unique_value: (node.key?("unique_value") ? CsilCbor.dec_bool(node["unique_value"]) : nil)
     )
   end
 end
@@ -3702,6 +3704,7 @@ class SetClaimTypeRequest
     csil_map["value_type"] = ClaimValueType.to_number(value_type)
     csil_map["description"] = description unless description.nil?
     csil_map["signing_rule"] = SigningRule.to_number(signing_rule)
+    csil_map["unique_value"] = unique_value unless unique_value.nil?
     csil_map["user_settable"] = user_settable
     csil_map["default_auto_sign"] = default_auto_sign
     csil_map["requires_approval"] = requires_approval
@@ -3725,7 +3728,8 @@ class SetClaimTypeRequest
       user_settable: CsilCbor.dec_bool(CsilCbor.required(node, "user_settable")),
       default_auto_sign: CsilCbor.dec_bool(CsilCbor.required(node, "default_auto_sign")),
       requires_approval: CsilCbor.dec_bool(CsilCbor.required(node, "requires_approval")),
-      suggested: CsilCbor.dec_bool(CsilCbor.required(node, "suggested"))
+      suggested: CsilCbor.dec_bool(CsilCbor.required(node, "suggested")),
+      unique_value: (node.key?("unique_value") ? CsilCbor.dec_bool(node["unique_value"]) : nil)
     )
   end
 end
@@ -5255,6 +5259,37 @@ class BrowserSessionInfo
       authenticated_at: CsilCbor.as_timestamp(CsilCbor.required(node, "authenticated_at")),
       expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at")),
       authentication_methods: (CsilCbor.required(node, "authentication_methods")).map { |csil_e| CsilCbor.dec_text(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for SignupRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignupRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["email"] = email
+    csil_map["password"] = password
+    csil_map["username"] = username
+    csil_map["display_name"] = display_name
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignupRequest")
+    new(
+      username: CsilCbor.dec_text(CsilCbor.required(node, "username")),
+      display_name: CsilCbor.dec_text(CsilCbor.required(node, "display_name")),
+      email: CsilCbor.dec_text(CsilCbor.required(node, "email")),
+      password: CsilCbor.dec_text(CsilCbor.required(node, "password"))
     )
   end
 end
@@ -11861,6 +11896,452 @@ class IssueForSigningRequestResponse
     CsilCbor.record_map(node, "IssueForSigningRequestResponse")
     new(
       results: (CsilCbor.required(node, "results")).map { |csil_e| IssuedClaimResult.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for HumanRequest: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanRequest
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["subject"] = subject
+    csil_map["issued_at"] = CsilCbor.enc_timestamp(issued_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["request_id"] = request_id
+    csil_map["signer_name"] = signer_name
+    csil_map["subject_name"] = subject_name
+    csil_map["signer_origin"] = signer_origin
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanRequest")
+    new(
+      signer_origin: CsilCbor.dec_text(CsilCbor.required(node, "signer_origin")),
+      request_id: CsilCbor.dec_text(CsilCbor.required(node, "request_id")),
+      subject: CsilCbor.dec_text(CsilCbor.required(node, "subject")),
+      subject_name: CsilCbor.dec_text(CsilCbor.required(node, "subject_name")),
+      signer_name: CsilCbor.dec_text(CsilCbor.required(node, "signer_name")),
+      issued_at: CsilCbor.as_timestamp(CsilCbor.required(node, "issued_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for HumanAnswer: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanAnswer
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["signer"] = signer
+    csil_map["request"] = (request).csil_to_tree
+    csil_map["signed_at"] = CsilCbor.enc_timestamp(signed_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["signer_key"] = (signer_key).b
+    csil_map["signer_key_id"] = signer_key_id
+    csil_map["validated_human"] = validated_human
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanAnswer")
+    new(
+      request: HumanRequest.csil_from_tree(CsilCbor.required(node, "request")),
+      signer: CsilCbor.dec_text(CsilCbor.required(node, "signer")),
+      signer_key_id: CsilCbor.dec_text(CsilCbor.required(node, "signer_key_id")),
+      signer_key: CsilCbor.dec_bytes(CsilCbor.required(node, "signer_key")),
+      signed_at: CsilCbor.as_timestamp(CsilCbor.required(node, "signed_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at")),
+      validated_human: CsilCbor.dec_bool(CsilCbor.required(node, "validated_human"))
+    )
+  end
+end
+
+# CBOR codec for SignedHumanAnswer: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class SignedHumanAnswer
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["answer"] = (answer).csil_to_tree
+    csil_map["domain_key_id"] = domain_key_id
+    csil_map["user_signature"] = (user_signature).b
+    csil_map["domain_signature"] = (domain_signature).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "SignedHumanAnswer")
+    new(
+      answer: HumanAnswer.csil_from_tree(CsilCbor.required(node, "answer")),
+      user_signature: CsilCbor.dec_bytes(CsilCbor.required(node, "user_signature")),
+      domain_key_id: CsilCbor.dec_text(CsilCbor.required(node, "domain_key_id")),
+      domain_signature: CsilCbor.dec_bytes(CsilCbor.required(node, "domain_signature"))
+    )
+  end
+end
+
+# CBOR codec for HumanTicket: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanTicket
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["domain"] = domain
+    csil_map["request_id"] = request_id
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanTicket")
+    new(
+      domain: CsilCbor.dec_text(CsilCbor.required(node, "domain")),
+      request_id: CsilCbor.dec_text(CsilCbor.required(node, "request_id"))
+    )
+  end
+end
+
+# CBOR codec for HumanInvitation: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanInvitation
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["request"] = (request).csil_to_tree
+    csil_map["domain_key_id"] = domain_key_id
+    csil_map["domain_signature"] = (domain_signature).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanInvitation")
+    new(
+      request: HumanRequest.csil_from_tree(CsilCbor.required(node, "request")),
+      domain_key_id: CsilCbor.dec_text(CsilCbor.required(node, "domain_key_id")),
+      domain_signature: CsilCbor.dec_bytes(CsilCbor.required(node, "domain_signature"))
+    )
+  end
+end
+
+# CBOR codec for HumanQuorum: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanQuorum
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["direct_seeds"] = direct_seeds
+    csil_map["distinct_seeds"] = distinct_seeds
+    csil_map["downstream_people"] = downstream_people
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanQuorum")
+    new(
+      direct_seeds: CsilCbor.dec_int(CsilCbor.required(node, "direct_seeds")),
+      distinct_seeds: CsilCbor.dec_int(CsilCbor.required(node, "distinct_seeds")),
+      downstream_people: CsilCbor.dec_int(CsilCbor.required(node, "downstream_people"))
+    )
+  end
+end
+
+# CBOR codec for HumanPolicy: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanPolicy
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["quorum"] = (quorum).csil_to_tree unless quorum.nil?
+    csil_map["domains"] = (domains).map { |csil_e| csil_e }
+    csil_map["accounts"] = (accounts).map { |csil_e| csil_e }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanPolicy")
+    new(
+      accounts: (CsilCbor.required(node, "accounts")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      domains: (CsilCbor.required(node, "domains")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      quorum: (node.key?("quorum") ? HumanQuorum.csil_from_tree(node["quorum"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for HumanEdge: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanEdge
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["signer"] = signer
+    csil_map["subject"] = subject
+    csil_map["signed_at"] = CsilCbor.enc_timestamp(signed_at)
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["request_id"] = request_id
+    csil_map["signer_name"] = signer_name
+    csil_map["subject_name"] = subject_name
+    csil_map["validated_human"] = validated_human
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanEdge")
+    new(
+      request_id: CsilCbor.dec_text(CsilCbor.required(node, "request_id")),
+      subject: CsilCbor.dec_text(CsilCbor.required(node, "subject")),
+      subject_name: CsilCbor.dec_text(CsilCbor.required(node, "subject_name")),
+      signer: CsilCbor.dec_text(CsilCbor.required(node, "signer")),
+      signer_name: CsilCbor.dec_text(CsilCbor.required(node, "signer_name")),
+      signed_at: CsilCbor.as_timestamp(CsilCbor.required(node, "signed_at")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at")),
+      validated_human: CsilCbor.dec_bool(CsilCbor.required(node, "validated_human"))
+    )
+  end
+end
+
+# CBOR codec for TrustChange: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class TrustChange
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["action"] = action
+    csil_map["policy"] = (policy).csil_to_tree unless policy.nil?
+    csil_map["reason"] = reason
+    csil_map["target"] = target
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "TrustChange")
+    new(
+      action: CsilCbor.dec_text(CsilCbor.required(node, "action")),
+      target: CsilCbor.dec_text(CsilCbor.required(node, "target")),
+      reason: CsilCbor.dec_text(CsilCbor.required(node, "reason")),
+      policy: (node.key?("policy") ? HumanPolicy.csil_from_tree(node["policy"]) : nil)
+    )
+  end
+end
+
+# CBOR codec for TrustDecision: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class TrustDecision
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["actor"] = actor
+    csil_map["change"] = (change).csil_to_tree
+    csil_map["affected"] = (affected).map { |csil_e| csil_e }
+    csil_map["revision"] = revision
+    csil_map["changed_at"] = CsilCbor.enc_timestamp(changed_at)
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "TrustDecision")
+    new(
+      change: TrustChange.csil_from_tree(CsilCbor.required(node, "change")),
+      actor: CsilCbor.dec_text(CsilCbor.required(node, "actor")),
+      changed_at: CsilCbor.as_timestamp(CsilCbor.required(node, "changed_at")),
+      affected: (CsilCbor.required(node, "affected")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      revision: CsilCbor.dec_int(CsilCbor.required(node, "revision"))
+    )
+  end
+end
+
+# CBOR codec for TrustGraph: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class TrustGraph
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["edges"] = (edges).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["seeds"] = (seeds).map { |csil_e| csil_e }
+    csil_map["policy"] = (policy).csil_to_tree
+    csil_map["trusted"] = (trusted).map { |csil_e| csil_e }
+    csil_map["excluded"] = (excluded).map { |csil_e| csil_e }
+    csil_map["revision"] = revision
+    csil_map["decisions"] = (decisions).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "TrustGraph")
+    new(
+      policy: HumanPolicy.csil_from_tree(CsilCbor.required(node, "policy")),
+      seeds: (CsilCbor.required(node, "seeds")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      trusted: (CsilCbor.required(node, "trusted")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      excluded: (CsilCbor.required(node, "excluded")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      edges: (CsilCbor.required(node, "edges")).map { |csil_e| HumanEdge.csil_from_tree(csil_e) },
+      decisions: (CsilCbor.required(node, "decisions")).map { |csil_e| TrustDecision.csil_from_tree(csil_e) },
+      revision: CsilCbor.dec_int(CsilCbor.required(node, "revision"))
+    )
+  end
+end
+
+# CBOR codec for TrustPreview: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class TrustPreview
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["lost"] = (lost).map { |csil_e| csil_e }
+    csil_map["change"] = (change).csil_to_tree
+    csil_map["gained"] = (gained).map { |csil_e| csil_e }
+    csil_map["affected"] = (affected).map { |csil_e| csil_e }
+    csil_map["revision"] = revision
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "TrustPreview")
+    new(
+      change: TrustChange.csil_from_tree(CsilCbor.required(node, "change")),
+      revision: CsilCbor.dec_int(CsilCbor.required(node, "revision")),
+      affected: (CsilCbor.required(node, "affected")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      lost: (CsilCbor.required(node, "lost")).map { |csil_e| CsilCbor.dec_text(csil_e) },
+      gained: (CsilCbor.required(node, "gained")).map { |csil_e| CsilCbor.dec_text(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for HumanRequestTarget: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanRequestTarget
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["signer_name"] = signer_name
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanRequestTarget")
+    new(
+      signer_name: CsilCbor.dec_text(CsilCbor.required(node, "signer_name"))
+    )
+  end
+end
+
+# CBOR codec for PersonalTrust: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class PersonalTrust
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["pending"] = (pending).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map["trusted"] = trusted
+    csil_map["received"] = (received).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "PersonalTrust")
+    new(
+      trusted: CsilCbor.dec_bool(CsilCbor.required(node, "trusted")),
+      pending: (CsilCbor.required(node, "pending")).map { |csil_e| HumanRequest.csil_from_tree(csil_e) },
+      received: (CsilCbor.required(node, "received")).map { |csil_e| HumanEdge.csil_from_tree(csil_e) }
     )
   end
 end

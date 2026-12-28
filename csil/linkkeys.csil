@@ -1331,7 +1331,8 @@ ClaimTypePolicy = {
     requires_approval: bool,
     user_settable: bool,
     default_auto_sign: bool,
-    suggested: bool
+    suggested: bool,
+    ? unique_value: bool
 }
 
 ListClaimTypesResponse = {
@@ -1354,7 +1355,8 @@ SetClaimTypeRequest = {
     user_settable: bool,
     default_auto_sign: bool,
     requires_approval: bool,
-    suggested: bool
+    suggested: bool,
+    ? unique_value: bool
 }
 
 SetClaimTypeResponse = {
@@ -1754,6 +1756,13 @@ BrowserSessionInfo = {
     authenticated_at: timestamp,
     expires_at: timestamp,
     authentication_methods: [* text]
+}
+
+SignupRequest = {
+    username: text,
+    display_name: text,
+    email: text,
+    password: text
 }
 
 SessionPasswordLoginRequest = {
@@ -3875,6 +3884,7 @@ service Notification {
 ;; require a valid private browser cookie. introspect requires an authenticated
 ;; server identity with the `ui_extension` relation and an encrypted carrier.
 service Session {
+    signup: SignupRequest -> EmptyRequest,
     login-password: SessionPasswordLoginRequest -> SessionPasswordLoginResponse,
     get-current: EmptyRequest -> SessionCurrentResponse,
     logout: EmptyRequest -> SessionLogoutResponse,
@@ -4005,6 +4015,8 @@ service Admin {
     get-user: GetUserRequest -> GetUserResponse,
     get-user-authentication-activity: GetUserAuthenticationActivityRequest -> GetUserAuthenticationActivityResponse,
     create-user: CreateUserRequest -> CreateUserResponse,
+    ;; Only a domain admin can create an admin. A password is mandatory.
+    create-administrator: CreateUserRequest -> CreateUserResponse,
     update-user: UpdateUserRequest -> UpdateUserResponse,
     deactivate-user: DeactivateUserRequest -> DeactivateUserResponse,
     activate-user: ActivateUserRequest -> ActivateUserResponse,
@@ -4168,4 +4180,115 @@ service Device {
     authorize: DeviceAuthorizeRequest -> DeviceAuthorizeResponse / DeviceAuthorizeRefusal,
     unenroll: DeviceUnenrollRequest -> DeviceUnenrollResponse,
     get-enrollment-status: GetDeviceEnrollmentStatusRequest -> SignedDeviceEnrollmentStatus
+}
+
+;; Personal confirmation of is_human=true. The home domain signs the
+;; request. The signer signs the answer. Its domain countersigns the
+;; complete answer, including key ownership and current human status.
+HumanRequest = {
+    signer_origin: text,
+    request_id: text,
+    subject: text,
+    subject_name: text,
+    signer_name: text,
+    issued_at: timestamp,
+    expires_at: timestamp
+}
+HumanAnswer = {
+    request: HumanRequest,
+    signer: text,
+    signer_key_id: text,
+    signer_key: bytes,
+    signed_at: timestamp,
+    expires_at: timestamp,
+    validated_human: bool
+}
+SignedHumanAnswer = {
+    answer: HumanAnswer,
+    user_signature: bytes,
+    domain_key_id: text,
+    domain_signature: bytes
+}
+HumanTicket = {
+    domain: text,
+    request_id: text
+}
+HumanInvitation = {
+    request: HumanRequest,
+    domain_key_id: text,
+    domain_signature: bytes
+}
+service HumanEndorsement {
+    invitation: HumanTicket -> HumanInvitation,
+    deposit: SignedHumanAnswer -> EmptyRequest
+}
+
+;; A missing quorum selects the one-path rule.
+HumanQuorum = {
+    direct_seeds: int,
+    distinct_seeds: int,
+    downstream_people: int
+}
+HumanPolicy = {
+    accounts: [* text],
+    domains: [* text],
+    ? quorum: HumanQuorum
+}
+HumanEdge = {
+    request_id: text,
+    subject: text,
+    subject_name: text,
+    signer: text,
+    signer_name: text,
+    signed_at: timestamp,
+    expires_at: timestamp,
+    validated_human: bool
+}
+TrustChange = {
+    action: text,
+    target: text,
+    reason: text,
+    ? policy: HumanPolicy
+}
+TrustDecision = {
+    change: TrustChange,
+    actor: text,
+    changed_at: timestamp,
+    affected: [* text],
+    revision: int
+}
+TrustGraph = {
+    policy: HumanPolicy,
+    seeds: [* text],
+    trusted: [* text],
+    excluded: [* text],
+    edges: [* HumanEdge],
+    decisions: [* TrustDecision],
+    revision: int
+}
+TrustPreview = {
+    change: TrustChange,
+    revision: int,
+    affected: [* text],
+    lost: [* text],
+    gained: [* text]
+}
+service TrustAdministration {
+    graph: EmptyRequest -> TrustGraph,
+    preview: TrustChange -> TrustPreview,
+    apply: TrustPreview -> EmptyRequest,
+    evidence: HumanTicket -> SignedHumanAnswer
+}
+HumanRequestTarget = { signer_name: text }
+PersonalTrust = {
+    trusted: bool,
+    pending: [* HumanRequest],
+    received: [* HumanEdge]
+}
+service BrowserHuman {
+    status: EmptyRequest -> PersonalTrust,
+    request: HumanRequestTarget -> HumanRequest,
+    withdraw: HumanTicket -> EmptyRequest,
+    inspect: HumanTicket -> HumanRequest,
+    confirm: HumanRequest -> EmptyRequest
 }

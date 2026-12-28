@@ -343,6 +343,12 @@ public struct SessionClient {
     self.transport = transport
   }
 
+  public func signup(_ request: SignupRequest) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "Session", op: "signup", request: csilRequest)
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
   public func loginPassword(
     _ request: SessionPasswordLoginRequest
   ) throws -> SessionPasswordLoginResponse {
@@ -574,6 +580,16 @@ public struct AdminClient {
   public func createUser(_ request: CreateUserRequest) throws -> CreateUserResponse {
     let csilRequest = try request.toCbor()
     let csilResp = try transport.call(service: "Admin", op: "create-user", request: csilRequest)
+    return try CreateUserResponse.fromCbor(csilResp)
+  }
+
+  public func createAdministrator(_ request: CreateUserRequest) throws -> CreateUserResponse {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "Admin",
+      op: "create-administrator",
+      request: csilRequest
+    )
     return try CreateUserResponse.fromCbor(csilResp)
   }
 
@@ -1819,6 +1835,126 @@ public struct DeviceClient {
       request: csilRequest
     )
     return try SignedDeviceEnrollmentStatus.fromCbor(csilResp)
+  }
+
+}
+
+/// HumanEndorsementClient is a typed client for the HumanEndorsement service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+public struct HumanEndorsementClient {
+  public let transport: CsilTransport
+  public init(transport: CsilTransport) {
+    self.transport = transport
+  }
+
+  public func invitation(_ request: HumanTicket) throws -> HumanInvitation {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "HumanEndorsement",
+      op: "invitation",
+      request: csilRequest
+    )
+    return try HumanInvitation.fromCbor(csilResp)
+  }
+
+  public func deposit(_ request: SignedHumanAnswer) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "HumanEndorsement",
+      op: "deposit",
+      request: csilRequest
+    )
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
+}
+
+/// TrustAdministrationClient is a typed client for the TrustAdministration service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+public struct TrustAdministrationClient {
+  public let transport: CsilTransport
+  public init(transport: CsilTransport) {
+    self.transport = transport
+  }
+
+  public func graph(_ request: EmptyRequest) throws -> TrustGraph {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "TrustAdministration",
+      op: "graph",
+      request: csilRequest
+    )
+    return try TrustGraph.fromCbor(csilResp)
+  }
+
+  public func preview(_ request: TrustChange) throws -> TrustPreview {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "TrustAdministration",
+      op: "preview",
+      request: csilRequest
+    )
+    return try TrustPreview.fromCbor(csilResp)
+  }
+
+  public func apply(_ request: TrustPreview) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "TrustAdministration",
+      op: "apply",
+      request: csilRequest
+    )
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
+  public func evidence(_ request: HumanTicket) throws -> SignedHumanAnswer {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "TrustAdministration",
+      op: "evidence",
+      request: csilRequest
+    )
+    return try SignedHumanAnswer.fromCbor(csilResp)
+  }
+
+}
+
+/// BrowserHumanClient is a typed client for the BrowserHuman service. The client owns
+/// (de)serialization; the carrier only moves bytes.
+public struct BrowserHumanClient {
+  public let transport: CsilTransport
+  public init(transport: CsilTransport) {
+    self.transport = transport
+  }
+
+  public func status(_ request: EmptyRequest) throws -> PersonalTrust {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "BrowserHuman", op: "status", request: csilRequest)
+    return try PersonalTrust.fromCbor(csilResp)
+  }
+
+  public func request(_ request: HumanRequestTarget) throws -> HumanRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "BrowserHuman", op: "request", request: csilRequest)
+    return try HumanRequest.fromCbor(csilResp)
+  }
+
+  public func withdraw(_ request: HumanTicket) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "BrowserHuman", op: "withdraw", request: csilRequest)
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
+  public func inspect(_ request: HumanTicket) throws -> HumanRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "BrowserHuman", op: "inspect", request: csilRequest)
+    return try HumanRequest.fromCbor(csilResp)
+  }
+
+  public func confirm(_ request: HumanRequest) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(service: "BrowserHuman", op: "confirm", request: csilRequest)
+    return try EmptyRequest.fromCbor(csilResp)
   }
 
 }

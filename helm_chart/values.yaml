@@ -25,6 +25,11 @@ database:
 
 # Server configuration
 server:
+  # Public registration requires password authentication.
+  signup: false
+  humanEndorsements: false
+  # The trust administration page also requires humanEndorsements.
+  trustAdmin: false
   tcpPort: 4987
   httpsPort: 8443
   logLevel: "info"

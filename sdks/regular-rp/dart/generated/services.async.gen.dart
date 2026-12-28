@@ -329,6 +329,15 @@ final class SessionAsyncClient {
   final AsyncCsilTransport transport;
   const SessionAsyncClient(this.transport);
 
+  Future<EmptyRequest> signup(SignupRequest request) async {
+    final csilResp = await transport.call(
+      'Session',
+      'signup',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
   Future<SessionPasswordLoginResponse> loginPassword(
     SessionPasswordLoginRequest request,
   ) async {
@@ -577,6 +586,17 @@ final class AdminAsyncClient {
     final csilResp = await transport.call(
       'Admin',
       'create-user',
+      request.toCbor(),
+    );
+    return CreateUserResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<CreateUserResponse> createAdministrator(
+    CreateUserRequest request,
+  ) async {
+    final csilResp = await transport.call(
+      'Admin',
+      'create-administrator',
       request.toCbor(),
     );
     return CreateUserResponse.fromCborValue(CsilCbor.decode(csilResp));
@@ -1934,5 +1954,125 @@ final class DeviceAsyncClient {
     return SignedDeviceEnrollmentStatus.fromCborValue(
       CsilCbor.decode(csilResp),
     );
+  }
+}
+
+/// A typed, transport-agnostic client for the HumanEndorsement service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class HumanEndorsementAsyncClient {
+  final AsyncCsilTransport transport;
+  const HumanEndorsementAsyncClient(this.transport);
+
+  Future<HumanInvitation> invitation(HumanTicket request) async {
+    final csilResp = await transport.call(
+      'HumanEndorsement',
+      'invitation',
+      request.toCbor(),
+    );
+    return HumanInvitation.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<EmptyRequest> deposit(SignedHumanAnswer request) async {
+    final csilResp = await transport.call(
+      'HumanEndorsement',
+      'deposit',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the TrustAdministration service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class TrustAdministrationAsyncClient {
+  final AsyncCsilTransport transport;
+  const TrustAdministrationAsyncClient(this.transport);
+
+  Future<TrustGraph> graph(EmptyRequest request) async {
+    final csilResp = await transport.call(
+      'TrustAdministration',
+      'graph',
+      request.toCbor(),
+    );
+    return TrustGraph.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<TrustPreview> preview(TrustChange request) async {
+    final csilResp = await transport.call(
+      'TrustAdministration',
+      'preview',
+      request.toCbor(),
+    );
+    return TrustPreview.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<EmptyRequest> apply(TrustPreview request) async {
+    final csilResp = await transport.call(
+      'TrustAdministration',
+      'apply',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<SignedHumanAnswer> evidence(HumanTicket request) async {
+    final csilResp = await transport.call(
+      'TrustAdministration',
+      'evidence',
+      request.toCbor(),
+    );
+    return SignedHumanAnswer.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the BrowserHuman service. The client
+/// owns (de)serialization; the carrier only moves bytes.
+final class BrowserHumanAsyncClient {
+  final AsyncCsilTransport transport;
+  const BrowserHumanAsyncClient(this.transport);
+
+  Future<PersonalTrust> status(EmptyRequest request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'status',
+      request.toCbor(),
+    );
+    return PersonalTrust.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<HumanRequest> request(HumanRequestTarget request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'request',
+      request.toCbor(),
+    );
+    return HumanRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<EmptyRequest> withdraw(HumanTicket request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'withdraw',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<HumanRequest> inspect(HumanTicket request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'inspect',
+      request.toCbor(),
+    );
+    return HumanRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<EmptyRequest> confirm(HumanRequest request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'confirm',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
   }
 }

@@ -1304,7 +1304,7 @@ fn dispatch_http(
     // each signing domain that the claim names. Keep that step on the TCP
     // carrier: on HTTPS an anonymous caller would make this server call
     // domains of its choice.
-    let outbound = if request.service == "Attestation" {
+    let outbound = if matches!(request.service.as_str(), "Attestation" | "HumanEndorsement") {
         None
     } else {
         outbound
@@ -1339,6 +1339,27 @@ fn dispatch(
         deposit_limiters,
     } = context;
     match (envelope.service.as_str(), envelope.op.as_str()) {
+        (service @ ("BrowserHuman" | "TrustAdministration" | "HumanEndorsement"), op) => {
+            let Some(out) = outbound else {
+                return error_response(4, "Carrier unavailable");
+            };
+            if service == "HumanEndorsement" {
+                if let Err(response) = public_read_gate(recovery_source_key) {
+                    return response;
+                }
+            }
+            match crate::services::human::dispatch(
+                db_pool,
+                out,
+                browser_user,
+                service,
+                op,
+                &envelope.payload,
+            ) {
+                Ok(payload) => ok_response(Ok(payload)),
+                Err(error) => service_error_response(error),
+            }
+        }
         ("Ops", "healthcheck") => {
             ok_response(Ok(cbor_response(&CheckResultResponse { result: true })))
         }
@@ -2308,6 +2329,11 @@ fn dispatch_admin(op: &str, payload: &[u8], db_pool: &DbPool, caller_id: &str) -
             codec::decode_get_user_authentication_activity_request,
             admin::get_user_authentication_activity,
             codec::encode_get_user_authentication_activity_response
+        ),
+        "create-administrator" => admin_op!(
+            codec::decode_create_user_request,
+            admin::create_administrator,
+            codec::encode_create_user_response
         ),
         "create-user" => admin_op!(
             codec::decode_create_user_request,

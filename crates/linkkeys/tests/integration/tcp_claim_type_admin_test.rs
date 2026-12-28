@@ -56,6 +56,7 @@ fn set_claim_type_payload(claim_type: &str, label: &str) -> Vec<u8> {
         user_settable: true,
         default_auto_sign: false,
         requires_approval: false,
+        unique_value: None,
         suggested: true,
     })
     .unwrap()
@@ -285,6 +286,7 @@ fn set_claim_type_rejects_non_positive_max_bytes() {
         user_settable: true,
         default_auto_sign: false,
         requires_approval: false,
+        unique_value: None,
         suggested: false,
     };
     let (status, _) = linkkeys::tcp::dispatch_for_test_authed(

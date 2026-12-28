@@ -222,6 +222,15 @@ fn current_capabilities() -> Vec<String> {
     let mut capabilities = vec!["account".to_string(), "runtime_extensions".to_string()];
     if crate::services::password::authentication_enabled() {
         capabilities.push("password_login".to_string());
+        if super::signup::enabled() {
+            capabilities.push("signup".into());
+        }
+    }
+    if super::human::enabled() {
+        capabilities.push("human_endorsement".into());
+    }
+    if super::human::administration() {
+        capabilities.push("trust_administration".into());
     }
     capabilities.extend(
         crate::services::notification::capabilities()

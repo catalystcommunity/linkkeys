@@ -1,7 +1,7 @@
 // The account list, and the page for one account.
 import { api } from "../../transport";
 import { claimTypeLabel, listText, t } from "../../i18n";
-import { button, comboBox, fill, form, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
+import { button, checkBox, comboBox, fill, form, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
 import { AccountKind, AuthenticationMethod, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type ClaimTypePolicy, type DeviceSummary, type Relation, type SavedApproval, type UserAuthenticationActivity } from "../../generated/types.gen";
 import { applicationClaimFailure, claimValueTooLong, holdsApplicationClaims, humanAccountKind, savedApprovalName, serviceMessage as message } from "../../ui-logic";
@@ -65,6 +65,7 @@ export class AdminAccountsPage extends AdminPage {
   private readonly rows = h("tbody");
   private readonly moreSlot = new Slot();
   private rowControl = this.busy.region("rows");
+  private readonly administrator = checkBox(t("app.admin.is_admin"), { name: "is-admin" });
   private readonly username = textField(t("app.admin.username"), { autocomplete: "off", maxlength: 254, required: true });
   private readonly displayName = textField(t("app.admin.display_name"), { maxlength: 254, required: true });
   private readonly password = textField(t("app.admin.initial_password"), { type: "password", autocomplete: "new-password", "aria-describedby": "admin-password-rule", required: true });
@@ -77,7 +78,7 @@ export class AdminAccountsPage extends AdminPage {
     const failures = context.extensionFailures ?? [];
     const createForm = this.busy.form(form({ class: "account-form", onSubmit: () => void this.createUser() },
       h("p", { id: "admin-password-rule" }, passwordRule(context.configuration)),
-      this.username, this.displayName, this.password, this.confirmation,
+      this.username, this.displayName, this.password, this.confirmation, this.administrator,
       this.busy.control(button(t("app.admin.create"), { type: "submit" }))));
     const headings = [t("app.admin.col_username"), t("app.admin.col_display_name"), t("app.admin.col_status"), t("app.admin.col_created"), t("app.admin.col_action")].map((text) => h("th", null, text));
     this.content = nodes([
@@ -172,7 +173,10 @@ export class AdminAccountsPage extends AdminPage {
     if (lengthError) return this.messages.fail(lengthError);
     this.setBusy(true);
     try {
-      await api.admin.createUser({ username: this.username.value, displayName: this.displayName.value, password: this.password.value });
+      const request = { username: this.username.value, displayName: this.displayName.value, password: this.password.value };
+      if (this.administrator.checked) await api.admin.createAdministrator(request);
+      else await api.admin.createUser(request);
+      this.administrator.checked = false;
       if (!this.isActive()) return;
       for (const field of [this.username, this.displayName, this.password, this.confirmation]) field.value = "";
       await this.refresh();

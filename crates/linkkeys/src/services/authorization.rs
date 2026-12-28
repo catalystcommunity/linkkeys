@@ -39,6 +39,20 @@ pub fn user_has_permission(
         .unwrap_or(false)
 }
 
+/// Both dedicated administrators and people with domain admin rights
+/// must use a separate account for personal actions.
+pub(crate) fn is_administrator(pool: &DbPool, user: &crate::db::models::User) -> bool {
+    user.is_admin_account
+        || pool
+            .check_permission(
+                &user.id,
+                RELATION_ADMIN,
+                "domain",
+                &crate::conversions::get_domain_name(),
+            )
+            .unwrap_or(true)
+}
+
 /// A target user is "protected" — only a full `admin` may reset its password,
 /// deactivate it, or remove its credentials — if it is a bootstrap admin account
 /// (`is_admin_account`) or currently holds the `admin` relation on the domain.
@@ -47,13 +61,10 @@ pub fn user_has_permission(
 /// target as protected.
 pub fn is_protected_admin_target(pool: &DbPool, target_user_id: &str) -> bool {
     match pool.find_user_by_id(target_user_id) {
-        Ok(u) if u.is_admin_account => return true,
-        Ok(_) => {}
-        Err(diesel::result::Error::NotFound) => return false,
-        Err(_) => return true,
+        Ok(user) => is_administrator(pool, &user),
+        Err(diesel::result::Error::NotFound) => false,
+        Err(_) => true,
     }
-    let domain = crate::conversions::get_domain_name();
-    user_has_permission(pool, target_user_id, RELATION_ADMIN, "domain", &domain)
 }
 
 /// Whether `caller_id` is permitted to perform an account-takeover-capable
@@ -82,7 +93,8 @@ pub fn required_relation_for_op(service: &str, op: &str) -> Option<&'static str>
             | "authenticate" => RELATION_MANAGE_USERS,
             // These operations can take over or disable an account. Requiring
             // full admin authority avoids a race with concurrent admin grants.
-            "deactivate-user"
+            "create-administrator"
+            | "deactivate-user"
             | "reset-password"
             | "remove-credential"
             | "set-user-password-lock" => RELATION_ADMIN,

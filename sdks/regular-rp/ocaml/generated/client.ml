@@ -154,6 +154,11 @@ module Notification = struct
 end
 
 module Session = struct
+  let signup (c : client) (req : signup_request) : (empty_request, string) result =
+    match c.call ~service:"Session" ~op:"signup" ~payload:(Codec.encode_signup_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
+
   let login_password (c : client) (req : session_password_login_request) : (session_password_login_response, string) result =
     match c.call ~service:"Session" ~op:"login-password" ~payload:(Codec.encode_session_password_login_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_session_password_login_response_bytes payload)
@@ -254,6 +259,11 @@ module Admin = struct
 
   let create_user (c : client) (req : create_user_request) : (create_user_response, string) result =
     match c.call ~service:"Admin" ~op:"create-user" ~payload:(Codec.encode_create_user_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_create_user_response_bytes payload)
+    | Error _ as e -> e
+
+  let create_administrator (c : client) (req : create_user_request) : (create_user_response, string) result =
+    match c.call ~service:"Admin" ~op:"create-administrator" ~payload:(Codec.encode_create_user_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_create_user_response_bytes payload)
     | Error _ as e -> e
 
@@ -879,5 +889,66 @@ module Device = struct
   let get_enrollment_status (c : client) (req : get_device_enrollment_status_request) : (signed_device_enrollment_status, string) result =
     match c.call ~service:"Device" ~op:"get-enrollment-status" ~payload:(Codec.encode_get_device_enrollment_status_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_signed_device_enrollment_status_bytes payload)
+    | Error _ as e -> e
+end
+
+module Human_endorsement = struct
+  let invitation (c : client) (req : human_ticket) : (human_invitation, string) result =
+    match c.call ~service:"HumanEndorsement" ~op:"invitation" ~payload:(Codec.encode_human_ticket_bytes req) with
+    | Ok payload -> Ok (Codec.decode_human_invitation_bytes payload)
+    | Error _ as e -> e
+
+  let deposit (c : client) (req : signed_human_answer) : (empty_request, string) result =
+    match c.call ~service:"HumanEndorsement" ~op:"deposit" ~payload:(Codec.encode_signed_human_answer_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
+end
+
+module Trust_administration = struct
+  let graph (c : client) (req : empty_request) : (trust_graph, string) result =
+    match c.call ~service:"TrustAdministration" ~op:"graph" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_trust_graph_bytes payload)
+    | Error _ as e -> e
+
+  let preview (c : client) (req : trust_change) : (trust_preview, string) result =
+    match c.call ~service:"TrustAdministration" ~op:"preview" ~payload:(Codec.encode_trust_change_bytes req) with
+    | Ok payload -> Ok (Codec.decode_trust_preview_bytes payload)
+    | Error _ as e -> e
+
+  let apply (c : client) (req : trust_preview) : (empty_request, string) result =
+    match c.call ~service:"TrustAdministration" ~op:"apply" ~payload:(Codec.encode_trust_preview_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
+
+  let evidence (c : client) (req : human_ticket) : (signed_human_answer, string) result =
+    match c.call ~service:"TrustAdministration" ~op:"evidence" ~payload:(Codec.encode_human_ticket_bytes req) with
+    | Ok payload -> Ok (Codec.decode_signed_human_answer_bytes payload)
+    | Error _ as e -> e
+end
+
+module Browser_human = struct
+  let status (c : client) (req : empty_request) : (personal_trust, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"status" ~payload:(Codec.encode_empty_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_personal_trust_bytes payload)
+    | Error _ as e -> e
+
+  let request (c : client) (req : human_request_target) : (human_request, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"request" ~payload:(Codec.encode_human_request_target_bytes req) with
+    | Ok payload -> Ok (Codec.decode_human_request_bytes payload)
+    | Error _ as e -> e
+
+  let withdraw (c : client) (req : human_ticket) : (empty_request, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"withdraw" ~payload:(Codec.encode_human_ticket_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
+
+  let inspect (c : client) (req : human_ticket) : (human_request, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"inspect" ~payload:(Codec.encode_human_ticket_bytes req) with
+    | Ok payload -> Ok (Codec.decode_human_request_bytes payload)
+    | Error _ as e -> e
+
+  let confirm (c : client) (req : human_request) : (empty_request, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"confirm" ~payload:(Codec.encode_human_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
     | Error _ as e -> e
 end

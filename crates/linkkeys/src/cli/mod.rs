@@ -601,6 +601,8 @@ pub enum PolicyCommands {
         #[arg(long)]
         suggested: bool,
         #[arg(long)]
+        unique_value: Option<bool>,
+        #[arg(long)]
         server: Option<String>,
     },
     /// Delete a claim-type definition by id (via TCP).

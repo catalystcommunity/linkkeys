@@ -8042,7 +8042,8 @@ defmodule Csilgen.Generated.ClaimTypePolicy do
     :requires_approval,
     :user_settable,
     :default_auto_sign,
-    :suggested
+    :suggested,
+    :unique_value
   ]
 
   @type t :: %__MODULE__{
@@ -8056,7 +8057,8 @@ defmodule Csilgen.Generated.ClaimTypePolicy do
           requires_approval: boolean(),
           user_settable: boolean(),
           default_auto_sign: boolean(),
-          suggested: boolean()
+          suggested: boolean(),
+          unique_value: boolean() | nil
         }
 
   @wire_keys [
@@ -8070,7 +8072,8 @@ defmodule Csilgen.Generated.ClaimTypePolicy do
     requires_approval: "requires_approval",
     user_settable: "user_settable",
     default_auto_sign: "default_auto_sign",
-    suggested: "suggested"
+    suggested: "suggested",
+    unique_value: "unique_value"
   ]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
@@ -8092,6 +8095,10 @@ defmodule Csilgen.Generated.ClaimTypePolicy do
          {{:text, "description"}, {:text, v.description}},
          {{:text, "signing_rule"},
           {:int, Csilgen.Generated.SigningRule.to_number(v.signing_rule)}},
+         if(is_nil(v.unique_value),
+           do: nil,
+           else: {{:text, "unique_value"}, {:bool, v.unique_value}}
+         ),
          {{:text, "user_settable"}, {:bool, v.user_settable}},
          {{:text, "default_auto_sign"}, {:bool, v.default_auto_sign}},
          {{:text, "requires_approval"}, {:bool, v.requires_approval}}
@@ -8126,6 +8133,11 @@ defmodule Csilgen.Generated.ClaimTypePolicy do
         Csilgen.Generated.SigningRule.from_number(
           Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "signing_rule"}))
         ),
+      unique_value:
+        case Map.get(csil_fields, {:text, "unique_value"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.to_bool(csil_v)
+        end,
       user_settable:
         Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "user_settable"})),
       default_auto_sign:
@@ -8228,7 +8240,8 @@ defmodule Csilgen.Generated.SetClaimTypeRequest do
     :user_settable,
     :default_auto_sign,
     :requires_approval,
-    :suggested
+    :suggested,
+    :unique_value
   ]
 
   @type t :: %__MODULE__{
@@ -8242,7 +8255,8 @@ defmodule Csilgen.Generated.SetClaimTypeRequest do
           user_settable: boolean(),
           default_auto_sign: boolean(),
           requires_approval: boolean(),
-          suggested: boolean()
+          suggested: boolean(),
+          unique_value: boolean() | nil
         }
 
   @wire_keys [
@@ -8256,7 +8270,8 @@ defmodule Csilgen.Generated.SetClaimTypeRequest do
     user_settable: "user_settable",
     default_auto_sign: "default_auto_sign",
     requires_approval: "requires_approval",
-    suggested: "suggested"
+    suggested: "suggested",
+    unique_value: "unique_value"
   ]
   @doc "Maps struct field atoms to their verbatim CBOR wire keys."
   @spec wire_keys() :: keyword()
@@ -8281,6 +8296,10 @@ defmodule Csilgen.Generated.SetClaimTypeRequest do
          ),
          {{:text, "signing_rule"},
           {:int, Csilgen.Generated.SigningRule.to_number(v.signing_rule)}},
+         if(is_nil(v.unique_value),
+           do: nil,
+           else: {{:text, "unique_value"}, {:bool, v.unique_value}}
+         ),
          {{:text, "user_settable"}, {:bool, v.user_settable}},
          {{:text, "default_auto_sign"}, {:bool, v.default_auto_sign}},
          {{:text, "requires_approval"}, {:bool, v.requires_approval}}
@@ -8318,6 +8337,11 @@ defmodule Csilgen.Generated.SetClaimTypeRequest do
         Csilgen.Generated.SigningRule.from_number(
           Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "signing_rule"}))
         ),
+      unique_value:
+        case Map.get(csil_fields, {:text, "unique_value"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.Cbor.to_bool(csil_v)
+        end,
       user_settable:
         Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "user_settable"})),
       default_auto_sign:
@@ -11469,6 +11493,69 @@ defmodule Csilgen.Generated.BrowserSessionInfo do
           {:array, csil_xs} ->
             Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
         end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.SignupRequest do
+  @moduledoc "Generated struct for the SignupRequest type."
+
+  @enforce_keys [:username, :display_name, :email, :password]
+  defstruct [:username, :display_name, :email, :password]
+
+  @type t :: %__MODULE__{
+          username: String.t(),
+          display_name: String.t(),
+          email: String.t(),
+          password: String.t()
+        }
+
+  @wire_keys [
+    username: "username",
+    display_name: "display_name",
+    email: "email",
+    password: "password"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "email"}, {:text, v.email}},
+         {{:text, "password"}, {:text, v.password}},
+         {{:text, "username"}, {:text, v.username}},
+         {{:text, "display_name"}, {:text, v.display_name}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      email: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "email"})),
+      password: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "password"})),
+      username: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "username"})),
+      display_name:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "display_name"}))
     }
   end
 
@@ -27066,6 +27153,1051 @@ defmodule Csilgen.Generated.IssueForSigningRequestResponse do
           {:array, csil_xs} ->
             Enum.map(csil_xs, fn csil_e ->
               Csilgen.Generated.IssuedClaimResult.from_cbor_value(csil_e)
+            end)
+        end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanRequest do
+  @moduledoc "Generated struct for the HumanRequest type."
+
+  @enforce_keys [
+    :signer_origin,
+    :request_id,
+    :subject,
+    :subject_name,
+    :signer_name,
+    :issued_at,
+    :expires_at
+  ]
+  defstruct [
+    :signer_origin,
+    :request_id,
+    :subject,
+    :subject_name,
+    :signer_name,
+    :issued_at,
+    :expires_at
+  ]
+
+  @type t :: %__MODULE__{
+          signer_origin: String.t(),
+          request_id: String.t(),
+          subject: String.t(),
+          subject_name: String.t(),
+          signer_name: String.t(),
+          issued_at: DateTime.t(),
+          expires_at: DateTime.t()
+        }
+
+  @wire_keys [
+    signer_origin: "signer_origin",
+    request_id: "request_id",
+    subject: "subject",
+    subject_name: "subject_name",
+    signer_name: "signer_name",
+    issued_at: "issued_at",
+    expires_at: "expires_at"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "subject"}, {:text, v.subject}},
+         {{:text, "issued_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.issued_at)},
+         {{:text, "expires_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.expires_at)},
+         {{:text, "request_id"}, {:text, v.request_id}},
+         {{:text, "signer_name"}, {:text, v.signer_name}},
+         {{:text, "subject_name"}, {:text, v.subject_name}},
+         {{:text, "signer_origin"}, {:text, v.signer_origin}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      subject: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "subject"})),
+      issued_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "issued_at"})),
+      expires_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "expires_at"})),
+      request_id: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "request_id"})),
+      signer_name:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer_name"})),
+      subject_name:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "subject_name"})),
+      signer_origin:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer_origin"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanAnswer do
+  @moduledoc "Generated struct for the HumanAnswer type."
+
+  @enforce_keys [
+    :request,
+    :signer,
+    :signer_key_id,
+    :signer_key,
+    :signed_at,
+    :expires_at,
+    :validated_human
+  ]
+  defstruct [
+    :request,
+    :signer,
+    :signer_key_id,
+    :signer_key,
+    :signed_at,
+    :expires_at,
+    :validated_human
+  ]
+
+  @type t :: %__MODULE__{
+          request: Csilgen.Generated.HumanRequest.t(),
+          signer: String.t(),
+          signer_key_id: String.t(),
+          signer_key: binary(),
+          signed_at: DateTime.t(),
+          expires_at: DateTime.t(),
+          validated_human: boolean()
+        }
+
+  @wire_keys [
+    request: "request",
+    signer: "signer",
+    signer_key_id: "signer_key_id",
+    signer_key: "signer_key",
+    signed_at: "signed_at",
+    expires_at: "expires_at",
+    validated_human: "validated_human"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "signer"}, {:text, v.signer}},
+         {{:text, "request"}, Csilgen.Generated.HumanRequest.to_cbor_value(v.request)},
+         {{:text, "signed_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.signed_at)},
+         {{:text, "expires_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.expires_at)},
+         {{:text, "signer_key"}, {:bytes, v.signer_key}},
+         {{:text, "signer_key_id"}, {:text, v.signer_key_id}},
+         {{:text, "validated_human"}, {:bool, v.validated_human}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      signer: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer"})),
+      request:
+        Csilgen.Generated.HumanRequest.from_cbor_value(
+          Map.fetch!(csil_fields, {:text, "request"})
+        ),
+      signed_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "signed_at"})),
+      expires_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "expires_at"})),
+      signer_key: Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "signer_key"})),
+      signer_key_id:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer_key_id"})),
+      validated_human:
+        Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "validated_human"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.SignedHumanAnswer do
+  @moduledoc "Generated struct for the SignedHumanAnswer type."
+
+  @enforce_keys [:answer, :user_signature, :domain_key_id, :domain_signature]
+  defstruct [:answer, :user_signature, :domain_key_id, :domain_signature]
+
+  @type t :: %__MODULE__{
+          answer: Csilgen.Generated.HumanAnswer.t(),
+          user_signature: binary(),
+          domain_key_id: String.t(),
+          domain_signature: binary()
+        }
+
+  @wire_keys [
+    answer: "answer",
+    user_signature: "user_signature",
+    domain_key_id: "domain_key_id",
+    domain_signature: "domain_signature"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "answer"}, Csilgen.Generated.HumanAnswer.to_cbor_value(v.answer)},
+         {{:text, "domain_key_id"}, {:text, v.domain_key_id}},
+         {{:text, "user_signature"}, {:bytes, v.user_signature}},
+         {{:text, "domain_signature"}, {:bytes, v.domain_signature}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      answer:
+        Csilgen.Generated.HumanAnswer.from_cbor_value(Map.fetch!(csil_fields, {:text, "answer"})),
+      domain_key_id:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain_key_id"})),
+      user_signature:
+        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "user_signature"})),
+      domain_signature:
+        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "domain_signature"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanTicket do
+  @moduledoc "Generated struct for the HumanTicket type."
+
+  @enforce_keys [:domain, :request_id]
+  defstruct [:domain, :request_id]
+
+  @type t :: %__MODULE__{
+          domain: String.t(),
+          request_id: String.t()
+        }
+
+  @wire_keys [domain: "domain", request_id: "request_id"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "domain"}, {:text, v.domain}},
+         {{:text, "request_id"}, {:text, v.request_id}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      domain: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain"})),
+      request_id: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "request_id"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanInvitation do
+  @moduledoc "Generated struct for the HumanInvitation type."
+
+  @enforce_keys [:request, :domain_key_id, :domain_signature]
+  defstruct [:request, :domain_key_id, :domain_signature]
+
+  @type t :: %__MODULE__{
+          request: Csilgen.Generated.HumanRequest.t(),
+          domain_key_id: String.t(),
+          domain_signature: binary()
+        }
+
+  @wire_keys [
+    request: "request",
+    domain_key_id: "domain_key_id",
+    domain_signature: "domain_signature"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "request"}, Csilgen.Generated.HumanRequest.to_cbor_value(v.request)},
+         {{:text, "domain_key_id"}, {:text, v.domain_key_id}},
+         {{:text, "domain_signature"}, {:bytes, v.domain_signature}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      request:
+        Csilgen.Generated.HumanRequest.from_cbor_value(
+          Map.fetch!(csil_fields, {:text, "request"})
+        ),
+      domain_key_id:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "domain_key_id"})),
+      domain_signature:
+        Csilgen.Generated.Cbor.to_bytes(Map.fetch!(csil_fields, {:text, "domain_signature"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanQuorum do
+  @moduledoc "Generated struct for the HumanQuorum type."
+
+  @enforce_keys [:direct_seeds, :distinct_seeds, :downstream_people]
+  defstruct [:direct_seeds, :distinct_seeds, :downstream_people]
+
+  @type t :: %__MODULE__{
+          direct_seeds: integer(),
+          distinct_seeds: integer(),
+          downstream_people: integer()
+        }
+
+  @wire_keys [
+    direct_seeds: "direct_seeds",
+    distinct_seeds: "distinct_seeds",
+    downstream_people: "downstream_people"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "direct_seeds"}, {:int, v.direct_seeds}},
+         {{:text, "distinct_seeds"}, {:int, v.distinct_seeds}},
+         {{:text, "downstream_people"}, {:int, v.downstream_people}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      direct_seeds:
+        Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "direct_seeds"})),
+      distinct_seeds:
+        Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "distinct_seeds"})),
+      downstream_people:
+        Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "downstream_people"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanPolicy do
+  @moduledoc "Generated struct for the HumanPolicy type."
+
+  @enforce_keys [:accounts, :domains]
+  defstruct [:accounts, :domains, :quorum]
+
+  @type t :: %__MODULE__{
+          accounts: [String.t()],
+          domains: [String.t()],
+          quorum: Csilgen.Generated.HumanQuorum.t() | nil
+        }
+
+  @wire_keys [accounts: "accounts", domains: "domains", quorum: "quorum"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         if(is_nil(v.quorum),
+           do: nil,
+           else: {{:text, "quorum"}, Csilgen.Generated.HumanQuorum.to_cbor_value(v.quorum)}
+         ),
+         {{:text, "domains"}, {:array, Enum.map(v.domains, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "accounts"}, {:array, Enum.map(v.accounts, fn csil_e -> {:text, csil_e} end)}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      quorum:
+        case Map.get(csil_fields, {:text, "quorum"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.HumanQuorum.from_cbor_value(csil_v)
+        end,
+      domains:
+        case Map.fetch!(csil_fields, {:text, "domains"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      accounts:
+        case Map.fetch!(csil_fields, {:text, "accounts"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanEdge do
+  @moduledoc "Generated struct for the HumanEdge type."
+
+  @enforce_keys [
+    :request_id,
+    :subject,
+    :subject_name,
+    :signer,
+    :signer_name,
+    :signed_at,
+    :expires_at,
+    :validated_human
+  ]
+  defstruct [
+    :request_id,
+    :subject,
+    :subject_name,
+    :signer,
+    :signer_name,
+    :signed_at,
+    :expires_at,
+    :validated_human
+  ]
+
+  @type t :: %__MODULE__{
+          request_id: String.t(),
+          subject: String.t(),
+          subject_name: String.t(),
+          signer: String.t(),
+          signer_name: String.t(),
+          signed_at: DateTime.t(),
+          expires_at: DateTime.t(),
+          validated_human: boolean()
+        }
+
+  @wire_keys [
+    request_id: "request_id",
+    subject: "subject",
+    subject_name: "subject_name",
+    signer: "signer",
+    signer_name: "signer_name",
+    signed_at: "signed_at",
+    expires_at: "expires_at",
+    validated_human: "validated_human"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "signer"}, {:text, v.signer}},
+         {{:text, "subject"}, {:text, v.subject}},
+         {{:text, "signed_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.signed_at)},
+         {{:text, "expires_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.expires_at)},
+         {{:text, "request_id"}, {:text, v.request_id}},
+         {{:text, "signer_name"}, {:text, v.signer_name}},
+         {{:text, "subject_name"}, {:text, v.subject_name}},
+         {{:text, "validated_human"}, {:bool, v.validated_human}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      signer: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer"})),
+      subject: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "subject"})),
+      signed_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "signed_at"})),
+      expires_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "expires_at"})),
+      request_id: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "request_id"})),
+      signer_name:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer_name"})),
+      subject_name:
+        Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "subject_name"})),
+      validated_human:
+        Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "validated_human"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.TrustChange do
+  @moduledoc "Generated struct for the TrustChange type."
+
+  @enforce_keys [:action, :target, :reason]
+  defstruct [:action, :target, :reason, :policy]
+
+  @type t :: %__MODULE__{
+          action: String.t(),
+          target: String.t(),
+          reason: String.t(),
+          policy: Csilgen.Generated.HumanPolicy.t() | nil
+        }
+
+  @wire_keys [action: "action", target: "target", reason: "reason", policy: "policy"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "action"}, {:text, v.action}},
+         if(is_nil(v.policy),
+           do: nil,
+           else: {{:text, "policy"}, Csilgen.Generated.HumanPolicy.to_cbor_value(v.policy)}
+         ),
+         {{:text, "reason"}, {:text, v.reason}},
+         {{:text, "target"}, {:text, v.target}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      action: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "action"})),
+      policy:
+        case Map.get(csil_fields, {:text, "policy"}) do
+          nil -> nil
+          csil_v -> Csilgen.Generated.HumanPolicy.from_cbor_value(csil_v)
+        end,
+      reason: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "reason"})),
+      target: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "target"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.TrustDecision do
+  @moduledoc "Generated struct for the TrustDecision type."
+
+  @enforce_keys [:change, :actor, :changed_at, :affected, :revision]
+  defstruct [:change, :actor, :changed_at, :affected, :revision]
+
+  @type t :: %__MODULE__{
+          change: Csilgen.Generated.TrustChange.t(),
+          actor: String.t(),
+          changed_at: DateTime.t(),
+          affected: [String.t()],
+          revision: integer()
+        }
+
+  @wire_keys [
+    change: "change",
+    actor: "actor",
+    changed_at: "changed_at",
+    affected: "affected",
+    revision: "revision"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "actor"}, {:text, v.actor}},
+         {{:text, "change"}, Csilgen.Generated.TrustChange.to_cbor_value(v.change)},
+         {{:text, "affected"}, {:array, Enum.map(v.affected, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "revision"}, {:int, v.revision}},
+         {{:text, "changed_at"}, Csilgen.Generated.Cbor.enc_timestamp(v.changed_at)}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      actor: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "actor"})),
+      change:
+        Csilgen.Generated.TrustChange.from_cbor_value(Map.fetch!(csil_fields, {:text, "change"})),
+      affected:
+        case Map.fetch!(csil_fields, {:text, "affected"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      revision: Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "revision"})),
+      changed_at:
+        Csilgen.Generated.Cbor.as_timestamp(Map.fetch!(csil_fields, {:text, "changed_at"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.TrustGraph do
+  @moduledoc "Generated struct for the TrustGraph type."
+
+  @enforce_keys [:policy, :seeds, :trusted, :excluded, :edges, :decisions, :revision]
+  defstruct [:policy, :seeds, :trusted, :excluded, :edges, :decisions, :revision]
+
+  @type t :: %__MODULE__{
+          policy: Csilgen.Generated.HumanPolicy.t(),
+          seeds: [String.t()],
+          trusted: [String.t()],
+          excluded: [String.t()],
+          edges: [Csilgen.Generated.HumanEdge.t()],
+          decisions: [Csilgen.Generated.TrustDecision.t()],
+          revision: integer()
+        }
+
+  @wire_keys [
+    policy: "policy",
+    seeds: "seeds",
+    trusted: "trusted",
+    excluded: "excluded",
+    edges: "edges",
+    decisions: "decisions",
+    revision: "revision"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "edges"},
+          {:array,
+           Enum.map(v.edges, fn csil_e -> Csilgen.Generated.HumanEdge.to_cbor_value(csil_e) end)}},
+         {{:text, "seeds"}, {:array, Enum.map(v.seeds, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "policy"}, Csilgen.Generated.HumanPolicy.to_cbor_value(v.policy)},
+         {{:text, "trusted"}, {:array, Enum.map(v.trusted, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "excluded"}, {:array, Enum.map(v.excluded, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "revision"}, {:int, v.revision}},
+         {{:text, "decisions"},
+          {:array,
+           Enum.map(v.decisions, fn csil_e ->
+             Csilgen.Generated.TrustDecision.to_cbor_value(csil_e)
+           end)}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      edges:
+        case Map.fetch!(csil_fields, {:text, "edges"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e ->
+              Csilgen.Generated.HumanEdge.from_cbor_value(csil_e)
+            end)
+        end,
+      seeds:
+        case Map.fetch!(csil_fields, {:text, "seeds"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      policy:
+        Csilgen.Generated.HumanPolicy.from_cbor_value(Map.fetch!(csil_fields, {:text, "policy"})),
+      trusted:
+        case Map.fetch!(csil_fields, {:text, "trusted"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      excluded:
+        case Map.fetch!(csil_fields, {:text, "excluded"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      revision: Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "revision"})),
+      decisions:
+        case Map.fetch!(csil_fields, {:text, "decisions"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e ->
+              Csilgen.Generated.TrustDecision.from_cbor_value(csil_e)
+            end)
+        end
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.TrustPreview do
+  @moduledoc "Generated struct for the TrustPreview type."
+
+  @enforce_keys [:change, :revision, :affected, :lost, :gained]
+  defstruct [:change, :revision, :affected, :lost, :gained]
+
+  @type t :: %__MODULE__{
+          change: Csilgen.Generated.TrustChange.t(),
+          revision: integer(),
+          affected: [String.t()],
+          lost: [String.t()],
+          gained: [String.t()]
+        }
+
+  @wire_keys [
+    change: "change",
+    revision: "revision",
+    affected: "affected",
+    lost: "lost",
+    gained: "gained"
+  ]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "lost"}, {:array, Enum.map(v.lost, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "change"}, Csilgen.Generated.TrustChange.to_cbor_value(v.change)},
+         {{:text, "gained"}, {:array, Enum.map(v.gained, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "affected"}, {:array, Enum.map(v.affected, fn csil_e -> {:text, csil_e} end)}},
+         {{:text, "revision"}, {:int, v.revision}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      lost:
+        case Map.fetch!(csil_fields, {:text, "lost"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      change:
+        Csilgen.Generated.TrustChange.from_cbor_value(Map.fetch!(csil_fields, {:text, "change"})),
+      gained:
+        case Map.fetch!(csil_fields, {:text, "gained"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      affected:
+        case Map.fetch!(csil_fields, {:text, "affected"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e -> Csilgen.Generated.Cbor.to_text(csil_e) end)
+        end,
+      revision: Csilgen.Generated.Cbor.to_int(Map.fetch!(csil_fields, {:text, "revision"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.HumanRequestTarget do
+  @moduledoc "Generated struct for the HumanRequestTarget type."
+
+  @enforce_keys [:signer_name]
+  defstruct [:signer_name]
+
+  @type t :: %__MODULE__{
+          signer_name: String.t()
+        }
+
+  @wire_keys [signer_name: "signer_name"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "signer_name"}, {:text, v.signer_name}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      signer_name: Csilgen.Generated.Cbor.to_text(Map.fetch!(csil_fields, {:text, "signer_name"}))
+    }
+  end
+
+  @doc "Encodes this struct to canonical CBOR bytes."
+  @spec to_cbor(t()) :: binary()
+  def to_cbor(v), do: Csilgen.Generated.Cbor.encode(to_cbor_value(v))
+
+  @doc "Decodes canonical CBOR bytes into this struct."
+  @spec from_cbor(binary()) :: t()
+  def from_cbor(bytes), do: from_cbor_value(Csilgen.Generated.Cbor.decode(bytes))
+end
+
+defmodule Csilgen.Generated.PersonalTrust do
+  @moduledoc "Generated struct for the PersonalTrust type."
+
+  @enforce_keys [:trusted, :pending, :received]
+  defstruct [:trusted, :pending, :received]
+
+  @type t :: %__MODULE__{
+          trusted: boolean(),
+          pending: [Csilgen.Generated.HumanRequest.t()],
+          received: [Csilgen.Generated.HumanEdge.t()]
+        }
+
+  @wire_keys [trusted: "trusted", pending: "pending", received: "received"]
+  @doc "Maps struct field atoms to their verbatim CBOR wire keys."
+  @spec wire_keys() :: keyword()
+  def wire_keys, do: @wire_keys
+
+  @doc "Builds the canonical CBOR value tree for this struct."
+  @spec to_cbor_value(t()) :: Csilgen.Generated.Cbor.value()
+  def to_cbor_value(%__MODULE__{} = v) do
+    {:map,
+     Enum.reject(
+       [
+         {{:text, "pending"},
+          {:array,
+           Enum.map(v.pending, fn csil_e ->
+             Csilgen.Generated.HumanRequest.to_cbor_value(csil_e)
+           end)}},
+         {{:text, "trusted"}, {:bool, v.trusted}},
+         {{:text, "received"},
+          {:array,
+           Enum.map(v.received, fn csil_e ->
+             Csilgen.Generated.HumanEdge.to_cbor_value(csil_e)
+           end)}}
+       ],
+       &is_nil/1
+     )}
+  end
+
+  @doc "Reconstructs this struct from a decoded CBOR value tree."
+  @spec from_cbor_value(term()) :: t()
+  def from_cbor_value({:unordered_map, csil_kvs}), do: from_cbor_value({:map, csil_kvs})
+
+  def from_cbor_value({:map, csil_kvs}) do
+    csil_fields = Map.new(csil_kvs)
+
+    %__MODULE__{
+      pending:
+        case Map.fetch!(csil_fields, {:text, "pending"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e ->
+              Csilgen.Generated.HumanRequest.from_cbor_value(csil_e)
+            end)
+        end,
+      trusted: Csilgen.Generated.Cbor.to_bool(Map.fetch!(csil_fields, {:text, "trusted"})),
+      received:
+        case Map.fetch!(csil_fields, {:text, "received"}) do
+          {:array, csil_xs} ->
+            Enum.map(csil_xs, fn csil_e ->
+              Csilgen.Generated.HumanEdge.from_cbor_value(csil_e)
             end)
         end
     }

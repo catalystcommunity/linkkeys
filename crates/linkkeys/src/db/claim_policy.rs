@@ -29,6 +29,7 @@ pub fn default_registry() -> Vec<ClaimTypePolicy> {
         user_settable: true,
         default_auto_sign: true,
         suggested: true,
+        unique_value: false,
     };
     let lane_c = |claim_type: &str, label: &str, value_type: &str| ClaimTypePolicy {
         claim_type: claim_type.to_string(),
@@ -42,12 +43,16 @@ pub fn default_registry() -> Vec<ClaimTypePolicy> {
         user_settable: false,
         default_auto_sign: false,
         suggested: true,
+        unique_value: false,
     };
     vec![
         // Lane A — self-asserted, IDP validates the primitive and signs on set so
         // the value is domain-attested, not merely in-payload.
         lane_a("display_name", "Display name", "text"),
-        lane_a("handle", "Handle", "text"),
+        ClaimTypePolicy {
+            unique_value: true,
+            ..lane_a("handle", "Handle", "text")
+        },
         lane_a("website", "Website", "url"),
         lane_a("avatar_url", "Avatar URL", "url"),
         // Lane B — signed only after the built-in email round-trip.
@@ -63,6 +68,7 @@ pub fn default_registry() -> Vec<ClaimTypePolicy> {
             user_settable: true,
             default_auto_sign: true,
             suggested: true,
+            unique_value: true,
         },
         // The IDP sets this as a side effect of a successful email verification;
         // the user cannot self-assert it.
@@ -78,6 +84,7 @@ pub fn default_registry() -> Vec<ClaimTypePolicy> {
             user_settable: false,
             default_auto_sign: true,
             suggested: true,
+            unique_value: false,
         },
         // Lane C — attested by a recognised third party (e.g. a government
         // entity); the IDP signs nothing here, it admits a trusted issuer's
@@ -85,6 +92,11 @@ pub fn default_registry() -> Vec<ClaimTypePolicy> {
         // domains they recognise in `trusted_issuers`.
         lane_c("legal_name", "Legal name", "text"),
         lane_c("date_of_birth", "Date of birth", "date"),
+        ClaimTypePolicy {
+            set_rule: "deny".into(),
+            signing_rule: "verified".into(),
+            ..lane_c("is_human", "Human", "bool")
+        },
         lane_c("age_over_21", "Age over 21", "bool"),
         lane_c("linkidspec_signed", "LinkID Spec signed", "date"),
     ]
@@ -149,11 +161,26 @@ pub mod pg {
         conn: &mut diesel::PgConnection,
         policy: ClaimTypePolicy,
     ) -> QueryResult<usize> {
-        let row: ClaimTypePolicyRow = policy.into();
-        diesel::insert_into(claim_type_policies::table)
-            .values(&row)
-            .on_conflict_do_nothing()
-            .execute(conn)
+        if find_policy(conn, &policy.claim_type)?.is_some() {
+            return Ok(0);
+        }
+        let mut row: ClaimTypePolicyRow = policy.into();
+        let insert = |conn: &mut diesel::PgConnection, row: &ClaimTypePolicyRow| {
+            diesel::insert_into(claim_type_policies::table)
+                .values(row)
+                .on_conflict_do_nothing()
+                .execute(conn)
+        };
+        // Restored claims may predate their registry entry.
+        match conn.transaction(|c| insert(c, &row)) {
+            Err(diesel::result::Error::DatabaseError(_, info))
+                if info.message() == "Duplicate active claims" =>
+            {
+                row.unique_value = false;
+                insert(conn, &row)
+            }
+            other => other,
+        }
     }
 
     pub fn delete_policy(conn: &mut diesel::PgConnection, claim_type: &str) -> QueryResult<usize> {
@@ -565,11 +592,26 @@ pub mod sqlite {
         conn: &mut diesel::SqliteConnection,
         policy: ClaimTypePolicy,
     ) -> QueryResult<usize> {
-        let row: ClaimTypePolicyRow = policy.into();
-        diesel::insert_into(claim_type_policies::table)
-            .values(&row)
-            .on_conflict_do_nothing()
-            .execute(conn)
+        if find_policy(conn, &policy.claim_type)?.is_some() {
+            return Ok(0);
+        }
+        let mut row: ClaimTypePolicyRow = policy.into();
+        let insert = |conn: &mut diesel::SqliteConnection, row: &ClaimTypePolicyRow| {
+            diesel::insert_into(claim_type_policies::table)
+                .values(row)
+                .on_conflict_do_nothing()
+                .execute(conn)
+        };
+        // Restored claims may predate their registry entry.
+        match conn.transaction(|c| insert(c, &row)) {
+            Err(diesel::result::Error::DatabaseError(_, info))
+                if info.message() == "Duplicate active claims" =>
+            {
+                row.unique_value = 0;
+                insert(conn, &row)
+            }
+            other => other,
+        }
     }
 
     pub fn delete_policy(

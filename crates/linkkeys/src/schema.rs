@@ -4,6 +4,16 @@
 #[cfg(feature = "postgres")]
 pub mod pg {
     diesel::table! {
+        human_events (revision) {
+            revision -> BigInt,
+            kind -> Text,
+            ticket -> Text,
+            details -> Binary,
+            evidence -> Nullable<Binary>,
+        }
+    }
+
+    diesel::table! {
         guestbook_entries (id) {
             id -> Uuid,
             name -> Varchar,
@@ -253,6 +263,7 @@ pub mod pg {
             suggested -> Bool,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            unique_value -> Bool,
         }
     }
 
@@ -494,7 +505,7 @@ pub mod pg {
             channel -> Varchar,
             destination -> Varchar,
             purposes -> Varchar,
-            verified_at -> Timestamptz,
+            verified_at -> Nullable<Timestamptz>,
             revoked_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
@@ -835,6 +846,16 @@ pub mod pg {
 #[cfg(feature = "sqlite")]
 pub mod sqlite {
     diesel::table! {
+        human_events (revision) {
+            revision -> BigInt,
+            kind -> Text,
+            ticket -> Text,
+            details -> Binary,
+            evidence -> Nullable<Binary>,
+        }
+    }
+
+    diesel::table! {
         guestbook_entries (id) {
             id -> Text,
             name -> Text,
@@ -1084,6 +1105,7 @@ pub mod sqlite {
             suggested -> Integer,
             created_at -> Text,
             updated_at -> Text,
+            unique_value -> Integer,
         }
     }
 
@@ -1325,7 +1347,7 @@ pub mod sqlite {
             channel -> Text,
             destination -> Text,
             purposes -> Text,
-            verified_at -> Text,
+            verified_at -> Nullable<Text>,
             revoked_at -> Nullable<Text>,
             created_at -> Text,
             updated_at -> Text,

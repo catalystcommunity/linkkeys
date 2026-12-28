@@ -47,6 +47,9 @@ fn svc_err(msg: &str) -> ServiceError {
 }
 
 fn db_err(e: diesel::result::Error) -> ServiceError {
+    if let Some(err) = super::claim_conflict(&e) {
+        return err;
+    }
     log::error!("Database error: {}", e);
     ServiceError {
         code: 500,
@@ -209,7 +212,7 @@ pub fn get_user_claims(
 /// spaces plain and single), then refuse a name over the configured limit
 /// (`DISPLAY_NAME_MAX_CHARS`). A consent screen at another server shows this
 /// name, so it is never stored with characters that change the text around it.
-fn clean_display_name(display_name: &str) -> Result<String, ServiceError> {
+pub(crate) fn clean_display_name(display_name: &str) -> Result<String, ServiceError> {
     let cleaned = liblinkkeys::display_text::strip_unsafe(display_name);
     let max = crate::config::display_name_max_chars();
     if liblinkkeys::display_text::char_len(&cleaned) > max {
@@ -219,6 +222,30 @@ fn clean_display_name(display_name: &str) -> Result<String, ServiceError> {
         });
     }
     Ok(cleaned)
+}
+
+/// Dedicated administrator accounts have no personal profile or user keys.
+pub fn create_administrator(
+    pool: &DbPool,
+    req: CreateUserRequest,
+) -> Result<CreateUserResponse, ServiceError> {
+    validate_username(&req.username)?;
+    let name = clean_display_name(&req.display_name)?;
+    let Some(pw) = req.password.filter(|_| req.application_id.is_none()) else {
+        return Err(ServiceError {
+            code: 400,
+            message: "An administrator requires a password and cannot be an application".into(),
+        });
+    };
+    password::validate(&pw)?;
+    let hash = password::hash_for_storage(&pw)?;
+    let user = pool
+        .create_admin_account(&req.username, &name, &hash)
+        .map_err(db_err)?;
+    Ok(CreateUserResponse {
+        user: user_to_admin_user(&user),
+        api_key: None,
+    })
 }
 
 pub fn create_user(
@@ -1335,6 +1362,7 @@ fn claim_policy_to_csil(p: &models::ClaimTypePolicy) -> ClaimTypePolicy {
         user_settable: p.user_settable,
         default_auto_sign: p.default_auto_sign,
         suggested: p.suggested,
+        unique_value: Some(p.unique_value),
     }
 }
 
@@ -1395,6 +1423,13 @@ pub fn set_claim_type(
         user_settable: req.user_settable,
         default_auto_sign: req.default_auto_sign,
         suggested: req.suggested,
+        unique_value: match req.unique_value {
+            Some(value) => value,
+            None => pool
+                .find_claim_policy(claim_type)
+                .map_err(db_err)?
+                .is_some_and(|p| p.unique_value),
+        },
     };
     pool.upsert_claim_policy(policy.clone()).map_err(db_err)?;
     Ok(SetClaimTypeResponse {

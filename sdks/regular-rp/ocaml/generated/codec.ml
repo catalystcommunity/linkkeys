@@ -1192,6 +1192,7 @@ and encode_claim_type_policy (v : claim_type_policy) : Cbor.t =
          Some (Cbor.Text "value_type", (encode_claim_value_type v.value_type));
          Some (Cbor.Text "description", (Cbor.Text v.description));
          Some (Cbor.Text "signing_rule", (encode_signing_rule v.signing_rule));
+         (match v.unique_value with Some csil_x -> Some (Cbor.Text "unique_value", (Cbor.Bool csil_x)) | None -> None);
          Some (Cbor.Text "user_settable", (Cbor.Bool v.user_settable));
          Some (Cbor.Text "default_auto_sign", (Cbor.Bool v.default_auto_sign));
          Some (Cbor.Text "requires_approval", (Cbor.Bool v.requires_approval));
@@ -1218,6 +1219,7 @@ and encode_set_claim_type_request (v : set_claim_type_request) : Cbor.t =
          Some (Cbor.Text "value_type", (encode_claim_value_type v.value_type));
          (match v.description with Some csil_x -> Some (Cbor.Text "description", (Cbor.Text csil_x)) | None -> None);
          Some (Cbor.Text "signing_rule", (encode_signing_rule v.signing_rule));
+         (match v.unique_value with Some csil_x -> Some (Cbor.Text "unique_value", (Cbor.Bool csil_x)) | None -> None);
          Some (Cbor.Text "user_settable", (Cbor.Bool v.user_settable));
          Some (Cbor.Text "default_auto_sign", (Cbor.Bool v.default_auto_sign));
          Some (Cbor.Text "requires_approval", (Cbor.Bool v.requires_approval));
@@ -1720,6 +1722,17 @@ and encode_browser_session_info (v : browser_session_info) : Cbor.t =
          Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
          Some (Cbor.Text "authenticated_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.authenticated_at))));
          Some (Cbor.Text "authentication_methods", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.authentication_methods)));
+       ])
+
+and encode_signup_request (v : signup_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "email", (Cbor.Text v.email));
+         Some (Cbor.Text "password", (Cbor.Text v.password));
+         Some (Cbor.Text "username", (Cbor.Text v.username));
+         Some (Cbor.Text "display_name", (Cbor.Text v.display_name));
        ])
 
 and encode_session_password_login_request (v : session_password_login_request) : Cbor.t =
@@ -4003,6 +4016,166 @@ and encode_issue_for_signing_request_response (v : issue_for_signing_request_res
          Some (Cbor.Text "results", (Cbor.Array (List.map (fun csil_e -> (encode_issued_claim_result csil_e)) v.results)));
        ])
 
+and encode_human_request (v : human_request) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "subject", (Cbor.Text v.subject));
+         Some (Cbor.Text "issued_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.issued_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "request_id", (Cbor.Text v.request_id));
+         Some (Cbor.Text "signer_name", (Cbor.Text v.signer_name));
+         Some (Cbor.Text "subject_name", (Cbor.Text v.subject_name));
+         Some (Cbor.Text "signer_origin", (Cbor.Text v.signer_origin));
+       ])
+
+and encode_human_answer (v : human_answer) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "signer", (Cbor.Text v.signer));
+         Some (Cbor.Text "request", (encode_human_request v.request));
+         Some (Cbor.Text "signed_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.signed_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "signer_key", (Cbor.Bytes v.signer_key));
+         Some (Cbor.Text "signer_key_id", (Cbor.Text v.signer_key_id));
+         Some (Cbor.Text "validated_human", (Cbor.Bool v.validated_human));
+       ])
+
+and encode_signed_human_answer (v : signed_human_answer) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "answer", (encode_human_answer v.answer));
+         Some (Cbor.Text "domain_key_id", (Cbor.Text v.domain_key_id));
+         Some (Cbor.Text "user_signature", (Cbor.Bytes v.user_signature));
+         Some (Cbor.Text "domain_signature", (Cbor.Bytes v.domain_signature));
+       ])
+
+and encode_human_ticket (v : human_ticket) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "domain", (Cbor.Text v.domain));
+         Some (Cbor.Text "request_id", (Cbor.Text v.request_id));
+       ])
+
+and encode_human_invitation (v : human_invitation) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "request", (encode_human_request v.request));
+         Some (Cbor.Text "domain_key_id", (Cbor.Text v.domain_key_id));
+         Some (Cbor.Text "domain_signature", (Cbor.Bytes v.domain_signature));
+       ])
+
+and encode_human_quorum (v : human_quorum) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "direct_seeds", (Cbor.int64 v.direct_seeds));
+         Some (Cbor.Text "distinct_seeds", (Cbor.int64 v.distinct_seeds));
+         Some (Cbor.Text "downstream_people", (Cbor.int64 v.downstream_people));
+       ])
+
+and encode_human_policy (v : human_policy) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         (match v.quorum with Some csil_x -> Some (Cbor.Text "quorum", (encode_human_quorum csil_x)) | None -> None);
+         Some (Cbor.Text "domains", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.domains)));
+         Some (Cbor.Text "accounts", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.accounts)));
+       ])
+
+and encode_human_edge (v : human_edge) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "signer", (Cbor.Text v.signer));
+         Some (Cbor.Text "subject", (Cbor.Text v.subject));
+         Some (Cbor.Text "signed_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.signed_at))));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "request_id", (Cbor.Text v.request_id));
+         Some (Cbor.Text "signer_name", (Cbor.Text v.signer_name));
+         Some (Cbor.Text "subject_name", (Cbor.Text v.subject_name));
+         Some (Cbor.Text "validated_human", (Cbor.Bool v.validated_human));
+       ])
+
+and encode_trust_change (v : trust_change) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "action", (Cbor.Text v.action));
+         (match v.policy with Some csil_x -> Some (Cbor.Text "policy", (encode_human_policy csil_x)) | None -> None);
+         Some (Cbor.Text "reason", (Cbor.Text v.reason));
+         Some (Cbor.Text "target", (Cbor.Text v.target));
+       ])
+
+and encode_trust_decision (v : trust_decision) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "actor", (Cbor.Text v.actor));
+         Some (Cbor.Text "change", (encode_trust_change v.change));
+         Some (Cbor.Text "affected", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.affected)));
+         Some (Cbor.Text "revision", (Cbor.int64 v.revision));
+         Some (Cbor.Text "changed_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.changed_at))));
+       ])
+
+and encode_trust_graph (v : trust_graph) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "edges", (Cbor.Array (List.map (fun csil_e -> (encode_human_edge csil_e)) v.edges)));
+         Some (Cbor.Text "seeds", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.seeds)));
+         Some (Cbor.Text "policy", (encode_human_policy v.policy));
+         Some (Cbor.Text "trusted", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.trusted)));
+         Some (Cbor.Text "excluded", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.excluded)));
+         Some (Cbor.Text "revision", (Cbor.int64 v.revision));
+         Some (Cbor.Text "decisions", (Cbor.Array (List.map (fun csil_e -> (encode_trust_decision csil_e)) v.decisions)));
+       ])
+
+and encode_trust_preview (v : trust_preview) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "lost", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.lost)));
+         Some (Cbor.Text "change", (encode_trust_change v.change));
+         Some (Cbor.Text "gained", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.gained)));
+         Some (Cbor.Text "affected", (Cbor.Array (List.map (fun csil_e -> (Cbor.Text csil_e)) v.affected)));
+         Some (Cbor.Text "revision", (Cbor.int64 v.revision));
+       ])
+
+and encode_human_request_target (v : human_request_target) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "signer_name", (Cbor.Text v.signer_name));
+       ])
+
+and encode_personal_trust (v : personal_trust) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "pending", (Cbor.Array (List.map (fun csil_e -> (encode_human_request csil_e)) v.pending)));
+         Some (Cbor.Text "trusted", (Cbor.Bool v.trusted));
+         Some (Cbor.Text "received", (Cbor.Array (List.map (fun csil_e -> (encode_human_edge csil_e)) v.received)));
+       ])
+
 let rec decode_check_value (csil_c : Cbor.t) : check_value =
   match csil_c with
   | Cbor.Array [ csil_idx; csil_v ] -> (match Cbor.to_i64 csil_idx with 0L -> Text (Cbor.to_text csil_v) | 1L -> Int (Cbor.to_i64 csil_v) | 2L -> Float (Cbor.to_float csil_v) | csil_n -> failwith (Printf.sprintf "csilgen: unknown union variant %Ld" csil_n))
@@ -5788,6 +5961,7 @@ and decode_claim_type_policy (csil_c : Cbor.t) : claim_type_policy =
         value_type = (decode_claim_value_type (csil_req "value_type"));
         description = (Cbor.to_text (csil_req "description"));
         signing_rule = (decode_signing_rule (csil_req "signing_rule"));
+        unique_value = (match csil_field "unique_value" with Some csil_v -> Some (Cbor.to_bool csil_v) | None -> None);
         user_settable = (Cbor.to_bool (csil_req "user_settable"));
         default_auto_sign = (Cbor.to_bool (csil_req "default_auto_sign"));
         requires_approval = (Cbor.to_bool (csil_req "requires_approval"));
@@ -5824,6 +5998,7 @@ and decode_set_claim_type_request (csil_c : Cbor.t) : set_claim_type_request =
         value_type = (decode_claim_value_type (csil_req "value_type"));
         description = (match csil_field "description" with Some csil_v -> Some (Cbor.to_text csil_v) | None -> None);
         signing_rule = (decode_signing_rule (csil_req "signing_rule"));
+        unique_value = (match csil_field "unique_value" with Some csil_v -> Some (Cbor.to_bool csil_v) | None -> None);
         user_settable = (Cbor.to_bool (csil_req "user_settable"));
         default_auto_sign = (Cbor.to_bool (csil_req "default_auto_sign"));
         requires_approval = (Cbor.to_bool (csil_req "requires_approval"));
@@ -6605,6 +6780,22 @@ and decode_browser_session_info (csil_c : Cbor.t) : browser_session_info =
         authentication_methods = (match (csil_req "authentication_methods") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
       }
   | _ -> failwith "csilgen: expected map for browser_session_info"
+
+and decode_signup_request (csil_c : Cbor.t) : signup_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        email = (Cbor.to_text (csil_req "email"));
+        password = (Cbor.to_text (csil_req "password"));
+        username = (Cbor.to_text (csil_req "username"));
+        display_name = (Cbor.to_text (csil_req "display_name"));
+      }
+  | _ -> failwith "csilgen: expected map for signup_request"
 
 and decode_session_password_login_request (csil_c : Cbor.t) : session_password_login_request =
   match csil_c with
@@ -10002,6 +10193,236 @@ and decode_issue_for_signing_request_response (csil_c : Cbor.t) : issue_for_sign
       }
   | _ -> failwith "csilgen: expected map for issue_for_signing_request_response"
 
+and decode_human_request (csil_c : Cbor.t) : human_request =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        subject = (Cbor.to_text (csil_req "subject"));
+        issued_at = (match (csil_req "issued_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        request_id = (Cbor.to_text (csil_req "request_id"));
+        signer_name = (Cbor.to_text (csil_req "signer_name"));
+        subject_name = (Cbor.to_text (csil_req "subject_name"));
+        signer_origin = (Cbor.to_text (csil_req "signer_origin"));
+      }
+  | _ -> failwith "csilgen: expected map for human_request"
+
+and decode_human_answer (csil_c : Cbor.t) : human_answer =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        signer = (Cbor.to_text (csil_req "signer"));
+        request = (decode_human_request (csil_req "request"));
+        signed_at = (match (csil_req "signed_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        signer_key = (Cbor.to_bytes (csil_req "signer_key"));
+        signer_key_id = (Cbor.to_text (csil_req "signer_key_id"));
+        validated_human = (Cbor.to_bool (csil_req "validated_human"));
+      }
+  | _ -> failwith "csilgen: expected map for human_answer"
+
+and decode_signed_human_answer (csil_c : Cbor.t) : signed_human_answer =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        answer = (decode_human_answer (csil_req "answer"));
+        domain_key_id = (Cbor.to_text (csil_req "domain_key_id"));
+        user_signature = (Cbor.to_bytes (csil_req "user_signature"));
+        domain_signature = (Cbor.to_bytes (csil_req "domain_signature"));
+      }
+  | _ -> failwith "csilgen: expected map for signed_human_answer"
+
+and decode_human_ticket (csil_c : Cbor.t) : human_ticket =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        domain = (Cbor.to_text (csil_req "domain"));
+        request_id = (Cbor.to_text (csil_req "request_id"));
+      }
+  | _ -> failwith "csilgen: expected map for human_ticket"
+
+and decode_human_invitation (csil_c : Cbor.t) : human_invitation =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        request = (decode_human_request (csil_req "request"));
+        domain_key_id = (Cbor.to_text (csil_req "domain_key_id"));
+        domain_signature = (Cbor.to_bytes (csil_req "domain_signature"));
+      }
+  | _ -> failwith "csilgen: expected map for human_invitation"
+
+and decode_human_quorum (csil_c : Cbor.t) : human_quorum =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        direct_seeds = (Cbor.to_i64 (csil_req "direct_seeds"));
+        distinct_seeds = (Cbor.to_i64 (csil_req "distinct_seeds"));
+        downstream_people = (Cbor.to_i64 (csil_req "downstream_people"));
+      }
+  | _ -> failwith "csilgen: expected map for human_quorum"
+
+and decode_human_policy (csil_c : Cbor.t) : human_policy =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        quorum = (match csil_field "quorum" with Some csil_v -> Some (decode_human_quorum csil_v) | None -> None);
+        domains = (match (csil_req "domains") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        accounts = (match (csil_req "accounts") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for human_policy"
+
+and decode_human_edge (csil_c : Cbor.t) : human_edge =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        signer = (Cbor.to_text (csil_req "signer"));
+        subject = (Cbor.to_text (csil_req "subject"));
+        signed_at = (match (csil_req "signed_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        request_id = (Cbor.to_text (csil_req "request_id"));
+        signer_name = (Cbor.to_text (csil_req "signer_name"));
+        subject_name = (Cbor.to_text (csil_req "subject_name"));
+        validated_human = (Cbor.to_bool (csil_req "validated_human"));
+      }
+  | _ -> failwith "csilgen: expected map for human_edge"
+
+and decode_trust_change (csil_c : Cbor.t) : trust_change =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        action = (Cbor.to_text (csil_req "action"));
+        policy = (match csil_field "policy" with Some csil_v -> Some (decode_human_policy csil_v) | None -> None);
+        reason = (Cbor.to_text (csil_req "reason"));
+        target = (Cbor.to_text (csil_req "target"));
+      }
+  | _ -> failwith "csilgen: expected map for trust_change"
+
+and decode_trust_decision (csil_c : Cbor.t) : trust_decision =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        actor = (Cbor.to_text (csil_req "actor"));
+        change = (decode_trust_change (csil_req "change"));
+        affected = (match (csil_req "affected") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        revision = (Cbor.to_i64 (csil_req "revision"));
+        changed_at = (match (csil_req "changed_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+      }
+  | _ -> failwith "csilgen: expected map for trust_decision"
+
+and decode_trust_graph (csil_c : Cbor.t) : trust_graph =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        edges = (match (csil_req "edges") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_human_edge csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        seeds = (match (csil_req "seeds") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        policy = (decode_human_policy (csil_req "policy"));
+        trusted = (match (csil_req "trusted") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        excluded = (match (csil_req "excluded") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        revision = (Cbor.to_i64 (csil_req "revision"));
+        decisions = (match (csil_req "decisions") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_trust_decision csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for trust_graph"
+
+and decode_trust_preview (csil_c : Cbor.t) : trust_preview =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        lost = (match (csil_req "lost") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        change = (decode_trust_change (csil_req "change"));
+        gained = (match (csil_req "gained") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        affected = (match (csil_req "affected") with Cbor.Array csil_xs -> List.map (fun csil_e -> (Cbor.to_text csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        revision = (Cbor.to_i64 (csil_req "revision"));
+      }
+  | _ -> failwith "csilgen: expected map for trust_preview"
+
+and decode_human_request_target (csil_c : Cbor.t) : human_request_target =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        signer_name = (Cbor.to_text (csil_req "signer_name"));
+      }
+  | _ -> failwith "csilgen: expected map for human_request_target"
+
+and decode_personal_trust (csil_c : Cbor.t) : personal_trust =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        pending = (match (csil_req "pending") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_human_request csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+        trusted = (Cbor.to_bool (csil_req "trusted"));
+        received = (match (csil_req "received") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_human_edge csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for personal_trust"
+
 let encode_check_value_bytes (v : check_value) : bytes = Cbor.encode (encode_check_value v)
 let decode_check_value_bytes (b : bytes) : check_value =
   match Cbor.decode b with Ok c -> decode_check_value c | Error e -> failwith e
@@ -10829,6 +11250,10 @@ let decode_password_policy_bytes (b : bytes) : password_policy =
 let encode_browser_session_info_bytes (v : browser_session_info) : bytes = Cbor.encode (encode_browser_session_info v)
 let decode_browser_session_info_bytes (b : bytes) : browser_session_info =
   match Cbor.decode b with Ok c -> decode_browser_session_info c | Error e -> failwith e
+
+let encode_signup_request_bytes (v : signup_request) : bytes = Cbor.encode (encode_signup_request v)
+let decode_signup_request_bytes (b : bytes) : signup_request =
+  match Cbor.decode b with Ok c -> decode_signup_request c | Error e -> failwith e
 
 let encode_session_password_login_request_bytes (v : session_password_login_request) : bytes = Cbor.encode (encode_session_password_login_request v)
 let decode_session_password_login_request_bytes (b : bytes) : session_password_login_request =
@@ -11737,6 +12162,62 @@ let decode_issued_claim_result_bytes (b : bytes) : issued_claim_result =
 let encode_issue_for_signing_request_response_bytes (v : issue_for_signing_request_response) : bytes = Cbor.encode (encode_issue_for_signing_request_response v)
 let decode_issue_for_signing_request_response_bytes (b : bytes) : issue_for_signing_request_response =
   match Cbor.decode b with Ok c -> decode_issue_for_signing_request_response c | Error e -> failwith e
+
+let encode_human_request_bytes (v : human_request) : bytes = Cbor.encode (encode_human_request v)
+let decode_human_request_bytes (b : bytes) : human_request =
+  match Cbor.decode b with Ok c -> decode_human_request c | Error e -> failwith e
+
+let encode_human_answer_bytes (v : human_answer) : bytes = Cbor.encode (encode_human_answer v)
+let decode_human_answer_bytes (b : bytes) : human_answer =
+  match Cbor.decode b with Ok c -> decode_human_answer c | Error e -> failwith e
+
+let encode_signed_human_answer_bytes (v : signed_human_answer) : bytes = Cbor.encode (encode_signed_human_answer v)
+let decode_signed_human_answer_bytes (b : bytes) : signed_human_answer =
+  match Cbor.decode b with Ok c -> decode_signed_human_answer c | Error e -> failwith e
+
+let encode_human_ticket_bytes (v : human_ticket) : bytes = Cbor.encode (encode_human_ticket v)
+let decode_human_ticket_bytes (b : bytes) : human_ticket =
+  match Cbor.decode b with Ok c -> decode_human_ticket c | Error e -> failwith e
+
+let encode_human_invitation_bytes (v : human_invitation) : bytes = Cbor.encode (encode_human_invitation v)
+let decode_human_invitation_bytes (b : bytes) : human_invitation =
+  match Cbor.decode b with Ok c -> decode_human_invitation c | Error e -> failwith e
+
+let encode_human_quorum_bytes (v : human_quorum) : bytes = Cbor.encode (encode_human_quorum v)
+let decode_human_quorum_bytes (b : bytes) : human_quorum =
+  match Cbor.decode b with Ok c -> decode_human_quorum c | Error e -> failwith e
+
+let encode_human_policy_bytes (v : human_policy) : bytes = Cbor.encode (encode_human_policy v)
+let decode_human_policy_bytes (b : bytes) : human_policy =
+  match Cbor.decode b with Ok c -> decode_human_policy c | Error e -> failwith e
+
+let encode_human_edge_bytes (v : human_edge) : bytes = Cbor.encode (encode_human_edge v)
+let decode_human_edge_bytes (b : bytes) : human_edge =
+  match Cbor.decode b with Ok c -> decode_human_edge c | Error e -> failwith e
+
+let encode_trust_change_bytes (v : trust_change) : bytes = Cbor.encode (encode_trust_change v)
+let decode_trust_change_bytes (b : bytes) : trust_change =
+  match Cbor.decode b with Ok c -> decode_trust_change c | Error e -> failwith e
+
+let encode_trust_decision_bytes (v : trust_decision) : bytes = Cbor.encode (encode_trust_decision v)
+let decode_trust_decision_bytes (b : bytes) : trust_decision =
+  match Cbor.decode b with Ok c -> decode_trust_decision c | Error e -> failwith e
+
+let encode_trust_graph_bytes (v : trust_graph) : bytes = Cbor.encode (encode_trust_graph v)
+let decode_trust_graph_bytes (b : bytes) : trust_graph =
+  match Cbor.decode b with Ok c -> decode_trust_graph c | Error e -> failwith e
+
+let encode_trust_preview_bytes (v : trust_preview) : bytes = Cbor.encode (encode_trust_preview v)
+let decode_trust_preview_bytes (b : bytes) : trust_preview =
+  match Cbor.decode b with Ok c -> decode_trust_preview c | Error e -> failwith e
+
+let encode_human_request_target_bytes (v : human_request_target) : bytes = Cbor.encode (encode_human_request_target v)
+let decode_human_request_target_bytes (b : bytes) : human_request_target =
+  match Cbor.decode b with Ok c -> decode_human_request_target c | Error e -> failwith e
+
+let encode_personal_trust_bytes (v : personal_trust) : bytes = Cbor.encode (encode_personal_trust v)
+let decode_personal_trust_bytes (b : bytes) : personal_trust =
+  match Cbor.decode b with Ok c -> decode_personal_trust c | Error e -> failwith e
 
 let encode_rp_sign_request_request value = Cbor.encode (encode_rp_sign_request value)
 let decode_rp_sign_request_request bytes =

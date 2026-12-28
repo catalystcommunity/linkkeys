@@ -167,6 +167,7 @@ fn resolved_label_falls_back_from_db_to_builtin_to_base_policy() {
         user_settable: true,
         default_auto_sign: true,
         suggested: false,
+        unique_value: false,
     };
     pool.upsert_claim_policy(custom).unwrap();
     let (label, desc) = pool.resolved_label("shoe_size", "en-US").unwrap();

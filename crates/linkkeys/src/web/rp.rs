@@ -631,7 +631,7 @@ pub async fn fetch_rp_keys(
 /// Resolve a domain's `_linkkeys` trust-anchor record into its valid fingerprint
 /// set. Only syntactically valid (64-hex) fingerprints can pin anything, and a
 /// record with none fails closed.
-async fn lookup_linkkeys_fingerprints(
+pub(crate) async fn lookup_linkkeys_fingerprints(
     net: &crate::net::Net,
     domain: &str,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -665,7 +665,7 @@ async fn lookup_linkkeys_fingerprints(
 
 /// Resolve a domain's `_linkkeys_apis` record into its service endpoints (the
 /// `tcp=` protocol service and/or the `https=` browser API base).
-async fn lookup_linkkeys_apis(
+pub(crate) async fn lookup_linkkeys_apis(
     net: &crate::net::Net,
     domain: &str,
 ) -> Result<liblinkkeys::dns::LinkKeysApis, Box<dyn std::error::Error>> {
@@ -685,7 +685,7 @@ async fn lookup_linkkeys_apis(
 /// `tcp=` record: the `host:port` to dial and the SNI/cert hostname to pin. The
 /// `tcp=` endpoint is the first-class transport for peer calls; fails closed when
 /// the domain advertises no `tcp=` endpoint.
-async fn lookup_tcp_target(
+pub(crate) async fn lookup_tcp_target(
     net: &crate::net::Net,
     domain: &str,
 ) -> Result<(String, String), Box<dyn std::error::Error>> {
