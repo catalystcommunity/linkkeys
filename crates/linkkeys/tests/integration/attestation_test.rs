@@ -502,10 +502,10 @@ fn an_older_claim_does_not_use_the_request() {
     let (_env_guard, pool, uid) = setup();
     pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
     let signed = signed_request(&pool, &uid, &["age_over_21"], time::Duration::hours(1));
-    // The request is issued one minute ago; the skew is 5 minutes.
-    let before = liblinkkeys::timestamp::now_whole_seconds()
-        - time::Duration::minutes(1)
-        - time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS + 1);
+    // A second clock read can cross a whole-second boundary.
+    let window = liblinkkeys::generated::decode_signing_request(&signed.request).unwrap();
+    let before =
+        window.issued_at - time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS + 1);
     let (old, old_peer) = issuer_signed_claim_at(&uid, "age_over_21", b"true", before);
     pool.cache_peer_key(&old_peer).unwrap();
     let err = attestation::verify_deposit_request(&pool, &old, &signed).unwrap_err();
@@ -539,9 +539,9 @@ fn a_claim_attested_after_the_window_is_refused() {
     let (_env_guard, pool, uid) = setup();
     pool.add_trusted_issuer("age_over_21", ISSUER).unwrap();
     let signed = signed_request(&pool, &uid, &["age_over_21"], time::Duration::hours(1));
-    let after = liblinkkeys::timestamp::now_whole_seconds()
-        + time::Duration::hours(1)
-        + time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS + 1);
+    let window = liblinkkeys::generated::decode_signing_request(&signed.request).unwrap();
+    let after =
+        window.expires_at + time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS + 1);
     let (late, peer) = issuer_signed_claim_at(&uid, "age_over_21", b"true", after);
     pool.cache_peer_key(&peer).unwrap();
     let err = attestation::verify_deposit_request(&pool, &late, &signed).unwrap_err();
@@ -549,12 +549,8 @@ fn a_claim_attested_after_the_window_is_refused() {
 
     // Inside the skew on each side is accepted.
     for attested_at in [
-        liblinkkeys::timestamp::now_whole_seconds()
-            - time::Duration::minutes(1)
-            - time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS - 5),
-        liblinkkeys::timestamp::now_whole_seconds()
-            + time::Duration::hours(1)
-            + time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS - 5),
+        window.issued_at - time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS - 5),
+        window.expires_at + time::Duration::seconds(attestation::DEPOSIT_CLOCK_SKEW_SECONDS - 5),
     ] {
         let (claim, _) = issuer_signed_claim_at(&uid, "age_over_21", b"true", attested_at);
         attestation::verify_deposit_request(&pool, &claim, &signed).expect("inside the skew");
