@@ -4,7 +4,7 @@ import "@catalystcommunity/design-tokens/src/tokens.css";
 import "./styles.css";
 import { defineControls } from "@catalystcommunity/controls";
 import { defineElements } from "@catalystcommunity/base-components";
-import { DateTimePicker } from "@catalystcommunity/date-time-picker";
+import { DateTimePicker } from "./date-picker";
 import { api } from "./transport";
 import { addStylesheet } from "./host";
 import { t, useCatalog } from "./i18n";

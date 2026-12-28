@@ -2,7 +2,7 @@
 // pattern and by who signs in, and a test of one account against them.
 import { api } from "../../transport";
 import { claimTypeLabel, listText, t } from "../../i18n";
-import { button, comboBox, fill, form, h, textArea, textButton, type Child } from "../../dom";
+import { button, comboBox, fill, form, resetFields, h, textArea, textButton, type Child } from "../../dom";
 import { AppAccessMode, AppAccessTargetKind, ClaimOperator, type AdminUser, type AppAccessPolicy, type AppAccessTarget, type ClaimTypePolicy, type PreviewAppAccessResponse } from "../../generated/types.gen";
 import { patternList, serviceMessage as message } from "../../ui-logic";
 import { AdminPage, Slot, adminHeader, choices, chosen, claimTypeOptions, numberText, plainField, setOptions, suggestField, userOptions } from "./common";
@@ -71,7 +71,7 @@ export class AdminAccessPage extends AdminPage {
       h("fieldset", null, h("legend", null, t("app.access.col_targets")), this.targetList.anchor, builder, this.claimHelp.anchor),
       h("div", { class: "button-row" },
         this.busy.control(button(t("app.access.save"), { type: "submit" })),
-        textButton(t("app.policy.clear"), () => { this.fillForm(); this.resetTarget("user"); }))));
+        textButton(t("app.policy.clear"), () => this.fillForm()))));
     this.formSection = h("section", { class: "card", id: "access-policy-form" }, this.formHeading, policyForm);
     const test = h("section", { class: "card" }, h("h2", null, t("app.access.test_title")), h("p", null, t("app.access.test_intro")),
       form({ class: "inline-form", onSubmit: () => void this.runTest() }, this.testUser, this.testDomain, button(t("app.policy.preview"), { type: "submit" })),
@@ -173,11 +173,7 @@ export class AdminAccessPage extends AdminPage {
 
   private resetTarget(kind: AppAccessTargetKind): void {
     this.kind.value = kind;
-    this.targetUser.value = "";
-    this.groupName.value = "";
-    this.claimType.value = "";
-    this.operator.value = ClaimOperator.AGE_UNDER;
-    this.claimValue.value = "";
+    resetFields(this.targetUser, this.groupName, this.claimType, this.operator, this.claimValue);
     this.renderTargetFields();
   }
 
@@ -212,10 +208,14 @@ export class AdminAccessPage extends AdminPage {
   /** Set each control of the policy form, or clear the form. */
   private fillForm(policy?: AppAccessPolicy): void {
     this.editing = policy?.id;
-    this.name.value = policy?.name ?? "";
-    this.mode.value = policy?.mode ?? AppAccessMode.DENY;
-    this.patterns.value = policy?.patterns.join("\n") ?? "";
-    this.message.value = policy?.message ?? "";
+    resetFields(this.name, this.mode, this.patterns, this.message);
+    this.resetTarget("user");
+    if (policy) {
+      this.name.value = policy.name;
+      this.mode.value = policy.mode;
+      this.patterns.value = policy.patterns.join("\n");
+      this.message.value = policy.message ?? "";
+    }
     this.targets = policy ? [...policy.targets] : [];
     this.renderFormHeading();
     this.renderTargets();

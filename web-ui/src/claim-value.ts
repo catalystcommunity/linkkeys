@@ -4,7 +4,7 @@
 // or "false" for a bool, YYYY-MM-DD for a date, a whole number for an int.
 // User claims and application claims use the same rules.
 import { t } from "./i18n";
-import { attribute, comboBox, h, nodes, textField, yesNoOptions, type Child } from "./dom";
+import { attribute, comboBox, h, nodes, resetFields, textField, yesNoOptions, type Child } from "./dom";
 import { ClaimValueType } from "./generated/types.gen";
 import { inputType } from "./ui-logic";
 
@@ -55,7 +55,9 @@ export class ClaimValueInput {
   }
 
   clear(): void {
-    if (this.control) this.control.value = "";
+    if (!this.control) return;
+    if ("resetValue" in this.control) resetFields(this.control);
+    else this.control.formResetCallback();
   }
 
   /** Show the control for `datatype`. With `clear`, the control is new and
@@ -69,15 +71,18 @@ export class ClaimValueInput {
     const value = clear ? "" : this.value;
     this.kind = kind;
     if (kind === "bool") {
-      const box = comboBox(this.label, yesNoOptions(), { value, required: true, name: this.name });
+      const box = comboBox(this.label, yesNoOptions(), { required: true, name: this.name });
+      box.value = value;
       this.control = box;
       this.place(box);
     } else if (kind === "date") {
-      const picker = h("date-time-picker", { mode: "date", name: this.name, required: true, value: value || undefined });
+      const picker = h("date-time-picker", { mode: "date", name: this.name, required: true });
+      picker.value = value;
       this.control = picker;
       this.place(h("label", null, h("span", null, this.label), picker));
     } else {
-      const field = textField(this.label, { value, required: true, name: this.name, autocomplete: "off" });
+      const field = textField(this.label, { required: true, name: this.name, autocomplete: "off" });
+      field.value = value;
       applyTextRules(field, datatype, maxBytes);
       this.control = field;
       this.place(field);

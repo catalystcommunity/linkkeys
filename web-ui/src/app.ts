@@ -244,7 +244,10 @@ export class LinkKeysApp {
       rememberInvitation();
       return signedIn ? vouchPage(context) : loginPage(context);
     }
-    if (path === "/app/trust" && this.canAdmin && this.configuration.capabilities.includes("trust_administration")) return graphPage(context);
+    if (path === "/app/trust" && this.configuration.capabilities.includes("trust_administration")) {
+      if (!signedIn) return loginPage(context);
+      return this.canAdmin ? graphPage(context) : unavailable(t("app.admin.unavailable_title"), t("app.admin.unavailable_body"), "/app/account");
+    }
     if (path === "/app/login") return loginPage(context);
     if (path === "/app/signup" && !signedIn && this.configuration.capabilities.includes("signup")) return signupPage(context);
     if (path === "/app/account" || path.startsWith("/app/account/")) return signedIn ? accountPage(context) : loginPage(context);
@@ -262,6 +265,8 @@ export class LinkKeysApp {
     if (path === "/app/act-as/cancelled") return unavailable(t("app.act_as.cancelled_title"), t("app.act_as.cancelled_body"), "/app/account");
     if (path === "/app/verify/contact") return signedIn ? verifyContactPage(context) : verifySignInPage(context);
     if (path === "/app/admin" || path.startsWith("/app/admin/")) return signedIn && this.canAdmin ? adminAreaPage({ ...context, path }) : unavailable(t("app.admin.unavailable_title"), t("app.admin.unavailable_body"), "/app/account");
+    // Reserved paths never wait for extensions. Their render key ignores extension load state.
+    if (corePath(path)) return unavailable(t("app.not_found.title"), t("app.not_found.body"), "/app/account");
     if (!this.extensionsLoaded) return loading();
     const extension = this.host.route(path);
     if (extension) {

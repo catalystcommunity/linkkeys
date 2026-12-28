@@ -4,13 +4,13 @@
 // changes only the parts that change.
 import { api } from "../transport";
 import { claimTypeLabel, listText, t } from "../i18n";
-import { button, checkBox, comboBox, Feedback, fill, form, formatted, h, hiddenUsername, keepFocusIn, nodes, setBusy, setDisabled, textArea, textButton, textField, yesNoOptions, type Child } from "../dom";
+import { button, checkBox, comboBox, Feedback, fill, form, resetFields, formatted, h, hiddenUsername, keepFocusIn, nodes, setBusy, setDisabled, textArea, textButton, textField, type Child } from "../dom";
 import { createPage, Page } from "../page";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../shared";
 import { ApplicationClaimSetter, SetClaimOutcome, SigningRule, type ActAsGrantSummary, type AdminUser, type ApplicationClaim, type ApplicationClaimTypePolicy, type Claim, type DeviceSummary, type MyClaimSetting, type Profile, type SavedApproval, type SettableClaimPolicy, type VerifiedContactMethod } from "../generated/types.gen";
 import { fromSigningRequestCbor, toSignedSigningRequestCbor } from "../generated/codec.gen";
 import { actAsGrantState, activeHumanAccount, applicationClaimFailure, applicationLabel, authenticationFailed, base64UrlUnpadded, claimValueTooLong, confirmationDetails, currentPasswordMessage, ownerSettableTypes, savedApprovalName, serviceMessage as message, siteDomain } from "../ui-logic";
-import { applyTextRules, ClaimValueInput, encodeClaimValue, valueKind, type ValueControl, type ValueKind } from "../claim-value";
+import { ClaimValueInput, encodeClaimValue } from "../claim-value";
 import { applicationClaimTables, CompromisePanel, compromiseDoneText, deviceName, deviceTable } from "./devices";
 import { savedApprovalTable } from "./saved-approvals";
 import { setOptions } from "./admin/common";
@@ -293,7 +293,7 @@ class ProfileList extends Section {
     try {
       await api.account.createProfile({ label: this.labelField.value.trim() || undefined });
       if (!this.active()) return;
-      this.labelField.value = "";
+      resetFields(this.labelField);
       await this.load();
       if (!this.active()) return;
       this.feedback.status(t("app.profiles.created"));
@@ -508,7 +508,7 @@ class DeviceList extends Section {
     try {
       const made = await api.account.createDeviceEnrollmentToken({ label: this.labelField.value.trim() || undefined });
       if (!this.active()) return;
-      this.labelField.value = "";
+      resetFields(this.labelField);
       this.showToken(made.token, made.expiresAt);
     } catch (cause) {
       if (this.active() && !this.signedOut(cause)) this.feedback.error(message(cause, t("app.devices.create_failed")));
@@ -856,9 +856,7 @@ class AccountPage extends Page {
   private claimRemoveButtons: ZestPushButton[] = [];
   private claimSelect!: ZestComboBox;
   private claimDescription = new Slot();
-  private valueSlot = new Slot();
-  private valueControl?: ValueControl;
-  private valueKind?: ValueKind;
+  private claimValue = new ClaimValueInput(t("app.account.field_value"), "claim-value");
   private claimSubmit = button(t("app.account.save_detail"), { type: "submit" });
   private claimForm!: HTMLFormElement;
   private claimFormSlot = new Slot();
@@ -916,7 +914,7 @@ class AccountPage extends Page {
     });
     this.claimForm = form({ class: "inline-form", onSubmit: () => void this.setClaim() },
       h("div", null, this.claimSelect, this.claimDescription.anchor),
-      this.valueSlot.anchor,
+      this.claimValue.anchor,
       this.claimSubmit);
     return h("section", { class: "card" },
       h("div", { class: "section-heading" }, h("div", null, h("h2", null, t("app.account.details_title")), h("p", null, t("app.account.details_intro")))),
@@ -1046,28 +1044,7 @@ class AccountPage extends Page {
   private renderPolicyDetails(clear: boolean): void {
     const policy = this.selectedPolicy();
     this.claimDescription.set(policy?.description && h("small", null, policy.description));
-    const kind = valueKind(policy?.datatype);
-    if (!clear && this.valueControl && kind === this.valueKind) {
-      if (kind === "text") applyTextRules(this.valueControl as ZestTextField, policy?.datatype, policy?.maxBytes);
-      return;
-    }
-    const value = clear ? "" : this.valueControl?.value ?? "";
-    this.valueKind = kind;
-    const label = t("app.account.field_value");
-    if (kind === "bool") {
-      const box = comboBox(label, yesNoOptions(), { value, required: true });
-      this.valueControl = box;
-      this.valueSlot.set(box);
-    } else if (kind === "date") {
-      const picker = h("date-time-picker", { mode: "date", name: "claim-value", required: true, value: value || undefined });
-      this.valueControl = picker;
-      this.valueSlot.set(h("label", null, h("span", null, label), picker));
-    } else {
-      const field = textField(label, { value, required: true });
-      applyTextRules(field, policy?.datatype, policy?.maxBytes);
-      this.valueControl = field;
-      this.valueSlot.set(field);
-    }
+    this.claimValue.setType(policy?.datatype, policy?.maxBytes, clear);
   }
 
   private chooseClaimType(claimType: string): void {
@@ -1156,8 +1133,7 @@ class AccountPage extends Page {
       await api.account.requestContactVerification({ channel: "email", destination: this.email.value, currentPassword: this.contactPassword.value });
       if (!this.isActive()) return;
       this.feedback({ status: t("app.account.contact_sent") });
-      this.email.value = "";
-      this.contactPassword.value = "";
+      resetFields(this.email, this.contactPassword);
     } catch (cause) {
       if (this.isActive()) this.feedback({ error: currentPasswordMessage(cause, t("app.account.contact_send_failed")) });
     } finally {
@@ -1169,7 +1145,7 @@ class AccountPage extends Page {
     if (this.busy) return;
     this.begin("claims");
     const policy = this.selectedPolicy();
-    const value = this.valueControl?.value ?? "";
+    const value = this.claimValue.value;
     if (policy && claimValueTooLong(value, policy.maxBytes)) {
       this.setBusyState(false);
       return this.feedback({ error: t("app.claim.too_long", { label: policy.label, max: policy.maxBytes }) });
@@ -1177,7 +1153,7 @@ class AccountPage extends Page {
     try {
       const result = await api.account.setMyClaim({ claimType: this.claimType, claimValue: value });
       if (!this.isActive()) return;
-      if (this.valueControl) this.valueControl.value = "";
+      this.claimValue.clear();
       await this.refresh();
       if (!this.isActive()) return;
       this.feedback({
@@ -1203,7 +1179,7 @@ class AccountPage extends Page {
     try {
       await api.account.revokeVerifiedContactMethod({ contactMethodId: contact.id, currentPassword });
       if (!this.isActive()) return;
-      this.contactPassword.value = "";
+      resetFields(this.contactPassword);
       await this.refresh();
       if (!this.isActive()) return;
       this.feedback({ status: t("app.account.contact_removed") });
@@ -1246,9 +1222,7 @@ class AccountPage extends Page {
     }
     try {
       await api.account.changePassword({ currentPassword: this.oldPassword.value, newPassword });
-      this.oldPassword.value = "";
-      this.newPassword.value = "";
-      this.confirmation.value = "";
+      resetFields(this.oldPassword, this.newPassword, this.confirmation);
       // The password change ends the session. Go to the login page even
       // when the session refresh already replaced this page.
       await this.context.refreshSession();

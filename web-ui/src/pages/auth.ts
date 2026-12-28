@@ -2,7 +2,7 @@
 import { api, CsilTransportError } from "../transport";
 import { t } from "../i18n";
 import { Page, createPage } from "../page";
-import { Feedback, button, fill, form, h, link, setBusy, show, textField } from "../dom";
+import { Feedback, button, fill, form, resetFields, h, link, setBusy, show, textField } from "../dom";
 import { checkPassword, loading, passwordRule, query, unavailable, type PageProps } from "../shared";
 import {
   loginFailureMessage,
@@ -68,7 +68,7 @@ class SignupPage extends Page {
       try {
         await api.session.signup(request);
         if (!this.isActive()) return;
-        password.value = confirm.value = "";
+        resetFields(password, confirm);
         this.context.navigate(withLoginContext("/app/login", next, request.username));
       } catch (cause) {
         if (this.isActive()) feedback.error(cause instanceof CsilTransportError ? cause.message : t("app.admin.create_failed"));
@@ -135,7 +135,7 @@ class LoginPage extends Page {
     try {
       await api.session.loginPassword({ username: this.username.value, password: this.password.value });
       if (!this.isActive()) return;
-      this.password.value = "";
+      resetFields(this.password);
       await this.context.refreshSession();
       const requestedNext = query("next");
       const pathNext = window.location.pathname !== "/app/login" ? window.location.pathname : "";
@@ -297,8 +297,7 @@ class ResetPasswordPage extends Page {
       if (!this.isActive()) return;
       sessionStorage.removeItem("linkkeys-recovery-identifier");
       sessionStorage.removeItem("linkkeys-recovery-token");
-      this.password.value = "";
-      this.confirmation.value = "";
+      resetFields(this.password, this.confirmation);
       this.showContent(h("section", { class: "card good" },
         h("h2", null, t("app.recovery.done_title")),
         h("p", null, t("app.recovery.done_body")),

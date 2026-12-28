@@ -2,7 +2,7 @@
 // release rules, and the two policy previews.
 import { api } from "../../transport";
 import { listText, t } from "../../i18n";
-import { button, comboBox, fill, form, h, textButton, type Child } from "../../dom";
+import { button, comboBox, fill, form, resetFields, h, textButton, type Child } from "../../dom";
 import { ApplicationClaimSetter, ClaimValueType, ReleaseDisposition, SetRule, SigningRule, type ApplicationClaimTypePolicy, type ClaimTypeLabel, type ClaimTypePolicy, type PreviewIssuerPolicyResponse, type PreviewReleasePolicyResponse, type ReleaseRule, type TrustedIssuer } from "../../generated/types.gen";
 import { serviceMessage as message } from "../../ui-logic";
 import { setterText } from "../devices";
@@ -18,16 +18,12 @@ type ClaimTypeForm = { claimType: string; label: string; description: string; va
 
 type AppClaimTypeForm = { claimType: string; label: string; description: string; valueType: ClaimValueType; maxBytes: string; setBy: ApplicationClaimSetter };
 
-const emptyAppClaimType = (): AppClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "256", setBy: ApplicationClaimSetter.ADMINISTRATOR });
-
 /** The longest value of a registry form: a whole number above 0, or
  * undefined. The original `type=number` input refused text that is not a number. */
 export function maxBytesValue(text: string): number | undefined {
   const value = Number(text);
   return numberText(text) && Number.isInteger(value) && value > 0 ? value : undefined;
 }
-
-const emptyClaimType = (): ClaimTypeForm => ({ claimType: "", label: "", description: "", valueType: ClaimValueType.TEXT, maxBytes: "33792", setRule: SetRule.USER_SELF, signingRule: SigningRule.SELF_SIGNED, userSettable: false, defaultAutoSign: false, requiresApproval: false, uniqueValue: false, suggested: false });
 
 /** A table with a header row. */
 function table(headings: string[], rows: HTMLTableRowElement[]): HTMLElement {
@@ -132,7 +128,7 @@ export class AdminPolicyPage extends AdminPage {
     this.typeFormElement = this.busy.form(form({ id: "claim-type-form", class: "account-form", onSubmit: () => void this.saveType() },
       fields.claimType, fields.label, fields.description, fields.valueType, fields.maxBytes, fields.setRule, fields.signingRule,
       h("div", null, fields.userSettable, fields.defaultAutoSign, fields.requiresApproval, fields.suggested, fields.uniqueValue),
-      h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillTypeForm(emptyClaimType())))));
+      h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillTypeForm()))));
     const typeHeadings = [t("app.policy.col_type"), t("app.policy.col_name"), t("app.policy.col_value_type"), t("app.policy.col_set_rule"), t("app.policy.col_signing"), t("app.policy.col_flags")];
     const types = h("section", { class: "card" },
       h("h2", null, t("app.policy.types_title")), h("p", null, t("app.policy.types_intro")),
@@ -145,7 +141,7 @@ export class AdminPolicyPage extends AdminPage {
     const app = this.appTypeForm;
     this.appTypeFormElement = this.busy.form(form({ id: "application-claim-type-form", class: "account-form", onSubmit: () => void this.saveAppType() },
       app.claimType, app.label, app.description, app.valueType, app.maxBytes, app.setBy,
-      h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillAppTypeForm(emptyAppClaimType())))));
+      h("div", { class: "button-row" }, this.submit(t("app.policy.type_save")), textButton(t("app.policy.clear"), () => this.fillAppTypeForm()))));
     const appTypes = h("section", { class: "card", id: "application-claim-types" },
       h("h2", null, t("app.policy.app_types_title")), h("p", null, t("app.policy.app_types_intro")),
       this.appTypeTable.anchor,
@@ -234,8 +230,10 @@ export class AdminPolicyPage extends AdminPage {
         control(textButton(t("app.common.remove"), () => this.removeAppType(type)))))))));
   }
 
-  private fillAppTypeForm(value: AppClaimTypeForm): void {
+  private fillAppTypeForm(value?: AppClaimTypeForm): void {
     const fields = this.appTypeForm;
+    resetFields(...Object.values(fields));
+    if (!value) return;
     fields.claimType.value = value.claimType;
     fields.label.value = value.label;
     fields.description.value = value.description;
@@ -258,7 +256,7 @@ export class AdminPolicyPage extends AdminPage {
       claimType: fields.claimType.value.trim(), label: fields.label.value.trim(), description: fields.description.value.trim() || undefined,
       valueType: chosen(VALUE_TYPES, fields.valueType.value), maxBytes, setBy: chosen(SETTERS, fields.setBy.value),
     };
-    if (await this.appTypeAct(() => api.admin.setApplicationClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillAppTypeForm(emptyAppClaimType());
+    if (await this.appTypeAct(() => api.admin.setApplicationClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillAppTypeForm();
   }
 
   private removeAppType(type: ApplicationClaimTypePolicy): void {
@@ -345,8 +343,10 @@ export class AdminPolicyPage extends AdminPage {
   }
 
   /** Set each control of the claim type form. */
-  private fillTypeForm(value: ClaimTypeForm): void {
+  private fillTypeForm(value?: ClaimTypeForm): void {
     const fields = this.typeForm;
+    resetFields(...Object.values(fields));
+    if (!value) return;
     fields.claimType.value = value.claimType;
     fields.label.value = value.label;
     fields.description.value = value.description;
@@ -375,7 +375,7 @@ export class AdminPolicyPage extends AdminPage {
       valueType: chosen(VALUE_TYPES, fields.valueType.value), maxBytes, setRule: chosen(SET_RULES, fields.setRule.value), signingRule: chosen(SIGNING_RULES, fields.signingRule.value),
       userSettable: fields.userSettable.checked, defaultAutoSign: fields.defaultAutoSign.checked, requiresApproval: fields.requiresApproval.checked, uniqueValue: fields.uniqueValue.checked, suggested: fields.suggested.checked,
     };
-    if (await this.act(() => api.admin.setClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillTypeForm(emptyClaimType());
+    if (await this.act(() => api.admin.setClaimType(request), t("app.policy.type_saved"), t("app.policy.type_save_failed"))) this.fillTypeForm();
   }
 
   private saveLabel(): void {

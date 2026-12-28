@@ -202,6 +202,30 @@ describe("account page", () => {
     expect(page.querySelector("#change-password-form")!.closest("section")!.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("preserves a failed verification attempt and resets both fields after success", async () => {
+    account.requestContactVerification.mockRejectedValueOnce(new Error("Delivery failed")).mockResolvedValueOnce({});
+    const page = await mount();
+    const email = field(page, "email");
+    const form = email.closest("form")!;
+    const password = form.querySelector<ZestTextField>('text-field[name="current-password"]')!;
+    email.value = "person@example.test";
+    password.value = "secret";
+    for (const input of [email, password]) input.field.dispatchEvent(new Event("change"));
+    submit(form);
+    await settle();
+    expect(email.value).toBe("person@example.test");
+    expect(password.value).toBe("secret");
+    expect(email.touched).toBe(true);
+    submit(form);
+    await settle();
+    expect(account.requestContactVerification).toHaveBeenCalledTimes(2);
+    for (const input of [email, password]) {
+      expect(input.value).toBe("");
+      expect(input.touched).toBe(false);
+      expect(input.field.hasAttribute("aria-invalid")).toBe(false);
+    }
+  });
+
   it("asks for the password before it removes a contact, under the contacts", async () => {
     const page = await mount();
     const remove = page.querySelector<HTMLElement>(".row push-button")!;
@@ -213,10 +237,14 @@ describe("account page", () => {
     account.revokeVerifiedContactMethod.mockResolvedValue({});
     const confirm = vi.fn(() => true);
     Object.assign(window, { confirm });
-    contacts.querySelector<ZestTextField>('text-field[name="current-password"]')!.value = "secret";
+    const password = contacts.querySelector<ZestTextField>('text-field[name="current-password"]')!;
+    password.value = "secret";
+    password.field.dispatchEvent(new Event("change"));
     remove.click();
     await settle();
     expect(confirm).toHaveBeenCalled();
+    expect(password.value).toBe("");
+    expect(password.touched).toBe(false);
     expect(account.revokeVerifiedContactMethod).toHaveBeenCalledWith({ contactMethodId: "m1", currentPassword: "secret" });
   });
 
