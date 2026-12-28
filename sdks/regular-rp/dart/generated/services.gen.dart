@@ -293,6 +293,11 @@ final class SessionClient {
   final CsilTransport transport;
   const SessionClient(this.transport);
 
+  EmptyRequest signup(SignupRequest request) {
+    final csilResp = transport.call('Session', 'signup', request.toCbor());
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
   SessionPasswordLoginResponse loginPassword(
     SessionPasswordLoginRequest request,
   ) {
@@ -517,6 +522,15 @@ final class AdminClient {
 
   CreateUserResponse createUser(CreateUserRequest request) {
     final csilResp = transport.call('Admin', 'create-user', request.toCbor());
+    return CreateUserResponse.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  CreateUserResponse createAdministrator(CreateUserRequest request) {
+    final csilResp = transport.call(
+      'Admin',
+      'create-administrator',
+      request.toCbor(),
+    );
     return CreateUserResponse.fromCborValue(CsilCbor.decode(csilResp));
   }
 
@@ -1724,5 +1738,121 @@ final class DeviceClient {
     return SignedDeviceEnrollmentStatus.fromCborValue(
       CsilCbor.decode(csilResp),
     );
+  }
+}
+
+/// A typed, transport-agnostic client for the HumanEndorsement service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class HumanEndorsementClient {
+  final CsilTransport transport;
+  const HumanEndorsementClient(this.transport);
+
+  HumanInvitation invitation(HumanTicket request) {
+    final csilResp = transport.call(
+      'HumanEndorsement',
+      'invitation',
+      request.toCbor(),
+    );
+    return HumanInvitation.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  EmptyRequest deposit(SignedHumanAnswer request) {
+    final csilResp = transport.call(
+      'HumanEndorsement',
+      'deposit',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the TrustAdministration service. The
+/// client owns (de)serialization; the carrier only moves bytes.
+final class TrustAdministrationClient {
+  final CsilTransport transport;
+  const TrustAdministrationClient(this.transport);
+
+  TrustGraph graph(EmptyRequest request) {
+    final csilResp = transport.call(
+      'TrustAdministration',
+      'graph',
+      request.toCbor(),
+    );
+    return TrustGraph.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  TrustPreview preview(TrustChange request) {
+    final csilResp = transport.call(
+      'TrustAdministration',
+      'preview',
+      request.toCbor(),
+    );
+    return TrustPreview.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  EmptyRequest apply(TrustPreview request) {
+    final csilResp = transport.call(
+      'TrustAdministration',
+      'apply',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  SignedHumanAnswer evidence(HumanTicket request) {
+    final csilResp = transport.call(
+      'TrustAdministration',
+      'evidence',
+      request.toCbor(),
+    );
+    return SignedHumanAnswer.fromCborValue(CsilCbor.decode(csilResp));
+  }
+}
+
+/// A typed, transport-agnostic client for the BrowserHuman service. The client
+/// owns (de)serialization; the carrier only moves bytes.
+final class BrowserHumanClient {
+  final CsilTransport transport;
+  const BrowserHumanClient(this.transport);
+
+  PersonalTrust status(EmptyRequest request) {
+    final csilResp = transport.call('BrowserHuman', 'status', request.toCbor());
+    return PersonalTrust.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  HumanRequest request(HumanRequestTarget request) {
+    final csilResp = transport.call(
+      'BrowserHuman',
+      'request',
+      request.toCbor(),
+    );
+    return HumanRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  EmptyRequest withdraw(HumanTicket request) {
+    final csilResp = transport.call(
+      'BrowserHuman',
+      'withdraw',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  HumanRequest inspect(HumanTicket request) {
+    final csilResp = transport.call(
+      'BrowserHuman',
+      'inspect',
+      request.toCbor(),
+    );
+    return HumanRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  EmptyRequest confirm(HumanRequest request) {
+    final csilResp = transport.call(
+      'BrowserHuman',
+      'confirm',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
   }
 }

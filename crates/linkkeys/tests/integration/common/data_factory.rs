@@ -161,6 +161,7 @@ pub fn create_claim_policy(pool: &DbPool, overrides: &DataMap) -> ClaimTypePolic
         user_settable,
         default_auto_sign,
         suggested,
+        unique_value: extract_bool(overrides, "unique_value", false),
     };
     pool.upsert_claim_policy(policy.clone())
         .expect("Failed to create test claim policy");

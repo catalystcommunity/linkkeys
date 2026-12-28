@@ -148,6 +148,8 @@ public sealed class NotificationClient(ICsilTransport transport)
 /// (de)serialization via the generated codec; the transport only moves bytes.</summary>
 public sealed class SessionClient(ICsilTransport transport)
 {
+    public EmptyRequest Signup(SignupRequest signupRequest) =>
+        Codec.Decode<EmptyRequest>(transport.Call("Session", "signup", Codec.Encode(signupRequest)));
     public SessionPasswordLoginResponse LoginPassword(SessionPasswordLoginRequest sessionPasswordLoginRequest) =>
         Codec.Decode<SessionPasswordLoginResponse>(transport.Call("Session", "login-password", Codec.Encode(sessionPasswordLoginRequest)));
     public SessionCurrentResponse GetCurrent(EmptyRequest emptyRequest) =>
@@ -210,6 +212,8 @@ public sealed class AdminClient(ICsilTransport transport)
         Codec.Decode<GetUserAuthenticationActivityResponse>(transport.Call("Admin", "get-user-authentication-activity", Codec.Encode(getUserAuthenticationActivityRequest)));
     public CreateUserResponse CreateUser(CreateUserRequest createUserRequest) =>
         Codec.Decode<CreateUserResponse>(transport.Call("Admin", "create-user", Codec.Encode(createUserRequest)));
+    public CreateUserResponse CreateAdministrator(CreateUserRequest createUserRequest) =>
+        Codec.Decode<CreateUserResponse>(transport.Call("Admin", "create-administrator", Codec.Encode(createUserRequest)));
     public UpdateUserResponse UpdateUser(UpdateUserRequest updateUserRequest) =>
         Codec.Decode<UpdateUserResponse>(transport.Call("Admin", "update-user", Codec.Encode(updateUserRequest)));
     public DeactivateUserResponse DeactivateUser(DeactivateUserRequest deactivateUserRequest) =>
@@ -501,5 +505,45 @@ public sealed class DeviceClient(ICsilTransport transport)
         Codec.Decode<DeviceUnenrollResponse>(transport.Call("Device", "unenroll", Codec.Encode(deviceUnenrollRequest)));
     public SignedDeviceEnrollmentStatus GetEnrollmentStatus(GetDeviceEnrollmentStatusRequest getDeviceEnrollmentStatusRequest) =>
         Codec.Decode<SignedDeviceEnrollmentStatus>(transport.Call("Device", "get-enrollment-status", Codec.Encode(getDeviceEnrollmentStatusRequest)));
+}
+
+/// <summary>Typed RPC client for the HumanEndorsement service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class HumanEndorsementClient(ICsilTransport transport)
+{
+    public HumanInvitation Invitation(HumanTicket humanTicket) =>
+        Codec.Decode<HumanInvitation>(transport.Call("HumanEndorsement", "invitation", Codec.Encode(humanTicket)));
+    public EmptyRequest Deposit(SignedHumanAnswer signedHumanAnswer) =>
+        Codec.Decode<EmptyRequest>(transport.Call("HumanEndorsement", "deposit", Codec.Encode(signedHumanAnswer)));
+}
+
+/// <summary>Typed RPC client for the TrustAdministration service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class TrustAdministrationClient(ICsilTransport transport)
+{
+    public TrustGraph Graph(EmptyRequest emptyRequest) =>
+        Codec.Decode<TrustGraph>(transport.Call("TrustAdministration", "graph", Codec.Encode(emptyRequest)));
+    public TrustPreview Preview(TrustChange trustChange) =>
+        Codec.Decode<TrustPreview>(transport.Call("TrustAdministration", "preview", Codec.Encode(trustChange)));
+    public EmptyRequest Apply(TrustPreview trustPreview) =>
+        Codec.Decode<EmptyRequest>(transport.Call("TrustAdministration", "apply", Codec.Encode(trustPreview)));
+    public SignedHumanAnswer Evidence(HumanTicket humanTicket) =>
+        Codec.Decode<SignedHumanAnswer>(transport.Call("TrustAdministration", "evidence", Codec.Encode(humanTicket)));
+}
+
+/// <summary>Typed RPC client for the BrowserHuman service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class BrowserHumanClient(ICsilTransport transport)
+{
+    public PersonalTrust Status(EmptyRequest emptyRequest) =>
+        Codec.Decode<PersonalTrust>(transport.Call("BrowserHuman", "status", Codec.Encode(emptyRequest)));
+    public HumanRequest Request(HumanRequestTarget humanRequestTarget) =>
+        Codec.Decode<HumanRequest>(transport.Call("BrowserHuman", "request", Codec.Encode(humanRequestTarget)));
+    public EmptyRequest Withdraw(HumanTicket humanTicket) =>
+        Codec.Decode<EmptyRequest>(transport.Call("BrowserHuman", "withdraw", Codec.Encode(humanTicket)));
+    public HumanRequest Inspect(HumanTicket humanTicket) =>
+        Codec.Decode<HumanRequest>(transport.Call("BrowserHuman", "inspect", Codec.Encode(humanTicket)));
+    public EmptyRequest Confirm(HumanRequest humanRequest) =>
+        Codec.Decode<EmptyRequest>(transport.Call("BrowserHuman", "confirm", Codec.Encode(humanRequest)));
 }
 

@@ -1116,6 +1116,7 @@ export interface ClaimTypePolicy {
   userSettable: boolean;
   defaultAutoSign: boolean;
   suggested: boolean;
+  uniqueValue?: boolean;
 }
 
 export interface ListClaimTypesResponse {
@@ -1134,6 +1135,7 @@ export interface SetClaimTypeRequest {
   defaultAutoSign: boolean;
   requiresApproval: boolean;
   suggested: boolean;
+  uniqueValue?: boolean;
 }
 
 export interface SetClaimTypeResponse {
@@ -1415,6 +1417,13 @@ export interface BrowserSessionInfo {
   authenticatedAt: Date;
   expiresAt: Date;
   authenticationMethods: string[];
+}
+
+export interface SignupRequest {
+  username: string;
+  displayName: string;
+  email: string;
+  password: string;
 }
 
 export interface SessionPasswordLoginRequest {
@@ -2859,6 +2868,110 @@ export interface IssuedClaimResult {
 
 export interface IssueForSigningRequestResponse {
   results: IssuedClaimResult[];
+}
+
+export interface HumanRequest {
+  signerOrigin: string;
+  requestId: string;
+  subject: string;
+  subjectName: string;
+  signerName: string;
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+export interface HumanAnswer {
+  request: HumanRequest;
+  signer: string;
+  signerKeyId: string;
+  signerKey: Uint8Array;
+  signedAt: Date;
+  expiresAt: Date;
+  validatedHuman: boolean;
+}
+
+export interface SignedHumanAnswer {
+  answer: HumanAnswer;
+  userSignature: Uint8Array;
+  domainKeyId: string;
+  domainSignature: Uint8Array;
+}
+
+export interface HumanTicket {
+  domain: string;
+  requestId: string;
+}
+
+export interface HumanInvitation {
+  request: HumanRequest;
+  domainKeyId: string;
+  domainSignature: Uint8Array;
+}
+
+export interface HumanQuorum {
+  directSeeds: number;
+  distinctSeeds: number;
+  downstreamPeople: number;
+}
+
+export interface HumanPolicy {
+  accounts: string[];
+  domains: string[];
+  quorum?: HumanQuorum;
+}
+
+export interface HumanEdge {
+  requestId: string;
+  subject: string;
+  subjectName: string;
+  signer: string;
+  signerName: string;
+  signedAt: Date;
+  expiresAt: Date;
+  validatedHuman: boolean;
+}
+
+export interface TrustChange {
+  action: string;
+  target: string;
+  reason: string;
+  policy?: HumanPolicy;
+}
+
+export interface TrustDecision {
+  change: TrustChange;
+  actor: string;
+  changedAt: Date;
+  affected: string[];
+  revision: number;
+}
+
+export interface TrustGraph {
+  policy: HumanPolicy;
+  seeds: string[];
+  trusted: string[];
+  excluded: string[];
+  edges: HumanEdge[];
+  decisions: TrustDecision[];
+  revision: number;
+}
+
+export interface TrustPreview {
+  change: TrustChange;
+  revision: number;
+  affected: string[];
+  lost: string[];
+  gained: string[];
+}
+
+export interface HumanRequestTarget {
+  signerName: string;
+}
+
+export interface PersonalTrust {
+  trusted: boolean;
+  pending: HumanRequest[];
+  received: HumanEdge[];
 }
 
 export function validateRpUsageDay(value: RpUsageDay): string[] {

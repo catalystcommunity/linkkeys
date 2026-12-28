@@ -2336,6 +2336,8 @@ public sealed record ClaimTypePolicy
     public required bool DefaultAutoSign { get; init; }
     // CBOR key: suggested
     public required bool Suggested { get; init; }
+    // CBOR key: unique_value
+    public bool? UniqueValue { get; init; }
 }
 
 public sealed record ListClaimTypesResponse
@@ -2368,6 +2370,8 @@ public sealed record SetClaimTypeRequest
     public required bool RequiresApproval { get; init; }
     // CBOR key: suggested
     public required bool Suggested { get; init; }
+    // CBOR key: unique_value
+    public bool? UniqueValue { get; init; }
 }
 
 public sealed record SetClaimTypeResponse
@@ -2816,6 +2820,18 @@ public sealed record BrowserSessionInfo
     public required System.DateTimeOffset ExpiresAt { get; init; }
     // CBOR key: authentication_methods
     public required System.Collections.Generic.List<string> AuthenticationMethods { get; init; }
+}
+
+public sealed record SignupRequest
+{
+    // CBOR key: username
+    public required string Username { get; init; }
+    // CBOR key: display_name
+    public required string DisplayName { get; init; }
+    // CBOR key: email
+    public required string Email { get; init; }
+    // CBOR key: password
+    public required string Password { get; init; }
 }
 
 public sealed record SessionPasswordLoginRequest
@@ -5270,5 +5286,185 @@ public sealed record IssueForSigningRequestResponse
 {
     // CBOR key: results
     public required System.Collections.Generic.List<IssuedClaimResult> Results { get; init; }
+}
+
+public sealed record HumanRequest
+{
+    // CBOR key: signer_origin
+    public required string SignerOrigin { get; init; }
+    // CBOR key: request_id
+    public required string RequestId { get; init; }
+    // CBOR key: subject
+    public required string Subject { get; init; }
+    // CBOR key: subject_name
+    public required string SubjectName { get; init; }
+    // CBOR key: signer_name
+    public required string SignerName { get; init; }
+    // CBOR key: issued_at
+    public required System.DateTimeOffset IssuedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record HumanAnswer
+{
+    // CBOR key: request
+    public required HumanRequest Request { get; init; }
+    // CBOR key: signer
+    public required string Signer { get; init; }
+    // CBOR key: signer_key_id
+    public required string SignerKeyId { get; init; }
+    // CBOR key: signer_key
+    public required byte[] SignerKey { get; init; }
+    // CBOR key: signed_at
+    public required System.DateTimeOffset SignedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+    // CBOR key: validated_human
+    public required bool ValidatedHuman { get; init; }
+}
+
+public sealed record SignedHumanAnswer
+{
+    // CBOR key: answer
+    public required HumanAnswer Answer { get; init; }
+    // CBOR key: user_signature
+    public required byte[] UserSignature { get; init; }
+    // CBOR key: domain_key_id
+    public required string DomainKeyId { get; init; }
+    // CBOR key: domain_signature
+    public required byte[] DomainSignature { get; init; }
+}
+
+public sealed record HumanTicket
+{
+    // CBOR key: domain
+    public required string Domain { get; init; }
+    // CBOR key: request_id
+    public required string RequestId { get; init; }
+}
+
+public sealed record HumanInvitation
+{
+    // CBOR key: request
+    public required HumanRequest Request { get; init; }
+    // CBOR key: domain_key_id
+    public required string DomainKeyId { get; init; }
+    // CBOR key: domain_signature
+    public required byte[] DomainSignature { get; init; }
+}
+
+public sealed record HumanQuorum
+{
+    // CBOR key: direct_seeds
+    public required long DirectSeeds { get; init; }
+    // CBOR key: distinct_seeds
+    public required long DistinctSeeds { get; init; }
+    // CBOR key: downstream_people
+    public required long DownstreamPeople { get; init; }
+}
+
+public sealed record HumanPolicy
+{
+    // CBOR key: accounts
+    public required System.Collections.Generic.List<string> Accounts { get; init; }
+    // CBOR key: domains
+    public required System.Collections.Generic.List<string> Domains { get; init; }
+    // CBOR key: quorum
+    public HumanQuorum? Quorum { get; init; }
+}
+
+public sealed record HumanEdge
+{
+    // CBOR key: request_id
+    public required string RequestId { get; init; }
+    // CBOR key: subject
+    public required string Subject { get; init; }
+    // CBOR key: subject_name
+    public required string SubjectName { get; init; }
+    // CBOR key: signer
+    public required string Signer { get; init; }
+    // CBOR key: signer_name
+    public required string SignerName { get; init; }
+    // CBOR key: signed_at
+    public required System.DateTimeOffset SignedAt { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+    // CBOR key: validated_human
+    public required bool ValidatedHuman { get; init; }
+}
+
+public sealed record TrustChange
+{
+    // CBOR key: action
+    public required string Action { get; init; }
+    // CBOR key: target
+    public required string Target { get; init; }
+    // CBOR key: reason
+    public required string Reason { get; init; }
+    // CBOR key: policy
+    public HumanPolicy? Policy { get; init; }
+}
+
+public sealed record TrustDecision
+{
+    // CBOR key: change
+    public required TrustChange Change { get; init; }
+    // CBOR key: actor
+    public required string Actor { get; init; }
+    // CBOR key: changed_at
+    public required System.DateTimeOffset ChangedAt { get; init; }
+    // CBOR key: affected
+    public required System.Collections.Generic.List<string> Affected { get; init; }
+    // CBOR key: revision
+    public required long Revision { get; init; }
+}
+
+public sealed record TrustGraph
+{
+    // CBOR key: policy
+    public required HumanPolicy Policy { get; init; }
+    // CBOR key: seeds
+    public required System.Collections.Generic.List<string> Seeds { get; init; }
+    // CBOR key: trusted
+    public required System.Collections.Generic.List<string> Trusted { get; init; }
+    // CBOR key: excluded
+    public required System.Collections.Generic.List<string> Excluded { get; init; }
+    // CBOR key: edges
+    public required System.Collections.Generic.List<HumanEdge> Edges { get; init; }
+    // CBOR key: decisions
+    public required System.Collections.Generic.List<TrustDecision> Decisions { get; init; }
+    // CBOR key: revision
+    public required long Revision { get; init; }
+}
+
+public sealed record TrustPreview
+{
+    // CBOR key: change
+    public required TrustChange Change { get; init; }
+    // CBOR key: revision
+    public required long Revision { get; init; }
+    // CBOR key: affected
+    public required System.Collections.Generic.List<string> Affected { get; init; }
+    // CBOR key: lost
+    public required System.Collections.Generic.List<string> Lost { get; init; }
+    // CBOR key: gained
+    public required System.Collections.Generic.List<string> Gained { get; init; }
+}
+
+public sealed record HumanRequestTarget
+{
+    // CBOR key: signer_name
+    public required string SignerName { get; init; }
+}
+
+public sealed record PersonalTrust
+{
+    // CBOR key: trusted
+    public required bool Trusted { get; init; }
+    // CBOR key: pending
+    public required System.Collections.Generic.List<HumanRequest> Pending { get; init; }
+    // CBOR key: received
+    public required System.Collections.Generic.List<HumanEdge> Received { get; init; }
 }
 

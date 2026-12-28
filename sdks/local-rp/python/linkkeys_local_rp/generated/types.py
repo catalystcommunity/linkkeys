@@ -4399,6 +4399,7 @@ class ClaimTypePolicy:
     user_settable: bool
     default_auto_sign: bool
     suggested: bool
+    unique_value: Optional[bool] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
@@ -4424,12 +4425,14 @@ class ClaimTypePolicy:
             result['default_auto_sign'] = self.default_auto_sign
         if hasattr(self, 'suggested') and self.suggested is not None:
             result['suggested'] = self.suggested
+        if hasattr(self, 'unique_value') and self.unique_value is not None:
+            result['unique_value'] = self.unique_value
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'ClaimTypePolicy':
         """Create instance from dictionary."""
-        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_rule=(None if data.get('set_rule') is None else SetRule(data['set_rule'])), signing_rule=(None if data.get('signing_rule') is None else SigningRule(data['signing_rule'])), requires_approval=data.get('requires_approval'), user_settable=data.get('user_settable'), default_auto_sign=data.get('default_auto_sign'), suggested=data.get('suggested'))
+        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_rule=(None if data.get('set_rule') is None else SetRule(data['set_rule'])), signing_rule=(None if data.get('signing_rule') is None else SigningRule(data['signing_rule'])), requires_approval=data.get('requires_approval'), user_settable=data.get('user_settable'), default_auto_sign=data.get('default_auto_sign'), suggested=data.get('suggested'), unique_value=data.get('unique_value'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -4479,6 +4482,7 @@ class SetClaimTypeRequest:
     requires_approval: bool
     suggested: bool
     description: Optional[str] = None
+    unique_value: Optional[bool] = None
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         result = {}
@@ -4504,12 +4508,14 @@ class SetClaimTypeRequest:
             result['requires_approval'] = self.requires_approval
         if hasattr(self, 'suggested') and self.suggested is not None:
             result['suggested'] = self.suggested
+        if hasattr(self, 'unique_value') and self.unique_value is not None:
+            result['unique_value'] = self.unique_value
         return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'SetClaimTypeRequest':
         """Create instance from dictionary."""
-        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_rule=(None if data.get('set_rule') is None else SetRule(data['set_rule'])), signing_rule=(None if data.get('signing_rule') is None else SigningRule(data['signing_rule'])), user_settable=data.get('user_settable'), default_auto_sign=data.get('default_auto_sign'), requires_approval=data.get('requires_approval'), suggested=data.get('suggested'))
+        return cls(claim_type=data.get('claim_type'), label=data.get('label'), description=data.get('description'), value_type=(None if data.get('value_type') is None else ClaimValueType(data['value_type'])), max_bytes=data.get('max_bytes'), set_rule=(None if data.get('set_rule') is None else SetRule(data['set_rule'])), signing_rule=(None if data.get('signing_rule') is None else SigningRule(data['signing_rule'])), user_settable=data.get('user_settable'), default_auto_sign=data.get('default_auto_sign'), requires_approval=data.get('requires_approval'), suggested=data.get('suggested'), unique_value=data.get('unique_value'))
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -6065,6 +6071,40 @@ class BrowserSessionInfo:
 
     @classmethod
     def from_json(cls, json_str: str) -> 'BrowserSessionInfo':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignupRequest:
+    username: str
+    display_name: str
+    email: str
+    password: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'username') and self.username is not None:
+            result['username'] = self.username
+        if hasattr(self, 'display_name') and self.display_name is not None:
+            result['display_name'] = self.display_name
+        if hasattr(self, 'email') and self.email is not None:
+            result['email'] = self.email
+        if hasattr(self, 'password') and self.password is not None:
+            result['password'] = self.password
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignupRequest':
+        """Create instance from dictionary."""
+        return cls(username=data.get('username'), display_name=data.get('display_name'), email=data.get('email'), password=data.get('password'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignupRequest':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
 
@@ -13093,6 +13133,500 @@ class IssueForSigningRequestResponse:
 
     @classmethod
     def from_json(cls, json_str: str) -> 'IssueForSigningRequestResponse':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanRequest:
+    signer_origin: str
+    request_id: str
+    subject: str
+    subject_name: str
+    signer_name: str
+    issued_at: datetime
+    expires_at: datetime
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'signer_origin') and self.signer_origin is not None:
+            result['signer_origin'] = self.signer_origin
+        if hasattr(self, 'request_id') and self.request_id is not None:
+            result['request_id'] = self.request_id
+        if hasattr(self, 'subject') and self.subject is not None:
+            result['subject'] = self.subject
+        if hasattr(self, 'subject_name') and self.subject_name is not None:
+            result['subject_name'] = self.subject_name
+        if hasattr(self, 'signer_name') and self.signer_name is not None:
+            result['signer_name'] = self.signer_name
+        if hasattr(self, 'issued_at') and self.issued_at is not None:
+            result['issued_at'] = _csil_json_timestamp_out(self.issued_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanRequest':
+        """Create instance from dictionary."""
+        return cls(signer_origin=data.get('signer_origin'), request_id=data.get('request_id'), subject=data.get('subject'), subject_name=data.get('subject_name'), signer_name=data.get('signer_name'), issued_at=(None if data.get('issued_at') is None else _csil_json_timestamp_in(data['issued_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanRequest':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanAnswer:
+    request: HumanRequest
+    signer: str
+    signer_key_id: str
+    signer_key: bytes
+    signed_at: datetime
+    expires_at: datetime
+    validated_human: bool
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'request') and self.request is not None:
+            result['request'] = self.request.to_dict()
+        if hasattr(self, 'signer') and self.signer is not None:
+            result['signer'] = self.signer
+        if hasattr(self, 'signer_key_id') and self.signer_key_id is not None:
+            result['signer_key_id'] = self.signer_key_id
+        if hasattr(self, 'signer_key') and self.signer_key is not None:
+            result['signer_key'] = _csil_json_bytes_out(self.signer_key)
+        if hasattr(self, 'signed_at') and self.signed_at is not None:
+            result['signed_at'] = _csil_json_timestamp_out(self.signed_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        if hasattr(self, 'validated_human') and self.validated_human is not None:
+            result['validated_human'] = self.validated_human
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanAnswer':
+        """Create instance from dictionary."""
+        return cls(request=(None if data.get('request') is None else HumanRequest.from_dict(data['request'])), signer=data.get('signer'), signer_key_id=data.get('signer_key_id'), signer_key=(None if data.get('signer_key') is None else _csil_json_bytes_in(data['signer_key'])), signed_at=(None if data.get('signed_at') is None else _csil_json_timestamp_in(data['signed_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])), validated_human=data.get('validated_human'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanAnswer':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class SignedHumanAnswer:
+    answer: HumanAnswer
+    user_signature: bytes
+    domain_key_id: str
+    domain_signature: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'answer') and self.answer is not None:
+            result['answer'] = self.answer.to_dict()
+        if hasattr(self, 'user_signature') and self.user_signature is not None:
+            result['user_signature'] = _csil_json_bytes_out(self.user_signature)
+        if hasattr(self, 'domain_key_id') and self.domain_key_id is not None:
+            result['domain_key_id'] = self.domain_key_id
+        if hasattr(self, 'domain_signature') and self.domain_signature is not None:
+            result['domain_signature'] = _csil_json_bytes_out(self.domain_signature)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SignedHumanAnswer':
+        """Create instance from dictionary."""
+        return cls(answer=(None if data.get('answer') is None else HumanAnswer.from_dict(data['answer'])), user_signature=(None if data.get('user_signature') is None else _csil_json_bytes_in(data['user_signature'])), domain_key_id=data.get('domain_key_id'), domain_signature=(None if data.get('domain_signature') is None else _csil_json_bytes_in(data['domain_signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'SignedHumanAnswer':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanTicket:
+    domain: str
+    request_id: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'domain') and self.domain is not None:
+            result['domain'] = self.domain
+        if hasattr(self, 'request_id') and self.request_id is not None:
+            result['request_id'] = self.request_id
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanTicket':
+        """Create instance from dictionary."""
+        return cls(domain=data.get('domain'), request_id=data.get('request_id'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanTicket':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanInvitation:
+    request: HumanRequest
+    domain_key_id: str
+    domain_signature: bytes
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'request') and self.request is not None:
+            result['request'] = self.request.to_dict()
+        if hasattr(self, 'domain_key_id') and self.domain_key_id is not None:
+            result['domain_key_id'] = self.domain_key_id
+        if hasattr(self, 'domain_signature') and self.domain_signature is not None:
+            result['domain_signature'] = _csil_json_bytes_out(self.domain_signature)
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanInvitation':
+        """Create instance from dictionary."""
+        return cls(request=(None if data.get('request') is None else HumanRequest.from_dict(data['request'])), domain_key_id=data.get('domain_key_id'), domain_signature=(None if data.get('domain_signature') is None else _csil_json_bytes_in(data['domain_signature'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanInvitation':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanQuorum:
+    direct_seeds: int
+    distinct_seeds: int
+    downstream_people: int
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'direct_seeds') and self.direct_seeds is not None:
+            result['direct_seeds'] = self.direct_seeds
+        if hasattr(self, 'distinct_seeds') and self.distinct_seeds is not None:
+            result['distinct_seeds'] = self.distinct_seeds
+        if hasattr(self, 'downstream_people') and self.downstream_people is not None:
+            result['downstream_people'] = self.downstream_people
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanQuorum':
+        """Create instance from dictionary."""
+        return cls(direct_seeds=data.get('direct_seeds'), distinct_seeds=data.get('distinct_seeds'), downstream_people=data.get('downstream_people'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanQuorum':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanPolicy:
+    accounts: List[str]
+    domains: List[str]
+    quorum: Optional[HumanQuorum] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'accounts') and self.accounts is not None:
+            result['accounts'] = self.accounts
+        if hasattr(self, 'domains') and self.domains is not None:
+            result['domains'] = self.domains
+        if hasattr(self, 'quorum') and self.quorum is not None:
+            result['quorum'] = self.quorum.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanPolicy':
+        """Create instance from dictionary."""
+        return cls(accounts=data.get('accounts'), domains=data.get('domains'), quorum=(None if data.get('quorum') is None else HumanQuorum.from_dict(data['quorum'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanPolicy':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanEdge:
+    request_id: str
+    subject: str
+    subject_name: str
+    signer: str
+    signer_name: str
+    signed_at: datetime
+    expires_at: datetime
+    validated_human: bool
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'request_id') and self.request_id is not None:
+            result['request_id'] = self.request_id
+        if hasattr(self, 'subject') and self.subject is not None:
+            result['subject'] = self.subject
+        if hasattr(self, 'subject_name') and self.subject_name is not None:
+            result['subject_name'] = self.subject_name
+        if hasattr(self, 'signer') and self.signer is not None:
+            result['signer'] = self.signer
+        if hasattr(self, 'signer_name') and self.signer_name is not None:
+            result['signer_name'] = self.signer_name
+        if hasattr(self, 'signed_at') and self.signed_at is not None:
+            result['signed_at'] = _csil_json_timestamp_out(self.signed_at)
+        if hasattr(self, 'expires_at') and self.expires_at is not None:
+            result['expires_at'] = _csil_json_timestamp_out(self.expires_at)
+        if hasattr(self, 'validated_human') and self.validated_human is not None:
+            result['validated_human'] = self.validated_human
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanEdge':
+        """Create instance from dictionary."""
+        return cls(request_id=data.get('request_id'), subject=data.get('subject'), subject_name=data.get('subject_name'), signer=data.get('signer'), signer_name=data.get('signer_name'), signed_at=(None if data.get('signed_at') is None else _csil_json_timestamp_in(data['signed_at'])), expires_at=(None if data.get('expires_at') is None else _csil_json_timestamp_in(data['expires_at'])), validated_human=data.get('validated_human'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanEdge':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class TrustChange:
+    action: str
+    target: str
+    reason: str
+    policy: Optional[HumanPolicy] = None
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'action') and self.action is not None:
+            result['action'] = self.action
+        if hasattr(self, 'target') and self.target is not None:
+            result['target'] = self.target
+        if hasattr(self, 'reason') and self.reason is not None:
+            result['reason'] = self.reason
+        if hasattr(self, 'policy') and self.policy is not None:
+            result['policy'] = self.policy.to_dict()
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'TrustChange':
+        """Create instance from dictionary."""
+        return cls(action=data.get('action'), target=data.get('target'), reason=data.get('reason'), policy=(None if data.get('policy') is None else HumanPolicy.from_dict(data['policy'])))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'TrustChange':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class TrustDecision:
+    change: TrustChange
+    actor: str
+    changed_at: datetime
+    affected: List[str]
+    revision: int
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'change') and self.change is not None:
+            result['change'] = self.change.to_dict()
+        if hasattr(self, 'actor') and self.actor is not None:
+            result['actor'] = self.actor
+        if hasattr(self, 'changed_at') and self.changed_at is not None:
+            result['changed_at'] = _csil_json_timestamp_out(self.changed_at)
+        if hasattr(self, 'affected') and self.affected is not None:
+            result['affected'] = self.affected
+        if hasattr(self, 'revision') and self.revision is not None:
+            result['revision'] = self.revision
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'TrustDecision':
+        """Create instance from dictionary."""
+        return cls(change=(None if data.get('change') is None else TrustChange.from_dict(data['change'])), actor=data.get('actor'), changed_at=(None if data.get('changed_at') is None else _csil_json_timestamp_in(data['changed_at'])), affected=data.get('affected'), revision=data.get('revision'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'TrustDecision':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class TrustGraph:
+    policy: HumanPolicy
+    seeds: List[str]
+    trusted: List[str]
+    excluded: List[str]
+    edges: List[HumanEdge]
+    decisions: List[TrustDecision]
+    revision: int
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'policy') and self.policy is not None:
+            result['policy'] = self.policy.to_dict()
+        if hasattr(self, 'seeds') and self.seeds is not None:
+            result['seeds'] = self.seeds
+        if hasattr(self, 'trusted') and self.trusted is not None:
+            result['trusted'] = self.trusted
+        if hasattr(self, 'excluded') and self.excluded is not None:
+            result['excluded'] = self.excluded
+        if hasattr(self, 'edges') and self.edges is not None:
+            result['edges'] = [item0.to_dict() for item0 in self.edges]
+        if hasattr(self, 'decisions') and self.decisions is not None:
+            result['decisions'] = [item0.to_dict() for item0 in self.decisions]
+        if hasattr(self, 'revision') and self.revision is not None:
+            result['revision'] = self.revision
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'TrustGraph':
+        """Create instance from dictionary."""
+        return cls(policy=(None if data.get('policy') is None else HumanPolicy.from_dict(data['policy'])), seeds=data.get('seeds'), trusted=data.get('trusted'), excluded=data.get('excluded'), edges=(None if data.get('edges') is None else [HumanEdge.from_dict(item0) for item0 in data['edges']]), decisions=(None if data.get('decisions') is None else [TrustDecision.from_dict(item0) for item0 in data['decisions']]), revision=data.get('revision'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'TrustGraph':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class TrustPreview:
+    change: TrustChange
+    revision: int
+    affected: List[str]
+    lost: List[str]
+    gained: List[str]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'change') and self.change is not None:
+            result['change'] = self.change.to_dict()
+        if hasattr(self, 'revision') and self.revision is not None:
+            result['revision'] = self.revision
+        if hasattr(self, 'affected') and self.affected is not None:
+            result['affected'] = self.affected
+        if hasattr(self, 'lost') and self.lost is not None:
+            result['lost'] = self.lost
+        if hasattr(self, 'gained') and self.gained is not None:
+            result['gained'] = self.gained
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'TrustPreview':
+        """Create instance from dictionary."""
+        return cls(change=(None if data.get('change') is None else TrustChange.from_dict(data['change'])), revision=data.get('revision'), affected=data.get('affected'), lost=data.get('lost'), gained=data.get('gained'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'TrustPreview':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class HumanRequestTarget:
+    signer_name: str
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'signer_name') and self.signer_name is not None:
+            result['signer_name'] = self.signer_name
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'HumanRequestTarget':
+        """Create instance from dictionary."""
+        return cls(signer_name=data.get('signer_name'))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'HumanRequestTarget':
+        """Create instance from JSON string."""
+        return cls.from_dict(json.loads(json_str))
+
+
+@dataclass
+class PersonalTrust:
+    trusted: bool
+    pending: List[HumanRequest]
+    received: List[HumanEdge]
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        result = {}
+        if hasattr(self, 'trusted') and self.trusted is not None:
+            result['trusted'] = self.trusted
+        if hasattr(self, 'pending') and self.pending is not None:
+            result['pending'] = [item0.to_dict() for item0 in self.pending]
+        if hasattr(self, 'received') and self.received is not None:
+            result['received'] = [item0.to_dict() for item0 in self.received]
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'PersonalTrust':
+        """Create instance from dictionary."""
+        return cls(trusted=data.get('trusted'), pending=(None if data.get('pending') is None else [HumanRequest.from_dict(item0) for item0 in data['pending']]), received=(None if data.get('received') is None else [HumanEdge.from_dict(item0) for item0 in data['received']]))
+
+    def to_json(self) -> str:
+        """Convert to JSON string."""
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, json_str: str) -> 'PersonalTrust':
         """Create instance from JSON string."""
         return cls.from_dict(json.loads(json_str))
 

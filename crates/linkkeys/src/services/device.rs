@@ -277,10 +277,10 @@ fn proof_refused(e: DeviceError) -> ServiceError {
 
 /// True when `user` can enroll and use a device: a human account that is
 /// active, not purged, and not an administrator account.
-pub fn account_can_use_devices(user: &User) -> bool {
+pub fn account_can_use_devices(pool: &DbPool, user: &User) -> bool {
     user.is_active
         && user.purged_at.is_none()
-        && !user.is_admin_account
+        && !super::authorization::is_administrator(pool, user)
         && user.kind == "human"
         && user.application_id.is_none()
 }
@@ -290,7 +290,7 @@ fn load_eligible_account(pool: &DbPool, user_id: &str) -> Result<User, ServiceEr
         diesel::result::Error::NotFound => account_refused(),
         other => internal("reading the account", other),
     })?;
-    if !account_can_use_devices(&user) {
+    if !account_can_use_devices(pool, &user) {
         return Err(account_refused());
     }
     Ok(user)
@@ -372,7 +372,7 @@ fn issue_token(
     created_by_device_key_id: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<CreateDeviceEnrollmentTokenResponse, ServiceError> {
-    if !account_can_use_devices(user) {
+    if !account_can_use_devices(pool, user) {
         return Err(account_refused());
     }
     let label = clean_label(label)?;
@@ -776,7 +776,7 @@ pub fn get_enrollment_status(
     // Read the account of the request, not the account of the row, so that
     // the account read occurs for each request, also when there is no row.
     let account_ok = match pool.find_user_by_id(&request.subject_user_id) {
-        Ok(user) => account_can_use_devices(&user),
+        Ok(user) => account_can_use_devices(pool, &user),
         Err(diesel::result::Error::NotFound) => false,
         Err(e) => return Err(internal("reading the account", e)),
     };

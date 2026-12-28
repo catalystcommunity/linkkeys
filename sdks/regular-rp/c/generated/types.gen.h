@@ -1459,6 +1459,7 @@ typedef struct RequestVerificationRequest RequestVerificationRequest;
 typedef struct RequestVerificationResponse RequestVerificationResponse;
 typedef struct PasswordPolicy PasswordPolicy;
 typedef struct BrowserSessionInfo BrowserSessionInfo;
+typedef struct SignupRequest SignupRequest;
 typedef struct SessionPasswordLoginRequest SessionPasswordLoginRequest;
 typedef struct SessionPasswordLoginResponse SessionPasswordLoginResponse;
 typedef struct SessionCurrentResponse SessionCurrentResponse;
@@ -1685,6 +1686,20 @@ typedef struct InspectSigningRequestResponse InspectSigningRequestResponse;
 typedef struct IssueForSigningRequestRequest IssueForSigningRequestRequest;
 typedef struct IssuedClaimResult IssuedClaimResult;
 typedef struct IssueForSigningRequestResponse IssueForSigningRequestResponse;
+typedef struct HumanRequest HumanRequest;
+typedef struct HumanAnswer HumanAnswer;
+typedef struct SignedHumanAnswer SignedHumanAnswer;
+typedef struct HumanTicket HumanTicket;
+typedef struct HumanInvitation HumanInvitation;
+typedef struct HumanQuorum HumanQuorum;
+typedef struct HumanPolicy HumanPolicy;
+typedef struct HumanEdge HumanEdge;
+typedef struct TrustChange TrustChange;
+typedef struct TrustDecision TrustDecision;
+typedef struct TrustGraph TrustGraph;
+typedef struct TrustPreview TrustPreview;
+typedef struct HumanRequestTarget HumanRequestTarget;
+typedef struct PersonalTrust PersonalTrust;
 
 /* CheckValue is a tagged union. */
 typedef enum CheckValueTag {
@@ -2486,6 +2501,7 @@ typedef struct ClaimTypePolicy {
     bool user_settable;
     bool default_auto_sign;
     bool suggested;
+    bool *unique_value;
 } ClaimTypePolicy;
 
 /* ListClaimTypesResponse is a structured data type. */
@@ -2507,6 +2523,7 @@ typedef struct SetClaimTypeRequest {
     bool default_auto_sign;
     bool requires_approval;
     bool suggested;
+    bool *unique_value;
 } SetClaimTypeRequest;
 
 /* SetClaimTypeResponse is a structured data type. */
@@ -2857,6 +2874,14 @@ typedef struct BrowserSessionInfo {
     char **authentication_methods;
     size_t authentication_methods_count;
 } BrowserSessionInfo;
+
+/* SignupRequest is a structured data type. */
+typedef struct SignupRequest {
+    char *username;
+    char *display_name;
+    char *email;
+    char *password;
+} SignupRequest;
 
 /* SessionPasswordLoginRequest is a structured data type. */
 typedef struct SessionPasswordLoginRequest {
@@ -4574,6 +4599,137 @@ typedef struct IssueForSigningRequestResponse {
     IssuedClaimResult *results;
     size_t results_count;
 } IssueForSigningRequestResponse;
+
+/* HumanRequest is a structured data type. */
+typedef struct HumanRequest {
+    char *signer_origin;
+    char *request_id;
+    char *subject;
+    char *subject_name;
+    char *signer_name;
+    CsilTimestamp issued_at;
+    CsilTimestamp expires_at;
+} HumanRequest;
+
+/* HumanAnswer is a structured data type. */
+typedef struct HumanAnswer {
+    HumanRequest request;
+    char *signer;
+    char *signer_key_id;
+    CsilBytes signer_key;
+    CsilTimestamp signed_at;
+    CsilTimestamp expires_at;
+    bool validated_human;
+} HumanAnswer;
+
+/* SignedHumanAnswer is a structured data type. */
+typedef struct SignedHumanAnswer {
+    HumanAnswer answer;
+    CsilBytes user_signature;
+    char *domain_key_id;
+    CsilBytes domain_signature;
+} SignedHumanAnswer;
+
+/* HumanTicket is a structured data type. */
+typedef struct HumanTicket {
+    char *domain;
+    char *request_id;
+} HumanTicket;
+
+/* HumanInvitation is a structured data type. */
+typedef struct HumanInvitation {
+    HumanRequest request;
+    char *domain_key_id;
+    CsilBytes domain_signature;
+} HumanInvitation;
+
+/* HumanQuorum is a structured data type. */
+typedef struct HumanQuorum {
+    int64_t direct_seeds;
+    int64_t distinct_seeds;
+    int64_t downstream_people;
+} HumanQuorum;
+
+/* HumanPolicy is a structured data type. */
+typedef struct HumanPolicy {
+    char **accounts;
+    size_t accounts_count;
+    char **domains;
+    size_t domains_count;
+    HumanQuorum *quorum;
+} HumanPolicy;
+
+/* HumanEdge is a structured data type. */
+typedef struct HumanEdge {
+    char *request_id;
+    char *subject;
+    char *subject_name;
+    char *signer;
+    char *signer_name;
+    CsilTimestamp signed_at;
+    CsilTimestamp expires_at;
+    bool validated_human;
+} HumanEdge;
+
+/* TrustChange is a structured data type. */
+typedef struct TrustChange {
+    char *action;
+    char *target;
+    char *reason;
+    HumanPolicy *policy;
+} TrustChange;
+
+/* TrustDecision is a structured data type. */
+typedef struct TrustDecision {
+    TrustChange change;
+    char *actor;
+    CsilTimestamp changed_at;
+    char **affected;
+    size_t affected_count;
+    int64_t revision;
+} TrustDecision;
+
+/* TrustGraph is a structured data type. */
+typedef struct TrustGraph {
+    HumanPolicy policy;
+    char **seeds;
+    size_t seeds_count;
+    char **trusted;
+    size_t trusted_count;
+    char **excluded;
+    size_t excluded_count;
+    HumanEdge *edges;
+    size_t edges_count;
+    TrustDecision *decisions;
+    size_t decisions_count;
+    int64_t revision;
+} TrustGraph;
+
+/* TrustPreview is a structured data type. */
+typedef struct TrustPreview {
+    TrustChange change;
+    int64_t revision;
+    char **affected;
+    size_t affected_count;
+    char **lost;
+    size_t lost_count;
+    char **gained;
+    size_t gained_count;
+} TrustPreview;
+
+/* HumanRequestTarget is a structured data type. */
+typedef struct HumanRequestTarget {
+    char *signer_name;
+} HumanRequestTarget;
+
+/* PersonalTrust is a structured data type. */
+typedef struct PersonalTrust {
+    bool trusted;
+    HumanRequest *pending;
+    size_t pending_count;
+    HumanEdge *received;
+    size_t received_count;
+} PersonalTrust;
 
 /* IdentityAssertion is a structured data type. */
 typedef struct IdentityAssertion {

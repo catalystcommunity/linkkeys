@@ -610,11 +610,11 @@ fn app_access_denial(
     )
 }
 
-fn require_grantor(user: &User) -> Result<(), ServiceError> {
+fn require_grantor(pool: &DbPool, user: &User) -> Result<(), ServiceError> {
     if !user.is_active || user.purged_at.is_some() {
         return Err(error(403, "this account is not active"));
     }
-    if user.is_admin_account {
+    if super::authorization::is_administrator(pool, user) {
         return Err(error(
             403,
             "an administrator account cannot let an application act for it",
@@ -631,7 +631,7 @@ pub fn inspect(
     signed_request: &str,
     now: OffsetDateTime,
 ) -> Result<BrowserActAsInspectResponse, ServiceError> {
-    require_grantor(user)?;
+    require_grantor(pool, user)?;
     let v = validate_request(pool, keys, signed_request, now)?;
     let grantee_party = match &v.request.grantee.application {
         Some(app) => application_party(
@@ -788,7 +788,7 @@ pub fn complete(
     req: &BrowserActAsCompleteRequest,
     now: OffsetDateTime,
 ) -> Result<BrowserActAsCompleteResponse, ServiceError> {
-    require_grantor(user)?;
+    require_grantor(pool, user)?;
     let v = validate_request(pool, keys, &req.signed_request, now)?;
     if let Some(denial) =
         app_access_denial(pool, &user.id, &v.request.grantee, &v.scope_set.audience)?

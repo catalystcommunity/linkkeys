@@ -266,6 +266,7 @@ const SNAPSHOT_TABLES: &[&str] = &[
     "rp_application_key_cache_entries",
     "rp_application_key_attestations",
     "rp_application_key_revocations",
+    "human_events",
     "verified_contact_methods",
     "user_release_prefs",
     "local_rp_domain_policy",
@@ -477,7 +478,7 @@ mod sqlite_backend {
         claim_type: String, label: String, description: String, value_type: String,
         max_bytes: i64, set_rule: String, signing_rule: String, requires_approval: i32,
         user_settable: i32, default_auto_sign: i32, suggested: i32, created_at: String,
-        updated_at: String,
+        updated_at: String, #[serde(default)] unique_value: i32,
     });
     backup_row!(ClaimLabelI18nRow => claim_type_label_i18n {
         claim_type: String, locale: String, label: String, description: Option<String>,
@@ -576,9 +577,12 @@ mod sqlite_backend {
         id: String, cache_entry_id: String, target_key_id: String, revocation: Vec<u8>,
         revoked_at: String, created_at: String,
     });
+    backup_row!(HumanEventBackupRow => human_events {
+        revision: i64, kind: String, ticket: String, details: Vec<u8>, evidence: Option<Vec<u8>>,
+    });
     backup_row!(VerifiedContactMethodBackupRow => verified_contact_methods {
         id: String, user_id: String, channel: String, destination: String, purposes: String,
-        verified_at: String, revoked_at: Option<String>, created_at: String, updated_at: String,
+        verified_at: Option<String>, revoked_at: Option<String>, created_at: String, updated_at: String,
     });
     backup_row!(UserReleasePrefRow => user_release_prefs {
         user_id: String, audience: String, claim_type: String, created_at: String,
@@ -661,6 +665,7 @@ mod sqlite_backend {
             $op!("rp_application_key_cache_entries", rp_application_key_cache_entries, RpApplicationKeyCacheEntryBackupRow, $($arg)*);
             $op!("rp_application_key_attestations", rp_application_key_attestations, RpApplicationKeyAttestationBackupRow, $($arg)*);
             $op!("rp_application_key_revocations", rp_application_key_revocations, RpApplicationKeyRevocationBackupRow, $($arg)*);
+            $op!("human_events", human_events, HumanEventBackupRow, $($arg)*);
             $op!("verified_contact_methods", verified_contact_methods, VerifiedContactMethodBackupRow, $($arg)*);
             $op!("user_release_prefs", user_release_prefs, UserReleasePrefRow, $($arg)*);
             $op!("local_rp_domain_policy", local_rp_domain_policy, LocalRpDomainPolicyBackupRow, $($arg)*);

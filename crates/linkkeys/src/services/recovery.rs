@@ -34,7 +34,7 @@ pub fn request(
     let contact = if let Some(username) = local_username {
         pool.find_user_by_username(&username)
             .ok()
-            .and_then(|user| pool.list_verified_contacts(&user.id).ok())
+            .and_then(|user| pool.list_recovery_contacts(&user.id).ok())
             .and_then(|rows| {
                 rows.into_iter().find(|value| {
                     value.channel == "email"
@@ -78,8 +78,7 @@ pub fn request(
     let digest = verification::token_digest(&token);
     let expires = liblinkkeys::timestamp::now_whole_milliseconds()
         + time::Duration::minutes(RECOVERY_TTL_MINUTES);
-    let origin = std::env::var("PUBLIC_ORIGIN")
-        .unwrap_or_else(|_| format!("https://{}", crate::conversions::get_domain_name()));
+    let origin = super::verification::public_origin();
     let link = format!(
         "{}/app/password/reset#token={token}",
         origin.trim_end_matches('/')

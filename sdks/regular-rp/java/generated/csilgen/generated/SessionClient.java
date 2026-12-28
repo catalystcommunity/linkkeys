@@ -13,6 +13,10 @@ public final class SessionClient {
         this.transport = transport;
     }
 
+    public EmptyRequest signup(SignupRequest req) throws ClientException {
+        return CsilCbor.decodeEmptyRequest(transport.call("Session", "signup", CsilCbor.encodeSignupRequest(req)));
+    }
+
     public SessionPasswordLoginResponse loginPassword(SessionPasswordLoginRequest req) throws ClientException {
         return CsilCbor.decodeSessionPasswordLoginResponse(transport.call("Session", "login-password", CsilCbor.encodeSessionPasswordLoginRequest(req)));
     }

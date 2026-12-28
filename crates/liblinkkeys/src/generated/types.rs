@@ -2300,6 +2300,7 @@ pub struct ClaimTypePolicy {
     pub user_settable: bool,
     pub default_auto_sign: bool,
     pub suggested: bool,
+    pub unique_value: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2320,6 +2321,7 @@ pub struct SetClaimTypeRequest {
     pub default_auto_sign: bool,
     pub requires_approval: bool,
     pub suggested: bool,
+    pub unique_value: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2656,6 +2658,14 @@ pub struct BrowserSessionInfo {
     pub authenticated_at: time::OffsetDateTime,
     pub expires_at: time::OffsetDateTime,
     pub authentication_methods: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignupRequest {
+    pub username: String,
+    pub display_name: String,
+    pub email: String,
+    pub password: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4442,4 +4452,122 @@ pub struct IssuedClaimResult {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IssueForSigningRequestResponse {
     pub results: Vec<IssuedClaimResult>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanRequest {
+    pub signer_origin: String,
+    pub request_id: String,
+    pub subject: String,
+    pub subject_name: String,
+    pub signer_name: String,
+    pub issued_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanAnswer {
+    pub request: HumanRequest,
+    pub signer: String,
+    pub signer_key_id: String,
+    pub signer_key: Vec<u8>,
+    pub signed_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+    pub validated_human: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignedHumanAnswer {
+    pub answer: HumanAnswer,
+    pub user_signature: Vec<u8>,
+    pub domain_key_id: String,
+    pub domain_signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanTicket {
+    pub domain: String,
+    pub request_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanInvitation {
+    pub request: HumanRequest,
+    pub domain_key_id: String,
+    pub domain_signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanQuorum {
+    pub direct_seeds: i64,
+    pub distinct_seeds: i64,
+    pub downstream_people: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanPolicy {
+    pub accounts: Vec<String>,
+    pub domains: Vec<String>,
+    pub quorum: Option<HumanQuorum>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanEdge {
+    pub request_id: String,
+    pub subject: String,
+    pub subject_name: String,
+    pub signer: String,
+    pub signer_name: String,
+    pub signed_at: time::OffsetDateTime,
+    pub expires_at: time::OffsetDateTime,
+    pub validated_human: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustChange {
+    pub action: String,
+    pub target: String,
+    pub reason: String,
+    pub policy: Option<HumanPolicy>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustDecision {
+    pub change: TrustChange,
+    pub actor: String,
+    pub changed_at: time::OffsetDateTime,
+    pub affected: Vec<String>,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustGraph {
+    pub policy: HumanPolicy,
+    pub seeds: Vec<String>,
+    pub trusted: Vec<String>,
+    pub excluded: Vec<String>,
+    pub edges: Vec<HumanEdge>,
+    pub decisions: Vec<TrustDecision>,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustPreview {
+    pub change: TrustChange,
+    pub revision: i64,
+    pub affected: Vec<String>,
+    pub lost: Vec<String>,
+    pub gained: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanRequestTarget {
+    pub signer_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PersonalTrust {
+    pub trusted: bool,
+    pub pending: Vec<HumanRequest>,
+    pub received: Vec<HumanEdge>,
 }

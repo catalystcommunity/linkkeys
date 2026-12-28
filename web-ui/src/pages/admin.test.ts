@@ -10,6 +10,7 @@ import { t } from "../i18n";
 const admin = vi.hoisted(() => ({
   listUsers: vi.fn(),
   createUser: vi.fn(),
+  createAdministrator: vi.fn(),
   deactivateUser: vi.fn(),
   activateUser: vi.fn(),
   resetPassword: vi.fn(),
@@ -188,6 +189,22 @@ describe("accounts", () => {
     expect(alertText(page)).toBe(t("app.password.mismatch"));
   });
 
+  it("creates a dedicated administrator and resets the choice", async () => {
+    admin.createAdministrator.mockResolvedValue({});
+    const page = await mount("/app/admin");
+    const box = page.querySelector<ZestCheckBox>('check-box[name="is-admin"]')!;
+    box.checked = true;
+    field(page, t("app.admin.username")).value = "root";
+    field(page, t("app.admin.display_name")).value = "Root";
+    field(page, t("app.admin.initial_password")).value = "long-password";
+    field(page, t("app.admin.confirm_initial_password")).value = "long-password";
+    submit(page.querySelector("form.account-form")!);
+    await settle();
+    expect(admin.createAdministrator).toHaveBeenCalledWith({ username: "root", displayName: "Root", password: "long-password" });
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(box.checked).toBe(false);
+  });
+
   it("creates an account, clears the form, and says so", async () => {
     admin.createUser.mockResolvedValue({});
     const page = await mount("/app/admin");
@@ -273,7 +290,7 @@ describe("policy", () => {
     expect(combo(form, t("app.policy.col_set_rule")).value).toBe("admin_only");
     expect(combo(form, t("app.policy.col_signing")).value).toBe("verified");
     const flags = [...form.querySelectorAll<ZestCheckBox>("check-box")].map((box) => box.checked);
-    expect(flags).toEqual([true, false, true, false]);
+    expect(flags).toEqual([true, false, true, false, false]);
     buttonNamed(page, t("app.policy.clear")).click();
     expect(field(form, t("app.policy.field_type")).value).toBe("");
     expect(field(form, t("app.policy.field_max_bytes")).value).toBe("33792");
@@ -297,7 +314,7 @@ describe("policy", () => {
     buttonNamed(page, t("app.policy.edit")).click();
     submit(page.querySelector("#claim-type-form")!);
     await settle();
-    expect(admin.setClaimType).toHaveBeenCalledWith({ ...pronouns, description: "How to refer to you" });
+    expect(admin.setClaimType).toHaveBeenCalledWith({ ...pronouns, description: "How to refer to you", uniqueValue: false });
   });
 });
 

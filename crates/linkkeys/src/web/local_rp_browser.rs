@@ -474,7 +474,7 @@ fn check_person(
     if !fresh.is_active || fresh.purged_at.is_some() {
         return Err(refused(403, reason::SESSION_ENDED));
     }
-    if fresh.is_admin_account {
+    if crate::services::authorization::is_protected_admin_target(pool, &fresh.id) {
         return Err(refused(403, reason::ACCOUNT_BLOCKED));
     }
     if !crate::services::browser_session::valid_digest_for_user(

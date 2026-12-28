@@ -377,6 +377,13 @@ class SessionClient
         $this->transport = $transport;
     }
 
+    public function signup($request)
+    {
+        $payload = Codec::encodeSignupRequest($request);
+        $reply = $this->transport->call('Session', 'signup', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
     public function loginPassword($request)
     {
         $payload = Codec::encodeSessionPasswordLoginRequest($request);
@@ -575,6 +582,13 @@ class AdminClient
     {
         $payload = Codec::encodeCreateUserRequest($request);
         $reply = $this->transport->call('Admin', 'create-user', $payload);
+        return Codec::decodeCreateUserResponse($reply);
+    }
+
+    public function createAdministrator($request)
+    {
+        $payload = Codec::encodeCreateUserRequest($request);
+        $reply = $this->transport->call('Admin', 'create-administrator', $payload);
         return Codec::decodeCreateUserResponse($reply);
     }
 
@@ -1529,6 +1543,134 @@ class DeviceClient
         $payload = Codec::encodeGetDeviceEnrollmentStatusRequest($request);
         $reply = $this->transport->call('Device', 'get-enrollment-status', $payload);
         return Codec::decodeSignedDeviceEnrollmentStatus($reply);
+    }
+
+}
+
+/**
+ * The injected transport must expose call($service, $op, $payload) and return
+ * the reply payload bytes. $service and $op are the CSIL names exactly as
+ * written in the source and map verbatim onto the CSIL-RPC v1 envelope's
+ * service/op fields.
+ */
+class HumanEndorsementClient
+{
+    private $transport;
+
+    public function __construct($transport)
+    {
+        $this->transport = $transport;
+    }
+
+    public function invitation($request)
+    {
+        $payload = Codec::encodeHumanTicket($request);
+        $reply = $this->transport->call('HumanEndorsement', 'invitation', $payload);
+        return Codec::decodeHumanInvitation($reply);
+    }
+
+    public function deposit($request)
+    {
+        $payload = Codec::encodeSignedHumanAnswer($request);
+        $reply = $this->transport->call('HumanEndorsement', 'deposit', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
+}
+
+/**
+ * The injected transport must expose call($service, $op, $payload) and return
+ * the reply payload bytes. $service and $op are the CSIL names exactly as
+ * written in the source and map verbatim onto the CSIL-RPC v1 envelope's
+ * service/op fields.
+ */
+class TrustAdministrationClient
+{
+    private $transport;
+
+    public function __construct($transport)
+    {
+        $this->transport = $transport;
+    }
+
+    public function graph($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('TrustAdministration', 'graph', $payload);
+        return Codec::decodeTrustGraph($reply);
+    }
+
+    public function preview($request)
+    {
+        $payload = Codec::encodeTrustChange($request);
+        $reply = $this->transport->call('TrustAdministration', 'preview', $payload);
+        return Codec::decodeTrustPreview($reply);
+    }
+
+    public function apply($request)
+    {
+        $payload = Codec::encodeTrustPreview($request);
+        $reply = $this->transport->call('TrustAdministration', 'apply', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
+    public function evidence($request)
+    {
+        $payload = Codec::encodeHumanTicket($request);
+        $reply = $this->transport->call('TrustAdministration', 'evidence', $payload);
+        return Codec::decodeSignedHumanAnswer($reply);
+    }
+
+}
+
+/**
+ * The injected transport must expose call($service, $op, $payload) and return
+ * the reply payload bytes. $service and $op are the CSIL names exactly as
+ * written in the source and map verbatim onto the CSIL-RPC v1 envelope's
+ * service/op fields.
+ */
+class BrowserHumanClient
+{
+    private $transport;
+
+    public function __construct($transport)
+    {
+        $this->transport = $transport;
+    }
+
+    public function status($request)
+    {
+        $payload = Codec::encodeEmptyRequest($request);
+        $reply = $this->transport->call('BrowserHuman', 'status', $payload);
+        return Codec::decodePersonalTrust($reply);
+    }
+
+    public function request($request)
+    {
+        $payload = Codec::encodeHumanRequestTarget($request);
+        $reply = $this->transport->call('BrowserHuman', 'request', $payload);
+        return Codec::decodeHumanRequest($reply);
+    }
+
+    public function withdraw($request)
+    {
+        $payload = Codec::encodeHumanTicket($request);
+        $reply = $this->transport->call('BrowserHuman', 'withdraw', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
+    public function inspect($request)
+    {
+        $payload = Codec::encodeHumanTicket($request);
+        $reply = $this->transport->call('BrowserHuman', 'inspect', $payload);
+        return Codec::decodeHumanRequest($reply);
+    }
+
+    public function confirm($request)
+    {
+        $payload = Codec::encodeHumanRequest($request);
+        $reply = $this->transport->call('BrowserHuman', 'confirm', $payload);
+        return Codec::decodeEmptyRequest($reply);
     }
 
 }

@@ -1712,6 +1712,14 @@ pub const PasswordPolicy = struct {
     max_length: i64,
 };
 
+/// SignupRequest is a structured data type.
+pub const SignupRequest = struct {
+    username: []const u8,
+    display_name: []const u8,
+    email: []const u8,
+    password: []const u8,
+};
+
 /// SessionPasswordLoginRequest is a structured data type.
 pub const SessionPasswordLoginRequest = struct {
     username: []const u8,
@@ -2932,6 +2940,124 @@ pub const IssueForSigningRequestResponse = struct {
     results: []IssuedClaimResult,
 };
 
+/// HumanRequest is a structured data type.
+pub const HumanRequest = struct {
+    signer_origin: []const u8,
+    request_id: []const u8,
+    subject: []const u8,
+    subject_name: []const u8,
+    signer_name: []const u8,
+    issued_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+};
+
+/// HumanAnswer is a structured data type.
+pub const HumanAnswer = struct {
+    request: HumanRequest,
+    signer: []const u8,
+    signer_key_id: []const u8,
+    signer_key: []const u8,
+    signed_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+    validated_human: bool,
+};
+
+/// SignedHumanAnswer is a structured data type.
+pub const SignedHumanAnswer = struct {
+    answer: HumanAnswer,
+    user_signature: []const u8,
+    domain_key_id: []const u8,
+    domain_signature: []const u8,
+};
+
+/// HumanTicket is a structured data type.
+pub const HumanTicket = struct {
+    domain: []const u8,
+    request_id: []const u8,
+};
+
+/// HumanInvitation is a structured data type.
+pub const HumanInvitation = struct {
+    request: HumanRequest,
+    domain_key_id: []const u8,
+    domain_signature: []const u8,
+};
+
+/// HumanQuorum is a structured data type.
+pub const HumanQuorum = struct {
+    direct_seeds: i64,
+    distinct_seeds: i64,
+    downstream_people: i64,
+};
+
+/// HumanPolicy is a structured data type.
+pub const HumanPolicy = struct {
+    accounts: [][]const u8,
+    domains: [][]const u8,
+    quorum: ?HumanQuorum = null,
+};
+
+/// HumanEdge is a structured data type.
+pub const HumanEdge = struct {
+    request_id: []const u8,
+    subject: []const u8,
+    subject_name: []const u8,
+    signer: []const u8,
+    signer_name: []const u8,
+    signed_at: CsilTimestamp,
+    expires_at: CsilTimestamp,
+    validated_human: bool,
+};
+
+/// TrustChange is a structured data type.
+pub const TrustChange = struct {
+    action: []const u8,
+    target: []const u8,
+    reason: []const u8,
+    policy: ?HumanPolicy = null,
+};
+
+/// TrustDecision is a structured data type.
+pub const TrustDecision = struct {
+    change: TrustChange,
+    actor: []const u8,
+    changed_at: CsilTimestamp,
+    affected: [][]const u8,
+    revision: i64,
+};
+
+/// TrustGraph is a structured data type.
+pub const TrustGraph = struct {
+    policy: HumanPolicy,
+    seeds: [][]const u8,
+    trusted: [][]const u8,
+    excluded: [][]const u8,
+    edges: []HumanEdge,
+    decisions: []TrustDecision,
+    revision: i64,
+};
+
+/// TrustPreview is a structured data type.
+pub const TrustPreview = struct {
+    change: TrustChange,
+    revision: i64,
+    affected: [][]const u8,
+    lost: [][]const u8,
+    gained: [][]const u8,
+};
+
+/// HumanRequestTarget is a structured data type.
+pub const HumanRequestTarget = struct {
+    signer_name: []const u8,
+};
+
+/// PersonalTrust is a structured data type.
+pub const PersonalTrust = struct {
+    trusted: bool,
+    pending: []HumanRequest,
+    received: []HumanEdge,
+};
+
 /// IdentityAssertion is a structured data type.
 pub const IdentityAssertion = struct {
     user_id: []const u8,
@@ -3161,6 +3287,7 @@ pub const ClaimTypePolicy = struct {
     user_settable: bool,
     default_auto_sign: bool,
     suggested: bool,
+    unique_value: ?bool = null,
 };
 
 /// SetClaimTypeRequest is a structured data type.
@@ -3176,6 +3303,7 @@ pub const SetClaimTypeRequest = struct {
     default_auto_sign: bool,
     requires_approval: bool,
     suggested: bool,
+    unique_value: ?bool = null,
 };
 
 /// SetClaimTypeResponse is a structured data type.

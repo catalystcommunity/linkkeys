@@ -1126,7 +1126,8 @@ async fn inspect_browser_authorization(
             code: 400,
             message: error.user_message().to_string(),
         })?;
-    if !user.is_active || user.is_admin_account {
+    if !user.is_active || crate::services::authorization::is_protected_admin_target(pool, &user.id)
+    {
         return Err(ServiceError {
             code: 403,
             message: "This account cannot sign in to applications".to_string(),
@@ -1246,7 +1247,7 @@ async fn complete_browser_authorization(
     })?;
     if !fresh_user.is_active
         || fresh_user.purged_at.is_some()
-        || fresh_user.is_admin_account
+        || crate::services::authorization::is_protected_admin_target(pool, &fresh_user.id)
         || !session_is_valid
     {
         return Err(ServiceError {
@@ -1500,7 +1501,10 @@ async fn do_finalize_login(
     let fresh_user = pool
         .find_user_by_id(&user.id)
         .map_err(|_| FinalizeError::AuthenticationLost)?;
-    if !fresh_user.is_active || fresh_user.purged_at.is_some() || fresh_user.is_admin_account {
+    if !fresh_user.is_active
+        || fresh_user.purged_at.is_some()
+        || crate::services::authorization::is_protected_admin_target(pool, &fresh_user.id)
+    {
         return Err(FinalizeError::AuthenticationLost);
     }
     if let Some(digest) = browser_session_digest {
@@ -1832,7 +1836,8 @@ async fn rp_authorize_finalize(
             "No user with the given user_id.",
         )
     })?;
-    if !user.is_active || user.is_admin_account {
+    if !user.is_active || crate::services::authorization::is_protected_admin_target(pool, &user.id)
+    {
         return Err(api_error(
             Status::Forbidden,
             ApiErrorCode::Forbidden,
@@ -2360,7 +2365,12 @@ async fn rpc_cbor(
     let needs_browser = request.auth.is_none()
         && (matches!(
             request.service.as_str(),
-            "Account" | "Admin" | "BrowserAuthorization" | "BrowserIssuer"
+            "Account"
+                | "Admin"
+                | "BrowserAuthorization"
+                | "BrowserIssuer"
+                | "BrowserHuman"
+                | "TrustAdministration"
         ) || matches!(
             (request.service.as_str(), request.op.as_str()),
             ("Session", "get-current") | ("Session", "logout")
@@ -2369,7 +2379,8 @@ async fn rpc_cbor(
         .get(crate::services::browser_session::COOKIE_NAME)
         .map(|value| value.value().to_string());
 
-    let is_browser_login = request.service == "Session" && request.op == "login-password";
+    let is_browser_login =
+        request.service == "Session" && matches!(request.op.as_str(), "login-password" | "signup");
     let is_browser_session_op =
         request.service == "Session" && matches!(request.op.as_str(), "get-current" | "logout");
     if (needs_browser || is_browser_login || is_browser_session_op) && same_origin.is_none() {
@@ -2405,6 +2416,27 @@ async fn rpc_cbor(
 
     if request.service == "Session" {
         let response = match request.op.as_str() {
+            "signup" => {
+                let Ok(req) = liblinkkeys::generated::decode_signup_request(&request.payload)
+                else {
+                    return cbor_response(rpc_error(
+                        csilgen_transport::Status::MalformedEnvelope,
+                        "Invalid registration",
+                    ));
+                };
+                let pool = pool.inner().clone();
+                match rocket::tokio::task::spawn_blocking(move || {
+                    crate::services::signup::register(&pool, req, &source.0)
+                })
+                .await
+                {
+                    Ok(Ok(())) => rpc_ok(liblinkkeys::generated::encode_empty_request(
+                        &liblinkkeys::generated::types::EmptyRequest {},
+                    )),
+                    Ok(Err(error)) => service_rpc_error(error),
+                    Err(_) => rpc_error(csilgen_transport::Status::Internal, "Registration failed"),
+                }
+            }
             "login-password" => {
                 let pool = pool.inner().clone();
                 let payload = request.payload.clone();
@@ -2952,7 +2984,7 @@ fn rpc_error(status: csilgen_transport::Status, message: &str) -> Vec<u8> {
 
 fn service_rpc_error(error: liblinkkeys::generated::services::ServiceError) -> Vec<u8> {
     let status = match error.code {
-        400 => csilgen_transport::Status::MalformedEnvelope,
+        400 | 409 => csilgen_transport::Status::MalformedEnvelope,
         401 | 403 => csilgen_transport::Status::Forbidden,
         _ => csilgen_transport::Status::Internal,
     };

@@ -8140,7 +8140,7 @@ func csilEncClaimTypePolicy(csilV ClaimTypePolicy, csilDepth int) (cborValue, er
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 11)
+	csilEntries := make(cborMap, 0, 12)
 	csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText(csilV.Label)})
 	csilEntries = append(csilEntries, cborEntry{cborText("set_rule"), csilE.val(csilRtEncMember(csilV.SetRule, cborInt(csilV.SetRule), 1, 2, 3, 4, 5))})
 	csilEntries = append(csilEntries, cborEntry{cborText("max_bytes"), cborInt(csilV.MaxBytes)})
@@ -8149,6 +8149,9 @@ func csilEncClaimTypePolicy(csilV ClaimTypePolicy, csilDepth int) (cborValue, er
 	csilEntries = append(csilEntries, cborEntry{cborText("value_type"), csilE.val(csilRtEncMember(csilV.ValueType, cborInt(csilV.ValueType), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10))})
 	csilEntries = append(csilEntries, cborEntry{cborText("description"), cborText(csilV.Description)})
 	csilEntries = append(csilEntries, cborEntry{cborText("signing_rule"), csilE.val(csilRtEncMember(csilV.SigningRule, cborInt(csilV.SigningRule), 1, 2, 3, 4))})
+	if csilV.UniqueValue != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("unique_value"), cborBool((*csilV.UniqueValue))})
+	}
 	csilEntries = append(csilEntries, cborEntry{cborText("user_settable"), cborBool(csilV.UserSettable)})
 	csilEntries = append(csilEntries, cborEntry{cborText("default_auto_sign"), cborBool(csilV.DefaultAutoSign)})
 	csilEntries = append(csilEntries, cborEntry{cborText("requires_approval"), cborBool(csilV.RequiresApproval)})
@@ -8297,6 +8300,13 @@ func csilDecClaimTypePolicy(csilRoot cborValue) (ClaimTypePolicy, error) {
 		}
 		csilOut.Suggested = csilVal
 	}
+	if csilField, csilOk := cborMapGet(csilRoot, "unique_value"); csilOk {
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UniqueValue = &csilVal
+	}
 	return csilOut, nil
 }
 
@@ -8366,7 +8376,7 @@ func csilEncSetClaimTypeRequest(csilV SetClaimTypeRequest, csilDepth int) (cborV
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 11)
+	csilEntries := make(cborMap, 0, 12)
 	csilEntries = append(csilEntries, cborEntry{cborText("label"), cborText(csilV.Label)})
 	csilEntries = append(csilEntries, cborEntry{cborText("set_rule"), csilE.val(csilRtEncMember(csilV.SetRule, cborInt(csilV.SetRule), 1, 2, 3, 4, 5))})
 	csilEntries = append(csilEntries, cborEntry{cborText("max_bytes"), cborInt(csilV.MaxBytes)})
@@ -8377,6 +8387,9 @@ func csilEncSetClaimTypeRequest(csilV SetClaimTypeRequest, csilDepth int) (cborV
 		csilEntries = append(csilEntries, cborEntry{cborText("description"), cborText((*csilV.Description))})
 	}
 	csilEntries = append(csilEntries, cborEntry{cborText("signing_rule"), csilE.val(csilRtEncMember(csilV.SigningRule, cborInt(csilV.SigningRule), 1, 2, 3, 4))})
+	if csilV.UniqueValue != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("unique_value"), cborBool((*csilV.UniqueValue))})
+	}
 	csilEntries = append(csilEntries, cborEntry{cborText("user_settable"), cborBool(csilV.UserSettable)})
 	csilEntries = append(csilEntries, cborEntry{cborText("default_auto_sign"), cborBool(csilV.DefaultAutoSign)})
 	csilEntries = append(csilEntries, cborEntry{cborText("requires_approval"), cborBool(csilV.RequiresApproval)})
@@ -8520,6 +8533,13 @@ func csilDecSetClaimTypeRequest(csilRoot cborValue) (SetClaimTypeRequest, error)
 			return csilOut, csilErr
 		}
 		csilOut.Suggested = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "unique_value"); csilOk {
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UniqueValue = &csilVal
 	}
 	return csilOut, nil
 }
@@ -11590,6 +11610,84 @@ func DecodeBrowserSessionInfo(csilData []byte) (BrowserSessionInfo, error) {
 		return csilZero, csilErr
 	}
 	return csilDecBrowserSessionInfo(csilRoot)
+}
+
+// csilEncSignupRequest builds the canonical CBOR value tree for a SignupRequest.
+func csilEncSignupRequest(csilV SignupRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("email"), cborText(csilV.Email)})
+	csilEntries = append(csilEntries, cborEntry{cborText("password"), cborText(csilV.Password)})
+	csilEntries = append(csilEntries, cborEntry{cborText("username"), cborText(csilV.Username)})
+	csilEntries = append(csilEntries, cborEntry{cborText("display_name"), cborText(csilV.DisplayName)})
+	return csilEntries, nil
+}
+
+// csilDecSignupRequest reconstructs a SignupRequest from a decoded CBOR value tree.
+func csilDecSignupRequest(csilRoot cborValue) (SignupRequest, error) {
+	var csilOut SignupRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "username")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Username = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "display_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DisplayName = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "email")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Email = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "password")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Password = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignupRequest encodes a SignupRequest to canonical CSIL CBOR bytes.
+func EncodeSignupRequest(csilV SignupRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSignupRequest(csilV, 0))
+}
+
+// DecodeSignupRequest decodes canonical CSIL CBOR bytes into a SignupRequest.
+func DecodeSignupRequest(csilData []byte) (SignupRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignupRequest
+		return csilZero, csilErr
+	}
+	return csilDecSignupRequest(csilRoot)
 }
 
 // csilEncSessionPasswordLoginRequest builds the canonical CBOR value tree for a SessionPasswordLoginRequest.
@@ -27313,6 +27411,1177 @@ func DecodeIssueForSigningRequestResponse(csilData []byte) (IssueForSigningReque
 		return csilZero, csilErr
 	}
 	return csilDecIssueForSigningRequestResponse(csilRoot)
+}
+
+// csilEncHumanRequest builds the canonical CBOR value tree for a HumanRequest.
+func csilEncHumanRequest(csilV HumanRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("subject"), cborText(csilV.Subject)})
+	csilEntries = append(csilEntries, cborEntry{cborText("issued_at"), csilE.val(csilRtEncTimestamp(csilV.IssuedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("request_id"), cborText(csilV.RequestId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_name"), cborText(csilV.SignerName)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_name"), cborText(csilV.SubjectName)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_origin"), cborText(csilV.SignerOrigin)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecHumanRequest reconstructs a HumanRequest from a decoded CBOR value tree.
+func csilDecHumanRequest(csilRoot cborValue) (HumanRequest, error) {
+	var csilOut HumanRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_origin")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerOrigin = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Subject = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectName = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerName = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "issued_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.IssuedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanRequest encodes a HumanRequest to canonical CSIL CBOR bytes.
+func EncodeHumanRequest(csilV HumanRequest) ([]byte, error) {
+	return cborEncodeE(csilEncHumanRequest(csilV, 0))
+}
+
+// DecodeHumanRequest decodes canonical CSIL CBOR bytes into a HumanRequest.
+func DecodeHumanRequest(csilData []byte) (HumanRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanRequest
+		return csilZero, csilErr
+	}
+	return csilDecHumanRequest(csilRoot)
+}
+
+// csilEncHumanAnswer builds the canonical CBOR value tree for a HumanAnswer.
+func csilEncHumanAnswer(csilV HumanAnswer, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("signer"), cborText(csilV.Signer)})
+	csilEntries = append(csilEntries, cborEntry{cborText("request"), csilE.val(csilEncHumanRequest(csilV.Request, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_at"), csilE.val(csilRtEncTimestamp(csilV.SignedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_key"), cborBytes(csilV.SignerKey)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_key_id"), cborText(csilV.SignerKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("validated_human"), cborBool(csilV.ValidatedHuman)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecHumanAnswer reconstructs a HumanAnswer from a decoded CBOR value tree.
+func csilDecHumanAnswer(csilRoot cborValue) (HumanAnswer, error) {
+	var csilOut HumanAnswer
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecHumanRequest)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Request = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signer = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_key")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerKey = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "validated_human")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ValidatedHuman = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanAnswer encodes a HumanAnswer to canonical CSIL CBOR bytes.
+func EncodeHumanAnswer(csilV HumanAnswer) ([]byte, error) {
+	return cborEncodeE(csilEncHumanAnswer(csilV, 0))
+}
+
+// DecodeHumanAnswer decodes canonical CSIL CBOR bytes into a HumanAnswer.
+func DecodeHumanAnswer(csilData []byte) (HumanAnswer, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanAnswer
+		return csilZero, csilErr
+	}
+	return csilDecHumanAnswer(csilRoot)
+}
+
+// csilEncSignedHumanAnswer builds the canonical CBOR value tree for a SignedHumanAnswer.
+func csilEncSignedHumanAnswer(csilV SignedHumanAnswer, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("answer"), csilE.val(csilEncHumanAnswer(csilV.Answer, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain_key_id"), cborText(csilV.DomainKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("user_signature"), cborBytes(csilV.UserSignature)})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain_signature"), cborBytes(csilV.DomainSignature)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSignedHumanAnswer reconstructs a SignedHumanAnswer from a decoded CBOR value tree.
+func csilDecSignedHumanAnswer(csilRoot cborValue) (SignedHumanAnswer, error) {
+	var csilOut SignedHumanAnswer
+	{
+		csilField, csilErr := cborRequire(csilRoot, "answer")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecHumanAnswer)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Answer = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserSignature = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DomainKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain_signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DomainSignature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSignedHumanAnswer encodes a SignedHumanAnswer to canonical CSIL CBOR bytes.
+func EncodeSignedHumanAnswer(csilV SignedHumanAnswer) ([]byte, error) {
+	return cborEncodeE(csilEncSignedHumanAnswer(csilV, 0))
+}
+
+// DecodeSignedHumanAnswer decodes canonical CSIL CBOR bytes into a SignedHumanAnswer.
+func DecodeSignedHumanAnswer(csilData []byte) (SignedHumanAnswer, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SignedHumanAnswer
+		return csilZero, csilErr
+	}
+	return csilDecSignedHumanAnswer(csilRoot)
+}
+
+// csilEncHumanTicket builds the canonical CBOR value tree for a HumanTicket.
+func csilEncHumanTicket(csilV HumanTicket, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("domain"), cborText(csilV.Domain)})
+	csilEntries = append(csilEntries, cborEntry{cborText("request_id"), cborText(csilV.RequestId)})
+	return csilEntries, nil
+}
+
+// csilDecHumanTicket reconstructs a HumanTicket from a decoded CBOR value tree.
+func csilDecHumanTicket(csilRoot cborValue) (HumanTicket, error) {
+	var csilOut HumanTicket
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Domain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanTicket encodes a HumanTicket to canonical CSIL CBOR bytes.
+func EncodeHumanTicket(csilV HumanTicket) ([]byte, error) {
+	return cborEncodeE(csilEncHumanTicket(csilV, 0))
+}
+
+// DecodeHumanTicket decodes canonical CSIL CBOR bytes into a HumanTicket.
+func DecodeHumanTicket(csilData []byte) (HumanTicket, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanTicket
+		return csilZero, csilErr
+	}
+	return csilDecHumanTicket(csilRoot)
+}
+
+// csilEncHumanInvitation builds the canonical CBOR value tree for a HumanInvitation.
+func csilEncHumanInvitation(csilV HumanInvitation, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("request"), csilE.val(csilEncHumanRequest(csilV.Request, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain_key_id"), cborText(csilV.DomainKeyId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("domain_signature"), cborBytes(csilV.DomainSignature)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecHumanInvitation reconstructs a HumanInvitation from a decoded CBOR value tree.
+func csilDecHumanInvitation(csilRoot cborValue) (HumanInvitation, error) {
+	var csilOut HumanInvitation
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecHumanRequest)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Request = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain_key_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DomainKeyId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domain_signature")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBytes)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DomainSignature = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanInvitation encodes a HumanInvitation to canonical CSIL CBOR bytes.
+func EncodeHumanInvitation(csilV HumanInvitation) ([]byte, error) {
+	return cborEncodeE(csilEncHumanInvitation(csilV, 0))
+}
+
+// DecodeHumanInvitation decodes canonical CSIL CBOR bytes into a HumanInvitation.
+func DecodeHumanInvitation(csilData []byte) (HumanInvitation, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanInvitation
+		return csilZero, csilErr
+	}
+	return csilDecHumanInvitation(csilRoot)
+}
+
+// csilEncHumanQuorum builds the canonical CBOR value tree for a HumanQuorum.
+func csilEncHumanQuorum(csilV HumanQuorum, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("direct_seeds"), cborInt(csilV.DirectSeeds)})
+	csilEntries = append(csilEntries, cborEntry{cborText("distinct_seeds"), cborInt(csilV.DistinctSeeds)})
+	csilEntries = append(csilEntries, cborEntry{cborText("downstream_people"), cborInt(csilV.DownstreamPeople)})
+	return csilEntries, nil
+}
+
+// csilDecHumanQuorum reconstructs a HumanQuorum from a decoded CBOR value tree.
+func csilDecHumanQuorum(csilRoot cborValue) (HumanQuorum, error) {
+	var csilOut HumanQuorum
+	{
+		csilField, csilErr := cborRequire(csilRoot, "direct_seeds")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DirectSeeds = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "distinct_seeds")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DistinctSeeds = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "downstream_people")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.DownstreamPeople = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanQuorum encodes a HumanQuorum to canonical CSIL CBOR bytes.
+func EncodeHumanQuorum(csilV HumanQuorum) ([]byte, error) {
+	return cborEncodeE(csilEncHumanQuorum(csilV, 0))
+}
+
+// DecodeHumanQuorum decodes canonical CSIL CBOR bytes into a HumanQuorum.
+func DecodeHumanQuorum(csilData []byte) (HumanQuorum, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanQuorum
+		return csilZero, csilErr
+	}
+	return csilDecHumanQuorum(csilRoot)
+}
+
+// csilEncHumanPolicy builds the canonical CBOR value tree for a HumanPolicy.
+func csilEncHumanPolicy(csilV HumanPolicy, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	if csilV.Quorum != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("quorum"), csilE.val(csilEncHumanQuorum((*csilV.Quorum), csilDepth+1))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("domains"), csilE.val(cborEncArray(csilV.Domains, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("accounts"), csilE.val(cborEncArray(csilV.Accounts, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecHumanPolicy reconstructs a HumanPolicy from a decoded CBOR value tree.
+func csilDecHumanPolicy(csilRoot cborValue) (HumanPolicy, error) {
+	var csilOut HumanPolicy
+	{
+		csilField, csilErr := cborRequire(csilRoot, "accounts")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Accounts = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "domains")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Domains = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "quorum"); csilOk {
+		csilVal, csilErr := (csilDecHumanQuorum)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Quorum = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanPolicy encodes a HumanPolicy to canonical CSIL CBOR bytes.
+func EncodeHumanPolicy(csilV HumanPolicy) ([]byte, error) {
+	return cborEncodeE(csilEncHumanPolicy(csilV, 0))
+}
+
+// DecodeHumanPolicy decodes canonical CSIL CBOR bytes into a HumanPolicy.
+func DecodeHumanPolicy(csilData []byte) (HumanPolicy, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanPolicy
+		return csilZero, csilErr
+	}
+	return csilDecHumanPolicy(csilRoot)
+}
+
+// csilEncHumanEdge builds the canonical CBOR value tree for a HumanEdge.
+func csilEncHumanEdge(csilV HumanEdge, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 8)
+	csilEntries = append(csilEntries, cborEntry{cborText("signer"), cborText(csilV.Signer)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject"), cborText(csilV.Subject)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_at"), csilE.val(csilRtEncTimestamp(csilV.SignedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("expires_at"), csilE.val(csilRtEncTimestamp(csilV.ExpiresAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("request_id"), cborText(csilV.RequestId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_name"), cborText(csilV.SignerName)})
+	csilEntries = append(csilEntries, cborEntry{cborText("subject_name"), cborText(csilV.SubjectName)})
+	csilEntries = append(csilEntries, cborEntry{cborText("validated_human"), cborBool(csilV.ValidatedHuman)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecHumanEdge reconstructs a HumanEdge from a decoded CBOR value tree.
+func csilDecHumanEdge(csilRoot cborValue) (HumanEdge, error) {
+	var csilOut HumanEdge
+	{
+		csilField, csilErr := cborRequire(csilRoot, "request_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RequestId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Subject = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "subject_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SubjectName = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Signer = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerName = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "expires_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpiresAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "validated_human")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ValidatedHuman = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanEdge encodes a HumanEdge to canonical CSIL CBOR bytes.
+func EncodeHumanEdge(csilV HumanEdge) ([]byte, error) {
+	return cborEncodeE(csilEncHumanEdge(csilV, 0))
+}
+
+// DecodeHumanEdge decodes canonical CSIL CBOR bytes into a HumanEdge.
+func DecodeHumanEdge(csilData []byte) (HumanEdge, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanEdge
+		return csilZero, csilErr
+	}
+	return csilDecHumanEdge(csilRoot)
+}
+
+// csilEncTrustChange builds the canonical CBOR value tree for a TrustChange.
+func csilEncTrustChange(csilV TrustChange, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("action"), cborText(csilV.Action)})
+	if csilV.Policy != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("policy"), csilE.val(csilEncHumanPolicy((*csilV.Policy), csilDepth+1))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("reason"), cborText(csilV.Reason)})
+	csilEntries = append(csilEntries, cborEntry{cborText("target"), cborText(csilV.Target)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecTrustChange reconstructs a TrustChange from a decoded CBOR value tree.
+func csilDecTrustChange(csilRoot cborValue) (TrustChange, error) {
+	var csilOut TrustChange
+	{
+		csilField, csilErr := cborRequire(csilRoot, "action")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Action = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "target")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Target = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "reason")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Reason = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "policy"); csilOk {
+		csilVal, csilErr := (csilDecHumanPolicy)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Policy = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeTrustChange encodes a TrustChange to canonical CSIL CBOR bytes.
+func EncodeTrustChange(csilV TrustChange) ([]byte, error) {
+	return cborEncodeE(csilEncTrustChange(csilV, 0))
+}
+
+// DecodeTrustChange decodes canonical CSIL CBOR bytes into a TrustChange.
+func DecodeTrustChange(csilData []byte) (TrustChange, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero TrustChange
+		return csilZero, csilErr
+	}
+	return csilDecTrustChange(csilRoot)
+}
+
+// csilEncTrustDecision builds the canonical CBOR value tree for a TrustDecision.
+func csilEncTrustDecision(csilV TrustDecision, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("actor"), cborText(csilV.Actor)})
+	csilEntries = append(csilEntries, cborEntry{cborText("change"), csilE.val(csilEncTrustChange(csilV.Change, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("affected"), csilE.val(cborEncArray(csilV.Affected, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("revision"), cborInt(csilV.Revision)})
+	csilEntries = append(csilEntries, cborEntry{cborText("changed_at"), csilE.val(csilRtEncTimestamp(csilV.ChangedAt))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecTrustDecision reconstructs a TrustDecision from a decoded CBOR value tree.
+func csilDecTrustDecision(csilRoot cborValue) (TrustDecision, error) {
+	var csilOut TrustDecision
+	{
+		csilField, csilErr := cborRequire(csilRoot, "change")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecTrustChange)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Change = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "actor")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Actor = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "changed_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ChangedAt = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "affected")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Affected = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revision")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Revision = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeTrustDecision encodes a TrustDecision to canonical CSIL CBOR bytes.
+func EncodeTrustDecision(csilV TrustDecision) ([]byte, error) {
+	return cborEncodeE(csilEncTrustDecision(csilV, 0))
+}
+
+// DecodeTrustDecision decodes canonical CSIL CBOR bytes into a TrustDecision.
+func DecodeTrustDecision(csilData []byte) (TrustDecision, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero TrustDecision
+		return csilZero, csilErr
+	}
+	return csilDecTrustDecision(csilRoot)
+}
+
+// csilEncTrustGraph builds the canonical CBOR value tree for a TrustGraph.
+func csilEncTrustGraph(csilV TrustGraph, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("edges"), csilE.val(cborEncArray(csilV.Edges, func(csilElem HumanEdge) (cborValue, error) { return csilEncHumanEdge(csilElem, csilDepth+1) }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("seeds"), csilE.val(cborEncArray(csilV.Seeds, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("policy"), csilE.val(csilEncHumanPolicy(csilV.Policy, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("trusted"), csilE.val(cborEncArray(csilV.Trusted, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("excluded"), csilE.val(cborEncArray(csilV.Excluded, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("revision"), cborInt(csilV.Revision)})
+	csilEntries = append(csilEntries, cborEntry{cborText("decisions"), csilE.val(cborEncArray(csilV.Decisions, func(csilElem TrustDecision) (cborValue, error) { return csilEncTrustDecision(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecTrustGraph reconstructs a TrustGraph from a decoded CBOR value tree.
+func csilDecTrustGraph(csilRoot cborValue) (TrustGraph, error) {
+	var csilOut TrustGraph
+	{
+		csilField, csilErr := cborRequire(csilRoot, "policy")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecHumanPolicy)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Policy = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "seeds")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Seeds = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trusted")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Trusted = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "excluded")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Excluded = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "edges")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]HumanEdge, error) { return cborDecArray(csilV, csilDecHumanEdge) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Edges = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "decisions")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]TrustDecision, error) { return cborDecArray(csilV, csilDecTrustDecision) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Decisions = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revision")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Revision = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeTrustGraph encodes a TrustGraph to canonical CSIL CBOR bytes.
+func EncodeTrustGraph(csilV TrustGraph) ([]byte, error) {
+	return cborEncodeE(csilEncTrustGraph(csilV, 0))
+}
+
+// DecodeTrustGraph decodes canonical CSIL CBOR bytes into a TrustGraph.
+func DecodeTrustGraph(csilData []byte) (TrustGraph, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero TrustGraph
+		return csilZero, csilErr
+	}
+	return csilDecTrustGraph(csilRoot)
+}
+
+// csilEncTrustPreview builds the canonical CBOR value tree for a TrustPreview.
+func csilEncTrustPreview(csilV TrustPreview, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("lost"), csilE.val(cborEncArray(csilV.Lost, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("change"), csilE.val(csilEncTrustChange(csilV.Change, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("gained"), csilE.val(cborEncArray(csilV.Gained, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("affected"), csilE.val(cborEncArray(csilV.Affected, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("revision"), cborInt(csilV.Revision)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecTrustPreview reconstructs a TrustPreview from a decoded CBOR value tree.
+func csilDecTrustPreview(csilRoot cborValue) (TrustPreview, error) {
+	var csilOut TrustPreview
+	{
+		csilField, csilErr := cborRequire(csilRoot, "change")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecTrustChange)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Change = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "revision")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsI64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Revision = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "affected")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Affected = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "lost")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Lost = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "gained")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Gained = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeTrustPreview encodes a TrustPreview to canonical CSIL CBOR bytes.
+func EncodeTrustPreview(csilV TrustPreview) ([]byte, error) {
+	return cborEncodeE(csilEncTrustPreview(csilV, 0))
+}
+
+// DecodeTrustPreview decodes canonical CSIL CBOR bytes into a TrustPreview.
+func DecodeTrustPreview(csilData []byte) (TrustPreview, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero TrustPreview
+		return csilZero, csilErr
+	}
+	return csilDecTrustPreview(csilRoot)
+}
+
+// csilEncHumanRequestTarget builds the canonical CBOR value tree for a HumanRequestTarget.
+func csilEncHumanRequestTarget(csilV HumanRequestTarget, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("signer_name"), cborText(csilV.SignerName)})
+	return csilEntries, nil
+}
+
+// csilDecHumanRequestTarget reconstructs a HumanRequestTarget from a decoded CBOR value tree.
+func csilDecHumanRequestTarget(csilRoot cborValue) (HumanRequestTarget, error) {
+	var csilOut HumanRequestTarget
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signer_name")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignerName = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeHumanRequestTarget encodes a HumanRequestTarget to canonical CSIL CBOR bytes.
+func EncodeHumanRequestTarget(csilV HumanRequestTarget) ([]byte, error) {
+	return cborEncodeE(csilEncHumanRequestTarget(csilV, 0))
+}
+
+// DecodeHumanRequestTarget decodes canonical CSIL CBOR bytes into a HumanRequestTarget.
+func DecodeHumanRequestTarget(csilData []byte) (HumanRequestTarget, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero HumanRequestTarget
+		return csilZero, csilErr
+	}
+	return csilDecHumanRequestTarget(csilRoot)
+}
+
+// csilEncPersonalTrust builds the canonical CBOR value tree for a PersonalTrust.
+func csilEncPersonalTrust(csilV PersonalTrust, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("pending"), csilE.val(cborEncArray(csilV.Pending, func(csilElem HumanRequest) (cborValue, error) { return csilEncHumanRequest(csilElem, csilDepth+1) }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("trusted"), cborBool(csilV.Trusted)})
+	csilEntries = append(csilEntries, cborEntry{cborText("received"), csilE.val(cborEncArray(csilV.Received, func(csilElem HumanEdge) (cborValue, error) { return csilEncHumanEdge(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecPersonalTrust reconstructs a PersonalTrust from a decoded CBOR value tree.
+func csilDecPersonalTrust(csilRoot cborValue) (PersonalTrust, error) {
+	var csilOut PersonalTrust
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trusted")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Trusted = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "pending")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]HumanRequest, error) { return cborDecArray(csilV, csilDecHumanRequest) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Pending = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "received")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]HumanEdge, error) { return cborDecArray(csilV, csilDecHumanEdge) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Received = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodePersonalTrust encodes a PersonalTrust to canonical CSIL CBOR bytes.
+func EncodePersonalTrust(csilV PersonalTrust) ([]byte, error) {
+	return cborEncodeE(csilEncPersonalTrust(csilV, 0))
+}
+
+// DecodePersonalTrust decodes canonical CSIL CBOR bytes into a PersonalTrust.
+func DecodePersonalTrust(csilData []byte) (PersonalTrust, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero PersonalTrust
+		return csilZero, csilErr
+	}
+	return csilDecPersonalTrust(csilRoot)
 }
 
 // csilEncCheckValue encodes a CheckValue union as a tagged sum [variant_index, value].

@@ -133,6 +133,8 @@ public sealed class NotificationAsyncClient(ICsilAsyncTransport transport)
 /// (de)serialization via the generated codec; the transport only moves bytes.</summary>
 public sealed class SessionAsyncClient(ICsilAsyncTransport transport)
 {
+    public async System.Threading.Tasks.Task<EmptyRequest> SignupAsync(SignupRequest signupRequest) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("Session", "signup", Codec.Encode(signupRequest)));
     public async System.Threading.Tasks.Task<SessionPasswordLoginResponse> LoginPasswordAsync(SessionPasswordLoginRequest sessionPasswordLoginRequest) =>
         Codec.Decode<SessionPasswordLoginResponse>(await transport.Call("Session", "login-password", Codec.Encode(sessionPasswordLoginRequest)));
     public async System.Threading.Tasks.Task<SessionCurrentResponse> GetCurrentAsync(EmptyRequest emptyRequest) =>
@@ -195,6 +197,8 @@ public sealed class AdminAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<GetUserAuthenticationActivityResponse>(await transport.Call("Admin", "get-user-authentication-activity", Codec.Encode(getUserAuthenticationActivityRequest)));
     public async System.Threading.Tasks.Task<CreateUserResponse> CreateUserAsync(CreateUserRequest createUserRequest) =>
         Codec.Decode<CreateUserResponse>(await transport.Call("Admin", "create-user", Codec.Encode(createUserRequest)));
+    public async System.Threading.Tasks.Task<CreateUserResponse> CreateAdministratorAsync(CreateUserRequest createUserRequest) =>
+        Codec.Decode<CreateUserResponse>(await transport.Call("Admin", "create-administrator", Codec.Encode(createUserRequest)));
     public async System.Threading.Tasks.Task<UpdateUserResponse> UpdateUserAsync(UpdateUserRequest updateUserRequest) =>
         Codec.Decode<UpdateUserResponse>(await transport.Call("Admin", "update-user", Codec.Encode(updateUserRequest)));
     public async System.Threading.Tasks.Task<DeactivateUserResponse> DeactivateUserAsync(DeactivateUserRequest deactivateUserRequest) =>
@@ -486,5 +490,45 @@ public sealed class DeviceAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<DeviceUnenrollResponse>(await transport.Call("Device", "unenroll", Codec.Encode(deviceUnenrollRequest)));
     public async System.Threading.Tasks.Task<SignedDeviceEnrollmentStatus> GetEnrollmentStatusAsync(GetDeviceEnrollmentStatusRequest getDeviceEnrollmentStatusRequest) =>
         Codec.Decode<SignedDeviceEnrollmentStatus>(await transport.Call("Device", "get-enrollment-status", Codec.Encode(getDeviceEnrollmentStatusRequest)));
+}
+
+/// <summary>Typed RPC client for the HumanEndorsement service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class HumanEndorsementAsyncClient(ICsilAsyncTransport transport)
+{
+    public async System.Threading.Tasks.Task<HumanInvitation> InvitationAsync(HumanTicket humanTicket) =>
+        Codec.Decode<HumanInvitation>(await transport.Call("HumanEndorsement", "invitation", Codec.Encode(humanTicket)));
+    public async System.Threading.Tasks.Task<EmptyRequest> DepositAsync(SignedHumanAnswer signedHumanAnswer) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("HumanEndorsement", "deposit", Codec.Encode(signedHumanAnswer)));
+}
+
+/// <summary>Typed RPC client for the TrustAdministration service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class TrustAdministrationAsyncClient(ICsilAsyncTransport transport)
+{
+    public async System.Threading.Tasks.Task<TrustGraph> GraphAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<TrustGraph>(await transport.Call("TrustAdministration", "graph", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<TrustPreview> PreviewAsync(TrustChange trustChange) =>
+        Codec.Decode<TrustPreview>(await transport.Call("TrustAdministration", "preview", Codec.Encode(trustChange)));
+    public async System.Threading.Tasks.Task<EmptyRequest> ApplyAsync(TrustPreview trustPreview) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("TrustAdministration", "apply", Codec.Encode(trustPreview)));
+    public async System.Threading.Tasks.Task<SignedHumanAnswer> EvidenceAsync(HumanTicket humanTicket) =>
+        Codec.Decode<SignedHumanAnswer>(await transport.Call("TrustAdministration", "evidence", Codec.Encode(humanTicket)));
+}
+
+/// <summary>Typed RPC client for the BrowserHuman service. The client owns
+/// (de)serialization via the generated codec; the transport only moves bytes.</summary>
+public sealed class BrowserHumanAsyncClient(ICsilAsyncTransport transport)
+{
+    public async System.Threading.Tasks.Task<PersonalTrust> StatusAsync(EmptyRequest emptyRequest) =>
+        Codec.Decode<PersonalTrust>(await transport.Call("BrowserHuman", "status", Codec.Encode(emptyRequest)));
+    public async System.Threading.Tasks.Task<HumanRequest> RequestAsync(HumanRequestTarget humanRequestTarget) =>
+        Codec.Decode<HumanRequest>(await transport.Call("BrowserHuman", "request", Codec.Encode(humanRequestTarget)));
+    public async System.Threading.Tasks.Task<EmptyRequest> WithdrawAsync(HumanTicket humanTicket) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("BrowserHuman", "withdraw", Codec.Encode(humanTicket)));
+    public async System.Threading.Tasks.Task<HumanRequest> InspectAsync(HumanTicket humanTicket) =>
+        Codec.Decode<HumanRequest>(await transport.Call("BrowserHuman", "inspect", Codec.Encode(humanTicket)));
+    public async System.Threading.Tasks.Task<EmptyRequest> ConfirmAsync(HumanRequest humanRequest) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("BrowserHuman", "confirm", Codec.Encode(humanRequest)));
 }
 

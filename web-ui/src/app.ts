@@ -11,11 +11,12 @@ import { loading, query, unavailable, type PageProps } from "./shared";
 import { authenticationFailed, cleanupOnce, reasonText } from "./ui-logic";
 import type { BrowserSessionInfo, GetUiConfigurationResponse } from "./generated/types.gen";
 import { actAsConsentPage, actAsGatewayPage, authorizeGatewayPage, consentPage, localRpConsentPage, localRpGatewayPage } from "./pages/consent";
-import { loginPage, requestPasswordPage, resetPasswordPage, verifyContactPage, verifySignInPage } from "./pages/auth";
+import { signupPage, loginPage, requestPasswordPage, resetPasswordPage, verifyContactPage, verifySignInPage } from "./pages/auth";
+import { vouchPage, graphPage, rememberInvitation } from "./pages/human";
 import { accountPage } from "./pages/account";
 import { adminAreaPage } from "./pages/admin";
 
-const CORE_PATHS = ["/app/login", "/app/account", "/app/password", "/app/authorize", "/app/consent", "/app/local-rp", "/app/error", "/app/act-as", "/app/verify", "/app/admin"];
+const CORE_PATHS = ["/app/vouch", "/app/trust", "/app/signup", "/app/login", "/app/account", "/app/password", "/app/authorize", "/app/consent", "/app/local-rp", "/app/error", "/app/act-as", "/app/verify", "/app/admin"];
 
 /** True when a core page owns `path`, so extensions cannot change what it shows. */
 function corePath(path: string): boolean {
@@ -205,8 +206,11 @@ export class LinkKeysApp {
     const item = (href: string, label: string, current: boolean) => { const anchor = link(href, label); markCurrent(anchor, current); return anchor; };
     const items: Child[] = [];
     if (this.session) {
+      if (this.session.user.isAdminAccount || this.canAdmin) items.push(h("strong", { class: "operator-warning" }, t("app.admin.admin_only")));
       items.push(item("/app/account", t("app.nav.account"), path.startsWith("/app/account")));
       if (this.canAdmin) items.push(item("/app/admin", t("app.nav.admin"), path.startsWith("/app/admin")));
+      if (this.canAdmin && this.configuration.capabilities.includes("trust_administration")) items.push(item("/app/trust", "Human trust", path === "/app/trust"));
+      if (!this.canAdmin && !this.session.user.isAdminAccount && this.configuration.capabilities.includes("human_endorsement")) items.push(item("/app/vouch", "Vouch", path === "/app/vouch"));
       if (this.extensionsLoaded) for (const entry of this.host.navigationItems()) items.push(item(entry.path, entry.label, path.startsWith(entry.path)));
       this.logoutLabel = document.createTextNode(t("app.nav.sign_out"));
       this.logoutButton = textButton(this.logoutLabel, () => void this.logout());
@@ -236,7 +240,13 @@ export class LinkKeysApp {
     if (!this.sessionLoaded) return loading();
     if (this.sessionError) return h("main", { class: "wrap narrow" }, h("section", { class: "card" }, h("h1", null, t("app.session.failed_title")), h("p", null, t("app.session.failed_body")), button(t("app.common.try_again"), { onClick: () => void this.refreshSession() })));
     if (path === "/app" || path === "/app/") return signedIn ? accountPage(context) : loginPage(context);
+    if (path === "/app/vouch" && this.configuration.capabilities.includes("human_endorsement")) {
+      rememberInvitation();
+      return signedIn ? vouchPage(context) : loginPage(context);
+    }
+    if (path === "/app/trust" && this.canAdmin && this.configuration.capabilities.includes("trust_administration")) return graphPage(context);
     if (path === "/app/login") return loginPage(context);
+    if (path === "/app/signup" && !signedIn && this.configuration.capabilities.includes("signup")) return signupPage(context);
     if (path === "/app/account" || path.startsWith("/app/account/")) return signedIn ? accountPage(context) : loginPage(context);
     if (path === "/app/password/request") return requestPasswordPage(context);
     if (path === "/app/password/reset") return resetPasswordPage(context);

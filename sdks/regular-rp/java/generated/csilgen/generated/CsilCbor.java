@@ -3598,7 +3598,7 @@ public final class CsilCbor {
     }
 
     static CborValue encClaimTypePolicy(ClaimTypePolicy v) {
-        List<CborEntry> csilEntries = new ArrayList<>(11);
+        List<CborEntry> csilEntries = new ArrayList<>(12);
         csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
         csilEntries.add(new CborEntry(new CborText("set_rule"), encSetRule(v.setRule())));
         csilEntries.add(new CborEntry(new CborText("max_bytes"), new CborInt(v.maxBytes())));
@@ -3607,6 +3607,9 @@ public final class CsilCbor {
         csilEntries.add(new CborEntry(new CborText("value_type"), encClaimValueType(v.valueType())));
         csilEntries.add(new CborEntry(new CborText("description"), new CborText(v.description())));
         csilEntries.add(new CborEntry(new CborText("signing_rule"), encSigningRule(v.signingRule())));
+        if (v.uniqueValue() != null) {
+            csilEntries.add(new CborEntry(new CborText("unique_value"), new CborBool(v.uniqueValue())));
+        }
         csilEntries.add(new CborEntry(new CborText("user_settable"), new CborBool(v.userSettable())));
         csilEntries.add(new CborEntry(new CborText("default_auto_sign"), new CborBool(v.defaultAutoSign())));
         csilEntries.add(new CborEntry(new CborText("requires_approval"), new CborBool(v.requiresApproval())));
@@ -3625,7 +3628,12 @@ public final class CsilCbor {
         boolean userSettable = asBool(require(csilRoot, "user_settable"));
         boolean defaultAutoSign = asBool(require(csilRoot, "default_auto_sign"));
         boolean suggested = asBool(require(csilRoot, "suggested"));
-        return new ClaimTypePolicy(claimType, label, description, valueType, maxBytes, setRule, signingRule, requiresApproval, userSettable, defaultAutoSign, suggested);
+        Boolean uniqueValue;
+        {
+            CborValue csilField = mapGet(csilRoot, "unique_value");
+            uniqueValue = csilField != null ? asBool(csilField) : null;
+        }
+        return new ClaimTypePolicy(claimType, label, description, valueType, maxBytes, setRule, signingRule, requiresApproval, userSettable, defaultAutoSign, suggested, uniqueValue);
     }
 
     public static byte[] encodeClaimTypePolicy(ClaimTypePolicy v) {
@@ -3656,7 +3664,7 @@ public final class CsilCbor {
     }
 
     static CborValue encSetClaimTypeRequest(SetClaimTypeRequest v) {
-        List<CborEntry> csilEntries = new ArrayList<>(11);
+        List<CborEntry> csilEntries = new ArrayList<>(12);
         csilEntries.add(new CborEntry(new CborText("label"), new CborText(v.label())));
         csilEntries.add(new CborEntry(new CborText("set_rule"), encSetRule(v.setRule())));
         csilEntries.add(new CborEntry(new CborText("max_bytes"), new CborInt(v.maxBytes())));
@@ -3667,6 +3675,9 @@ public final class CsilCbor {
             csilEntries.add(new CborEntry(new CborText("description"), new CborText(v.description())));
         }
         csilEntries.add(new CborEntry(new CborText("signing_rule"), encSigningRule(v.signingRule())));
+        if (v.uniqueValue() != null) {
+            csilEntries.add(new CborEntry(new CborText("unique_value"), new CborBool(v.uniqueValue())));
+        }
         csilEntries.add(new CborEntry(new CborText("user_settable"), new CborBool(v.userSettable())));
         csilEntries.add(new CborEntry(new CborText("default_auto_sign"), new CborBool(v.defaultAutoSign())));
         csilEntries.add(new CborEntry(new CborText("requires_approval"), new CborBool(v.requiresApproval())));
@@ -3689,7 +3700,12 @@ public final class CsilCbor {
         boolean defaultAutoSign = asBool(require(csilRoot, "default_auto_sign"));
         boolean requiresApproval = asBool(require(csilRoot, "requires_approval"));
         boolean suggested = asBool(require(csilRoot, "suggested"));
-        return new SetClaimTypeRequest(claimType, label, description, valueType, maxBytes, setRule, signingRule, userSettable, defaultAutoSign, requiresApproval, suggested);
+        Boolean uniqueValue;
+        {
+            CborValue csilField = mapGet(csilRoot, "unique_value");
+            uniqueValue = csilField != null ? asBool(csilField) : null;
+        }
+        return new SetClaimTypeRequest(claimType, label, description, valueType, maxBytes, setRule, signingRule, userSettable, defaultAutoSign, requiresApproval, suggested, uniqueValue);
     }
 
     public static byte[] encodeSetClaimTypeRequest(SetClaimTypeRequest v) {
@@ -4953,6 +4969,31 @@ public final class CsilCbor {
 
     public static BrowserSessionInfo decodeBrowserSessionInfo(byte[] data) {
         return decBrowserSessionInfo(decode(data));
+    }
+
+    static CborValue encSignupRequest(SignupRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("email"), new CborText(v.email())));
+        csilEntries.add(new CborEntry(new CborText("password"), new CborText(v.password())));
+        csilEntries.add(new CborEntry(new CborText("username"), new CborText(v.username())));
+        csilEntries.add(new CborEntry(new CborText("display_name"), new CborText(v.displayName())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignupRequest decSignupRequest(CborValue csilRoot) {
+        String username = asText(require(csilRoot, "username"));
+        String displayName = asText(require(csilRoot, "display_name"));
+        String email = asText(require(csilRoot, "email"));
+        String password = asText(require(csilRoot, "password"));
+        return new SignupRequest(username, displayName, email, password);
+    }
+
+    public static byte[] encodeSignupRequest(SignupRequest v) {
+        return encode(encSignupRequest(v));
+    }
+
+    public static SignupRequest decodeSignupRequest(byte[] data) {
+        return decSignupRequest(decode(data));
     }
 
     static CborValue encSessionPasswordLoginRequest(SessionPasswordLoginRequest v) {
@@ -10878,6 +10919,380 @@ public final class CsilCbor {
 
     public static IssueForSigningRequestResponse decodeIssueForSigningRequestResponse(byte[] data) {
         return decIssueForSigningRequestResponse(decode(data));
+    }
+
+    static CborValue encHumanRequest(HumanRequest v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("subject"), new CborText(v.subject())));
+        csilEntries.add(new CborEntry(new CborText("issued_at"), encTimestamp(v.issuedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("request_id"), new CborText(v.requestId())));
+        csilEntries.add(new CborEntry(new CborText("signer_name"), new CborText(v.signerName())));
+        csilEntries.add(new CborEntry(new CborText("subject_name"), new CborText(v.subjectName())));
+        csilEntries.add(new CborEntry(new CborText("signer_origin"), new CborText(v.signerOrigin())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanRequest decHumanRequest(CborValue csilRoot) {
+        String signerOrigin = asText(require(csilRoot, "signer_origin"));
+        String requestId = asText(require(csilRoot, "request_id"));
+        String subject = asText(require(csilRoot, "subject"));
+        String subjectName = asText(require(csilRoot, "subject_name"));
+        String signerName = asText(require(csilRoot, "signer_name"));
+        Instant issuedAt = asTimestamp(require(csilRoot, "issued_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new HumanRequest(signerOrigin, requestId, subject, subjectName, signerName, issuedAt, expiresAt);
+    }
+
+    public static byte[] encodeHumanRequest(HumanRequest v) {
+        return encode(encHumanRequest(v));
+    }
+
+    public static HumanRequest decodeHumanRequest(byte[] data) {
+        return decHumanRequest(decode(data));
+    }
+
+    static CborValue encHumanAnswer(HumanAnswer v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("signer"), new CborText(v.signer())));
+        csilEntries.add(new CborEntry(new CborText("request"), encHumanRequest(v.request())));
+        csilEntries.add(new CborEntry(new CborText("signed_at"), encTimestamp(v.signedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("signer_key"), new CborBytes(v.signerKey())));
+        csilEntries.add(new CborEntry(new CborText("signer_key_id"), new CborText(v.signerKeyId())));
+        csilEntries.add(new CborEntry(new CborText("validated_human"), new CborBool(v.validatedHuman())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanAnswer decHumanAnswer(CborValue csilRoot) {
+        HumanRequest request = decHumanRequest(require(csilRoot, "request"));
+        String signer = asText(require(csilRoot, "signer"));
+        String signerKeyId = asText(require(csilRoot, "signer_key_id"));
+        byte[] signerKey = asBytes(require(csilRoot, "signer_key"));
+        Instant signedAt = asTimestamp(require(csilRoot, "signed_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        boolean validatedHuman = asBool(require(csilRoot, "validated_human"));
+        return new HumanAnswer(request, signer, signerKeyId, signerKey, signedAt, expiresAt, validatedHuman);
+    }
+
+    public static byte[] encodeHumanAnswer(HumanAnswer v) {
+        return encode(encHumanAnswer(v));
+    }
+
+    public static HumanAnswer decodeHumanAnswer(byte[] data) {
+        return decHumanAnswer(decode(data));
+    }
+
+    static CborValue encSignedHumanAnswer(SignedHumanAnswer v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("answer"), encHumanAnswer(v.answer())));
+        csilEntries.add(new CborEntry(new CborText("domain_key_id"), new CborText(v.domainKeyId())));
+        csilEntries.add(new CborEntry(new CborText("user_signature"), new CborBytes(v.userSignature())));
+        csilEntries.add(new CborEntry(new CborText("domain_signature"), new CborBytes(v.domainSignature())));
+        return new CborMap(csilEntries);
+    }
+
+    static SignedHumanAnswer decSignedHumanAnswer(CborValue csilRoot) {
+        HumanAnswer answer = decHumanAnswer(require(csilRoot, "answer"));
+        byte[] userSignature = asBytes(require(csilRoot, "user_signature"));
+        String domainKeyId = asText(require(csilRoot, "domain_key_id"));
+        byte[] domainSignature = asBytes(require(csilRoot, "domain_signature"));
+        return new SignedHumanAnswer(answer, userSignature, domainKeyId, domainSignature);
+    }
+
+    public static byte[] encodeSignedHumanAnswer(SignedHumanAnswer v) {
+        return encode(encSignedHumanAnswer(v));
+    }
+
+    public static SignedHumanAnswer decodeSignedHumanAnswer(byte[] data) {
+        return decSignedHumanAnswer(decode(data));
+    }
+
+    static CborValue encHumanTicket(HumanTicket v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("domain"), new CborText(v.domain())));
+        csilEntries.add(new CborEntry(new CborText("request_id"), new CborText(v.requestId())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanTicket decHumanTicket(CborValue csilRoot) {
+        String domain = asText(require(csilRoot, "domain"));
+        String requestId = asText(require(csilRoot, "request_id"));
+        return new HumanTicket(domain, requestId);
+    }
+
+    public static byte[] encodeHumanTicket(HumanTicket v) {
+        return encode(encHumanTicket(v));
+    }
+
+    public static HumanTicket decodeHumanTicket(byte[] data) {
+        return decHumanTicket(decode(data));
+    }
+
+    static CborValue encHumanInvitation(HumanInvitation v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("request"), encHumanRequest(v.request())));
+        csilEntries.add(new CborEntry(new CborText("domain_key_id"), new CborText(v.domainKeyId())));
+        csilEntries.add(new CborEntry(new CborText("domain_signature"), new CborBytes(v.domainSignature())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanInvitation decHumanInvitation(CborValue csilRoot) {
+        HumanRequest request = decHumanRequest(require(csilRoot, "request"));
+        String domainKeyId = asText(require(csilRoot, "domain_key_id"));
+        byte[] domainSignature = asBytes(require(csilRoot, "domain_signature"));
+        return new HumanInvitation(request, domainKeyId, domainSignature);
+    }
+
+    public static byte[] encodeHumanInvitation(HumanInvitation v) {
+        return encode(encHumanInvitation(v));
+    }
+
+    public static HumanInvitation decodeHumanInvitation(byte[] data) {
+        return decHumanInvitation(decode(data));
+    }
+
+    static CborValue encHumanQuorum(HumanQuorum v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("direct_seeds"), new CborInt(v.directSeeds())));
+        csilEntries.add(new CborEntry(new CborText("distinct_seeds"), new CborInt(v.distinctSeeds())));
+        csilEntries.add(new CborEntry(new CborText("downstream_people"), new CborInt(v.downstreamPeople())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanQuorum decHumanQuorum(CborValue csilRoot) {
+        long directSeeds = asI64(require(csilRoot, "direct_seeds"));
+        long distinctSeeds = asI64(require(csilRoot, "distinct_seeds"));
+        long downstreamPeople = asI64(require(csilRoot, "downstream_people"));
+        return new HumanQuorum(directSeeds, distinctSeeds, downstreamPeople);
+    }
+
+    public static byte[] encodeHumanQuorum(HumanQuorum v) {
+        return encode(encHumanQuorum(v));
+    }
+
+    public static HumanQuorum decodeHumanQuorum(byte[] data) {
+        return decHumanQuorum(decode(data));
+    }
+
+    static CborValue encHumanPolicy(HumanPolicy v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        if (v.quorum() != null) {
+            csilEntries.add(new CborEntry(new CborText("quorum"), encHumanQuorum(v.quorum())));
+        }
+        csilEntries.add(new CborEntry(new CborText("domains"), encArray(v.domains(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("accounts"), encArray(v.accounts(), csilElem0 -> new CborText(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanPolicy decHumanPolicy(CborValue csilRoot) {
+        List<String> accounts = decArray(require(csilRoot, "accounts"), csilE0 -> asText(csilE0));
+        List<String> domains = decArray(require(csilRoot, "domains"), csilE0 -> asText(csilE0));
+        HumanQuorum quorum;
+        {
+            CborValue csilField = mapGet(csilRoot, "quorum");
+            quorum = csilField != null ? decHumanQuorum(csilField) : null;
+        }
+        return new HumanPolicy(accounts, domains, quorum);
+    }
+
+    public static byte[] encodeHumanPolicy(HumanPolicy v) {
+        return encode(encHumanPolicy(v));
+    }
+
+    public static HumanPolicy decodeHumanPolicy(byte[] data) {
+        return decHumanPolicy(decode(data));
+    }
+
+    static CborValue encHumanEdge(HumanEdge v) {
+        List<CborEntry> csilEntries = new ArrayList<>(8);
+        csilEntries.add(new CborEntry(new CborText("signer"), new CborText(v.signer())));
+        csilEntries.add(new CborEntry(new CborText("subject"), new CborText(v.subject())));
+        csilEntries.add(new CborEntry(new CborText("signed_at"), encTimestamp(v.signedAt())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("request_id"), new CborText(v.requestId())));
+        csilEntries.add(new CborEntry(new CborText("signer_name"), new CborText(v.signerName())));
+        csilEntries.add(new CborEntry(new CborText("subject_name"), new CborText(v.subjectName())));
+        csilEntries.add(new CborEntry(new CborText("validated_human"), new CborBool(v.validatedHuman())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanEdge decHumanEdge(CborValue csilRoot) {
+        String requestId = asText(require(csilRoot, "request_id"));
+        String subject = asText(require(csilRoot, "subject"));
+        String subjectName = asText(require(csilRoot, "subject_name"));
+        String signer = asText(require(csilRoot, "signer"));
+        String signerName = asText(require(csilRoot, "signer_name"));
+        Instant signedAt = asTimestamp(require(csilRoot, "signed_at"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        boolean validatedHuman = asBool(require(csilRoot, "validated_human"));
+        return new HumanEdge(requestId, subject, subjectName, signer, signerName, signedAt, expiresAt, validatedHuman);
+    }
+
+    public static byte[] encodeHumanEdge(HumanEdge v) {
+        return encode(encHumanEdge(v));
+    }
+
+    public static HumanEdge decodeHumanEdge(byte[] data) {
+        return decHumanEdge(decode(data));
+    }
+
+    static CborValue encTrustChange(TrustChange v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("action"), new CborText(v.action())));
+        if (v.policy() != null) {
+            csilEntries.add(new CborEntry(new CborText("policy"), encHumanPolicy(v.policy())));
+        }
+        csilEntries.add(new CborEntry(new CborText("reason"), new CborText(v.reason())));
+        csilEntries.add(new CborEntry(new CborText("target"), new CborText(v.target())));
+        return new CborMap(csilEntries);
+    }
+
+    static TrustChange decTrustChange(CborValue csilRoot) {
+        String action = asText(require(csilRoot, "action"));
+        String target = asText(require(csilRoot, "target"));
+        String reason = asText(require(csilRoot, "reason"));
+        HumanPolicy policy;
+        {
+            CborValue csilField = mapGet(csilRoot, "policy");
+            policy = csilField != null ? decHumanPolicy(csilField) : null;
+        }
+        return new TrustChange(action, target, reason, policy);
+    }
+
+    public static byte[] encodeTrustChange(TrustChange v) {
+        return encode(encTrustChange(v));
+    }
+
+    public static TrustChange decodeTrustChange(byte[] data) {
+        return decTrustChange(decode(data));
+    }
+
+    static CborValue encTrustDecision(TrustDecision v) {
+        List<CborEntry> csilEntries = new ArrayList<>(5);
+        csilEntries.add(new CborEntry(new CborText("actor"), new CborText(v.actor())));
+        csilEntries.add(new CborEntry(new CborText("change"), encTrustChange(v.change())));
+        csilEntries.add(new CborEntry(new CborText("affected"), encArray(v.affected(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("revision"), new CborInt(v.revision())));
+        csilEntries.add(new CborEntry(new CborText("changed_at"), encTimestamp(v.changedAt())));
+        return new CborMap(csilEntries);
+    }
+
+    static TrustDecision decTrustDecision(CborValue csilRoot) {
+        TrustChange change = decTrustChange(require(csilRoot, "change"));
+        String actor = asText(require(csilRoot, "actor"));
+        Instant changedAt = asTimestamp(require(csilRoot, "changed_at"));
+        List<String> affected = decArray(require(csilRoot, "affected"), csilE0 -> asText(csilE0));
+        long revision = asI64(require(csilRoot, "revision"));
+        return new TrustDecision(change, actor, changedAt, affected, revision);
+    }
+
+    public static byte[] encodeTrustDecision(TrustDecision v) {
+        return encode(encTrustDecision(v));
+    }
+
+    public static TrustDecision decodeTrustDecision(byte[] data) {
+        return decTrustDecision(decode(data));
+    }
+
+    static CborValue encTrustGraph(TrustGraph v) {
+        List<CborEntry> csilEntries = new ArrayList<>(7);
+        csilEntries.add(new CborEntry(new CborText("edges"), encArray(v.edges(), csilElem0 -> encHumanEdge(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("seeds"), encArray(v.seeds(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("policy"), encHumanPolicy(v.policy())));
+        csilEntries.add(new CborEntry(new CborText("trusted"), encArray(v.trusted(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("excluded"), encArray(v.excluded(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("revision"), new CborInt(v.revision())));
+        csilEntries.add(new CborEntry(new CborText("decisions"), encArray(v.decisions(), csilElem0 -> encTrustDecision(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static TrustGraph decTrustGraph(CborValue csilRoot) {
+        HumanPolicy policy = decHumanPolicy(require(csilRoot, "policy"));
+        List<String> seeds = decArray(require(csilRoot, "seeds"), csilE0 -> asText(csilE0));
+        List<String> trusted = decArray(require(csilRoot, "trusted"), csilE0 -> asText(csilE0));
+        List<String> excluded = decArray(require(csilRoot, "excluded"), csilE0 -> asText(csilE0));
+        List<HumanEdge> edges = decArray(require(csilRoot, "edges"), csilE0 -> decHumanEdge(csilE0));
+        List<TrustDecision> decisions = decArray(require(csilRoot, "decisions"), csilE0 -> decTrustDecision(csilE0));
+        long revision = asI64(require(csilRoot, "revision"));
+        return new TrustGraph(policy, seeds, trusted, excluded, edges, decisions, revision);
+    }
+
+    public static byte[] encodeTrustGraph(TrustGraph v) {
+        return encode(encTrustGraph(v));
+    }
+
+    public static TrustGraph decodeTrustGraph(byte[] data) {
+        return decTrustGraph(decode(data));
+    }
+
+    static CborValue encTrustPreview(TrustPreview v) {
+        List<CborEntry> csilEntries = new ArrayList<>(5);
+        csilEntries.add(new CborEntry(new CborText("lost"), encArray(v.lost(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("change"), encTrustChange(v.change())));
+        csilEntries.add(new CborEntry(new CborText("gained"), encArray(v.gained(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("affected"), encArray(v.affected(), csilElem0 -> new CborText(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("revision"), new CborInt(v.revision())));
+        return new CborMap(csilEntries);
+    }
+
+    static TrustPreview decTrustPreview(CborValue csilRoot) {
+        TrustChange change = decTrustChange(require(csilRoot, "change"));
+        long revision = asI64(require(csilRoot, "revision"));
+        List<String> affected = decArray(require(csilRoot, "affected"), csilE0 -> asText(csilE0));
+        List<String> lost = decArray(require(csilRoot, "lost"), csilE0 -> asText(csilE0));
+        List<String> gained = decArray(require(csilRoot, "gained"), csilE0 -> asText(csilE0));
+        return new TrustPreview(change, revision, affected, lost, gained);
+    }
+
+    public static byte[] encodeTrustPreview(TrustPreview v) {
+        return encode(encTrustPreview(v));
+    }
+
+    public static TrustPreview decodeTrustPreview(byte[] data) {
+        return decTrustPreview(decode(data));
+    }
+
+    static CborValue encHumanRequestTarget(HumanRequestTarget v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("signer_name"), new CborText(v.signerName())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanRequestTarget decHumanRequestTarget(CborValue csilRoot) {
+        String signerName = asText(require(csilRoot, "signer_name"));
+        return new HumanRequestTarget(signerName);
+    }
+
+    public static byte[] encodeHumanRequestTarget(HumanRequestTarget v) {
+        return encode(encHumanRequestTarget(v));
+    }
+
+    public static HumanRequestTarget decodeHumanRequestTarget(byte[] data) {
+        return decHumanRequestTarget(decode(data));
+    }
+
+    static CborValue encPersonalTrust(PersonalTrust v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("pending"), encArray(v.pending(), csilElem0 -> encHumanRequest(csilElem0))));
+        csilEntries.add(new CborEntry(new CborText("trusted"), new CborBool(v.trusted())));
+        csilEntries.add(new CborEntry(new CborText("received"), encArray(v.received(), csilElem0 -> encHumanEdge(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static PersonalTrust decPersonalTrust(CborValue csilRoot) {
+        boolean trusted = asBool(require(csilRoot, "trusted"));
+        List<HumanRequest> pending = decArray(require(csilRoot, "pending"), csilE0 -> decHumanRequest(csilE0));
+        List<HumanEdge> received = decArray(require(csilRoot, "received"), csilE0 -> decHumanEdge(csilE0));
+        return new PersonalTrust(trusted, pending, received);
+    }
+
+    public static byte[] encodePersonalTrust(PersonalTrust v) {
+        return encode(encPersonalTrust(v));
+    }
+
+    public static PersonalTrust decodePersonalTrust(byte[] data) {
+        return decPersonalTrust(decode(data));
     }
 
     static CborValue encCheckValue(CheckValue v) {

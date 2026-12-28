@@ -222,6 +222,11 @@ class SessionClient
     @transport = transport
   end
 
+  # signup: -> EmptyRequest
+  def signup(req)
+    EmptyRequest.from_cbor(@transport.call("Session", "signup", req.to_cbor))
+  end
+
   # login-password: -> SessionPasswordLoginResponse
   def login_password(req)
     SessionPasswordLoginResponse.from_cbor(@transport.call("Session", "login-password", req.to_cbor))
@@ -343,6 +348,11 @@ class AdminClient
   # create-user: -> CreateUserResponse
   def create_user(req)
     CreateUserResponse.from_cbor(@transport.call("Admin", "create-user", req.to_cbor))
+  end
+
+  # create-administrator: -> CreateUserResponse
+  def create_administrator(req)
+    CreateUserResponse.from_cbor(@transport.call("Admin", "create-administrator", req.to_cbor))
   end
 
   # update-user: -> UpdateUserResponse
@@ -977,5 +987,81 @@ class DeviceClient
   # get-enrollment-status: -> SignedDeviceEnrollmentStatus
   def get_enrollment_status(req)
     SignedDeviceEnrollmentStatus.from_cbor(@transport.call("Device", "get-enrollment-status", req.to_cbor))
+  end
+end
+
+# Typed client for the HumanEndorsement service.
+class HumanEndorsementClient
+  def initialize(transport)
+    @transport = transport
+  end
+
+  # invitation: -> HumanInvitation
+  def invitation(req)
+    HumanInvitation.from_cbor(@transport.call("HumanEndorsement", "invitation", req.to_cbor))
+  end
+
+  # deposit: -> EmptyRequest
+  def deposit(req)
+    EmptyRequest.from_cbor(@transport.call("HumanEndorsement", "deposit", req.to_cbor))
+  end
+end
+
+# Typed client for the TrustAdministration service.
+class TrustAdministrationClient
+  def initialize(transport)
+    @transport = transport
+  end
+
+  # graph: -> TrustGraph
+  def graph(req)
+    TrustGraph.from_cbor(@transport.call("TrustAdministration", "graph", req.to_cbor))
+  end
+
+  # preview: -> TrustPreview
+  def preview(req)
+    TrustPreview.from_cbor(@transport.call("TrustAdministration", "preview", req.to_cbor))
+  end
+
+  # apply: -> EmptyRequest
+  def apply(req)
+    EmptyRequest.from_cbor(@transport.call("TrustAdministration", "apply", req.to_cbor))
+  end
+
+  # evidence: -> SignedHumanAnswer
+  def evidence(req)
+    SignedHumanAnswer.from_cbor(@transport.call("TrustAdministration", "evidence", req.to_cbor))
+  end
+end
+
+# Typed client for the BrowserHuman service.
+class BrowserHumanClient
+  def initialize(transport)
+    @transport = transport
+  end
+
+  # status: -> PersonalTrust
+  def status(req)
+    PersonalTrust.from_cbor(@transport.call("BrowserHuman", "status", req.to_cbor))
+  end
+
+  # request: -> HumanRequest
+  def request(req)
+    HumanRequest.from_cbor(@transport.call("BrowserHuman", "request", req.to_cbor))
+  end
+
+  # withdraw: -> EmptyRequest
+  def withdraw(req)
+    EmptyRequest.from_cbor(@transport.call("BrowserHuman", "withdraw", req.to_cbor))
+  end
+
+  # inspect: -> HumanRequest
+  def inspect(req)
+    HumanRequest.from_cbor(@transport.call("BrowserHuman", "inspect", req.to_cbor))
+  end
+
+  # confirm: -> EmptyRequest
+  def confirm(req)
+    EmptyRequest.from_cbor(@transport.call("BrowserHuman", "confirm", req.to_cbor))
   end
 end

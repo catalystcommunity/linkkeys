@@ -521,6 +521,23 @@ func NewSessionClient(transport Transport) *SessionClient {
 	return &SessionClient{transport: transport}
 }
 
+func (c *SessionClient) Signup(ctx context.Context, req SignupRequest) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeSignupRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Session", "signup", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 func (c *SessionClient) LoginPassword(ctx context.Context, req SessionPasswordLoginRequest) (SessionPasswordLoginResponse, error) {
 	var csilZero SessionPasswordLoginResponse
 	csilReq, csilErr := EncodeSessionPasswordLoginRequest(req)
@@ -874,6 +891,23 @@ func (c *AdminClient) CreateUser(ctx context.Context, req CreateUserRequest) (Cr
 		return csilZero, &RPCEncodeError{csilErr}
 	}
 	csilResp, csilErr := c.transport.Call(ctx, "Admin", "create-user", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeCreateUserResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AdminClient) CreateAdministrator(ctx context.Context, req CreateUserRequest) (CreateUserResponse, error) {
+	var csilZero CreateUserResponse
+	csilReq, csilErr := EncodeCreateUserRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "Admin", "create-administrator", csilReq)
 	if csilErr != nil {
 		return csilZero, csilErr
 	}
@@ -2957,6 +2991,223 @@ func (c *DeviceClient) GetEnrollmentStatus(ctx context.Context, req GetDeviceEnr
 		return csilZero, csilErr
 	}
 	value, err := DecodeSignedDeviceEnrollmentStatus(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+// HumanEndorsementClient is a typed client for the HumanEndorsement service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type HumanEndorsementClient struct {
+	transport Transport
+}
+
+func NewHumanEndorsementClient(transport Transport) *HumanEndorsementClient {
+	return &HumanEndorsementClient{transport: transport}
+}
+
+func (c *HumanEndorsementClient) Invitation(ctx context.Context, req HumanTicket) (HumanInvitation, error) {
+	var csilZero HumanInvitation
+	csilReq, csilErr := EncodeHumanTicket(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "HumanEndorsement", "invitation", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeHumanInvitation(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *HumanEndorsementClient) Deposit(ctx context.Context, req SignedHumanAnswer) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeSignedHumanAnswer(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "HumanEndorsement", "deposit", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+// TrustAdministrationClient is a typed client for the TrustAdministration service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type TrustAdministrationClient struct {
+	transport Transport
+}
+
+func NewTrustAdministrationClient(transport Transport) *TrustAdministrationClient {
+	return &TrustAdministrationClient{transport: transport}
+}
+
+func (c *TrustAdministrationClient) Graph(ctx context.Context, req EmptyRequest) (TrustGraph, error) {
+	var csilZero TrustGraph
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "TrustAdministration", "graph", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeTrustGraph(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *TrustAdministrationClient) Preview(ctx context.Context, req TrustChange) (TrustPreview, error) {
+	var csilZero TrustPreview
+	csilReq, csilErr := EncodeTrustChange(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "TrustAdministration", "preview", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeTrustPreview(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *TrustAdministrationClient) Apply(ctx context.Context, req TrustPreview) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeTrustPreview(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "TrustAdministration", "apply", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *TrustAdministrationClient) Evidence(ctx context.Context, req HumanTicket) (SignedHumanAnswer, error) {
+	var csilZero SignedHumanAnswer
+	csilReq, csilErr := EncodeHumanTicket(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "TrustAdministration", "evidence", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeSignedHumanAnswer(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+// BrowserHumanClient is a typed client for the BrowserHuman service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type BrowserHumanClient struct {
+	transport Transport
+}
+
+func NewBrowserHumanClient(transport Transport) *BrowserHumanClient {
+	return &BrowserHumanClient{transport: transport}
+}
+
+func (c *BrowserHumanClient) Status(ctx context.Context, req EmptyRequest) (PersonalTrust, error) {
+	var csilZero PersonalTrust
+	csilReq, csilErr := EncodeEmptyRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "status", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodePersonalTrust(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *BrowserHumanClient) Request(ctx context.Context, req HumanRequestTarget) (HumanRequest, error) {
+	var csilZero HumanRequest
+	csilReq, csilErr := EncodeHumanRequestTarget(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "request", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeHumanRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *BrowserHumanClient) Withdraw(ctx context.Context, req HumanTicket) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeHumanTicket(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "withdraw", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *BrowserHumanClient) Inspect(ctx context.Context, req HumanTicket) (HumanRequest, error) {
+	var csilZero HumanRequest
+	csilReq, csilErr := EncodeHumanTicket(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "inspect", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeHumanRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *BrowserHumanClient) Confirm(ctx context.Context, req HumanRequest) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeHumanRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "confirm", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
 	if err != nil {
 		return csilZero, &RPCDecodeError{err}
 	}

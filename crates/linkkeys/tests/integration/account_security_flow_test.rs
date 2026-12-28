@@ -387,3 +387,114 @@ fn verified_contact_and_recovery_are_single_use_and_revoke_sessions() {
     assert_eq!(reset_outbox.state, "superseded");
     assert!(reset_outbox.encrypted_payload.is_none());
 }
+
+#[test]
+fn signup_email_is_unique_and_recovery_only_until_confirmed() {
+    use liblinkkeys::generated::types::SignupRequest;
+    use linkkeys::services::{signup, verification};
+    let pool = common::create_test_pool();
+    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    std::env::remove_var("ENABLE_SIGNUP");
+    let mut policy = common::data_factory::create_claim_policy(
+        &pool,
+        &[
+            ("claim_type".into(), "email".into()),
+            ("unique_value".into(), true.into()),
+        ]
+        .into(),
+    );
+    let req = |name: &str| SignupRequest {
+        username: name.into(),
+        display_name: "New person".into(),
+        email: "  Person@Example.Test ".into(),
+        password: "a-long-test-password".into(),
+    };
+    assert_eq!(
+        signup::register(&pool, req("new"), "source")
+            .unwrap_err()
+            .code,
+        403
+    );
+    std::env::set_var("ENABLE_SIGNUP", "true");
+    signup::register(&pool, req("new"), "source").unwrap();
+    let user = pool.find_user_by_username("new").unwrap();
+    assert!(!user.is_admin_account);
+    assert_eq!(pool.list_active_user_keys(&user.id).unwrap().len(), 3);
+    let contact = pool
+        .find_recovery_contact("person@example.test")
+        .unwrap()
+        .unwrap();
+    assert_eq!(contact.user_id, user.id);
+    assert_eq!(contact.purposes, "reset_password");
+    assert!(contact.verified_at.is_none());
+    assert!(verification::list_verified_contacts(&pool, &user.id)
+        .unwrap()
+        .contact_methods
+        .is_empty());
+    let claims = pool.list_active_claims(&user.id).unwrap();
+    assert_eq!(claims.len(), 1);
+    assert_eq!(claims[0].claim_type, "email");
+    assert!(claims[0].signatures.is_empty());
+    let mut duplicate = req("duplicate");
+    duplicate.email = "person@example.test".into();
+    assert_eq!(
+        signup::register(&pool, duplicate, "source")
+            .unwrap_err()
+            .code,
+        409
+    );
+    assert!(pool.find_user_by_username("duplicate").is_err());
+    policy.unique_value = false;
+    pool.upsert_claim_policy(policy).unwrap();
+    signup::register(&pool, req("duplicate"), "source").unwrap();
+    pool.seed_default_policies().unwrap();
+    assert!(
+        !pool
+            .find_claim_policy("email")
+            .unwrap()
+            .unwrap()
+            .unique_value
+    );
+    pool.delete_claim_policy("email").unwrap();
+    pool.seed_default_policies().unwrap();
+    assert!(
+        !pool
+            .find_claim_policy("email")
+            .unwrap()
+            .unwrap()
+            .unique_value
+    );
+    assert!(pool
+        .find_recovery_contact("person@example.test")
+        .unwrap()
+        .is_none());
+    let token = &verification::new_token();
+    pool.create_account_challenge_and_outbox(
+        &user.id,
+        "reset_password",
+        "email",
+        "person@example.test",
+        &verification::token_digest(token),
+        vec![1, 2, 3],
+        liblinkkeys::timestamp::now_whole_milliseconds() + time::Duration::minutes(30),
+        None,
+    )
+    .unwrap();
+    linkkeys::services::recovery::complete(&pool, token, "replacement-password").unwrap();
+    PasswordAuthenticator::new(pool.clone())
+        .authenticate("new", "replacement-password")
+        .unwrap();
+    assert!(verification::list_verified_contacts(&pool, &user.id)
+        .unwrap()
+        .contact_methods
+        .is_empty());
+    pool.remove_claim(&claims[0].id).unwrap();
+    let remaining = pool
+        .find_recovery_contact("person@example.test")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        remaining.user_id,
+        pool.find_user_by_username("duplicate").unwrap().id
+    );
+}

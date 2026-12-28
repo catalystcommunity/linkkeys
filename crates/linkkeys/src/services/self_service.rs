@@ -27,6 +27,9 @@ fn svc_err(code: i32, msg: &str) -> ServiceError {
 }
 
 fn db_err(e: diesel::result::Error) -> ServiceError {
+    if let Some(err) = super::claim_conflict(&e) {
+        return err;
+    }
     log::error!("Database error: {}", e);
     svc_err(500, "Internal database error")
 }

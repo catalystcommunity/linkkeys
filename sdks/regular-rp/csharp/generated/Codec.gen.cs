@@ -760,6 +760,7 @@ public static class Codec
         RequestVerificationResponse csilTyped => RequestVerificationResponseToCborValue(csilTyped),
         PasswordPolicy csilTyped => PasswordPolicyToCborValue(csilTyped),
         BrowserSessionInfo csilTyped => BrowserSessionInfoToCborValue(csilTyped),
+        SignupRequest csilTyped => SignupRequestToCborValue(csilTyped),
         SessionPasswordLoginRequest csilTyped => SessionPasswordLoginRequestToCborValue(csilTyped),
         SessionPasswordLoginResponse csilTyped => SessionPasswordLoginResponseToCborValue(csilTyped),
         SessionCurrentResponse csilTyped => SessionCurrentResponseToCborValue(csilTyped),
@@ -987,6 +988,20 @@ public static class Codec
         IssueForSigningRequestRequest csilTyped => IssueForSigningRequestRequestToCborValue(csilTyped),
         IssuedClaimResult csilTyped => IssuedClaimResultToCborValue(csilTyped),
         IssueForSigningRequestResponse csilTyped => IssueForSigningRequestResponseToCborValue(csilTyped),
+        HumanRequest csilTyped => HumanRequestToCborValue(csilTyped),
+        HumanAnswer csilTyped => HumanAnswerToCborValue(csilTyped),
+        SignedHumanAnswer csilTyped => SignedHumanAnswerToCborValue(csilTyped),
+        HumanTicket csilTyped => HumanTicketToCborValue(csilTyped),
+        HumanInvitation csilTyped => HumanInvitationToCborValue(csilTyped),
+        HumanQuorum csilTyped => HumanQuorumToCborValue(csilTyped),
+        HumanPolicy csilTyped => HumanPolicyToCborValue(csilTyped),
+        HumanEdge csilTyped => HumanEdgeToCborValue(csilTyped),
+        TrustChange csilTyped => TrustChangeToCborValue(csilTyped),
+        TrustDecision csilTyped => TrustDecisionToCborValue(csilTyped),
+        TrustGraph csilTyped => TrustGraphToCborValue(csilTyped),
+        TrustPreview csilTyped => TrustPreviewToCborValue(csilTyped),
+        HumanRequestTarget csilTyped => HumanRequestTargetToCborValue(csilTyped),
+        PersonalTrust csilTyped => PersonalTrustToCborValue(csilTyped),
         _ => throw new System.ArgumentException("csilgen: no CSIL codec for the requested type"),
     };
 
@@ -1199,6 +1214,7 @@ public static class Codec
         if (csilType == typeof(RequestVerificationResponse)) return RequestVerificationResponseFromCborValue(value);
         if (csilType == typeof(PasswordPolicy)) return PasswordPolicyFromCborValue(value);
         if (csilType == typeof(BrowserSessionInfo)) return BrowserSessionInfoFromCborValue(value);
+        if (csilType == typeof(SignupRequest)) return SignupRequestFromCborValue(value);
         if (csilType == typeof(SessionPasswordLoginRequest)) return SessionPasswordLoginRequestFromCborValue(value);
         if (csilType == typeof(SessionPasswordLoginResponse)) return SessionPasswordLoginResponseFromCborValue(value);
         if (csilType == typeof(SessionCurrentResponse)) return SessionCurrentResponseFromCborValue(value);
@@ -1426,6 +1442,20 @@ public static class Codec
         if (csilType == typeof(IssueForSigningRequestRequest)) return IssueForSigningRequestRequestFromCborValue(value);
         if (csilType == typeof(IssuedClaimResult)) return IssuedClaimResultFromCborValue(value);
         if (csilType == typeof(IssueForSigningRequestResponse)) return IssueForSigningRequestResponseFromCborValue(value);
+        if (csilType == typeof(HumanRequest)) return HumanRequestFromCborValue(value);
+        if (csilType == typeof(HumanAnswer)) return HumanAnswerFromCborValue(value);
+        if (csilType == typeof(SignedHumanAnswer)) return SignedHumanAnswerFromCborValue(value);
+        if (csilType == typeof(HumanTicket)) return HumanTicketFromCborValue(value);
+        if (csilType == typeof(HumanInvitation)) return HumanInvitationFromCborValue(value);
+        if (csilType == typeof(HumanQuorum)) return HumanQuorumFromCborValue(value);
+        if (csilType == typeof(HumanPolicy)) return HumanPolicyFromCborValue(value);
+        if (csilType == typeof(HumanEdge)) return HumanEdgeFromCborValue(value);
+        if (csilType == typeof(TrustChange)) return TrustChangeFromCborValue(value);
+        if (csilType == typeof(TrustDecision)) return TrustDecisionFromCborValue(value);
+        if (csilType == typeof(TrustGraph)) return TrustGraphFromCborValue(value);
+        if (csilType == typeof(TrustPreview)) return TrustPreviewFromCborValue(value);
+        if (csilType == typeof(HumanRequestTarget)) return HumanRequestTargetFromCborValue(value);
+        if (csilType == typeof(PersonalTrust)) return PersonalTrustFromCborValue(value);
         throw new System.ArgumentException("csilgen: no CSIL codec for the requested type");
     }
 
@@ -4617,6 +4647,10 @@ public static class Codec
         csilEntries.Add((new CborValue.Text("value_type"), ClaimValueTypeToCborValue(value.ValueType)));
         csilEntries.Add((new CborValue.Text("description"), new CborValue.Text(value.Description)));
         csilEntries.Add((new CborValue.Text("signing_rule"), SigningRuleToCborValue(value.SigningRule)));
+        if (value.UniqueValue is { } csilV8)
+        {
+            csilEntries.Add((new CborValue.Text("unique_value"), new CborValue.Bool(csilV8)));
+        }
         csilEntries.Add((new CborValue.Text("user_settable"), new CborValue.Bool(value.UserSettable)));
         csilEntries.Add((new CborValue.Text("default_auto_sign"), new CborValue.Bool(value.DefaultAutoSign)));
         csilEntries.Add((new CborValue.Text("requires_approval"), new CborValue.Bool(value.RequiresApproval)));
@@ -4637,6 +4671,7 @@ public static class Codec
         var csilField8 = Cbor.AsBool(Cbor.Require(value, "user_settable"));
         var csilField9 = Cbor.AsBool(Cbor.Require(value, "default_auto_sign"));
         var csilField10 = Cbor.AsBool(Cbor.Require(value, "suggested"));
+        bool? csilField11 = Cbor.MapGet(value, "unique_value") is { } csilRaw11 ? Cbor.AsBool(csilRaw11) : null;
         return new ClaimTypePolicy
         {
             ClaimType = csilField0,
@@ -4650,6 +4685,7 @@ public static class Codec
             UserSettable = csilField8,
             DefaultAutoSign = csilField9,
             Suggested = csilField10,
+            UniqueValue = csilField11,
         };
     }
 
@@ -4686,6 +4722,10 @@ public static class Codec
             csilEntries.Add((new CborValue.Text("description"), new CborValue.Text(csilV6)));
         }
         csilEntries.Add((new CborValue.Text("signing_rule"), SigningRuleToCborValue(value.SigningRule)));
+        if (value.UniqueValue is { } csilV8)
+        {
+            csilEntries.Add((new CborValue.Text("unique_value"), new CborValue.Bool(csilV8)));
+        }
         csilEntries.Add((new CborValue.Text("user_settable"), new CborValue.Bool(value.UserSettable)));
         csilEntries.Add((new CborValue.Text("default_auto_sign"), new CborValue.Bool(value.DefaultAutoSign)));
         csilEntries.Add((new CborValue.Text("requires_approval"), new CborValue.Bool(value.RequiresApproval)));
@@ -4706,6 +4746,7 @@ public static class Codec
         var csilField8 = Cbor.AsBool(Cbor.Require(value, "default_auto_sign"));
         var csilField9 = Cbor.AsBool(Cbor.Require(value, "requires_approval"));
         var csilField10 = Cbor.AsBool(Cbor.Require(value, "suggested"));
+        bool? csilField11 = Cbor.MapGet(value, "unique_value") is { } csilRaw11 ? Cbor.AsBool(csilRaw11) : null;
         return new SetClaimTypeRequest
         {
             ClaimType = csilField0,
@@ -4719,6 +4760,7 @@ public static class Codec
             DefaultAutoSign = csilField8,
             RequiresApproval = csilField9,
             Suggested = csilField10,
+            UniqueValue = csilField11,
         };
     }
 
@@ -5937,6 +5979,33 @@ public static class Codec
             AuthenticatedAt = csilField2,
             ExpiresAt = csilField3,
             AuthenticationMethods = csilField4,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignupRequest.</summary>
+    public static CborValue SignupRequestToCborValue(SignupRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("email"), new CborValue.Text(value.Email)));
+        csilEntries.Add((new CborValue.Text("password"), new CborValue.Text(value.Password)));
+        csilEntries.Add((new CborValue.Text("username"), new CborValue.Text(value.Username)));
+        csilEntries.Add((new CborValue.Text("display_name"), new CborValue.Text(value.DisplayName)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignupRequest from a decoded CBOR value tree.</summary>
+    public static SignupRequest SignupRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "username"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "display_name"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "email"));
+        var csilField3 = Cbor.AsText(Cbor.Require(value, "password"));
+        return new SignupRequest
+        {
+            Username = csilField0,
+            DisplayName = csilField1,
+            Email = csilField2,
+            Password = csilField3,
         };
     }
 
@@ -11816,6 +11885,408 @@ public static class Codec
         return new IssueForSigningRequestResponse
         {
             Results = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanRequest.</summary>
+    public static CborValue HumanRequestToCborValue(HumanRequest value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("subject"), new CborValue.Text(value.Subject)));
+        csilEntries.Add((new CborValue.Text("issued_at"), Cbor.EncTimestamp(value.IssuedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("request_id"), new CborValue.Text(value.RequestId)));
+        csilEntries.Add((new CborValue.Text("signer_name"), new CborValue.Text(value.SignerName)));
+        csilEntries.Add((new CborValue.Text("subject_name"), new CborValue.Text(value.SubjectName)));
+        csilEntries.Add((new CborValue.Text("signer_origin"), new CborValue.Text(value.SignerOrigin)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanRequest from a decoded CBOR value tree.</summary>
+    public static HumanRequest HumanRequestFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "signer_origin"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "request_id"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "subject"));
+        var csilField3 = Cbor.AsText(Cbor.Require(value, "subject_name"));
+        var csilField4 = Cbor.AsText(Cbor.Require(value, "signer_name"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "issued_at"));
+        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new HumanRequest
+        {
+            SignerOrigin = csilField0,
+            RequestId = csilField1,
+            Subject = csilField2,
+            SubjectName = csilField3,
+            SignerName = csilField4,
+            IssuedAt = csilField5,
+            ExpiresAt = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanAnswer.</summary>
+    public static CborValue HumanAnswerToCborValue(HumanAnswer value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("signer"), new CborValue.Text(value.Signer)));
+        csilEntries.Add((new CborValue.Text("request"), HumanRequestToCborValue(value.Request)));
+        csilEntries.Add((new CborValue.Text("signed_at"), Cbor.EncTimestamp(value.SignedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("signer_key"), new CborValue.Bytes(value.SignerKey)));
+        csilEntries.Add((new CborValue.Text("signer_key_id"), new CborValue.Text(value.SignerKeyId)));
+        csilEntries.Add((new CborValue.Text("validated_human"), new CborValue.Bool(value.ValidatedHuman)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanAnswer from a decoded CBOR value tree.</summary>
+    public static HumanAnswer HumanAnswerFromCborValue(CborValue value)
+    {
+        var csilField0 = HumanRequestFromCborValue(Cbor.Require(value, "request"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "signer"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "signer_key_id"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "signer_key"));
+        var csilField4 = Cbor.AsTimestamp(Cbor.Require(value, "signed_at"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        var csilField6 = Cbor.AsBool(Cbor.Require(value, "validated_human"));
+        return new HumanAnswer
+        {
+            Request = csilField0,
+            Signer = csilField1,
+            SignerKeyId = csilField2,
+            SignerKey = csilField3,
+            SignedAt = csilField4,
+            ExpiresAt = csilField5,
+            ValidatedHuman = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a SignedHumanAnswer.</summary>
+    public static CborValue SignedHumanAnswerToCborValue(SignedHumanAnswer value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("answer"), HumanAnswerToCborValue(value.Answer)));
+        csilEntries.Add((new CborValue.Text("domain_key_id"), new CborValue.Text(value.DomainKeyId)));
+        csilEntries.Add((new CborValue.Text("user_signature"), new CborValue.Bytes(value.UserSignature)));
+        csilEntries.Add((new CborValue.Text("domain_signature"), new CborValue.Bytes(value.DomainSignature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a SignedHumanAnswer from a decoded CBOR value tree.</summary>
+    public static SignedHumanAnswer SignedHumanAnswerFromCborValue(CborValue value)
+    {
+        var csilField0 = HumanAnswerFromCborValue(Cbor.Require(value, "answer"));
+        var csilField1 = Cbor.AsBytes(Cbor.Require(value, "user_signature"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "domain_key_id"));
+        var csilField3 = Cbor.AsBytes(Cbor.Require(value, "domain_signature"));
+        return new SignedHumanAnswer
+        {
+            Answer = csilField0,
+            UserSignature = csilField1,
+            DomainKeyId = csilField2,
+            DomainSignature = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanTicket.</summary>
+    public static CborValue HumanTicketToCborValue(HumanTicket value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("domain"), new CborValue.Text(value.Domain)));
+        csilEntries.Add((new CborValue.Text("request_id"), new CborValue.Text(value.RequestId)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanTicket from a decoded CBOR value tree.</summary>
+    public static HumanTicket HumanTicketFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "domain"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "request_id"));
+        return new HumanTicket
+        {
+            Domain = csilField0,
+            RequestId = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanInvitation.</summary>
+    public static CborValue HumanInvitationToCborValue(HumanInvitation value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("request"), HumanRequestToCborValue(value.Request)));
+        csilEntries.Add((new CborValue.Text("domain_key_id"), new CborValue.Text(value.DomainKeyId)));
+        csilEntries.Add((new CborValue.Text("domain_signature"), new CborValue.Bytes(value.DomainSignature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanInvitation from a decoded CBOR value tree.</summary>
+    public static HumanInvitation HumanInvitationFromCborValue(CborValue value)
+    {
+        var csilField0 = HumanRequestFromCborValue(Cbor.Require(value, "request"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "domain_key_id"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "domain_signature"));
+        return new HumanInvitation
+        {
+            Request = csilField0,
+            DomainKeyId = csilField1,
+            DomainSignature = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanQuorum.</summary>
+    public static CborValue HumanQuorumToCborValue(HumanQuorum value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("direct_seeds"), new CborValue.Int(value.DirectSeeds)));
+        csilEntries.Add((new CborValue.Text("distinct_seeds"), new CborValue.Int(value.DistinctSeeds)));
+        csilEntries.Add((new CborValue.Text("downstream_people"), new CborValue.Int(value.DownstreamPeople)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanQuorum from a decoded CBOR value tree.</summary>
+    public static HumanQuorum HumanQuorumFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsI64(Cbor.Require(value, "direct_seeds"));
+        var csilField1 = Cbor.AsI64(Cbor.Require(value, "distinct_seeds"));
+        var csilField2 = Cbor.AsI64(Cbor.Require(value, "downstream_people"));
+        return new HumanQuorum
+        {
+            DirectSeeds = csilField0,
+            DistinctSeeds = csilField1,
+            DownstreamPeople = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanPolicy.</summary>
+    public static CborValue HumanPolicyToCborValue(HumanPolicy value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        if (value.Quorum is { } csilV0)
+        {
+            csilEntries.Add((new CborValue.Text("quorum"), HumanQuorumToCborValue(csilV0)));
+        }
+        csilEntries.Add((new CborValue.Text("domains"), new CborValue.Array(value.Domains.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("accounts"), new CborValue.Array(value.Accounts.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanPolicy from a decoded CBOR value tree.</summary>
+    public static HumanPolicy HumanPolicyFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "accounts")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "domains")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        HumanQuorum? csilField2 = Cbor.MapGet(value, "quorum") is { } csilRaw2 ? HumanQuorumFromCborValue(csilRaw2) : null;
+        return new HumanPolicy
+        {
+            Accounts = csilField0,
+            Domains = csilField1,
+            Quorum = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanEdge.</summary>
+    public static CborValue HumanEdgeToCborValue(HumanEdge value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("signer"), new CborValue.Text(value.Signer)));
+        csilEntries.Add((new CborValue.Text("subject"), new CborValue.Text(value.Subject)));
+        csilEntries.Add((new CborValue.Text("signed_at"), Cbor.EncTimestamp(value.SignedAt)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("request_id"), new CborValue.Text(value.RequestId)));
+        csilEntries.Add((new CborValue.Text("signer_name"), new CborValue.Text(value.SignerName)));
+        csilEntries.Add((new CborValue.Text("subject_name"), new CborValue.Text(value.SubjectName)));
+        csilEntries.Add((new CborValue.Text("validated_human"), new CborValue.Bool(value.ValidatedHuman)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanEdge from a decoded CBOR value tree.</summary>
+    public static HumanEdge HumanEdgeFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "request_id"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "subject"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "subject_name"));
+        var csilField3 = Cbor.AsText(Cbor.Require(value, "signer"));
+        var csilField4 = Cbor.AsText(Cbor.Require(value, "signer_name"));
+        var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "signed_at"));
+        var csilField6 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        var csilField7 = Cbor.AsBool(Cbor.Require(value, "validated_human"));
+        return new HumanEdge
+        {
+            RequestId = csilField0,
+            Subject = csilField1,
+            SubjectName = csilField2,
+            Signer = csilField3,
+            SignerName = csilField4,
+            SignedAt = csilField5,
+            ExpiresAt = csilField6,
+            ValidatedHuman = csilField7,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a TrustChange.</summary>
+    public static CborValue TrustChangeToCborValue(TrustChange value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("action"), new CborValue.Text(value.Action)));
+        if (value.Policy is { } csilV1)
+        {
+            csilEntries.Add((new CborValue.Text("policy"), HumanPolicyToCborValue(csilV1)));
+        }
+        csilEntries.Add((new CborValue.Text("reason"), new CborValue.Text(value.Reason)));
+        csilEntries.Add((new CborValue.Text("target"), new CborValue.Text(value.Target)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a TrustChange from a decoded CBOR value tree.</summary>
+    public static TrustChange TrustChangeFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "action"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "target"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "reason"));
+        HumanPolicy? csilField3 = Cbor.MapGet(value, "policy") is { } csilRaw3 ? HumanPolicyFromCborValue(csilRaw3) : null;
+        return new TrustChange
+        {
+            Action = csilField0,
+            Target = csilField1,
+            Reason = csilField2,
+            Policy = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a TrustDecision.</summary>
+    public static CborValue TrustDecisionToCborValue(TrustDecision value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("actor"), new CborValue.Text(value.Actor)));
+        csilEntries.Add((new CborValue.Text("change"), TrustChangeToCborValue(value.Change)));
+        csilEntries.Add((new CborValue.Text("affected"), new CborValue.Array(value.Affected.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("revision"), new CborValue.Int(value.Revision)));
+        csilEntries.Add((new CborValue.Text("changed_at"), Cbor.EncTimestamp(value.ChangedAt)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a TrustDecision from a decoded CBOR value tree.</summary>
+    public static TrustDecision TrustDecisionFromCborValue(CborValue value)
+    {
+        var csilField0 = TrustChangeFromCborValue(Cbor.Require(value, "change"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "actor"));
+        var csilField2 = Cbor.AsTimestamp(Cbor.Require(value, "changed_at"));
+        var csilField3 = Cbor.AsArray(Cbor.Require(value, "affected")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField4 = Cbor.AsI64(Cbor.Require(value, "revision"));
+        return new TrustDecision
+        {
+            Change = csilField0,
+            Actor = csilField1,
+            ChangedAt = csilField2,
+            Affected = csilField3,
+            Revision = csilField4,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a TrustGraph.</summary>
+    public static CborValue TrustGraphToCborValue(TrustGraph value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("edges"), new CborValue.Array(value.Edges.Select(csilElem => (CborValue)HumanEdgeToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("seeds"), new CborValue.Array(value.Seeds.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("policy"), HumanPolicyToCborValue(value.Policy)));
+        csilEntries.Add((new CborValue.Text("trusted"), new CborValue.Array(value.Trusted.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("excluded"), new CborValue.Array(value.Excluded.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("revision"), new CborValue.Int(value.Revision)));
+        csilEntries.Add((new CborValue.Text("decisions"), new CborValue.Array(value.Decisions.Select(csilElem => (CborValue)TrustDecisionToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a TrustGraph from a decoded CBOR value tree.</summary>
+    public static TrustGraph TrustGraphFromCborValue(CborValue value)
+    {
+        var csilField0 = HumanPolicyFromCborValue(Cbor.Require(value, "policy"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "seeds")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField2 = Cbor.AsArray(Cbor.Require(value, "trusted")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField3 = Cbor.AsArray(Cbor.Require(value, "excluded")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField4 = Cbor.AsArray(Cbor.Require(value, "edges")).Select(csilElem => HumanEdgeFromCborValue(csilElem)).ToList();
+        var csilField5 = Cbor.AsArray(Cbor.Require(value, "decisions")).Select(csilElem => TrustDecisionFromCborValue(csilElem)).ToList();
+        var csilField6 = Cbor.AsI64(Cbor.Require(value, "revision"));
+        return new TrustGraph
+        {
+            Policy = csilField0,
+            Seeds = csilField1,
+            Trusted = csilField2,
+            Excluded = csilField3,
+            Edges = csilField4,
+            Decisions = csilField5,
+            Revision = csilField6,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a TrustPreview.</summary>
+    public static CborValue TrustPreviewToCborValue(TrustPreview value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("lost"), new CborValue.Array(value.Lost.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("change"), TrustChangeToCborValue(value.Change)));
+        csilEntries.Add((new CborValue.Text("gained"), new CborValue.Array(value.Gained.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("affected"), new CborValue.Array(value.Affected.Select(csilElem => (CborValue)new CborValue.Text(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("revision"), new CborValue.Int(value.Revision)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a TrustPreview from a decoded CBOR value tree.</summary>
+    public static TrustPreview TrustPreviewFromCborValue(CborValue value)
+    {
+        var csilField0 = TrustChangeFromCborValue(Cbor.Require(value, "change"));
+        var csilField1 = Cbor.AsI64(Cbor.Require(value, "revision"));
+        var csilField2 = Cbor.AsArray(Cbor.Require(value, "affected")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField3 = Cbor.AsArray(Cbor.Require(value, "lost")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        var csilField4 = Cbor.AsArray(Cbor.Require(value, "gained")).Select(csilElem => Cbor.AsText(csilElem)).ToList();
+        return new TrustPreview
+        {
+            Change = csilField0,
+            Revision = csilField1,
+            Affected = csilField2,
+            Lost = csilField3,
+            Gained = csilField4,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanRequestTarget.</summary>
+    public static CborValue HumanRequestTargetToCborValue(HumanRequestTarget value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("signer_name"), new CborValue.Text(value.SignerName)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanRequestTarget from a decoded CBOR value tree.</summary>
+    public static HumanRequestTarget HumanRequestTargetFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "signer_name"));
+        return new HumanRequestTarget
+        {
+            SignerName = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a PersonalTrust.</summary>
+    public static CborValue PersonalTrustToCborValue(PersonalTrust value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("pending"), new CborValue.Array(value.Pending.Select(csilElem => (CborValue)HumanRequestToCborValue(csilElem)).ToList())));
+        csilEntries.Add((new CborValue.Text("trusted"), new CborValue.Bool(value.Trusted)));
+        csilEntries.Add((new CborValue.Text("received"), new CborValue.Array(value.Received.Select(csilElem => (CborValue)HumanEdgeToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a PersonalTrust from a decoded CBOR value tree.</summary>
+    public static PersonalTrust PersonalTrustFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsBool(Cbor.Require(value, "trusted"));
+        var csilField1 = Cbor.AsArray(Cbor.Require(value, "pending")).Select(csilElem => HumanRequestFromCborValue(csilElem)).ToList();
+        var csilField2 = Cbor.AsArray(Cbor.Require(value, "received")).Select(csilElem => HumanEdgeFromCborValue(csilElem)).ToList();
+        return new PersonalTrust
+        {
+            Trusted = csilField0,
+            Pending = csilField1,
+            Received = csilField2,
         };
     }
 

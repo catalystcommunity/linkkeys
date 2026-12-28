@@ -3404,6 +3404,8 @@ public struct ClaimTypePolicy: Equatable, Sendable {
   /// wire key: default_auto_sign
   public let defaultAutoSign: Bool
   public let suggested: Bool
+  /// wire key: unique_value
+  public let uniqueValue: Bool?
 
   public init(
     claimType: String,
@@ -3416,7 +3418,8 @@ public struct ClaimTypePolicy: Equatable, Sendable {
     requiresApproval: Bool,
     userSettable: Bool,
     defaultAutoSign: Bool,
-    suggested: Bool
+    suggested: Bool,
+    uniqueValue: Bool? = nil
   ) {
     self.claimType = claimType
     self.label = label
@@ -3429,6 +3432,7 @@ public struct ClaimTypePolicy: Equatable, Sendable {
     self.userSettable = userSettable
     self.defaultAutoSign = defaultAutoSign
     self.suggested = suggested
+    self.uniqueValue = uniqueValue
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -3444,6 +3448,7 @@ public struct ClaimTypePolicy: Equatable, Sendable {
     "userSettable": "user_settable",
     "defaultAutoSign": "default_auto_sign",
     "suggested": "suggested",
+    "uniqueValue": "unique_value",
   ]
 }
 
@@ -3483,6 +3488,8 @@ public struct SetClaimTypeRequest: Equatable, Sendable {
   /// wire key: requires_approval
   public let requiresApproval: Bool
   public let suggested: Bool
+  /// wire key: unique_value
+  public let uniqueValue: Bool?
 
   public init(
     claimType: String,
@@ -3495,7 +3502,8 @@ public struct SetClaimTypeRequest: Equatable, Sendable {
     userSettable: Bool,
     defaultAutoSign: Bool,
     requiresApproval: Bool,
-    suggested: Bool
+    suggested: Bool,
+    uniqueValue: Bool? = nil
   ) {
     self.claimType = claimType
     self.label = label
@@ -3508,6 +3516,7 @@ public struct SetClaimTypeRequest: Equatable, Sendable {
     self.defaultAutoSign = defaultAutoSign
     self.requiresApproval = requiresApproval
     self.suggested = suggested
+    self.uniqueValue = uniqueValue
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -3523,6 +3532,7 @@ public struct SetClaimTypeRequest: Equatable, Sendable {
     "defaultAutoSign": "default_auto_sign",
     "requiresApproval": "requires_approval",
     "suggested": "suggested",
+    "uniqueValue": "unique_value",
   ]
 }
 
@@ -4562,6 +4572,30 @@ public struct BrowserSessionInfo: Equatable, Sendable {
     "authenticatedAt": "authenticated_at",
     "expiresAt": "expires_at",
     "authenticationMethods": "authentication_methods",
+  ]
+}
+
+/// SignupRequest is a generated CSIL record type.
+public struct SignupRequest: Equatable, Sendable {
+  public let username: String
+  /// wire key: display_name
+  public let displayName: String
+  public let email: String
+  public let password: String
+
+  public init(username: String, displayName: String, email: String, password: String) {
+    self.username = username
+    self.displayName = displayName
+    self.email = email
+    self.password = password
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "username": "username",
+    "displayName": "display_name",
+    "email": "email",
+    "password": "password",
   ]
 }
 
@@ -10231,5 +10265,424 @@ public struct IssueForSigningRequestResponse: Equatable, Sendable {
   /// CBOR wire keys (verbatim) keyed by Swift property name.
   public static let wireKeys: [String: String] = [
     "results": "results"
+  ]
+}
+
+/// HumanRequest is a generated CSIL record type.
+public struct HumanRequest: Equatable, Sendable {
+  /// wire key: signer_origin
+  public let signerOrigin: String
+  /// wire key: request_id
+  public let requestId: String
+  public let subject: String
+  /// wire key: subject_name
+  public let subjectName: String
+  /// wire key: signer_name
+  public let signerName: String
+  /// wire key: issued_at
+  public let issuedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(
+    signerOrigin: String,
+    requestId: String,
+    subject: String,
+    subjectName: String,
+    signerName: String,
+    issuedAt: String,
+    expiresAt: String
+  ) {
+    self.signerOrigin = signerOrigin
+    self.requestId = requestId
+    self.subject = subject
+    self.subjectName = subjectName
+    self.signerName = signerName
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "signerOrigin": "signer_origin",
+    "requestId": "request_id",
+    "subject": "subject",
+    "subjectName": "subject_name",
+    "signerName": "signer_name",
+    "issuedAt": "issued_at",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// HumanAnswer is a generated CSIL record type.
+public struct HumanAnswer: Equatable, Sendable {
+  public let request: HumanRequest
+  public let signer: String
+  /// wire key: signer_key_id
+  public let signerKeyId: String
+  /// wire key: signer_key
+  public let signerKey: [UInt8]
+  /// wire key: signed_at
+  public let signedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+  /// wire key: validated_human
+  public let validatedHuman: Bool
+
+  public init(
+    request: HumanRequest,
+    signer: String,
+    signerKeyId: String,
+    signerKey: [UInt8],
+    signedAt: String,
+    expiresAt: String,
+    validatedHuman: Bool
+  ) {
+    self.request = request
+    self.signer = signer
+    self.signerKeyId = signerKeyId
+    self.signerKey = signerKey
+    self.signedAt = signedAt
+    self.expiresAt = expiresAt
+    self.validatedHuman = validatedHuman
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "request": "request",
+    "signer": "signer",
+    "signerKeyId": "signer_key_id",
+    "signerKey": "signer_key",
+    "signedAt": "signed_at",
+    "expiresAt": "expires_at",
+    "validatedHuman": "validated_human",
+  ]
+}
+
+/// SignedHumanAnswer is a generated CSIL record type.
+public struct SignedHumanAnswer: Equatable, Sendable {
+  public let answer: HumanAnswer
+  /// wire key: user_signature
+  public let userSignature: [UInt8]
+  /// wire key: domain_key_id
+  public let domainKeyId: String
+  /// wire key: domain_signature
+  public let domainSignature: [UInt8]
+
+  public init(
+    answer: HumanAnswer,
+    userSignature: [UInt8],
+    domainKeyId: String,
+    domainSignature: [UInt8]
+  ) {
+    self.answer = answer
+    self.userSignature = userSignature
+    self.domainKeyId = domainKeyId
+    self.domainSignature = domainSignature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "answer": "answer",
+    "userSignature": "user_signature",
+    "domainKeyId": "domain_key_id",
+    "domainSignature": "domain_signature",
+  ]
+}
+
+/// HumanTicket is a generated CSIL record type.
+public struct HumanTicket: Equatable, Sendable {
+  public let domain: String
+  /// wire key: request_id
+  public let requestId: String
+
+  public init(domain: String, requestId: String) {
+    self.domain = domain
+    self.requestId = requestId
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "domain": "domain",
+    "requestId": "request_id",
+  ]
+}
+
+/// HumanInvitation is a generated CSIL record type.
+public struct HumanInvitation: Equatable, Sendable {
+  public let request: HumanRequest
+  /// wire key: domain_key_id
+  public let domainKeyId: String
+  /// wire key: domain_signature
+  public let domainSignature: [UInt8]
+
+  public init(request: HumanRequest, domainKeyId: String, domainSignature: [UInt8]) {
+    self.request = request
+    self.domainKeyId = domainKeyId
+    self.domainSignature = domainSignature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "request": "request",
+    "domainKeyId": "domain_key_id",
+    "domainSignature": "domain_signature",
+  ]
+}
+
+/// HumanQuorum is a generated CSIL record type.
+public struct HumanQuorum: Equatable, Sendable {
+  /// wire key: direct_seeds
+  public let directSeeds: Int64
+  /// wire key: distinct_seeds
+  public let distinctSeeds: Int64
+  /// wire key: downstream_people
+  public let downstreamPeople: Int64
+
+  public init(directSeeds: Int64, distinctSeeds: Int64, downstreamPeople: Int64) {
+    self.directSeeds = directSeeds
+    self.distinctSeeds = distinctSeeds
+    self.downstreamPeople = downstreamPeople
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "directSeeds": "direct_seeds",
+    "distinctSeeds": "distinct_seeds",
+    "downstreamPeople": "downstream_people",
+  ]
+}
+
+/// HumanPolicy is a generated CSIL record type.
+public struct HumanPolicy: Equatable, Sendable {
+  public let accounts: [String]
+  public let domains: [String]
+  public let quorum: HumanQuorum?
+
+  public init(accounts: [String], domains: [String], quorum: HumanQuorum? = nil) {
+    self.accounts = accounts
+    self.domains = domains
+    self.quorum = quorum
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "accounts": "accounts",
+    "domains": "domains",
+    "quorum": "quorum",
+  ]
+}
+
+/// HumanEdge is a generated CSIL record type.
+public struct HumanEdge: Equatable, Sendable {
+  /// wire key: request_id
+  public let requestId: String
+  public let subject: String
+  /// wire key: subject_name
+  public let subjectName: String
+  public let signer: String
+  /// wire key: signer_name
+  public let signerName: String
+  /// wire key: signed_at
+  public let signedAt: String
+  /// wire key: expires_at
+  public let expiresAt: String
+  /// wire key: validated_human
+  public let validatedHuman: Bool
+
+  public init(
+    requestId: String,
+    subject: String,
+    subjectName: String,
+    signer: String,
+    signerName: String,
+    signedAt: String,
+    expiresAt: String,
+    validatedHuman: Bool
+  ) {
+    self.requestId = requestId
+    self.subject = subject
+    self.subjectName = subjectName
+    self.signer = signer
+    self.signerName = signerName
+    self.signedAt = signedAt
+    self.expiresAt = expiresAt
+    self.validatedHuman = validatedHuman
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "requestId": "request_id",
+    "subject": "subject",
+    "subjectName": "subject_name",
+    "signer": "signer",
+    "signerName": "signer_name",
+    "signedAt": "signed_at",
+    "expiresAt": "expires_at",
+    "validatedHuman": "validated_human",
+  ]
+}
+
+/// TrustChange is a generated CSIL record type.
+public struct TrustChange: Equatable, Sendable {
+  public let action: String
+  public let target: String
+  public let reason: String
+  public let policy: HumanPolicy?
+
+  public init(action: String, target: String, reason: String, policy: HumanPolicy? = nil) {
+    self.action = action
+    self.target = target
+    self.reason = reason
+    self.policy = policy
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "action": "action",
+    "target": "target",
+    "reason": "reason",
+    "policy": "policy",
+  ]
+}
+
+/// TrustDecision is a generated CSIL record type.
+public struct TrustDecision: Equatable, Sendable {
+  public let change: TrustChange
+  /// wire key: actor
+  public let `actor`: String
+  /// wire key: changed_at
+  public let changedAt: String
+  public let affected: [String]
+  public let revision: Int64
+
+  public init(
+    change: TrustChange,
+    `actor`: String,
+    changedAt: String,
+    affected: [String],
+    revision: Int64
+  ) {
+    self.change = change
+    self.`actor` = `actor`
+    self.changedAt = changedAt
+    self.affected = affected
+    self.revision = revision
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "change": "change",
+    "`actor`": "actor",
+    "changedAt": "changed_at",
+    "affected": "affected",
+    "revision": "revision",
+  ]
+}
+
+/// TrustGraph is a generated CSIL record type.
+public struct TrustGraph: Equatable, Sendable {
+  public let policy: HumanPolicy
+  public let seeds: [String]
+  public let trusted: [String]
+  public let excluded: [String]
+  public let edges: [HumanEdge]
+  public let decisions: [TrustDecision]
+  public let revision: Int64
+
+  public init(
+    policy: HumanPolicy,
+    seeds: [String],
+    trusted: [String],
+    excluded: [String],
+    edges: [HumanEdge],
+    decisions: [TrustDecision],
+    revision: Int64
+  ) {
+    self.policy = policy
+    self.seeds = seeds
+    self.trusted = trusted
+    self.excluded = excluded
+    self.edges = edges
+    self.decisions = decisions
+    self.revision = revision
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "policy": "policy",
+    "seeds": "seeds",
+    "trusted": "trusted",
+    "excluded": "excluded",
+    "edges": "edges",
+    "decisions": "decisions",
+    "revision": "revision",
+  ]
+}
+
+/// TrustPreview is a generated CSIL record type.
+public struct TrustPreview: Equatable, Sendable {
+  public let change: TrustChange
+  public let revision: Int64
+  public let affected: [String]
+  public let lost: [String]
+  public let gained: [String]
+
+  public init(
+    change: TrustChange,
+    revision: Int64,
+    affected: [String],
+    lost: [String],
+    gained: [String]
+  ) {
+    self.change = change
+    self.revision = revision
+    self.affected = affected
+    self.lost = lost
+    self.gained = gained
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "change": "change",
+    "revision": "revision",
+    "affected": "affected",
+    "lost": "lost",
+    "gained": "gained",
+  ]
+}
+
+/// HumanRequestTarget is a generated CSIL record type.
+public struct HumanRequestTarget: Equatable, Sendable {
+  /// wire key: signer_name
+  public let signerName: String
+
+  public init(signerName: String) {
+    self.signerName = signerName
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "signerName": "signer_name"
+  ]
+}
+
+/// PersonalTrust is a generated CSIL record type.
+public struct PersonalTrust: Equatable, Sendable {
+  public let trusted: Bool
+  public let pending: [HumanRequest]
+  public let received: [HumanEdge]
+
+  public init(trusted: Bool, pending: [HumanRequest], received: [HumanEdge]) {
+    self.trusted = trusted
+    self.pending = pending
+    self.received = received
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "trusted": "trusted",
+    "pending": "pending",
+    "received": "received",
   ]
 }

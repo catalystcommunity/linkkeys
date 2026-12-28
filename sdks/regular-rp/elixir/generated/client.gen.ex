@@ -469,6 +469,19 @@ defmodule Csilgen.Generated.SessionClient do
   @spec new(Csilgen.Generated.Transport.t()) :: t()
   def new(transport), do: %__MODULE__{transport: transport}
 
+  @spec signup(t(), Csilgen.Generated.SignupRequest.t()) :: Csilgen.Generated.EmptyRequest.t()
+  def signup(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Session",
+        "signup",
+        Csilgen.Generated.SignupRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
+
   @spec login_password(t(), Csilgen.Generated.SessionPasswordLoginRequest.t()) ::
           Csilgen.Generated.SessionPasswordLoginResponse.t()
   def login_password(%__MODULE__{transport: transport}, req) do
@@ -776,6 +789,20 @@ defmodule Csilgen.Generated.AdminClient do
         transport,
         "Admin",
         "create-user",
+        Csilgen.Generated.CreateUserRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.CreateUserResponse.from_cbor(resp)
+  end
+
+  @spec create_administrator(t(), Csilgen.Generated.CreateUserRequest.t()) ::
+          Csilgen.Generated.CreateUserResponse.t()
+  def create_administrator(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "Admin",
+        "create-administrator",
         Csilgen.Generated.CreateUserRequest.to_cbor(req)
       )
 
@@ -2509,5 +2536,185 @@ defmodule Csilgen.Generated.DeviceClient do
       )
 
     Csilgen.Generated.SignedDeviceEnrollmentStatus.from_cbor(resp)
+  end
+end
+
+defmodule Csilgen.Generated.HumanEndorsementClient do
+  @moduledoc "Typed client for the HumanEndorsement service. The client owns (de)serialization via the codec; the transport only moves bytes."
+
+  @enforce_keys [:transport]
+  defstruct [:transport]
+  @type t :: %__MODULE__{transport: Csilgen.Generated.Transport.t()}
+
+  @spec new(Csilgen.Generated.Transport.t()) :: t()
+  def new(transport), do: %__MODULE__{transport: transport}
+
+  @spec invitation(t(), Csilgen.Generated.HumanTicket.t()) ::
+          Csilgen.Generated.HumanInvitation.t()
+  def invitation(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "HumanEndorsement",
+        "invitation",
+        Csilgen.Generated.HumanTicket.to_cbor(req)
+      )
+
+    Csilgen.Generated.HumanInvitation.from_cbor(resp)
+  end
+
+  @spec deposit(t(), Csilgen.Generated.SignedHumanAnswer.t()) ::
+          Csilgen.Generated.EmptyRequest.t()
+  def deposit(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "HumanEndorsement",
+        "deposit",
+        Csilgen.Generated.SignedHumanAnswer.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
+end
+
+defmodule Csilgen.Generated.TrustAdministrationClient do
+  @moduledoc "Typed client for the TrustAdministration service. The client owns (de)serialization via the codec; the transport only moves bytes."
+
+  @enforce_keys [:transport]
+  defstruct [:transport]
+  @type t :: %__MODULE__{transport: Csilgen.Generated.Transport.t()}
+
+  @spec new(Csilgen.Generated.Transport.t()) :: t()
+  def new(transport), do: %__MODULE__{transport: transport}
+
+  @spec graph(t(), Csilgen.Generated.EmptyRequest.t()) :: Csilgen.Generated.TrustGraph.t()
+  def graph(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "TrustAdministration",
+        "graph",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.TrustGraph.from_cbor(resp)
+  end
+
+  @spec preview(t(), Csilgen.Generated.TrustChange.t()) :: Csilgen.Generated.TrustPreview.t()
+  def preview(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "TrustAdministration",
+        "preview",
+        Csilgen.Generated.TrustChange.to_cbor(req)
+      )
+
+    Csilgen.Generated.TrustPreview.from_cbor(resp)
+  end
+
+  @spec apply(t(), Csilgen.Generated.TrustPreview.t()) :: Csilgen.Generated.EmptyRequest.t()
+  def apply(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "TrustAdministration",
+        "apply",
+        Csilgen.Generated.TrustPreview.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
+
+  @spec evidence(t(), Csilgen.Generated.HumanTicket.t()) ::
+          Csilgen.Generated.SignedHumanAnswer.t()
+  def evidence(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "TrustAdministration",
+        "evidence",
+        Csilgen.Generated.HumanTicket.to_cbor(req)
+      )
+
+    Csilgen.Generated.SignedHumanAnswer.from_cbor(resp)
+  end
+end
+
+defmodule Csilgen.Generated.BrowserHumanClient do
+  @moduledoc "Typed client for the BrowserHuman service. The client owns (de)serialization via the codec; the transport only moves bytes."
+
+  @enforce_keys [:transport]
+  defstruct [:transport]
+  @type t :: %__MODULE__{transport: Csilgen.Generated.Transport.t()}
+
+  @spec new(Csilgen.Generated.Transport.t()) :: t()
+  def new(transport), do: %__MODULE__{transport: transport}
+
+  @spec status(t(), Csilgen.Generated.EmptyRequest.t()) :: Csilgen.Generated.PersonalTrust.t()
+  def status(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "status",
+        Csilgen.Generated.EmptyRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.PersonalTrust.from_cbor(resp)
+  end
+
+  @spec request(t(), Csilgen.Generated.HumanRequestTarget.t()) ::
+          Csilgen.Generated.HumanRequest.t()
+  def request(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "request",
+        Csilgen.Generated.HumanRequestTarget.to_cbor(req)
+      )
+
+    Csilgen.Generated.HumanRequest.from_cbor(resp)
+  end
+
+  @spec withdraw(t(), Csilgen.Generated.HumanTicket.t()) :: Csilgen.Generated.EmptyRequest.t()
+  def withdraw(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "withdraw",
+        Csilgen.Generated.HumanTicket.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
+
+  @spec inspect(t(), Csilgen.Generated.HumanTicket.t()) :: Csilgen.Generated.HumanRequest.t()
+  def inspect(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "inspect",
+        Csilgen.Generated.HumanTicket.to_cbor(req)
+      )
+
+    Csilgen.Generated.HumanRequest.from_cbor(resp)
+  end
+
+  @spec confirm(t(), Csilgen.Generated.HumanRequest.t()) :: Csilgen.Generated.EmptyRequest.t()
+  def confirm(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "confirm",
+        Csilgen.Generated.HumanRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
   end
 end

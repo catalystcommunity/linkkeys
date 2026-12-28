@@ -444,7 +444,7 @@ fn load_account(pool: &DbPool, user_id: &str) -> Result<User, ServiceError> {
 /// application id of an application account and later change it back, and
 /// the claims of the first id must then be there again.
 fn subject_application_ids(pool: &DbPool, user: &User) -> Result<Vec<String>, ServiceError> {
-    if user.is_admin_account || !is_live(user) {
+    if super::authorization::is_administrator(pool, user) || !is_live(user) {
         return Ok(Vec::new());
     }
     if user.kind == "application" {
@@ -463,7 +463,7 @@ fn check_subject(pool: &DbPool, user: &User, application_id: &str) -> Result<(),
     if !is_live(user) {
         return Err(bad_request("the account is not active"));
     }
-    if user.is_admin_account {
+    if super::authorization::is_administrator(pool, user) {
         return Err(bad_request(
             "an administrator account cannot have application claims",
         ));
@@ -852,7 +852,7 @@ fn check_owner_change(
             "an application account cannot change its own application claims",
         ));
     }
-    if user.is_admin_account || user.kind != "human" {
+    if super::authorization::is_administrator(pool, user) || user.kind != "human" {
         return Err(forbidden(
             "only a human account changes application claims for itself",
         ));
@@ -994,7 +994,7 @@ pub fn get_claims(
         Err(diesel::result::Error::NotFound) => return Err(refused("unknown account")),
         Err(e) => return Err(internal("reading the account", e)),
     };
-    if !is_live(&user) || user.is_admin_account {
+    if !is_live(&user) || super::authorization::is_administrator(pool, &user) {
         return Err(refused("the account cannot have application claims"));
     }
     let application_id = verified.application().application_id.clone();

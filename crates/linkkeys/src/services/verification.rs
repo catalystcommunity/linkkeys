@@ -20,7 +20,7 @@ const VERIFICATION_TTL_HOURS: i64 = 24;
 
 pub fn normalize_email(value: &str) -> Result<String, ServiceError> {
     let value = value.trim().to_lowercase();
-    if ValueType::Email.validate(value.as_bytes()).is_err() {
+    if value.len() > 320 || ValueType::Email.validate(value.as_bytes()).is_err() {
         return Err(svc_err(400, "The email address is invalid"));
     }
     Ok(value)
@@ -207,9 +207,15 @@ pub fn token_digest(token: &str) -> String {
         .collect()
 }
 
-fn public_origin() -> String {
+pub(super) fn public_origin() -> String {
     std::env::var("PUBLIC_ORIGIN")
-        .unwrap_or_else(|_| format!("https://{}", crate::conversions::get_domain_name()))
+        .unwrap_or_else(|_| {
+            format!(
+                "https://{}",
+                std::env::var("API_HOSTNAME")
+                    .unwrap_or_else(|_| crate::conversions::get_domain_name())
+            )
+        })
         .trim_end_matches('/')
         .to_string()
 }
@@ -224,7 +230,9 @@ fn contact_to_csil(value: crate::db::models::VerifiedContactMethod) -> VerifiedC
             NotificationChannel::Email,
         ),
         destination: value.destination,
-        verified_at: value.verified_at,
+        verified_at: value
+            .verified_at
+            .expect("only confirmed contacts are public"),
         // A purpose this server does not know is dropped: it authorizes
         // nothing.
         purposes: value
@@ -243,7 +251,10 @@ fn svc_err(code: i32, message: &str) -> ServiceError {
     }
 }
 
-fn db_err(_: diesel::result::Error) -> ServiceError {
+fn db_err(e: diesel::result::Error) -> ServiceError {
+    if let Some(err) = super::claim_conflict(&e) {
+        return err;
+    }
     log::error!("Account security database operation failed");
     svc_err(500, "Internal database error")
 }

@@ -4150,6 +4150,9 @@ class ClaimTypePolicy
     /** @var mixed */
     public $suggested;
 
+    /** @var mixed */
+    public $uniqueValue;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
@@ -4164,6 +4167,7 @@ class ClaimTypePolicy
         $this->userSettable = array_key_exists('user_settable', $values) ? $values['user_settable'] : null;
         $this->defaultAutoSign = array_key_exists('default_auto_sign', $values) ? $values['default_auto_sign'] : null;
         $this->suggested = array_key_exists('suggested', $values) ? $values['suggested'] : null;
+        $this->uniqueValue = array_key_exists('unique_value', $values) ? $values['unique_value'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -4181,6 +4185,7 @@ class ClaimTypePolicy
             'user_settable' => $this->userSettable,
             'default_auto_sign' => $this->defaultAutoSign,
             'suggested' => $this->suggested,
+            'unique_value' => $this->uniqueValue,
         );
     }
 }
@@ -4240,6 +4245,9 @@ class SetClaimTypeRequest
     /** @var mixed */
     public $suggested;
 
+    /** @var mixed */
+    public $uniqueValue;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
@@ -4254,6 +4262,7 @@ class SetClaimTypeRequest
         $this->defaultAutoSign = array_key_exists('default_auto_sign', $values) ? $values['default_auto_sign'] : null;
         $this->requiresApproval = array_key_exists('requires_approval', $values) ? $values['requires_approval'] : null;
         $this->suggested = array_key_exists('suggested', $values) ? $values['suggested'] : null;
+        $this->uniqueValue = array_key_exists('unique_value', $values) ? $values['unique_value'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -4271,6 +4280,7 @@ class SetClaimTypeRequest
             'default_auto_sign' => $this->defaultAutoSign,
             'requires_approval' => $this->requiresApproval,
             'suggested' => $this->suggested,
+            'unique_value' => $this->uniqueValue,
         );
     }
 }
@@ -5676,6 +5686,41 @@ class BrowserSessionInfo
             'authenticated_at' => $this->authenticatedAt,
             'expires_at' => $this->expiresAt,
             'authentication_methods' => $this->authenticationMethods,
+        );
+    }
+}
+
+class SignupRequest
+{
+    /** @var mixed */
+    public $username;
+
+    /** @var mixed */
+    public $displayName;
+
+    /** @var mixed */
+    public $email;
+
+    /** @var mixed */
+    public $password;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->username = array_key_exists('username', $values) ? $values['username'] : null;
+        $this->displayName = array_key_exists('display_name', $values) ? $values['display_name'] : null;
+        $this->email = array_key_exists('email', $values) ? $values['email'] : null;
+        $this->password = array_key_exists('password', $values) ? $values['password'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'username' => $this->username,
+            'display_name' => $this->displayName,
+            'email' => $this->email,
+            'password' => $this->password,
         );
     }
 }
@@ -12699,6 +12744,526 @@ class IssueForSigningRequestResponse
     {
         return array(
             'results' => $this->results,
+        );
+    }
+}
+
+class HumanRequest
+{
+    /** @var mixed */
+    public $signerOrigin;
+
+    /** @var mixed */
+    public $requestId;
+
+    /** @var mixed */
+    public $subject;
+
+    /** @var mixed */
+    public $subjectName;
+
+    /** @var mixed */
+    public $signerName;
+
+    /** @var mixed */
+    public $issuedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->signerOrigin = array_key_exists('signer_origin', $values) ? $values['signer_origin'] : null;
+        $this->requestId = array_key_exists('request_id', $values) ? $values['request_id'] : null;
+        $this->subject = array_key_exists('subject', $values) ? $values['subject'] : null;
+        $this->subjectName = array_key_exists('subject_name', $values) ? $values['subject_name'] : null;
+        $this->signerName = array_key_exists('signer_name', $values) ? $values['signer_name'] : null;
+        $this->issuedAt = array_key_exists('issued_at', $values) ? $values['issued_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'signer_origin' => $this->signerOrigin,
+            'request_id' => $this->requestId,
+            'subject' => $this->subject,
+            'subject_name' => $this->subjectName,
+            'signer_name' => $this->signerName,
+            'issued_at' => $this->issuedAt,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class HumanAnswer
+{
+    /** @var mixed */
+    public $request;
+
+    /** @var mixed */
+    public $signer;
+
+    /** @var mixed */
+    public $signerKeyId;
+
+    /** @var mixed */
+    public $signerKey;
+
+    /** @var mixed */
+    public $signedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @var mixed */
+    public $validatedHuman;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->request = array_key_exists('request', $values) ? $values['request'] : null;
+        $this->signer = array_key_exists('signer', $values) ? $values['signer'] : null;
+        $this->signerKeyId = array_key_exists('signer_key_id', $values) ? $values['signer_key_id'] : null;
+        $this->signerKey = array_key_exists('signer_key', $values) ? $values['signer_key'] : null;
+        $this->signedAt = array_key_exists('signed_at', $values) ? $values['signed_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+        $this->validatedHuman = array_key_exists('validated_human', $values) ? $values['validated_human'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'request' => $this->request,
+            'signer' => $this->signer,
+            'signer_key_id' => $this->signerKeyId,
+            'signer_key' => $this->signerKey,
+            'signed_at' => $this->signedAt,
+            'expires_at' => $this->expiresAt,
+            'validated_human' => $this->validatedHuman,
+        );
+    }
+}
+
+class SignedHumanAnswer
+{
+    /** @var mixed */
+    public $answer;
+
+    /** @var mixed */
+    public $userSignature;
+
+    /** @var mixed */
+    public $domainKeyId;
+
+    /** @var mixed */
+    public $domainSignature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->answer = array_key_exists('answer', $values) ? $values['answer'] : null;
+        $this->userSignature = array_key_exists('user_signature', $values) ? $values['user_signature'] : null;
+        $this->domainKeyId = array_key_exists('domain_key_id', $values) ? $values['domain_key_id'] : null;
+        $this->domainSignature = array_key_exists('domain_signature', $values) ? $values['domain_signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'answer' => $this->answer,
+            'user_signature' => $this->userSignature,
+            'domain_key_id' => $this->domainKeyId,
+            'domain_signature' => $this->domainSignature,
+        );
+    }
+}
+
+class HumanTicket
+{
+    /** @var mixed */
+    public $domain;
+
+    /** @var mixed */
+    public $requestId;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->domain = array_key_exists('domain', $values) ? $values['domain'] : null;
+        $this->requestId = array_key_exists('request_id', $values) ? $values['request_id'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'domain' => $this->domain,
+            'request_id' => $this->requestId,
+        );
+    }
+}
+
+class HumanInvitation
+{
+    /** @var mixed */
+    public $request;
+
+    /** @var mixed */
+    public $domainKeyId;
+
+    /** @var mixed */
+    public $domainSignature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->request = array_key_exists('request', $values) ? $values['request'] : null;
+        $this->domainKeyId = array_key_exists('domain_key_id', $values) ? $values['domain_key_id'] : null;
+        $this->domainSignature = array_key_exists('domain_signature', $values) ? $values['domain_signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'request' => $this->request,
+            'domain_key_id' => $this->domainKeyId,
+            'domain_signature' => $this->domainSignature,
+        );
+    }
+}
+
+class HumanQuorum
+{
+    /** @var mixed */
+    public $directSeeds;
+
+    /** @var mixed */
+    public $distinctSeeds;
+
+    /** @var mixed */
+    public $downstreamPeople;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->directSeeds = array_key_exists('direct_seeds', $values) ? $values['direct_seeds'] : null;
+        $this->distinctSeeds = array_key_exists('distinct_seeds', $values) ? $values['distinct_seeds'] : null;
+        $this->downstreamPeople = array_key_exists('downstream_people', $values) ? $values['downstream_people'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'direct_seeds' => $this->directSeeds,
+            'distinct_seeds' => $this->distinctSeeds,
+            'downstream_people' => $this->downstreamPeople,
+        );
+    }
+}
+
+class HumanPolicy
+{
+    /** @var mixed */
+    public $accounts;
+
+    /** @var mixed */
+    public $domains;
+
+    /** @var mixed */
+    public $quorum;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->accounts = array_key_exists('accounts', $values) ? $values['accounts'] : null;
+        $this->domains = array_key_exists('domains', $values) ? $values['domains'] : null;
+        $this->quorum = array_key_exists('quorum', $values) ? $values['quorum'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'accounts' => $this->accounts,
+            'domains' => $this->domains,
+            'quorum' => $this->quorum,
+        );
+    }
+}
+
+class HumanEdge
+{
+    /** @var mixed */
+    public $requestId;
+
+    /** @var mixed */
+    public $subject;
+
+    /** @var mixed */
+    public $subjectName;
+
+    /** @var mixed */
+    public $signer;
+
+    /** @var mixed */
+    public $signerName;
+
+    /** @var mixed */
+    public $signedAt;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @var mixed */
+    public $validatedHuman;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->requestId = array_key_exists('request_id', $values) ? $values['request_id'] : null;
+        $this->subject = array_key_exists('subject', $values) ? $values['subject'] : null;
+        $this->subjectName = array_key_exists('subject_name', $values) ? $values['subject_name'] : null;
+        $this->signer = array_key_exists('signer', $values) ? $values['signer'] : null;
+        $this->signerName = array_key_exists('signer_name', $values) ? $values['signer_name'] : null;
+        $this->signedAt = array_key_exists('signed_at', $values) ? $values['signed_at'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+        $this->validatedHuman = array_key_exists('validated_human', $values) ? $values['validated_human'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'request_id' => $this->requestId,
+            'subject' => $this->subject,
+            'subject_name' => $this->subjectName,
+            'signer' => $this->signer,
+            'signer_name' => $this->signerName,
+            'signed_at' => $this->signedAt,
+            'expires_at' => $this->expiresAt,
+            'validated_human' => $this->validatedHuman,
+        );
+    }
+}
+
+class TrustChange
+{
+    /** @var mixed */
+    public $action;
+
+    /** @var mixed */
+    public $target;
+
+    /** @var mixed */
+    public $reason;
+
+    /** @var mixed */
+    public $policy;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->action = array_key_exists('action', $values) ? $values['action'] : null;
+        $this->target = array_key_exists('target', $values) ? $values['target'] : null;
+        $this->reason = array_key_exists('reason', $values) ? $values['reason'] : null;
+        $this->policy = array_key_exists('policy', $values) ? $values['policy'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'action' => $this->action,
+            'target' => $this->target,
+            'reason' => $this->reason,
+            'policy' => $this->policy,
+        );
+    }
+}
+
+class TrustDecision
+{
+    /** @var mixed */
+    public $change;
+
+    /** @var mixed */
+    public $actor;
+
+    /** @var mixed */
+    public $changedAt;
+
+    /** @var mixed */
+    public $affected;
+
+    /** @var mixed */
+    public $revision;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->change = array_key_exists('change', $values) ? $values['change'] : null;
+        $this->actor = array_key_exists('actor', $values) ? $values['actor'] : null;
+        $this->changedAt = array_key_exists('changed_at', $values) ? $values['changed_at'] : null;
+        $this->affected = array_key_exists('affected', $values) ? $values['affected'] : null;
+        $this->revision = array_key_exists('revision', $values) ? $values['revision'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'change' => $this->change,
+            'actor' => $this->actor,
+            'changed_at' => $this->changedAt,
+            'affected' => $this->affected,
+            'revision' => $this->revision,
+        );
+    }
+}
+
+class TrustGraph
+{
+    /** @var mixed */
+    public $policy;
+
+    /** @var mixed */
+    public $seeds;
+
+    /** @var mixed */
+    public $trusted;
+
+    /** @var mixed */
+    public $excluded;
+
+    /** @var mixed */
+    public $edges;
+
+    /** @var mixed */
+    public $decisions;
+
+    /** @var mixed */
+    public $revision;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->policy = array_key_exists('policy', $values) ? $values['policy'] : null;
+        $this->seeds = array_key_exists('seeds', $values) ? $values['seeds'] : null;
+        $this->trusted = array_key_exists('trusted', $values) ? $values['trusted'] : null;
+        $this->excluded = array_key_exists('excluded', $values) ? $values['excluded'] : null;
+        $this->edges = array_key_exists('edges', $values) ? $values['edges'] : null;
+        $this->decisions = array_key_exists('decisions', $values) ? $values['decisions'] : null;
+        $this->revision = array_key_exists('revision', $values) ? $values['revision'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'policy' => $this->policy,
+            'seeds' => $this->seeds,
+            'trusted' => $this->trusted,
+            'excluded' => $this->excluded,
+            'edges' => $this->edges,
+            'decisions' => $this->decisions,
+            'revision' => $this->revision,
+        );
+    }
+}
+
+class TrustPreview
+{
+    /** @var mixed */
+    public $change;
+
+    /** @var mixed */
+    public $revision;
+
+    /** @var mixed */
+    public $affected;
+
+    /** @var mixed */
+    public $lost;
+
+    /** @var mixed */
+    public $gained;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->change = array_key_exists('change', $values) ? $values['change'] : null;
+        $this->revision = array_key_exists('revision', $values) ? $values['revision'] : null;
+        $this->affected = array_key_exists('affected', $values) ? $values['affected'] : null;
+        $this->lost = array_key_exists('lost', $values) ? $values['lost'] : null;
+        $this->gained = array_key_exists('gained', $values) ? $values['gained'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'change' => $this->change,
+            'revision' => $this->revision,
+            'affected' => $this->affected,
+            'lost' => $this->lost,
+            'gained' => $this->gained,
+        );
+    }
+}
+
+class HumanRequestTarget
+{
+    /** @var mixed */
+    public $signerName;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->signerName = array_key_exists('signer_name', $values) ? $values['signer_name'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'signer_name' => $this->signerName,
+        );
+    }
+}
+
+class PersonalTrust
+{
+    /** @var mixed */
+    public $trusted;
+
+    /** @var mixed */
+    public $pending;
+
+    /** @var mixed */
+    public $received;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->trusted = array_key_exists('trusted', $values) ? $values['trusted'] : null;
+        $this->pending = array_key_exists('pending', $values) ? $values['pending'] : null;
+        $this->received = array_key_exists('received', $values) ? $values['received'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'trusted' => $this->trusted,
+            'pending' => $this->pending,
+            'received' => $this->received,
         );
     }
 }

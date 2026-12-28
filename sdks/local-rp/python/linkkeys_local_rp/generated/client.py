@@ -186,6 +186,10 @@ class SessionClient:
     def __init__(self, transport: Transport):
         self._transport = transport
 
+    def signup(self, req: SignupRequest) -> EmptyRequest:
+        """signup"""
+        return EmptyRequest.from_cbor(self._transport.call("Session", "signup", req.to_cbor()))
+
     def login_password(self, req: SessionPasswordLoginRequest) -> SessionPasswordLoginResponse:
         """login-password"""
         return SessionPasswordLoginResponse.from_cbor(self._transport.call("Session", "login-password", req.to_cbor()))
@@ -281,6 +285,10 @@ class AdminClient:
     def create_user(self, req: CreateUserRequest) -> CreateUserResponse:
         """create-user"""
         return CreateUserResponse.from_cbor(self._transport.call("Admin", "create-user", req.to_cbor()))
+
+    def create_administrator(self, req: CreateUserRequest) -> CreateUserResponse:
+        """create-administrator"""
+        return CreateUserResponse.from_cbor(self._transport.call("Admin", "create-administrator", req.to_cbor()))
 
     def update_user(self, req: UpdateUserRequest) -> UpdateUserResponse:
         """update-user"""
@@ -789,4 +797,63 @@ class DeviceClient:
     def get_enrollment_status(self, req: GetDeviceEnrollmentStatusRequest) -> SignedDeviceEnrollmentStatus:
         """get-enrollment-status"""
         return SignedDeviceEnrollmentStatus.from_cbor(self._transport.call("Device", "get-enrollment-status", req.to_cbor()))
+
+class HumanEndorsementClient:
+    """Typed client for the HumanEndorsement service."""
+    def __init__(self, transport: Transport):
+        self._transport = transport
+
+    def invitation(self, req: HumanTicket) -> HumanInvitation:
+        """invitation"""
+        return HumanInvitation.from_cbor(self._transport.call("HumanEndorsement", "invitation", req.to_cbor()))
+
+    def deposit(self, req: SignedHumanAnswer) -> EmptyRequest:
+        """deposit"""
+        return EmptyRequest.from_cbor(self._transport.call("HumanEndorsement", "deposit", req.to_cbor()))
+
+class TrustAdministrationClient:
+    """Typed client for the TrustAdministration service."""
+    def __init__(self, transport: Transport):
+        self._transport = transport
+
+    def graph(self, req: EmptyRequest) -> TrustGraph:
+        """graph"""
+        return TrustGraph.from_cbor(self._transport.call("TrustAdministration", "graph", req.to_cbor()))
+
+    def preview(self, req: TrustChange) -> TrustPreview:
+        """preview"""
+        return TrustPreview.from_cbor(self._transport.call("TrustAdministration", "preview", req.to_cbor()))
+
+    def apply(self, req: TrustPreview) -> EmptyRequest:
+        """apply"""
+        return EmptyRequest.from_cbor(self._transport.call("TrustAdministration", "apply", req.to_cbor()))
+
+    def evidence(self, req: HumanTicket) -> SignedHumanAnswer:
+        """evidence"""
+        return SignedHumanAnswer.from_cbor(self._transport.call("TrustAdministration", "evidence", req.to_cbor()))
+
+class BrowserHumanClient:
+    """Typed client for the BrowserHuman service."""
+    def __init__(self, transport: Transport):
+        self._transport = transport
+
+    def status(self, req: EmptyRequest) -> PersonalTrust:
+        """status"""
+        return PersonalTrust.from_cbor(self._transport.call("BrowserHuman", "status", req.to_cbor()))
+
+    def request(self, req: HumanRequestTarget) -> HumanRequest:
+        """request"""
+        return HumanRequest.from_cbor(self._transport.call("BrowserHuman", "request", req.to_cbor()))
+
+    def withdraw(self, req: HumanTicket) -> EmptyRequest:
+        """withdraw"""
+        return EmptyRequest.from_cbor(self._transport.call("BrowserHuman", "withdraw", req.to_cbor()))
+
+    def inspect(self, req: HumanTicket) -> HumanRequest:
+        """inspect"""
+        return HumanRequest.from_cbor(self._transport.call("BrowserHuman", "inspect", req.to_cbor()))
+
+    def confirm(self, req: HumanRequest) -> EmptyRequest:
+        """confirm"""
+        return EmptyRequest.from_cbor(self._transport.call("BrowserHuman", "confirm", req.to_cbor()))
 

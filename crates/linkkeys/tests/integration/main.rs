@@ -45,6 +45,7 @@ mod finalize_retry_test;
 mod guestbook_test;
 mod headless_application_rpc_test;
 mod hello_test;
+mod human_trust_test;
 mod i18n_test;
 mod local_rp_persistence_test;
 mod local_rp_web_e2e_test;

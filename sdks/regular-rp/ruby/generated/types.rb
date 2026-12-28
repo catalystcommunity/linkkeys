@@ -1432,7 +1432,12 @@ ListSettablePoliciesResponse = Data.define(:policies)
 # user_settable [Boolean]
 # default_auto_sign [Boolean]
 # suggested [Boolean]
-ClaimTypePolicy = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_rule, :signing_rule, :requires_approval, :user_settable, :default_auto_sign, :suggested)
+# unique_value [Boolean]
+ClaimTypePolicy = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_rule, :signing_rule, :requires_approval, :user_settable, :default_auto_sign, :suggested, :unique_value) do
+  def initialize(claim_type:, label:, description:, value_type:, max_bytes:, set_rule:, signing_rule:, requires_approval:, user_settable:, default_auto_sign:, suggested:, unique_value: nil)
+    super
+  end
+end
 
 # claim_types [Array<ClaimTypePolicy>]
 ListClaimTypesResponse = Data.define(:claim_types)
@@ -1448,8 +1453,9 @@ ListClaimTypesResponse = Data.define(:claim_types)
 # default_auto_sign [Boolean]
 # requires_approval [Boolean]
 # suggested [Boolean]
-SetClaimTypeRequest = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_rule, :signing_rule, :user_settable, :default_auto_sign, :requires_approval, :suggested) do
-  def initialize(claim_type:, label:, value_type:, max_bytes:, set_rule:, signing_rule:, user_settable:, default_auto_sign:, requires_approval:, suggested:, description: nil)
+# unique_value [Boolean]
+SetClaimTypeRequest = Data.define(:claim_type, :label, :description, :value_type, :max_bytes, :set_rule, :signing_rule, :user_settable, :default_auto_sign, :requires_approval, :suggested, :unique_value) do
+  def initialize(claim_type:, label:, value_type:, max_bytes:, set_rule:, signing_rule:, user_settable:, default_auto_sign:, requires_approval:, suggested:, description: nil, unique_value: nil)
     super
   end
 end
@@ -1705,6 +1711,12 @@ PasswordPolicy = Data.define(:min_length, :max_length)
 # expires_at [Time]
 # authentication_methods [Array<String>]
 BrowserSessionInfo = Data.define(:user, :issued_at, :authenticated_at, :expires_at, :authentication_methods)
+
+# username [String]
+# display_name [String]
+# email [String]
+# password [String]
+SignupRequest = Data.define(:username, :display_name, :email, :password)
 
 # username [String]
 # password [String]
@@ -3165,3 +3177,101 @@ end
 
 # results [Array<IssuedClaimResult>]
 IssueForSigningRequestResponse = Data.define(:results)
+
+# signer_origin [String]
+# request_id [String]
+# subject [String]
+# subject_name [String]
+# signer_name [String]
+# issued_at [Time]
+# expires_at [Time]
+HumanRequest = Data.define(:signer_origin, :request_id, :subject, :subject_name, :signer_name, :issued_at, :expires_at)
+
+# request [HumanRequest]
+# signer [String]
+# signer_key_id [String]
+# signer_key [String]
+# signed_at [Time]
+# expires_at [Time]
+# validated_human [Boolean]
+HumanAnswer = Data.define(:request, :signer, :signer_key_id, :signer_key, :signed_at, :expires_at, :validated_human)
+
+# answer [HumanAnswer]
+# user_signature [String]
+# domain_key_id [String]
+# domain_signature [String]
+SignedHumanAnswer = Data.define(:answer, :user_signature, :domain_key_id, :domain_signature)
+
+# domain [String]
+# request_id [String]
+HumanTicket = Data.define(:domain, :request_id)
+
+# request [HumanRequest]
+# domain_key_id [String]
+# domain_signature [String]
+HumanInvitation = Data.define(:request, :domain_key_id, :domain_signature)
+
+# direct_seeds [Integer]
+# distinct_seeds [Integer]
+# downstream_people [Integer]
+HumanQuorum = Data.define(:direct_seeds, :distinct_seeds, :downstream_people)
+
+# accounts [Array<String>]
+# domains [Array<String>]
+# quorum [HumanQuorum]
+HumanPolicy = Data.define(:accounts, :domains, :quorum) do
+  def initialize(accounts:, domains:, quorum: nil)
+    super
+  end
+end
+
+# request_id [String]
+# subject [String]
+# subject_name [String]
+# signer [String]
+# signer_name [String]
+# signed_at [Time]
+# expires_at [Time]
+# validated_human [Boolean]
+HumanEdge = Data.define(:request_id, :subject, :subject_name, :signer, :signer_name, :signed_at, :expires_at, :validated_human)
+
+# action [String]
+# target [String]
+# reason [String]
+# policy [HumanPolicy]
+TrustChange = Data.define(:action, :target, :reason, :policy) do
+  def initialize(action:, target:, reason:, policy: nil)
+    super
+  end
+end
+
+# change [TrustChange]
+# actor [String]
+# changed_at [Time]
+# affected [Array<String>]
+# revision [Integer]
+TrustDecision = Data.define(:change, :actor, :changed_at, :affected, :revision)
+
+# policy [HumanPolicy]
+# seeds [Array<String>]
+# trusted [Array<String>]
+# excluded [Array<String>]
+# edges [Array<HumanEdge>]
+# decisions [Array<TrustDecision>]
+# revision [Integer]
+TrustGraph = Data.define(:policy, :seeds, :trusted, :excluded, :edges, :decisions, :revision)
+
+# change [TrustChange]
+# revision [Integer]
+# affected [Array<String>]
+# lost [Array<String>]
+# gained [Array<String>]
+TrustPreview = Data.define(:change, :revision, :affected, :lost, :gained)
+
+# signer_name [String]
+HumanRequestTarget = Data.define(:signer_name)
+
+# trusted [Boolean]
+# pending [Array<HumanRequest>]
+# received [Array<HumanEdge>]
+PersonalTrust = Data.define(:trusted, :pending, :received)

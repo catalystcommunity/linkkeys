@@ -10,6 +10,9 @@ data:
   # The binary's logger reads RUST_LOG (env_logger), not LOG_LEVEL. Surface our
   # own crates at the configured level while keeping dependency noise at warn.
   RUST_LOG: {{ printf "warn,linkkeys=%s,liblinkkeys=%s" .Values.server.logLevel .Values.server.logLevel | quote }}
+  ENABLE_SIGNUP: {{ .Values.server.signup | default false | quote }}
+  ENABLE_HUMAN_ENDORSEMENTS: {{ .Values.server.humanEndorsements | default false | quote }}
+  ENABLE_TRUST_ADMIN: {{ .Values.server.trustAdmin | default false | quote }}
   TCP_PORT: {{ .Values.server.tcpPort | quote }}
   HTTPS_PORT: {{ .Values.server.httpsPort | quote }}
   {{- if .Values.server.domainName }}

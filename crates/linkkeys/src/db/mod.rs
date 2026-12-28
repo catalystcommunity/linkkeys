@@ -13,6 +13,7 @@ pub mod devices;
 pub mod domain_keys;
 pub mod domain_pins;
 pub mod guestbook;
+pub(crate) mod human;
 pub mod issued_revocations;
 pub mod local_rp;
 pub mod models;
@@ -23,6 +24,7 @@ pub mod profiles;
 pub mod relations;
 pub mod rp_cache;
 pub mod sign_in_policy;
+mod signup;
 pub mod used_signing_requests;
 pub mod user_keys;
 pub mod user_release_prefs;
@@ -662,6 +664,17 @@ impl DbPool {
     }
 
     pub fn list_active_claims(&self, user_id: &str) -> QueryResult<Vec<models::ClaimRow>> {
+        let mut claims = self.stored_claims(user_id)?;
+        if crate::services::human::enabled() {
+            claims.retain(|c| c.claim_type != "is_human");
+            if let Some(claim) = crate::services::human::current_claim(self, user_id)? {
+                claims.push(claim);
+            }
+        }
+        Ok(claims)
+    }
+
+    fn stored_claims(&self, user_id: &str) -> QueryResult<Vec<models::ClaimRow>> {
         match self {
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => {
@@ -3135,6 +3148,15 @@ impl DbPool {
     }
 
     pub fn list_verified_contacts(
+        &self,
+        user_id: &str,
+    ) -> QueryResult<Vec<models::VerifiedContactMethod>> {
+        let mut contacts = self.list_recovery_contacts(user_id)?;
+        contacts.retain(|contact| contact.verified_at.is_some());
+        Ok(contacts)
+    }
+
+    pub(crate) fn list_recovery_contacts(
         &self,
         user_id: &str,
     ) -> QueryResult<Vec<models::VerifiedContactMethod>> {

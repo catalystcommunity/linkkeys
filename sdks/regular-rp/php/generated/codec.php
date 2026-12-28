@@ -4880,6 +4880,10 @@ class Codec
         $out['default_auto_sign'] = $field;
         $field = $value instanceof ClaimTypePolicy ? $value->suggested : (is_array($value) && array_key_exists('suggested', $value) ? $value['suggested'] : null);
         $out['suggested'] = $field;
+        $field = $value instanceof ClaimTypePolicy ? $value->uniqueValue : (is_array($value) && array_key_exists('unique_value', $value) ? $value['unique_value'] : null);
+        if ($field !== null) {
+            $out['unique_value'] = $field;
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -4898,6 +4902,7 @@ class Codec
             'user_settable' => array_key_exists('user_settable', $value) ? $value['user_settable'] : null,
             'default_auto_sign' => array_key_exists('default_auto_sign', $value) ? $value['default_auto_sign'] : null,
             'suggested' => array_key_exists('suggested', $value) ? $value['suggested'] : null,
+            'unique_value' => array_key_exists('unique_value', $value) ? $value['unique_value'] : null,
         ));
     }
 
@@ -4964,6 +4969,10 @@ class Codec
         $out['requires_approval'] = $field;
         $field = $value instanceof SetClaimTypeRequest ? $value->suggested : (is_array($value) && array_key_exists('suggested', $value) ? $value['suggested'] : null);
         $out['suggested'] = $field;
+        $field = $value instanceof SetClaimTypeRequest ? $value->uniqueValue : (is_array($value) && array_key_exists('unique_value', $value) ? $value['unique_value'] : null);
+        if ($field !== null) {
+            $out['unique_value'] = $field;
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -4982,6 +4991,7 @@ class Codec
             'default_auto_sign' => array_key_exists('default_auto_sign', $value) ? $value['default_auto_sign'] : null,
             'requires_approval' => array_key_exists('requires_approval', $value) ? $value['requires_approval'] : null,
             'suggested' => array_key_exists('suggested', $value) ? $value['suggested'] : null,
+            'unique_value' => array_key_exists('unique_value', $value) ? $value['unique_value'] : null,
         ));
     }
 
@@ -6645,6 +6655,41 @@ class Codec
             'authenticated_at' => array_key_exists('authenticated_at', $value) ? self::timestampFromCbor($value['authenticated_at']) : null,
             'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
             'authentication_methods' => array_key_exists('authentication_methods', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['authentication_methods'])) : null,
+        ));
+    }
+
+    public static function encodeSignupRequest($value)
+    {
+        return CBOR::encode(self::toCborSignupRequest($value));
+    }
+
+    public static function decodeSignupRequest($bytes)
+    {
+        return self::fromCborSignupRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignupRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof SignupRequest ? $value->username : (is_array($value) && array_key_exists('username', $value) ? $value['username'] : null);
+        $out['username'] = $field;
+        $field = $value instanceof SignupRequest ? $value->displayName : (is_array($value) && array_key_exists('display_name', $value) ? $value['display_name'] : null);
+        $out['display_name'] = $field;
+        $field = $value instanceof SignupRequest ? $value->email : (is_array($value) && array_key_exists('email', $value) ? $value['email'] : null);
+        $out['email'] = $field;
+        $field = $value instanceof SignupRequest ? $value->password : (is_array($value) && array_key_exists('password', $value) ? $value['password'] : null);
+        $out['password'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignupRequest($value)
+    {
+        $value = self::csilRecord($value, 'SignupRequest', array('username', 'display_name', 'email', 'password'));
+        return new SignupRequest(array(
+            'username' => array_key_exists('username', $value) ? $value['username'] : null,
+            'display_name' => array_key_exists('display_name', $value) ? $value['display_name'] : null,
+            'email' => array_key_exists('email', $value) ? $value['email'] : null,
+            'password' => array_key_exists('password', $value) ? $value['password'] : null,
         ));
     }
 
@@ -14257,6 +14302,518 @@ class Codec
         $value = self::csilRecord($value, 'IssueForSigningRequestResponse', array('results'));
         return new IssueForSigningRequestResponse(array(
             'results' => array_key_exists('results', $value) ? array_map(function ($item) { return self::fromCborIssuedClaimResult($item); }, self::csilList($value['results'])) : null,
+        ));
+    }
+
+    public static function encodeHumanRequest($value)
+    {
+        return CBOR::encode(self::toCborHumanRequest($value));
+    }
+
+    public static function decodeHumanRequest($bytes)
+    {
+        return self::fromCborHumanRequest(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanRequest($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanRequest ? $value->signerOrigin : (is_array($value) && array_key_exists('signer_origin', $value) ? $value['signer_origin'] : null);
+        $out['signer_origin'] = $field;
+        $field = $value instanceof HumanRequest ? $value->requestId : (is_array($value) && array_key_exists('request_id', $value) ? $value['request_id'] : null);
+        $out['request_id'] = $field;
+        $field = $value instanceof HumanRequest ? $value->subject : (is_array($value) && array_key_exists('subject', $value) ? $value['subject'] : null);
+        $out['subject'] = $field;
+        $field = $value instanceof HumanRequest ? $value->subjectName : (is_array($value) && array_key_exists('subject_name', $value) ? $value['subject_name'] : null);
+        $out['subject_name'] = $field;
+        $field = $value instanceof HumanRequest ? $value->signerName : (is_array($value) && array_key_exists('signer_name', $value) ? $value['signer_name'] : null);
+        $out['signer_name'] = $field;
+        $field = $value instanceof HumanRequest ? $value->issuedAt : (is_array($value) && array_key_exists('issued_at', $value) ? $value['issued_at'] : null);
+        $out['issued_at'] = self::timestampToCbor($field);
+        $field = $value instanceof HumanRequest ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanRequest($value)
+    {
+        $value = self::csilRecord($value, 'HumanRequest', array('signer_origin', 'request_id', 'subject', 'subject_name', 'signer_name', 'issued_at', 'expires_at'));
+        return new HumanRequest(array(
+            'signer_origin' => array_key_exists('signer_origin', $value) ? $value['signer_origin'] : null,
+            'request_id' => array_key_exists('request_id', $value) ? $value['request_id'] : null,
+            'subject' => array_key_exists('subject', $value) ? $value['subject'] : null,
+            'subject_name' => array_key_exists('subject_name', $value) ? $value['subject_name'] : null,
+            'signer_name' => array_key_exists('signer_name', $value) ? $value['signer_name'] : null,
+            'issued_at' => array_key_exists('issued_at', $value) ? self::timestampFromCbor($value['issued_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeHumanAnswer($value)
+    {
+        return CBOR::encode(self::toCborHumanAnswer($value));
+    }
+
+    public static function decodeHumanAnswer($bytes)
+    {
+        return self::fromCborHumanAnswer(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanAnswer($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanAnswer ? $value->request : (is_array($value) && array_key_exists('request', $value) ? $value['request'] : null);
+        $out['request'] = self::toCborHumanRequest($field);
+        $field = $value instanceof HumanAnswer ? $value->signer : (is_array($value) && array_key_exists('signer', $value) ? $value['signer'] : null);
+        $out['signer'] = $field;
+        $field = $value instanceof HumanAnswer ? $value->signerKeyId : (is_array($value) && array_key_exists('signer_key_id', $value) ? $value['signer_key_id'] : null);
+        $out['signer_key_id'] = $field;
+        $field = $value instanceof HumanAnswer ? $value->signerKey : (is_array($value) && array_key_exists('signer_key', $value) ? $value['signer_key'] : null);
+        $out['signer_key'] = CBOR::bytes($field);
+        $field = $value instanceof HumanAnswer ? $value->signedAt : (is_array($value) && array_key_exists('signed_at', $value) ? $value['signed_at'] : null);
+        $out['signed_at'] = self::timestampToCbor($field);
+        $field = $value instanceof HumanAnswer ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        $field = $value instanceof HumanAnswer ? $value->validatedHuman : (is_array($value) && array_key_exists('validated_human', $value) ? $value['validated_human'] : null);
+        $out['validated_human'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanAnswer($value)
+    {
+        $value = self::csilRecord($value, 'HumanAnswer', array('request', 'signer', 'signer_key_id', 'signer_key', 'signed_at', 'expires_at', 'validated_human'));
+        return new HumanAnswer(array(
+            'request' => array_key_exists('request', $value) ? self::fromCborHumanRequest($value['request']) : null,
+            'signer' => array_key_exists('signer', $value) ? $value['signer'] : null,
+            'signer_key_id' => array_key_exists('signer_key_id', $value) ? $value['signer_key_id'] : null,
+            'signer_key' => array_key_exists('signer_key', $value) ? $value['signer_key'] : null,
+            'signed_at' => array_key_exists('signed_at', $value) ? self::timestampFromCbor($value['signed_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+            'validated_human' => array_key_exists('validated_human', $value) ? $value['validated_human'] : null,
+        ));
+    }
+
+    public static function encodeSignedHumanAnswer($value)
+    {
+        return CBOR::encode(self::toCborSignedHumanAnswer($value));
+    }
+
+    public static function decodeSignedHumanAnswer($bytes)
+    {
+        return self::fromCborSignedHumanAnswer(self::csilDecode($bytes));
+    }
+
+    public static function toCborSignedHumanAnswer($value)
+    {
+        $out = array();
+        $field = $value instanceof SignedHumanAnswer ? $value->answer : (is_array($value) && array_key_exists('answer', $value) ? $value['answer'] : null);
+        $out['answer'] = self::toCborHumanAnswer($field);
+        $field = $value instanceof SignedHumanAnswer ? $value->userSignature : (is_array($value) && array_key_exists('user_signature', $value) ? $value['user_signature'] : null);
+        $out['user_signature'] = CBOR::bytes($field);
+        $field = $value instanceof SignedHumanAnswer ? $value->domainKeyId : (is_array($value) && array_key_exists('domain_key_id', $value) ? $value['domain_key_id'] : null);
+        $out['domain_key_id'] = $field;
+        $field = $value instanceof SignedHumanAnswer ? $value->domainSignature : (is_array($value) && array_key_exists('domain_signature', $value) ? $value['domain_signature'] : null);
+        $out['domain_signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborSignedHumanAnswer($value)
+    {
+        $value = self::csilRecord($value, 'SignedHumanAnswer', array('answer', 'user_signature', 'domain_key_id', 'domain_signature'));
+        return new SignedHumanAnswer(array(
+            'answer' => array_key_exists('answer', $value) ? self::fromCborHumanAnswer($value['answer']) : null,
+            'user_signature' => array_key_exists('user_signature', $value) ? $value['user_signature'] : null,
+            'domain_key_id' => array_key_exists('domain_key_id', $value) ? $value['domain_key_id'] : null,
+            'domain_signature' => array_key_exists('domain_signature', $value) ? $value['domain_signature'] : null,
+        ));
+    }
+
+    public static function encodeHumanTicket($value)
+    {
+        return CBOR::encode(self::toCborHumanTicket($value));
+    }
+
+    public static function decodeHumanTicket($bytes)
+    {
+        return self::fromCborHumanTicket(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanTicket($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanTicket ? $value->domain : (is_array($value) && array_key_exists('domain', $value) ? $value['domain'] : null);
+        $out['domain'] = $field;
+        $field = $value instanceof HumanTicket ? $value->requestId : (is_array($value) && array_key_exists('request_id', $value) ? $value['request_id'] : null);
+        $out['request_id'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanTicket($value)
+    {
+        $value = self::csilRecord($value, 'HumanTicket', array('domain', 'request_id'));
+        return new HumanTicket(array(
+            'domain' => array_key_exists('domain', $value) ? $value['domain'] : null,
+            'request_id' => array_key_exists('request_id', $value) ? $value['request_id'] : null,
+        ));
+    }
+
+    public static function encodeHumanInvitation($value)
+    {
+        return CBOR::encode(self::toCborHumanInvitation($value));
+    }
+
+    public static function decodeHumanInvitation($bytes)
+    {
+        return self::fromCborHumanInvitation(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanInvitation($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanInvitation ? $value->request : (is_array($value) && array_key_exists('request', $value) ? $value['request'] : null);
+        $out['request'] = self::toCborHumanRequest($field);
+        $field = $value instanceof HumanInvitation ? $value->domainKeyId : (is_array($value) && array_key_exists('domain_key_id', $value) ? $value['domain_key_id'] : null);
+        $out['domain_key_id'] = $field;
+        $field = $value instanceof HumanInvitation ? $value->domainSignature : (is_array($value) && array_key_exists('domain_signature', $value) ? $value['domain_signature'] : null);
+        $out['domain_signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanInvitation($value)
+    {
+        $value = self::csilRecord($value, 'HumanInvitation', array('request', 'domain_key_id', 'domain_signature'));
+        return new HumanInvitation(array(
+            'request' => array_key_exists('request', $value) ? self::fromCborHumanRequest($value['request']) : null,
+            'domain_key_id' => array_key_exists('domain_key_id', $value) ? $value['domain_key_id'] : null,
+            'domain_signature' => array_key_exists('domain_signature', $value) ? $value['domain_signature'] : null,
+        ));
+    }
+
+    public static function encodeHumanQuorum($value)
+    {
+        return CBOR::encode(self::toCborHumanQuorum($value));
+    }
+
+    public static function decodeHumanQuorum($bytes)
+    {
+        return self::fromCborHumanQuorum(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanQuorum($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanQuorum ? $value->directSeeds : (is_array($value) && array_key_exists('direct_seeds', $value) ? $value['direct_seeds'] : null);
+        $out['direct_seeds'] = $field;
+        $field = $value instanceof HumanQuorum ? $value->distinctSeeds : (is_array($value) && array_key_exists('distinct_seeds', $value) ? $value['distinct_seeds'] : null);
+        $out['distinct_seeds'] = $field;
+        $field = $value instanceof HumanQuorum ? $value->downstreamPeople : (is_array($value) && array_key_exists('downstream_people', $value) ? $value['downstream_people'] : null);
+        $out['downstream_people'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanQuorum($value)
+    {
+        $value = self::csilRecord($value, 'HumanQuorum', array('direct_seeds', 'distinct_seeds', 'downstream_people'));
+        return new HumanQuorum(array(
+            'direct_seeds' => array_key_exists('direct_seeds', $value) ? $value['direct_seeds'] : null,
+            'distinct_seeds' => array_key_exists('distinct_seeds', $value) ? $value['distinct_seeds'] : null,
+            'downstream_people' => array_key_exists('downstream_people', $value) ? $value['downstream_people'] : null,
+        ));
+    }
+
+    public static function encodeHumanPolicy($value)
+    {
+        return CBOR::encode(self::toCborHumanPolicy($value));
+    }
+
+    public static function decodeHumanPolicy($bytes)
+    {
+        return self::fromCborHumanPolicy(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanPolicy($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanPolicy ? $value->accounts : (is_array($value) && array_key_exists('accounts', $value) ? $value['accounts'] : null);
+        $out['accounts'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof HumanPolicy ? $value->domains : (is_array($value) && array_key_exists('domains', $value) ? $value['domains'] : null);
+        $out['domains'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof HumanPolicy ? $value->quorum : (is_array($value) && array_key_exists('quorum', $value) ? $value['quorum'] : null);
+        if ($field !== null) {
+            $out['quorum'] = self::toCborHumanQuorum($field);
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanPolicy($value)
+    {
+        $value = self::csilRecord($value, 'HumanPolicy', array('accounts', 'domains'));
+        return new HumanPolicy(array(
+            'accounts' => array_key_exists('accounts', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['accounts'])) : null,
+            'domains' => array_key_exists('domains', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['domains'])) : null,
+            'quorum' => array_key_exists('quorum', $value) ? self::fromCborHumanQuorum($value['quorum']) : null,
+        ));
+    }
+
+    public static function encodeHumanEdge($value)
+    {
+        return CBOR::encode(self::toCborHumanEdge($value));
+    }
+
+    public static function decodeHumanEdge($bytes)
+    {
+        return self::fromCborHumanEdge(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanEdge($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanEdge ? $value->requestId : (is_array($value) && array_key_exists('request_id', $value) ? $value['request_id'] : null);
+        $out['request_id'] = $field;
+        $field = $value instanceof HumanEdge ? $value->subject : (is_array($value) && array_key_exists('subject', $value) ? $value['subject'] : null);
+        $out['subject'] = $field;
+        $field = $value instanceof HumanEdge ? $value->subjectName : (is_array($value) && array_key_exists('subject_name', $value) ? $value['subject_name'] : null);
+        $out['subject_name'] = $field;
+        $field = $value instanceof HumanEdge ? $value->signer : (is_array($value) && array_key_exists('signer', $value) ? $value['signer'] : null);
+        $out['signer'] = $field;
+        $field = $value instanceof HumanEdge ? $value->signerName : (is_array($value) && array_key_exists('signer_name', $value) ? $value['signer_name'] : null);
+        $out['signer_name'] = $field;
+        $field = $value instanceof HumanEdge ? $value->signedAt : (is_array($value) && array_key_exists('signed_at', $value) ? $value['signed_at'] : null);
+        $out['signed_at'] = self::timestampToCbor($field);
+        $field = $value instanceof HumanEdge ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        $field = $value instanceof HumanEdge ? $value->validatedHuman : (is_array($value) && array_key_exists('validated_human', $value) ? $value['validated_human'] : null);
+        $out['validated_human'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanEdge($value)
+    {
+        $value = self::csilRecord($value, 'HumanEdge', array('request_id', 'subject', 'subject_name', 'signer', 'signer_name', 'signed_at', 'expires_at', 'validated_human'));
+        return new HumanEdge(array(
+            'request_id' => array_key_exists('request_id', $value) ? $value['request_id'] : null,
+            'subject' => array_key_exists('subject', $value) ? $value['subject'] : null,
+            'subject_name' => array_key_exists('subject_name', $value) ? $value['subject_name'] : null,
+            'signer' => array_key_exists('signer', $value) ? $value['signer'] : null,
+            'signer_name' => array_key_exists('signer_name', $value) ? $value['signer_name'] : null,
+            'signed_at' => array_key_exists('signed_at', $value) ? self::timestampFromCbor($value['signed_at']) : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+            'validated_human' => array_key_exists('validated_human', $value) ? $value['validated_human'] : null,
+        ));
+    }
+
+    public static function encodeTrustChange($value)
+    {
+        return CBOR::encode(self::toCborTrustChange($value));
+    }
+
+    public static function decodeTrustChange($bytes)
+    {
+        return self::fromCborTrustChange(self::csilDecode($bytes));
+    }
+
+    public static function toCborTrustChange($value)
+    {
+        $out = array();
+        $field = $value instanceof TrustChange ? $value->action : (is_array($value) && array_key_exists('action', $value) ? $value['action'] : null);
+        $out['action'] = $field;
+        $field = $value instanceof TrustChange ? $value->target : (is_array($value) && array_key_exists('target', $value) ? $value['target'] : null);
+        $out['target'] = $field;
+        $field = $value instanceof TrustChange ? $value->reason : (is_array($value) && array_key_exists('reason', $value) ? $value['reason'] : null);
+        $out['reason'] = $field;
+        $field = $value instanceof TrustChange ? $value->policy : (is_array($value) && array_key_exists('policy', $value) ? $value['policy'] : null);
+        if ($field !== null) {
+            $out['policy'] = self::toCborHumanPolicy($field);
+        }
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborTrustChange($value)
+    {
+        $value = self::csilRecord($value, 'TrustChange', array('action', 'target', 'reason'));
+        return new TrustChange(array(
+            'action' => array_key_exists('action', $value) ? $value['action'] : null,
+            'target' => array_key_exists('target', $value) ? $value['target'] : null,
+            'reason' => array_key_exists('reason', $value) ? $value['reason'] : null,
+            'policy' => array_key_exists('policy', $value) ? self::fromCborHumanPolicy($value['policy']) : null,
+        ));
+    }
+
+    public static function encodeTrustDecision($value)
+    {
+        return CBOR::encode(self::toCborTrustDecision($value));
+    }
+
+    public static function decodeTrustDecision($bytes)
+    {
+        return self::fromCborTrustDecision(self::csilDecode($bytes));
+    }
+
+    public static function toCborTrustDecision($value)
+    {
+        $out = array();
+        $field = $value instanceof TrustDecision ? $value->change : (is_array($value) && array_key_exists('change', $value) ? $value['change'] : null);
+        $out['change'] = self::toCborTrustChange($field);
+        $field = $value instanceof TrustDecision ? $value->actor : (is_array($value) && array_key_exists('actor', $value) ? $value['actor'] : null);
+        $out['actor'] = $field;
+        $field = $value instanceof TrustDecision ? $value->changedAt : (is_array($value) && array_key_exists('changed_at', $value) ? $value['changed_at'] : null);
+        $out['changed_at'] = self::timestampToCbor($field);
+        $field = $value instanceof TrustDecision ? $value->affected : (is_array($value) && array_key_exists('affected', $value) ? $value['affected'] : null);
+        $out['affected'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustDecision ? $value->revision : (is_array($value) && array_key_exists('revision', $value) ? $value['revision'] : null);
+        $out['revision'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborTrustDecision($value)
+    {
+        $value = self::csilRecord($value, 'TrustDecision', array('change', 'actor', 'changed_at', 'affected', 'revision'));
+        return new TrustDecision(array(
+            'change' => array_key_exists('change', $value) ? self::fromCborTrustChange($value['change']) : null,
+            'actor' => array_key_exists('actor', $value) ? $value['actor'] : null,
+            'changed_at' => array_key_exists('changed_at', $value) ? self::timestampFromCbor($value['changed_at']) : null,
+            'affected' => array_key_exists('affected', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['affected'])) : null,
+            'revision' => array_key_exists('revision', $value) ? $value['revision'] : null,
+        ));
+    }
+
+    public static function encodeTrustGraph($value)
+    {
+        return CBOR::encode(self::toCborTrustGraph($value));
+    }
+
+    public static function decodeTrustGraph($bytes)
+    {
+        return self::fromCborTrustGraph(self::csilDecode($bytes));
+    }
+
+    public static function toCborTrustGraph($value)
+    {
+        $out = array();
+        $field = $value instanceof TrustGraph ? $value->policy : (is_array($value) && array_key_exists('policy', $value) ? $value['policy'] : null);
+        $out['policy'] = self::toCborHumanPolicy($field);
+        $field = $value instanceof TrustGraph ? $value->seeds : (is_array($value) && array_key_exists('seeds', $value) ? $value['seeds'] : null);
+        $out['seeds'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustGraph ? $value->trusted : (is_array($value) && array_key_exists('trusted', $value) ? $value['trusted'] : null);
+        $out['trusted'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustGraph ? $value->excluded : (is_array($value) && array_key_exists('excluded', $value) ? $value['excluded'] : null);
+        $out['excluded'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustGraph ? $value->edges : (is_array($value) && array_key_exists('edges', $value) ? $value['edges'] : null);
+        $out['edges'] = array_map(function ($item) { return self::toCborHumanEdge($item); }, $field === null ? array() : $field);
+        $field = $value instanceof TrustGraph ? $value->decisions : (is_array($value) && array_key_exists('decisions', $value) ? $value['decisions'] : null);
+        $out['decisions'] = array_map(function ($item) { return self::toCborTrustDecision($item); }, $field === null ? array() : $field);
+        $field = $value instanceof TrustGraph ? $value->revision : (is_array($value) && array_key_exists('revision', $value) ? $value['revision'] : null);
+        $out['revision'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborTrustGraph($value)
+    {
+        $value = self::csilRecord($value, 'TrustGraph', array('policy', 'seeds', 'trusted', 'excluded', 'edges', 'decisions', 'revision'));
+        return new TrustGraph(array(
+            'policy' => array_key_exists('policy', $value) ? self::fromCborHumanPolicy($value['policy']) : null,
+            'seeds' => array_key_exists('seeds', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['seeds'])) : null,
+            'trusted' => array_key_exists('trusted', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['trusted'])) : null,
+            'excluded' => array_key_exists('excluded', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['excluded'])) : null,
+            'edges' => array_key_exists('edges', $value) ? array_map(function ($item) { return self::fromCborHumanEdge($item); }, self::csilList($value['edges'])) : null,
+            'decisions' => array_key_exists('decisions', $value) ? array_map(function ($item) { return self::fromCborTrustDecision($item); }, self::csilList($value['decisions'])) : null,
+            'revision' => array_key_exists('revision', $value) ? $value['revision'] : null,
+        ));
+    }
+
+    public static function encodeTrustPreview($value)
+    {
+        return CBOR::encode(self::toCborTrustPreview($value));
+    }
+
+    public static function decodeTrustPreview($bytes)
+    {
+        return self::fromCborTrustPreview(self::csilDecode($bytes));
+    }
+
+    public static function toCborTrustPreview($value)
+    {
+        $out = array();
+        $field = $value instanceof TrustPreview ? $value->change : (is_array($value) && array_key_exists('change', $value) ? $value['change'] : null);
+        $out['change'] = self::toCborTrustChange($field);
+        $field = $value instanceof TrustPreview ? $value->revision : (is_array($value) && array_key_exists('revision', $value) ? $value['revision'] : null);
+        $out['revision'] = $field;
+        $field = $value instanceof TrustPreview ? $value->affected : (is_array($value) && array_key_exists('affected', $value) ? $value['affected'] : null);
+        $out['affected'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustPreview ? $value->lost : (is_array($value) && array_key_exists('lost', $value) ? $value['lost'] : null);
+        $out['lost'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        $field = $value instanceof TrustPreview ? $value->gained : (is_array($value) && array_key_exists('gained', $value) ? $value['gained'] : null);
+        $out['gained'] = array_map(function ($item) { return $item; }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborTrustPreview($value)
+    {
+        $value = self::csilRecord($value, 'TrustPreview', array('change', 'revision', 'affected', 'lost', 'gained'));
+        return new TrustPreview(array(
+            'change' => array_key_exists('change', $value) ? self::fromCborTrustChange($value['change']) : null,
+            'revision' => array_key_exists('revision', $value) ? $value['revision'] : null,
+            'affected' => array_key_exists('affected', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['affected'])) : null,
+            'lost' => array_key_exists('lost', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['lost'])) : null,
+            'gained' => array_key_exists('gained', $value) ? array_map(function ($item) { return $item; }, self::csilList($value['gained'])) : null,
+        ));
+    }
+
+    public static function encodeHumanRequestTarget($value)
+    {
+        return CBOR::encode(self::toCborHumanRequestTarget($value));
+    }
+
+    public static function decodeHumanRequestTarget($bytes)
+    {
+        return self::fromCborHumanRequestTarget(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanRequestTarget($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanRequestTarget ? $value->signerName : (is_array($value) && array_key_exists('signer_name', $value) ? $value['signer_name'] : null);
+        $out['signer_name'] = $field;
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanRequestTarget($value)
+    {
+        $value = self::csilRecord($value, 'HumanRequestTarget', array('signer_name'));
+        return new HumanRequestTarget(array(
+            'signer_name' => array_key_exists('signer_name', $value) ? $value['signer_name'] : null,
+        ));
+    }
+
+    public static function encodePersonalTrust($value)
+    {
+        return CBOR::encode(self::toCborPersonalTrust($value));
+    }
+
+    public static function decodePersonalTrust($bytes)
+    {
+        return self::fromCborPersonalTrust(self::csilDecode($bytes));
+    }
+
+    public static function toCborPersonalTrust($value)
+    {
+        $out = array();
+        $field = $value instanceof PersonalTrust ? $value->trusted : (is_array($value) && array_key_exists('trusted', $value) ? $value['trusted'] : null);
+        $out['trusted'] = $field;
+        $field = $value instanceof PersonalTrust ? $value->pending : (is_array($value) && array_key_exists('pending', $value) ? $value['pending'] : null);
+        $out['pending'] = array_map(function ($item) { return self::toCborHumanRequest($item); }, $field === null ? array() : $field);
+        $field = $value instanceof PersonalTrust ? $value->received : (is_array($value) && array_key_exists('received', $value) ? $value['received'] : null);
+        $out['received'] = array_map(function ($item) { return self::toCborHumanEdge($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborPersonalTrust($value)
+    {
+        $value = self::csilRecord($value, 'PersonalTrust', array('trusted', 'pending', 'received'));
+        return new PersonalTrust(array(
+            'trusted' => array_key_exists('trusted', $value) ? $value['trusted'] : null,
+            'pending' => array_key_exists('pending', $value) ? array_map(function ($item) { return self::fromCborHumanRequest($item); }, self::csilList($value['pending'])) : null,
+            'received' => array_key_exists('received', $value) ? array_map(function ($item) { return self::fromCborHumanEdge($item); }, self::csilList($value['received'])) : null,
         ));
     }
 

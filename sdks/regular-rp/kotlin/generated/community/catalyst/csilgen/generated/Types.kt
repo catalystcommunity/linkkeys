@@ -1650,7 +1650,9 @@ data class ClaimTypePolicy(
     val userSettable: Boolean,
     // wire key: default_auto_sign
     val defaultAutoSign: Boolean,
-    val suggested: Boolean
+    val suggested: Boolean,
+    // wire key: unique_value
+    val uniqueValue: Boolean? = null
 )
 
 /** ListClaimTypesResponse record. */
@@ -1679,7 +1681,9 @@ data class SetClaimTypeRequest(
     val defaultAutoSign: Boolean,
     // wire key: requires_approval
     val requiresApproval: Boolean,
-    val suggested: Boolean
+    val suggested: Boolean,
+    // wire key: unique_value
+    val uniqueValue: Boolean? = null
 )
 
 /** SetClaimTypeResponse record. */
@@ -2122,6 +2126,15 @@ data class BrowserSessionInfo(
     val expiresAt: java.time.Instant,
     // wire key: authentication_methods
     val authenticationMethods: List<String>
+)
+
+/** SignupRequest record. */
+data class SignupRequest(
+    val username: String,
+    // wire key: display_name
+    val displayName: String,
+    val email: String,
+    val password: String
 )
 
 /** SessionPasswordLoginRequest record. */
@@ -5099,5 +5112,209 @@ data class IssuedClaimResult(
 /** IssueForSigningRequestResponse record. */
 data class IssueForSigningRequestResponse(
     val results: List<IssuedClaimResult>
+)
+
+/** HumanRequest record. */
+data class HumanRequest(
+    // wire key: signer_origin
+    val signerOrigin: String,
+    // wire key: request_id
+    val requestId: String,
+    val subject: String,
+    // wire key: subject_name
+    val subjectName: String,
+    // wire key: signer_name
+    val signerName: String,
+    // wire key: issued_at
+    val issuedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+)
+
+/** HumanAnswer record. */
+data class HumanAnswer(
+    val request: HumanRequest,
+    val signer: String,
+    // wire key: signer_key_id
+    val signerKeyId: String,
+    // wire key: signer_key
+    val signerKey: ByteArray,
+    // wire key: signed_at
+    val signedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant,
+    // wire key: validated_human
+    val validatedHuman: Boolean
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is HumanAnswer) return false
+        if (request != other.request) return false
+        if (signer != other.signer) return false
+        if (signerKeyId != other.signerKeyId) return false
+        if (!signerKey.contentEquals(other.signerKey)) return false
+        if (signedAt != other.signedAt) return false
+        if (expiresAt != other.expiresAt) return false
+        if (validatedHuman != other.validatedHuman) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = request.hashCode()
+        result = 31 * result + signer.hashCode()
+        result = 31 * result + signerKeyId.hashCode()
+        result = 31 * result + signerKey.contentHashCode()
+        result = 31 * result + signedAt.hashCode()
+        result = 31 * result + expiresAt.hashCode()
+        result = 31 * result + validatedHuman.hashCode()
+        return result
+    }
+}
+
+/** SignedHumanAnswer record. */
+data class SignedHumanAnswer(
+    val answer: HumanAnswer,
+    // wire key: user_signature
+    val userSignature: ByteArray,
+    // wire key: domain_key_id
+    val domainKeyId: String,
+    // wire key: domain_signature
+    val domainSignature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedHumanAnswer) return false
+        if (answer != other.answer) return false
+        if (!userSignature.contentEquals(other.userSignature)) return false
+        if (domainKeyId != other.domainKeyId) return false
+        if (!domainSignature.contentEquals(other.domainSignature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = answer.hashCode()
+        result = 31 * result + userSignature.contentHashCode()
+        result = 31 * result + domainKeyId.hashCode()
+        result = 31 * result + domainSignature.contentHashCode()
+        return result
+    }
+}
+
+/** HumanTicket record. */
+data class HumanTicket(
+    val domain: String,
+    // wire key: request_id
+    val requestId: String
+)
+
+/** HumanInvitation record. */
+data class HumanInvitation(
+    val request: HumanRequest,
+    // wire key: domain_key_id
+    val domainKeyId: String,
+    // wire key: domain_signature
+    val domainSignature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is HumanInvitation) return false
+        if (request != other.request) return false
+        if (domainKeyId != other.domainKeyId) return false
+        if (!domainSignature.contentEquals(other.domainSignature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = request.hashCode()
+        result = 31 * result + domainKeyId.hashCode()
+        result = 31 * result + domainSignature.contentHashCode()
+        return result
+    }
+}
+
+/** HumanQuorum record. */
+data class HumanQuorum(
+    // wire key: direct_seeds
+    val directSeeds: Long,
+    // wire key: distinct_seeds
+    val distinctSeeds: Long,
+    // wire key: downstream_people
+    val downstreamPeople: Long
+)
+
+/** HumanPolicy record. */
+data class HumanPolicy(
+    val accounts: List<String>,
+    val domains: List<String>,
+    val quorum: HumanQuorum? = null
+)
+
+/** HumanEdge record. */
+data class HumanEdge(
+    // wire key: request_id
+    val requestId: String,
+    val subject: String,
+    // wire key: subject_name
+    val subjectName: String,
+    val signer: String,
+    // wire key: signer_name
+    val signerName: String,
+    // wire key: signed_at
+    val signedAt: java.time.Instant,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant,
+    // wire key: validated_human
+    val validatedHuman: Boolean
+)
+
+/** TrustChange record. */
+data class TrustChange(
+    val action: String,
+    val target: String,
+    val reason: String,
+    val policy: HumanPolicy? = null
+)
+
+/** TrustDecision record. */
+data class TrustDecision(
+    val change: TrustChange,
+    val actor: String,
+    // wire key: changed_at
+    val changedAt: java.time.Instant,
+    val affected: List<String>,
+    val revision: Long
+)
+
+/** TrustGraph record. */
+data class TrustGraph(
+    val policy: HumanPolicy,
+    val seeds: List<String>,
+    val trusted: List<String>,
+    val excluded: List<String>,
+    val edges: List<HumanEdge>,
+    val decisions: List<TrustDecision>,
+    val revision: Long
+)
+
+/** TrustPreview record. */
+data class TrustPreview(
+    val change: TrustChange,
+    val revision: Long,
+    val affected: List<String>,
+    val lost: List<String>,
+    val gained: List<String>
+)
+
+/** HumanRequestTarget record. */
+data class HumanRequestTarget(
+    // wire key: signer_name
+    val signerName: String
+)
+
+/** PersonalTrust record. */
+data class PersonalTrust(
+    val trusted: Boolean,
+    val pending: List<HumanRequest>,
+    val received: List<HumanEdge>
 )
 
