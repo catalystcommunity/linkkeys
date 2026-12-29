@@ -78,6 +78,26 @@ administrator sets the application id; the app cannot choose it. The IDP
 consent screen shows the account display name ("My Web Application"), and
 users give standing consent to each application separately.
 
+### Manage applications in the browser
+
+1. Sign in as a domain administrator. Open **Admin > Applications**.
+2. Enter the application ID and display name. Leave the username blank to use
+   the application ID as the username. Select **Create application**.
+3. Save the initial API token in a secret store. You can see the full token
+   only in this window.
+4. Select **Manage application and tokens**. Select **Grant API access**
+   if the application must call the relying party API.
+5. Set the limits for this application. To rotate a token, allow space for
+   one additional active token.
+
+To rotate a token, enter a name and select **Create token**. Configure the
+application with the new token. Verify a sign-in. Then select **Revoke token**
+for the old token. Check the name and the last four characters before you confirm.
+
+If you disable an application, the server revokes all its tokens. After you
+enable it again, create a new token. A change to the application ID requires
+new user consent.
+
 ### A relying party shared by many applications
 
 Give each application its own application account. The RP then keeps the
