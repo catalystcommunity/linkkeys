@@ -12,7 +12,7 @@ rp:
   # _linkkeys fp= values). Comma-separated. Set via overlay if it varies.
   # These are linkidspec.com's current signing-key fingerprints (must match
   # _linkkeys.linkidspec.com). If the RP's keys change, update these.
-  fingerprints: "90e325451819c1b7d78346fbcd9b9625b46a86256844546ca9ce57079a9ff14d,cb8092fca98941607b5e428d9ac2c002915864768667f8a2e811a93bfb3dacbf,0b779e9ef24bd3fb42c1cc805af66efae90570b74bc34d744efd61ed94a7dacb"
+  fingerprints: "8a8f1832f4f713af294a4564708cb5177cfde053f0093eff6a51efe035722dd9,2bd37006d010d8a3f476bebc618aeefae4eeb8de9cd7143936168b125c8ad15d,e112b31e097da85775c404c7763b28e68e895bbc6f113060e19ff7c768068ea5"
   # apiKey: set via overlay secret. The identity behind this key must hold the
   # `api_access` relation on the RP (SEC-06), or sign-request comes back as
   # "server error (4): Forbidden". Grant it on the linkkeys-rp side once:

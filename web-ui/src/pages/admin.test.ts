@@ -15,6 +15,7 @@ const admin = vi.hoisted(() => ({
   activateUser: vi.fn(),
   resetPassword: vi.fn(),
   getUser: vi.fn(),
+  renameUser: vi.fn(),
   getUserAuthenticationActivity: vi.fn(),
   getUserClaims: vi.fn(),
   listRelations: vi.fn(),
@@ -232,6 +233,42 @@ describe("accounts", () => {
 });
 
 describe("one account", () => {
+  it.each([alice, bob, carol, service])("renames $username by ID and keeps the display name", async (user) => {
+    const refreshSession = vi.fn(async () => undefined);
+    admin.getUser.mockResolvedValue({ user });
+    admin.renameUser.mockResolvedValue({ user: { ...user, username: "new-name" } });
+    const page = await mount("/app/admin/users/" + user.id, { refreshSession });
+    const username = field(page, t("app.admin.username"));
+    expect(username.value).toBe(user.username);
+    username.value = " new-name ";
+    submit(username.closest("form")!);
+    await settle();
+    expect(admin.renameUser).toHaveBeenCalledWith({ userId: user.id, username: "new-name" });
+    expect(page.querySelector("dl code")?.textContent).toBe("new-name");
+    expect(username.value).toBe("new-name");
+    expect(page.querySelector("h1")?.textContent).toBe(user.displayName);
+    expect(refreshSession).toHaveBeenCalledTimes(user === alice ? 1 : 0);
+    if (user === bob) expect(page.querySelector<ZestTextField>('text-field[autocomplete="username"]')?.value).toBe("new-name");
+    if (user === carol) expect(page.querySelector('text-field[aria-label*="new-name"]')).not.toBeNull();
+  });
+
+  it("keeps a rejected username for correction and leaves the saved username alone", async () => {
+    const page = await mount("/app/admin/users/u2");
+    const username = field(page, t("app.admin.username"));
+    for (const invalid of ["bob", " ", "invalid name", "a/b", "a@b", "a".repeat(129)]) {
+      username.value = invalid;
+      submit(username.closest("form")!);
+    }
+    expect(admin.renameUser).not.toHaveBeenCalled();
+    admin.renameUser.mockRejectedValue(new CsilTransportError(2, "that username is taken"));
+    username.value = "alice";
+    submit(username.closest("form")!);
+    await settle();
+    expect(alertText(page)).toContain(t("app.admin_user.username_taken"));
+    expect(username.value).toBe("alice");
+    expect(page.querySelector("dl code")?.textContent).toBe("bob");
+  });
+
   it("keeps the hidden username on the password reset form", async () => {
     const page = await mount("/app/admin/users/u2");
     expect(page.querySelector("h1")?.textContent).toBe("Bob");
