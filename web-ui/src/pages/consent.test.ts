@@ -127,6 +127,7 @@ describe("consent page", () => {
     api.browserAuthorization.inspect.mockResolvedValue({ relyingParty: "app.test", claims });
     const page = mount(consentPage(context()));
     await settle();
+    expect(page.textContent).toContain(t("app.consent.sharing"));
     expect(page.textContent).toContain(t("app.consent.intro", { app: "app.test" }));
     expect(page.querySelector(".notice code")).toBeNull();
   });
@@ -137,6 +138,7 @@ describe("consent page", () => {
     api.browserAuthorization.complete.mockResolvedValue(returned);
     const page = mount(consentPage(context()));
     await settle();
+    expect(page.textContent).not.toContain(t("app.consent.sharing"));
     expect(page.querySelector("h1")!.textContent).toBe(t("app.consent.sign_in_title"));
     expect(page.textContent).toContain(t("app.consent.sign_in_intro", { app: "app.test" }));
     // The first sign-in waits for the user. It does not continue by itself.

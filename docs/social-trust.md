@@ -121,9 +121,9 @@ Use a compatible release on each domain. Enable human endorsements on each serve
    Leave both domain names out of the trusted domain list if only Tod is a seed.
    Use the default policy for one path.
 2. On `catalystlinkkeys.com`, Foo requests a signature from Tod.
-   Tod selects **Allow onward sharing** before signing.
+   Tod selects **Let other sites see** before signing.
 3. On `forgeutah.tech`, Bar requests a signature from Foo.
-   Foo selects **Allow onward sharing**. This sends the signed path to Forge.
+   Foo selects **Let other sites see**. This sends the signed path to Forge.
 4. On Forge, inspect the path from Tod through Foo to Bar.
    Forge uses its own seeds, exclusions and quorum. Other accounts on
    `catalystlinkkeys.com` need their own path.

@@ -195,6 +195,7 @@ class ClaimForm {
     this.element = form({ class: "card", onSubmit },
       before,
       list.nodes,
+      claims.length > 0 && h("p", null, t("app.consent.sharing")),
       h("div", { class: "button-row" }, this.submitButton.element, this.cancelButton),
       this.errorSlot,
       this.loginSlot);
