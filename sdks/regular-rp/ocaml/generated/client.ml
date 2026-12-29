@@ -798,6 +798,16 @@ module Rp = struct
     | Codec.Rp_error_refusal value -> Error (`Rp_error value)
     | Failure e | Invalid_argument e -> Error (`Decode e)
 
+  let refresh_human (c : client) (req : human_refresh_ticket) =
+    try
+      match c.call_reply ~service:"Rp" ~op:"refresh-human" ~payload:(Codec.encode_rp_refresh_human_request req) with
+      | Ok (variant, bytes) ->
+        Ok (Codec.decode_rp_refresh_human_success (Codec.resolve_rpc_reply ~service:"Rp" ~op:"refresh-human" ~variant bytes))
+      | Error e -> Error (`Transport e)
+    with
+    | Codec.Rp_error_refusal value -> Error (`Rp_error value)
+    | Failure e | Invalid_argument e -> Error (`Decode e)
+
   let issue_attestation (c : client) (req : rp_issue_attestation_request) : (rp_issue_attestation_response, string) result =
     match c.call ~service:"Rp" ~op:"issue-attestation" ~payload:(Codec.encode_rp_issue_attestation_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_rp_issue_attestation_response_bytes payload)
@@ -902,6 +912,11 @@ module Human_endorsement = struct
     match c.call ~service:"HumanEndorsement" ~op:"deposit" ~payload:(Codec.encode_signed_human_answer_bytes req) with
     | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
     | Error _ as e -> e
+
+  let deposit_path (c : client) (req : human_deposit) : (empty_request, string) result =
+    match c.call ~service:"HumanEndorsement" ~op:"deposit-path" ~payload:(Codec.encode_human_deposit_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
 end
 
 module Trust_administration = struct
@@ -949,6 +964,11 @@ module Browser_human = struct
 
   let confirm (c : client) (req : human_request) : (empty_request, string) result =
     match c.call ~service:"BrowserHuman" ~op:"confirm" ~payload:(Codec.encode_human_request_bytes req) with
+    | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
+    | Error _ as e -> e
+
+  let confirm_portable (c : client) (req : human_request) : (empty_request, string) result =
+    match c.call ~service:"BrowserHuman" ~op:"confirm-portable" ~payload:(Codec.encode_human_request_bytes req) with
     | Ok payload -> Ok (Codec.decode_empty_request_bytes payload)
     | Error _ as e -> e
 end

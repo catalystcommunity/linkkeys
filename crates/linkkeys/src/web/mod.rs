@@ -516,6 +516,12 @@ pub(super) fn all_required_authorized(req: &ClaimRequest, authorized: &[String])
         .all(|claim| granted.contains(claim.claim_type.as_str()))
 }
 
+// This consent authorizes proof transfer. A user does not need a positive
+// decision from the IDP to ask the RP to apply an independent policy.
+fn path_scope(name: &str) -> bool {
+    name == crate::services::human::PATH_SCOPE && crate::services::human::enabled()
+}
+
 /// First required claim that would be authorized for release but has no concrete
 /// active value. Authorizing a type without a value produces an empty userinfo
 /// response for that type, which pushes the failure to the RP. Use this to keep
@@ -535,7 +541,7 @@ pub(super) fn first_authorized_required_without_value<'a>(
     req.required
         .iter()
         .map(|r| r.claim_type.as_str())
-        .find(|ct| granted.contains(ct) && !active.contains(*ct))
+        .find(|ct| granted.contains(ct) && !active.contains(*ct) && !path_scope(ct))
 }
 
 pub(super) fn filter_authorized_to_active_values(
@@ -552,7 +558,7 @@ pub(super) fn filter_authorized_to_active_values(
         .collect();
     Ok(authorized
         .iter()
-        .filter(|claim_type| active.contains(*claim_type))
+        .filter(|claim_type| active.contains(*claim_type) || path_scope(claim_type))
         .cloned()
         .collect())
 }
@@ -758,6 +764,9 @@ pub(super) fn build_consent_screen(
         .unwrap_or_default();
     let allow: std::collections::BTreeSet<&str> = standing.iter().map(String::as_str).collect();
     for row in &mut screen.rows {
+        if path_scope(&row.claim_type) {
+            row.available = true;
+        }
         if row.policy == consent::PolicyDisposition::User && allow.contains(row.claim_type.as_str())
         {
             row.previously_granted = true;
@@ -1017,14 +1026,17 @@ pub(super) fn store_inline_claim_values(
         .map(|c| c.claim_type)
         .collect();
     for claim_type in required {
-        if authorized_set.contains(claim_type) && !active.contains(claim_type) {
+        if authorized_set.contains(claim_type)
+            && !active.contains(claim_type)
+            && !path_scope(claim_type)
+        {
             return Err(format!("Add a value for {} before sharing it.", claim_type));
         }
     }
 
     Ok(authorized
         .iter()
-        .filter(|claim_type| active.contains(*claim_type))
+        .filter(|claim_type| active.contains(*claim_type) || path_scope(claim_type))
         .cloned()
         .collect())
 }
@@ -1066,10 +1078,13 @@ pub(super) fn consent_claims(
         .into_iter()
         .map(|row| {
             let default_granted = row.default_granted();
-            let label = pool
-                .resolved_label(&row.claim_type, "en-US")
+            let label = if path_scope(&row.claim_type) {
+                format!("Share portable human endorsements with {audience}. Its administrators can retain and verify the signed path, including account IDs and names.")
+            } else {
+                pool.resolved_label(&row.claim_type, "en-US")
                 .map(|value| value.0)
-                .unwrap_or_else(|_| row.claim_type.clone());
+                .unwrap_or_else(|_| row.claim_type.clone())
+            };
             let claim_policy = pool.find_claim_policy(&row.claim_type).ok().flatten();
             let max_bytes = claim_policy.as_ref().map_or(0, |policy| policy.max_bytes);
             let requires_approval = claim_policy
@@ -2313,6 +2328,9 @@ pub async fn build_userinfo_signed(
     // personas). The display_name is the account's for now (per-profile display
     // is a later step).
     Ok(UserInfo {
+        human_evidence: crate::services::human::release_path(pool, &assertion)
+            .map_err(|_| Status::InternalServerError)?,
+        human_refresh: None,
         user_id: assertion.user_id,
         domain: get_domain_name(),
         display_name: user.display_name,

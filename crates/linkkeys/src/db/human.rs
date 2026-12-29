@@ -49,7 +49,7 @@ impl DbPool {
             e,
             e::table
                 .filter(e::ticket.eq(ticket))
-                .filter(e::kind.eq("answer"))
+                .filter(e::kind.eq_any(["answer", "import"]))
                 .select(e::evidence)
                 .first::<Option<Vec<u8>>>(c)?
                 .ok_or(diesel::result::Error::NotFound)
@@ -78,17 +78,39 @@ impl DbPool {
                 .execute(c)
         )
     }
-    pub(crate) fn record_answer(
+    // A local response and all verified ancestors commit together. The revision
+    // primary key prevents an append against a stale policy or invitation.
+    pub(crate) fn record_answers(
         &self,
         revision: i64,
-        answer: VerifiedAnswer,
-    ) -> QueryResult<usize> {
-        self.append_human(
-            revision,
-            "answer",
-            answer.ticket(),
-            answer.summary(),
-            Some(answer.evidence()),
+        imported: &[VerifiedAnswer],
+        local: Option<&VerifiedAnswer>,
+    ) -> QueryResult<()> {
+        if imported.is_empty() && local.is_none() {
+            return Ok(());
+        }
+        using!(
+            self,
+            conn,
+            e,
+            conn.transaction(|conn| {
+                for (index, answer) in imported.iter().chain(local).enumerate() {
+                    diesel::insert_into(e::table)
+                        .values((
+                            e::revision.eq(revision + 1 + index as i64),
+                            e::kind.eq(if index < imported.len() {
+                                "import"
+                            } else {
+                                "answer"
+                            }),
+                            e::ticket.eq(answer.ticket()),
+                            e::details.eq(answer.summary()),
+                            e::evidence.eq(Some(answer.evidence())),
+                        ))
+                        .execute(conn)?;
+                }
+                Ok(())
+            })
         )
     }
     pub(crate) fn record_request(

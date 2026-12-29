@@ -1804,6 +1804,22 @@ public struct RpAsyncClient {
     return try UserInfo.fromCbor(csilResp)
   }
 
+  public func refreshHuman(_ request: HumanRefreshTicket) async throws -> Claim {
+    let csilRequest = try request.toCbor()
+    let csilReply = try await transport.callReply(
+      service: "Rp",
+      op: "refresh-human",
+      request: csilRequest
+    )
+    let csilResp = try resolveRpcReply(
+      service: "Rp",
+      op: "refresh-human",
+      variant: csilReply.variant,
+      payload: csilReply.payload
+    )
+    return try Claim.fromCbor(csilResp)
+  }
+
   public func issueAttestation(
     _ request: RpIssueAttestationRequest
   ) async throws -> RpIssueAttestationResponse {
@@ -2058,6 +2074,16 @@ public struct HumanEndorsementAsyncClient {
     return try EmptyRequest.fromCbor(csilResp)
   }
 
+  public func depositPath(_ request: HumanDeposit) async throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "HumanEndorsement",
+      op: "deposit-path",
+      request: csilRequest
+    )
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
 }
 
 /// TrustAdministrationAsyncClient is a typed client for the TrustAdministration service. The client owns
@@ -2163,6 +2189,16 @@ public struct BrowserHumanAsyncClient {
     let csilResp = try await transport.call(
       service: "BrowserHuman",
       op: "confirm",
+      request: csilRequest
+    )
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
+  public func confirmPortable(_ request: HumanRequest) async throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try await transport.call(
+      service: "BrowserHuman",
+      op: "confirm-portable",
       request: csilRequest
     )
     return try EmptyRequest.fromCbor(csilResp)

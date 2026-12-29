@@ -762,6 +762,7 @@ pub const ChannelBindingRole = enum(i64) {
 /// VerifyingParty is an enumeration.
 pub const VerifyingParty = enum(i64) {
     home_domain = 1,
+    rp_domain = 2,
 
     pub fn to_number(self: VerifyingParty) i64 {
         return @intFromEnum(self);
@@ -774,6 +775,7 @@ pub const VerifyingParty = enum(i64) {
     pub fn wire_name(self: VerifyingParty) []const u8 {
         return switch (self) {
             .home_domain => "home_domain",
+            .rp_domain => "rp_domain",
         };
     }
 };
@@ -1128,6 +1130,8 @@ pub const UserInfo = struct {
     domain: []const u8,
     display_name: []const u8,
     claims: []Claim,
+    human_evidence: ?HumanProof = null,
+    human_refresh: ?HumanRefreshTicket = null,
 };
 
 /// SignedAuthRequest is a structured data type.
@@ -2960,6 +2964,7 @@ pub const HumanAnswer = struct {
     signed_at: CsilTimestamp,
     expires_at: CsilTimestamp,
     validated_human: bool,
+    portable: ?bool = null,
 };
 
 /// SignedHumanAnswer is a structured data type.
@@ -2981,6 +2986,32 @@ pub const HumanInvitation = struct {
     request: HumanRequest,
     domain_key_id: []const u8,
     domain_signature: []const u8,
+};
+
+/// HumanProof is a structured data type.
+pub const HumanProof = struct {
+    endorsements: []SignedHumanAnswer,
+};
+
+/// HumanDeposit is a structured data type.
+pub const HumanDeposit = struct {
+    direct: SignedHumanAnswer,
+    proof: HumanProof,
+};
+
+/// HumanRefreshGrant is a structured data type.
+pub const HumanRefreshGrant = struct {
+    subject: []const u8,
+    application: ApplicationRef,
+    nonce: []const u8,
+    expires_at: CsilTimestamp,
+};
+
+/// HumanRefreshTicket is a structured data type.
+pub const HumanRefreshTicket = struct {
+    grant: HumanRefreshGrant,
+    key_id: []const u8,
+    signature: []const u8,
 };
 
 /// HumanQuorum is a structured data type.
@@ -3766,6 +3797,10 @@ pub const RpVerifyAssertionReply = union(enum) {
 };
 pub const RpUserinfoFetchReply = union(enum) {
     user_info: UserInfo,
+    rp_error: RpError,
+};
+pub const RpRefreshHumanReply = union(enum) {
+    claim: Claim,
     rp_error: RpError,
 };
 pub const DeviceAuthorizeReply = union(enum) {

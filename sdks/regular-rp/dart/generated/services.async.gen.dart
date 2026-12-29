@@ -1742,6 +1742,21 @@ final class RpAsyncClient {
     return UserInfo.fromCborValue(CsilCbor.decode(csilResp));
   }
 
+  Future<Claim> refreshHuman(HumanRefreshTicket request) async {
+    final (csilVariant, csilPayload) = await transport.callReply(
+      'Rp',
+      'refresh-human',
+      request.toCbor(),
+    );
+    final csilResp = resolveRpcReply(
+      'Rp',
+      'refresh-human',
+      csilVariant,
+      csilPayload,
+    );
+    return Claim.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
   Future<RpIssueAttestationResponse> issueAttestation(
     RpIssueAttestationRequest request,
   ) async {
@@ -1980,6 +1995,15 @@ final class HumanEndorsementAsyncClient {
     );
     return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  Future<EmptyRequest> depositPath(HumanDeposit request) async {
+    final csilResp = await transport.call(
+      'HumanEndorsement',
+      'deposit-path',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the TrustAdministration service. The
@@ -2071,6 +2095,15 @@ final class BrowserHumanAsyncClient {
     final csilResp = await transport.call(
       'BrowserHuman',
       'confirm',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  Future<EmptyRequest> confirmPortable(HumanRequest request) async {
+    final csilResp = await transport.call(
+      'BrowserHuman',
+      'confirm-portable',
       request.toCbor(),
     );
     return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));

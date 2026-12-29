@@ -977,6 +977,13 @@ pub trait Rp {
         ctx: &Self::Context,
         input: RpUserInfoRequest,
     ) -> Result<UserInfo, RpError>;
+    #[allow(clippy::result_large_err)]
+    /// refresh-human (request/response).
+    fn refresh_human(
+        &self,
+        ctx: &Self::Context,
+        input: HumanRefreshTicket,
+    ) -> Result<Claim, RpError>;
     /// issue-attestation (request/response).
     fn issue_attestation(
         &self,
@@ -1111,6 +1118,12 @@ pub trait HumanEndorsement {
         ctx: &Self::Context,
         input: SignedHumanAnswer,
     ) -> Result<EmptyRequest, ServiceError>;
+    /// deposit-path (request/response).
+    fn deposit_path(
+        &self,
+        ctx: &Self::Context,
+        input: HumanDeposit,
+    ) -> Result<EmptyRequest, ServiceError>;
 }
 
 /// TrustAdministration service trait
@@ -1167,6 +1180,12 @@ pub trait BrowserHuman {
     ) -> Result<HumanRequest, ServiceError>;
     /// confirm (request/response).
     fn confirm(
+        &self,
+        ctx: &Self::Context,
+        input: HumanRequest,
+    ) -> Result<EmptyRequest, ServiceError>;
+    /// confirm-portable (request/response).
+    fn confirm_portable(
         &self,
         ctx: &Self::Context,
         input: HumanRequest,

@@ -28,6 +28,7 @@ use liblinkkeys::generated::types::{
 };
 use liblinkkeys::revocation::apply_revocation_certificates;
 
+use super::human::{self, PATH_SCOPE};
 use crate::db::applications::LoginClaimRequirements;
 use crate::db::DbPool;
 use crate::net::Net;
@@ -134,19 +135,49 @@ pub(crate) fn verify_claims_with(
     Ok(RpVerifyClaimsResponse { checks })
 }
 
-/// The claim types of `request` that the home domain must verify. A type
-/// that is both required and optional is required.
+/// Keep path disclosure separate from an existing consent to share the
+/// home domain's Boolean. The reserved scope is also the durable marker
+/// in the login requirement lists. It is never accepted as an app input.
+pub(crate) fn prepare_request(request: &mut ClaimRequest) -> Result<(), CoreError> {
+    let all = || request.required.iter().chain(&request.optional);
+    if all().any(|c| c.claim_type == PATH_SCOPE) {
+        return Err(core_bad_request("reserved human endorsement scope"));
+    }
+    if !all().any(|c| c.verified_by == Some(VerifyingParty::RpDomain)) {
+        return Ok(());
+    }
+    if all().filter(|c| c.claim_type == "is_human").count() != 1 || !human::enabled() {
+        return Err(core_bad_request(
+            "rp_domain needs one is_human request and human endorsements enabled",
+        ));
+    }
+    for claim in request.required.iter_mut().chain(&mut request.optional) {
+        if claim.verified_by == Some(VerifyingParty::RpDomain) {
+            if claim.claim_type != "is_human"
+                || claim.datatype != liblinkkeys::generated::types::ClaimValueType::Bool
+            {
+                return Err(core_bad_request(
+                    "rp_domain is only supported for Boolean is_human",
+                ));
+            }
+            claim.claim_type = PATH_SCOPE.into();
+        }
+    }
+    Ok(())
+}
+
+/// The RP enforces each verifier from its own nonce-bound request.
 pub fn login_requirements(request: &ClaimRequest) -> LoginClaimRequirements {
-    fn home_types(claims: &[RequestedClaim]) -> Vec<String> {
+    fn verified_types(claims: &[RequestedClaim]) -> Vec<String> {
         let types: BTreeSet<&str> = claims
             .iter()
-            .filter(|c| c.verified_by == Some(VerifyingParty::HomeDomain))
+            .filter(|c| c.verified_by.is_some())
             .map(|c| c.claim_type.as_str())
             .collect();
         types.into_iter().map(str::to_string).collect()
     }
-    let required = home_types(&request.required);
-    let optional = home_types(&request.optional)
+    let required = verified_types(&request.required);
+    let optional = verified_types(&request.optional)
         .into_iter()
         .filter(|t| !required.contains(t))
         .collect();
@@ -163,8 +194,12 @@ pub(crate) fn enforce_login_requirements(
     rt: &tokio::runtime::Handle,
     caller: &crate::db::models::User,
     token: &str,
-    info: UserInfo,
+    mut info: UserInfo,
 ) -> Result<UserInfo, CoreError> {
+    // Never pass a peer's graph or refresh ticket through to an application.
+    let proof = info.human_evidence.take();
+    info.human_refresh = None;
+    info.claims.retain(|c| c.claim_type != PATH_SCOPE);
     // fetch_userinfo_core decoded the same token, and the IDP redeemed it.
     let assertion = liblinkkeys::encoding::assertion_from_url_param(token)
         .ok()
@@ -178,12 +213,45 @@ pub(crate) fn enforce_login_requirements(
             "userinfo-fetch: the login is too old to check its claim requirements",
         ));
     }
-    let Some(requirements) = pool
+    let Some(mut requirements) = pool
         .take_rp_login_claim_requirements(&caller.id, &login_nonce_hash(&assertion.nonce))
         .map_err(|e| core_internal("userinfo-fetch: reading the claim requirements", e))?
     else {
+        if assertion.authorized_claims.iter().any(|t| t == PATH_SCOPE) {
+            return Err(core_bad_request("unknown or redeemed human trust request"));
+        }
         return Ok(info);
     };
+    let required = requirements.required.iter().any(|t| t == PATH_SCOPE);
+    if required || requirements.optional.iter().any(|t| t == PATH_SCOPE) {
+        requirements.required.retain(|t| t != PATH_SCOPE);
+        requirements.optional.retain(|t| t != PATH_SCOPE);
+        info.claims.retain(|c| c.claim_type != "is_human");
+        if info.domain != assertion.domain || info.user_id != assertion.user_id {
+            return Err(core_bad_request("userinfo subject mismatch"));
+        }
+        let verified = rt.block_on(crate::web::rp::verify_assertion_core(
+            pool,
+            net,
+            caller,
+            token,
+            &assertion.domain,
+        ))?;
+        let out = crate::tcp::OutboundCtx { net, rt };
+        match human::evaluate_login(pool, &out, &verified.assertion, proof) {
+            Ok(Some((claim, ticket))) => {
+                info.claims.push(claim);
+                info.human_refresh = Some(ticket);
+            }
+            _ if required => {
+                return Err(core_refused(
+                    RpErrorCode::RequiredClaimUnverified,
+                    "The RP could not verify is_human",
+                ))
+            }
+            _ => {}
+        }
+    }
     apply_requirements(&requirements, &assertion.domain, info, |claims| {
         verify_claims_with(
             RpVerifyClaimsRequest {

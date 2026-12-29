@@ -918,7 +918,8 @@ GetUserClaimsResponse = Data.define(:user_id, :domain, :claims)
 
 class VerifyingParty < String
   HOME_DOMAIN = new("home_domain").freeze
-  NUMBERS = {HOME_DOMAIN => 1}.freeze
+  RP_DOMAIN = new("rp_domain").freeze
+  NUMBERS = {HOME_DOMAIN => 1, RP_DOMAIN => 2}.freeze
   BY_NUMBER = NUMBERS.invert.freeze
   def self.to_number(value)
     NUMBERS.fetch(value) { raise ArgumentError, "unknown VerifyingParty member" }
@@ -928,7 +929,7 @@ class VerifyingParty < String
     BY_NUMBER.fetch(value) { raise ArgumentError, "unknown VerifyingParty number" }
   end
 
-  MEMBERS_BY_WIRE = [HOME_DOMAIN].to_h { |v| [v, v] }.freeze
+  MEMBERS_BY_WIRE = [HOME_DOMAIN, RP_DOMAIN].to_h { |v| [v, v] }.freeze
   private_class_method :new
 
   def self.from_wire(value)
@@ -1060,7 +1061,13 @@ end
 # domain [String]
 # display_name [String]
 # claims [Array<Claim>]
-UserInfo = Data.define(:user_id, :domain, :display_name, :claims)
+# human_evidence [HumanProof]
+# human_refresh [HumanRefreshTicket]
+UserInfo = Data.define(:user_id, :domain, :display_name, :claims, :human_evidence, :human_refresh) do
+  def initialize(user_id:, domain:, display_name:, claims:, human_evidence: nil, human_refresh: nil)
+    super
+  end
+end
 
 # application [ApplicationRef]
 # display_name [String]
@@ -3194,7 +3201,12 @@ HumanRequest = Data.define(:signer_origin, :request_id, :subject, :subject_name,
 # signed_at [Time]
 # expires_at [Time]
 # validated_human [Boolean]
-HumanAnswer = Data.define(:request, :signer, :signer_key_id, :signer_key, :signed_at, :expires_at, :validated_human)
+# portable [Boolean]
+HumanAnswer = Data.define(:request, :signer, :signer_key_id, :signer_key, :signed_at, :expires_at, :validated_human, :portable) do
+  def initialize(request:, signer:, signer_key_id:, signer_key:, signed_at:, expires_at:, validated_human:, portable: nil)
+    super
+  end
+end
 
 # answer [HumanAnswer]
 # user_signature [String]
@@ -3210,6 +3222,24 @@ HumanTicket = Data.define(:domain, :request_id)
 # domain_key_id [String]
 # domain_signature [String]
 HumanInvitation = Data.define(:request, :domain_key_id, :domain_signature)
+
+# endorsements [Array<SignedHumanAnswer>]
+HumanProof = Data.define(:endorsements)
+
+# direct [SignedHumanAnswer]
+# proof [HumanProof]
+HumanDeposit = Data.define(:direct, :proof)
+
+# subject [String]
+# application [ApplicationRef]
+# nonce [String]
+# expires_at [Time]
+HumanRefreshGrant = Data.define(:subject, :application, :nonce, :expires_at)
+
+# grant [HumanRefreshGrant]
+# key_id [String]
+# signature [String]
+HumanRefreshTicket = Data.define(:grant, :key_id, :signature)
 
 # direct_seeds [Integer]
 # distinct_seeds [Integer]

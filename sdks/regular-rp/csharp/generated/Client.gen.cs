@@ -446,6 +446,11 @@ public sealed class RpClient(ICsilTransport transport)
         var reply = transport.CallReply("Rp", "userinfo-fetch", Codec.Encode(rpUserInfoRequest));
         return Codec.Decode<UserInfo>(Codec.ResolveRpcReply("Rp", "userinfo-fetch", reply.Variant, reply.Payload));
     }
+    public Claim RefreshHuman(HumanRefreshTicket humanRefreshTicket)
+    {
+        var reply = transport.CallReply("Rp", "refresh-human", Codec.Encode(humanRefreshTicket));
+        return Codec.Decode<Claim>(Codec.ResolveRpcReply("Rp", "refresh-human", reply.Variant, reply.Payload));
+    }
     public RpIssueAttestationResponse IssueAttestation(RpIssueAttestationRequest rpIssueAttestationRequest) =>
         Codec.Decode<RpIssueAttestationResponse>(transport.Call("Rp", "issue-attestation", Codec.Encode(rpIssueAttestationRequest)));
     public RpResolveDomainKeysResponse ResolveDomainKeys(RpResolveDomainKeysRequest rpResolveDomainKeysRequest) =>
@@ -515,6 +520,8 @@ public sealed class HumanEndorsementClient(ICsilTransport transport)
         Codec.Decode<HumanInvitation>(transport.Call("HumanEndorsement", "invitation", Codec.Encode(humanTicket)));
     public EmptyRequest Deposit(SignedHumanAnswer signedHumanAnswer) =>
         Codec.Decode<EmptyRequest>(transport.Call("HumanEndorsement", "deposit", Codec.Encode(signedHumanAnswer)));
+    public EmptyRequest DepositPath(HumanDeposit humanDeposit) =>
+        Codec.Decode<EmptyRequest>(transport.Call("HumanEndorsement", "deposit-path", Codec.Encode(humanDeposit)));
 }
 
 /// <summary>Typed RPC client for the TrustAdministration service. The client owns
@@ -545,5 +552,7 @@ public sealed class BrowserHumanClient(ICsilTransport transport)
         Codec.Decode<HumanRequest>(transport.Call("BrowserHuman", "inspect", Codec.Encode(humanTicket)));
     public EmptyRequest Confirm(HumanRequest humanRequest) =>
         Codec.Decode<EmptyRequest>(transport.Call("BrowserHuman", "confirm", Codec.Encode(humanRequest)));
+    public EmptyRequest ConfirmPortable(HumanRequest humanRequest) =>
+        Codec.Decode<EmptyRequest>(transport.Call("BrowserHuman", "confirm-portable", Codec.Encode(humanRequest)));
 }
 

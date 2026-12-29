@@ -2777,6 +2777,14 @@ class Codec
         $out['display_name'] = $field;
         $field = $value instanceof UserInfo ? $value->claims : (is_array($value) && array_key_exists('claims', $value) ? $value['claims'] : null);
         $out['claims'] = array_map(function ($item) { return self::toCborClaim($item); }, $field === null ? array() : $field);
+        $field = $value instanceof UserInfo ? $value->humanEvidence : (is_array($value) && array_key_exists('human_evidence', $value) ? $value['human_evidence'] : null);
+        if ($field !== null) {
+            $out['human_evidence'] = self::toCborHumanProof($field);
+        }
+        $field = $value instanceof UserInfo ? $value->humanRefresh : (is_array($value) && array_key_exists('human_refresh', $value) ? $value['human_refresh'] : null);
+        if ($field !== null) {
+            $out['human_refresh'] = self::toCborHumanRefreshTicket($field);
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -2788,6 +2796,8 @@ class Codec
             'domain' => array_key_exists('domain', $value) ? $value['domain'] : null,
             'display_name' => array_key_exists('display_name', $value) ? $value['display_name'] : null,
             'claims' => array_key_exists('claims', $value) ? array_map(function ($item) { return self::fromCborClaim($item); }, self::csilList($value['claims'])) : null,
+            'human_evidence' => array_key_exists('human_evidence', $value) ? self::fromCborHumanProof($value['human_evidence']) : null,
+            'human_refresh' => array_key_exists('human_refresh', $value) ? self::fromCborHumanRefreshTicket($value['human_refresh']) : null,
         ));
     }
 
@@ -14376,6 +14386,10 @@ class Codec
         $out['expires_at'] = self::timestampToCbor($field);
         $field = $value instanceof HumanAnswer ? $value->validatedHuman : (is_array($value) && array_key_exists('validated_human', $value) ? $value['validated_human'] : null);
         $out['validated_human'] = $field;
+        $field = $value instanceof HumanAnswer ? $value->portable : (is_array($value) && array_key_exists('portable', $value) ? $value['portable'] : null);
+        if ($field !== null) {
+            $out['portable'] = $field;
+        }
         return $out === array() ? CBOR::mapEntries(array()) : $out;
     }
 
@@ -14390,6 +14404,7 @@ class Codec
             'signed_at' => array_key_exists('signed_at', $value) ? self::timestampFromCbor($value['signed_at']) : null,
             'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
             'validated_human' => array_key_exists('validated_human', $value) ? $value['validated_human'] : null,
+            'portable' => array_key_exists('portable', $value) ? $value['portable'] : null,
         ));
     }
 
@@ -14486,6 +14501,128 @@ class Codec
             'request' => array_key_exists('request', $value) ? self::fromCborHumanRequest($value['request']) : null,
             'domain_key_id' => array_key_exists('domain_key_id', $value) ? $value['domain_key_id'] : null,
             'domain_signature' => array_key_exists('domain_signature', $value) ? $value['domain_signature'] : null,
+        ));
+    }
+
+    public static function encodeHumanProof($value)
+    {
+        return CBOR::encode(self::toCborHumanProof($value));
+    }
+
+    public static function decodeHumanProof($bytes)
+    {
+        return self::fromCborHumanProof(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanProof($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanProof ? $value->endorsements : (is_array($value) && array_key_exists('endorsements', $value) ? $value['endorsements'] : null);
+        $out['endorsements'] = array_map(function ($item) { return self::toCborSignedHumanAnswer($item); }, $field === null ? array() : $field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanProof($value)
+    {
+        $value = self::csilRecord($value, 'HumanProof', array('endorsements'));
+        return new HumanProof(array(
+            'endorsements' => array_key_exists('endorsements', $value) ? array_map(function ($item) { return self::fromCborSignedHumanAnswer($item); }, self::csilList($value['endorsements'])) : null,
+        ));
+    }
+
+    public static function encodeHumanDeposit($value)
+    {
+        return CBOR::encode(self::toCborHumanDeposit($value));
+    }
+
+    public static function decodeHumanDeposit($bytes)
+    {
+        return self::fromCborHumanDeposit(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanDeposit($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanDeposit ? $value->direct : (is_array($value) && array_key_exists('direct', $value) ? $value['direct'] : null);
+        $out['direct'] = self::toCborSignedHumanAnswer($field);
+        $field = $value instanceof HumanDeposit ? $value->proof : (is_array($value) && array_key_exists('proof', $value) ? $value['proof'] : null);
+        $out['proof'] = self::toCborHumanProof($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanDeposit($value)
+    {
+        $value = self::csilRecord($value, 'HumanDeposit', array('direct', 'proof'));
+        return new HumanDeposit(array(
+            'direct' => array_key_exists('direct', $value) ? self::fromCborSignedHumanAnswer($value['direct']) : null,
+            'proof' => array_key_exists('proof', $value) ? self::fromCborHumanProof($value['proof']) : null,
+        ));
+    }
+
+    public static function encodeHumanRefreshGrant($value)
+    {
+        return CBOR::encode(self::toCborHumanRefreshGrant($value));
+    }
+
+    public static function decodeHumanRefreshGrant($bytes)
+    {
+        return self::fromCborHumanRefreshGrant(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanRefreshGrant($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanRefreshGrant ? $value->subject : (is_array($value) && array_key_exists('subject', $value) ? $value['subject'] : null);
+        $out['subject'] = $field;
+        $field = $value instanceof HumanRefreshGrant ? $value->application : (is_array($value) && array_key_exists('application', $value) ? $value['application'] : null);
+        $out['application'] = self::toCborApplicationRef($field);
+        $field = $value instanceof HumanRefreshGrant ? $value->nonce : (is_array($value) && array_key_exists('nonce', $value) ? $value['nonce'] : null);
+        $out['nonce'] = $field;
+        $field = $value instanceof HumanRefreshGrant ? $value->expiresAt : (is_array($value) && array_key_exists('expires_at', $value) ? $value['expires_at'] : null);
+        $out['expires_at'] = self::timestampToCbor($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanRefreshGrant($value)
+    {
+        $value = self::csilRecord($value, 'HumanRefreshGrant', array('subject', 'application', 'nonce', 'expires_at'));
+        return new HumanRefreshGrant(array(
+            'subject' => array_key_exists('subject', $value) ? $value['subject'] : null,
+            'application' => array_key_exists('application', $value) ? self::fromCborApplicationRef($value['application']) : null,
+            'nonce' => array_key_exists('nonce', $value) ? $value['nonce'] : null,
+            'expires_at' => array_key_exists('expires_at', $value) ? self::timestampFromCbor($value['expires_at']) : null,
+        ));
+    }
+
+    public static function encodeHumanRefreshTicket($value)
+    {
+        return CBOR::encode(self::toCborHumanRefreshTicket($value));
+    }
+
+    public static function decodeHumanRefreshTicket($bytes)
+    {
+        return self::fromCborHumanRefreshTicket(self::csilDecode($bytes));
+    }
+
+    public static function toCborHumanRefreshTicket($value)
+    {
+        $out = array();
+        $field = $value instanceof HumanRefreshTicket ? $value->grant : (is_array($value) && array_key_exists('grant', $value) ? $value['grant'] : null);
+        $out['grant'] = self::toCborHumanRefreshGrant($field);
+        $field = $value instanceof HumanRefreshTicket ? $value->keyId : (is_array($value) && array_key_exists('key_id', $value) ? $value['key_id'] : null);
+        $out['key_id'] = $field;
+        $field = $value instanceof HumanRefreshTicket ? $value->signature : (is_array($value) && array_key_exists('signature', $value) ? $value['signature'] : null);
+        $out['signature'] = CBOR::bytes($field);
+        return $out === array() ? CBOR::mapEntries(array()) : $out;
+    }
+
+    public static function fromCborHumanRefreshTicket($value)
+    {
+        $value = self::csilRecord($value, 'HumanRefreshTicket', array('grant', 'key_id', 'signature'));
+        return new HumanRefreshTicket(array(
+            'grant' => array_key_exists('grant', $value) ? self::fromCborHumanRefreshGrant($value['grant']) : null,
+            'key_id' => array_key_exists('key_id', $value) ? $value['key_id'] : null,
+            'signature' => array_key_exists('signature', $value) ? $value['signature'] : null,
         ));
     }
 
@@ -14853,6 +14990,15 @@ class Codec
         }
     }
 
+    public static function encodeRpRefreshHumanReply(callable $handler)
+    {
+        try {
+            return ['variant' => 'Claim', 'payload' => self::encodeClaim($handler())];
+        } catch (RpErrorRefusal $error) {
+            return ['variant' => 'RpError', 'payload' => self::encodeRpError($error->value)];
+        }
+    }
+
     public static function encodeDeviceAuthorizeReply(callable $handler)
     {
         try {
@@ -14881,6 +15027,11 @@ class Codec
         }
         if ($service === 'Rp' && $op === 'userinfo-fetch') {
             if ($variant === 'UserInfo') return $payload;
+            if ($variant === 'RpError') throw new RpErrorRefusal(self::decodeRpError($payload));
+            throw new CodecException('invalid RPC reply variant');
+        }
+        if ($service === 'Rp' && $op === 'refresh-human') {
+            if ($variant === 'Claim') return $payload;
             if ($variant === 'RpError') throw new RpErrorRefusal(self::decodeRpError($payload));
             throw new CodecException('invalid RPC reply variant');
         }

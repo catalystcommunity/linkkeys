@@ -2681,6 +2681,27 @@ func (c *RpClient) UserinfoFetch(ctx context.Context, req RpUserInfoRequest) (Us
 	return value, nil
 }
 
+func (c *RpClient) RefreshHuman(ctx context.Context, req HumanRefreshTicket) (Claim, error) {
+	var csilZero Claim
+	csilReq, csilErr := EncodeHumanRefreshTicket(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "Rp", "refresh-human", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("Rp", "refresh-human", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeClaim(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 func (c *RpClient) IssueAttestation(ctx context.Context, req RpIssueAttestationRequest) (RpIssueAttestationResponse, error) {
 	var csilZero RpIssueAttestationResponse
 	csilReq, csilErr := EncodeRpIssueAttestationRequest(req)
@@ -3041,6 +3062,23 @@ func (c *HumanEndorsementClient) Deposit(ctx context.Context, req SignedHumanAns
 	return value, nil
 }
 
+func (c *HumanEndorsementClient) DepositPath(ctx context.Context, req HumanDeposit) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeHumanDeposit(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "HumanEndorsement", "deposit-path", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 // TrustAdministrationClient is a typed client for the TrustAdministration service. The client owns
 // (de)serialization via the generated codec; the transport only moves bytes.
 type TrustAdministrationClient struct {
@@ -3204,6 +3242,23 @@ func (c *BrowserHumanClient) Confirm(ctx context.Context, req HumanRequest) (Emp
 		return csilZero, &RPCEncodeError{csilErr}
 	}
 	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "confirm", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmptyRequest(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *BrowserHumanClient) ConfirmPortable(ctx context.Context, req HumanRequest) (EmptyRequest, error) {
+	var csilZero EmptyRequest
+	csilReq, csilErr := EncodeHumanRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilResp, csilErr := c.transport.Call(ctx, "BrowserHuman", "confirm-portable", csilReq)
 	if csilErr != nil {
 		return csilZero, csilErr
 	}

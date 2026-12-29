@@ -2590,6 +2590,25 @@ impl<T: AsyncTransport> RpAsyncClient<T> {
         decode_user_info(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
 
+    /// refresh-human (request/response).
+    pub async fn refresh_human(&self, req: HumanRefreshTicket) -> Result<Claim, ClientError> {
+        let csil_req = match encode_human_refresh_ticket(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_reply = self
+            .transport
+            .call_reply("Rp", "refresh-human", &csil_req)
+            .await?;
+        let csil_resp = super::client::resolve_rpc_reply(
+            "Rp",
+            "refresh-human",
+            csil_reply.variant.as_deref(),
+            csil_reply.payload,
+        )?;
+        decode_claim(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
     /// issue-attestation (request/response).
     pub async fn issue_attestation(
         &self,
@@ -2942,6 +2961,19 @@ impl<T: AsyncTransport> HumanEndorsementAsyncClient<T> {
             .await?;
         decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// deposit-path (request/response).
+    pub async fn deposit_path(&self, req: HumanDeposit) -> Result<EmptyRequest, ClientError> {
+        let csil_req = match encode_human_deposit(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("HumanEndorsement", "deposit-path", &csil_req)
+            .await?;
+        decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the TrustAdministration service.
@@ -3080,6 +3112,19 @@ impl<T: AsyncTransport> BrowserHumanAsyncClient<T> {
         let csil_resp = self
             .transport
             .call("BrowserHuman", "confirm", &csil_req)
+            .await?;
+        decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// confirm-portable (request/response).
+    pub async fn confirm_portable(&self, req: HumanRequest) -> Result<EmptyRequest, ClientError> {
+        let csil_req = match encode_human_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("BrowserHuman", "confirm-portable", &csil_req)
             .await?;
         decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }

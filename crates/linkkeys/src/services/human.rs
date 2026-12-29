@@ -88,6 +88,7 @@ fn person(pool: &DbPool, u: &User) -> bool {
 struct State {
     graph: TrustGraph,
     pending: BTreeMap<String, HumanRequest>,
+    answered: Set,
     unavailable: Set,
 }
 impl State {
@@ -106,6 +107,7 @@ impl State {
             decisions: vec![],
         };
         let mut pending = BTreeMap::new();
+        let mut answered = Set::new();
         let now = now();
         for event in pool.human_events().map_err(internal)? {
             if event.revision != graph.revision + 1 {
@@ -122,8 +124,11 @@ impl State {
                 "withdraw" => {
                     pending.remove(&event.ticket);
                 }
-                "answer" => {
-                    pending.remove(&event.ticket);
+                "answer" | "import" => {
+                    if event.kind == "answer" {
+                        pending.remove(&event.ticket);
+                    }
+                    answered.insert(event.ticket);
                     let edge = codec::decode_human_edge(&event.details).map_err(internal)?;
                     if edge.expires_at > now {
                         graph.edges.push(edge)
@@ -176,6 +181,7 @@ impl State {
         Ok(Self {
             graph,
             pending,
+            answered,
             unavailable,
         })
     }
@@ -212,7 +218,39 @@ impl State {
 pub(crate) fn current_claim(pool: &DbPool, id: &str) -> diesel::QueryResult<Option<ClaimRow>> {
     let failure = || diesel::result::Error::RollbackTransaction;
     let state = State::load(pool).map_err(|_| failure())?;
-    if !state.trusted(id) {
+    let Some(claim) = decision(pool, &state, &local(id)).map_err(|_| failure())? else {
+        return Ok(None);
+    };
+    let claim_id = claim.claim_id;
+    let when = claim.attested_at;
+    Ok(Some(ClaimRow {
+        signatures: claim
+            .signatures
+            .into_iter()
+            .map(|s| ClaimSignatureRow {
+                id: uuid::Uuid::now_v7().to_string(),
+                claim_id: claim_id.clone(),
+                domain: s.domain,
+                signed_by_key_id: s.signed_by_key_id,
+                signature: s.signature,
+                created_at: when,
+            })
+            .collect(),
+        id: claim_id,
+        user_id: id.into(),
+        claim_type: claim.claim_type,
+        claim_value: claim.claim_value,
+        attested_at: when,
+        created_at: when,
+        updated_at: when,
+        expires_at: claim.expires_at,
+        revoked_at: None,
+    }))
+}
+
+fn decision(pool: &DbPool, state: &State, subject: &str) -> Result<Option<Claim>> {
+    let (id, subject_domain) = subject.split_once('@').ok_or_else(|| invalid(()))?;
+    if !state.graph.trusted.iter().any(|s| s == subject) {
         return Ok(None);
     }
     let when = now();
@@ -240,7 +278,7 @@ pub(crate) fn current_claim(pool: &DbPool, id: &str) -> diesel::QueryResult<Opti
             &liblinkkeys::claims::ClaimSpec {
                 claim_id: &claim_id,
                 user_id: id,
-                subject_domain: &domain,
+                subject_domain,
                 claim_type: "is_human",
                 claim_value: b"true",
                 attested_at: when,
@@ -249,31 +287,9 @@ pub(crate) fn current_claim(pool: &DbPool, id: &str) -> diesel::QueryResult<Opti
             &signers,
         )
     })
-    .map_err(|_| failure())?
-    .map_err(|_| failure())?;
-    Ok(Some(ClaimRow {
-        signatures: claim
-            .signatures
-            .into_iter()
-            .map(|s| ClaimSignatureRow {
-                id: uuid::Uuid::now_v7().to_string(),
-                claim_id: claim_id.clone(),
-                domain: s.domain,
-                signed_by_key_id: s.signed_by_key_id,
-                signature: s.signature,
-                created_at: when,
-            })
-            .collect(),
-        id: claim_id,
-        user_id: id.into(),
-        claim_type: claim.claim_type,
-        claim_value: claim.claim_value,
-        attested_at: when,
-        created_at: when,
-        updated_at: when,
-        expires_at: claim.expires_at,
-        revoked_at: None,
-    }))
+    .map_err(internal)?
+    .map_err(internal)?;
+    Ok(Some(claim))
 }
 
 fn sign_domain(pool: &DbPool, bytes: &[u8]) -> Result<(String, Vec<u8>)> {
@@ -419,7 +435,13 @@ fn inspect(
     )?;
     Ok(r)
 }
-fn confirm(pool: &DbPool, out: &OutboundCtx<'_>, user: &User, r: HumanRequest) -> Result<()> {
+fn confirm(
+    pool: &DbPool,
+    out: &OutboundCtx<'_>,
+    user: &User,
+    r: HumanRequest,
+    portable: bool,
+) -> Result<()> {
     let d = account(&r.subject)?.to_owned();
     let t = HumanTicket {
         domain: d.clone(),
@@ -449,6 +471,7 @@ fn confirm(pool: &DbPool, out: &OutboundCtx<'_>, user: &User, r: HumanRequest) -
         signed_at,
         expires_at: (signed_at + Duration::days(365)).min(key.expires_at),
         validated_human: State::load(pool)?.trusted(&user.id),
+        portable: portable.then_some(true),
     };
     let user_signature = crypto::sign_with_algorithm(
         crypto::CURRENT_SIGNING_ALGORITHM,
@@ -464,14 +487,24 @@ fn confirm(pool: &DbPool, out: &OutboundCtx<'_>, user: &User, r: HumanRequest) -
     };
     (signed.domain_key_id, signed.domain_signature) = sign_domain(pool, &vouch_bytes(&signed)?)?;
     if d == get_domain_name() {
-        deposit(pool, out, signed)
+        deposit(pool, out, signed, None)
     } else {
-        let reply = peer(
-            out,
-            &d,
-            "deposit",
-            codec::encode_signed_human_answer(&signed).map_err(internal)?,
-        )?;
+        let reply = if portable {
+            let proof = export(pool, &local(&user.id))?;
+            let body = codec::encode_human_deposit(&HumanDeposit {
+                direct: signed,
+                proof,
+            })
+            .map_err(internal)?;
+            peer(out, &d, "deposit-path", body)?
+        } else {
+            peer(
+                out,
+                &d,
+                "deposit",
+                codec::encode_signed_human_answer(&signed).map_err(internal)?,
+            )?
+        };
         codec::decode_empty_request(&reply).map_err(invalid)?;
         Ok(())
     }
@@ -501,14 +534,17 @@ fn verify_answer(
     let a = &signed.answer;
     let r = &a.request;
     let d = account(&a.signer)?;
-    if account(&r.subject)? != get_domain_name()
-        || a.signed_at > r.expires_at + Duration::minutes(5)
+    let subject_domain = account(&r.subject)?;
+    if domain(&r.subject_name)? != subject_domain
+        || r.request_id.is_empty()
+        || r.request_id.len() > 128
+        || a.signed_at > r.expires_at.saturating_add(Duration::minutes(5))
         || domain(&r.signer_name)? != d
         || a.signer == r.subject
-        || a.signed_at < r.issued_at - Duration::minutes(5)
+        || a.signed_at < r.issued_at.saturating_sub(Duration::minutes(5))
         || a.signed_at > now() + Duration::minutes(5)
         || a.expires_at <= now()
-        || a.expires_at > a.signed_at + Duration::days(365)
+        || a.expires_at > a.signed_at.saturating_add(Duration::days(365))
     {
         return Err(invalid(()));
     }
@@ -538,25 +574,35 @@ fn verify_answer(
         validated_human: a.validated_human,
     })
 }
-fn deposit(pool: &DbPool, out: &OutboundCtx<'_>, signed: SignedHumanAnswer) -> Result<()> {
+fn deposit(
+    pool: &DbPool,
+    out: &OutboundCtx<'_>,
+    signed: SignedHumanAnswer,
+    proof: Option<HumanProof>,
+) -> Result<()> {
     let a = &signed.answer;
     let r = &a.request;
     let state = State::load(pool)?;
-    if state.pending.get(&r.request_id) != Some(r) {
+    if account(&r.subject)? != get_domain_name() || state.pending.get(&r.request_id) != Some(r) {
         return Err(invalid(()));
     }
     let edge = verify_answer(pool, out, &signed)?;
     if r.expires_at <= now() {
         return Err(invalid(()));
     }
-    let verified = VerifiedAnswer {
-        ticket: r.request_id.clone(),
-        summary: codec::encode_human_edge(&edge).map_err(internal)?,
-        evidence: codec::encode_signed_human_answer(&signed).map_err(internal)?,
+    let imported = match proof {
+        Some(proof) if a.portable == Some(true) => {
+            validate_path(pool, out, &state, &a.signer, proof)?
+        }
+        Some(_) => return Err(invalid(())),
+        None => Vec::new(),
     };
-    pool.record_answer(state.graph.revision, verified)
-        .map_err(conflict)?;
-    Ok(())
+    if r.expires_at <= now() {
+        return Err(invalid(()));
+    }
+    let verified = verified_answer(&edge, &signed)?;
+    pool.record_answers(state.graph.revision, &imported, Some(&verified))
+        .map_err(conflict)
 }
 
 pub(crate) fn dispatch(
@@ -578,11 +624,17 @@ pub(crate) fn dispatch(
                 &codec::decode_human_ticket(bytes).map_err(invalid)?,
             )?)
             .map_err(internal),
+            "deposit-path" => {
+                let bundle = codec::decode_human_deposit(bytes).map_err(invalid)?;
+                deposit(pool, out, bundle.direct, Some(bundle.proof))?;
+                empty()
+            }
             "deposit" => {
                 deposit(
                     pool,
                     out,
                     codec::decode_signed_human_answer(bytes).map_err(invalid)?,
+                    None,
                 )?;
                 empty()
             }
@@ -714,7 +766,7 @@ pub(crate) fn dispatch(
                 .map_err(conflict)?;
             empty()
         }
-        "inspect" | "confirm" if !ANSWERS.check(&user.id) => {
+        "inspect" | "confirm" | "confirm-portable" if !ANSWERS.check(&user.id) => {
             Err(err(429, "Too many signing requests"))
         }
         "inspect" => codec::encode_human_request(&inspect(
@@ -724,15 +776,223 @@ pub(crate) fn dispatch(
             &codec::decode_human_ticket(bytes).map_err(invalid)?,
         )?)
         .map_err(internal),
-        "confirm" => {
+        "confirm" | "confirm-portable" => {
             confirm(
                 pool,
                 out,
                 user,
                 codec::decode_human_request(bytes).map_err(invalid)?,
+                op == "confirm-portable",
             )?;
             empty()
         }
         _ => Err(invalid(())),
     }
+}
+
+// Keep proof transfers below the 1 MiB RPC frame and bound the number of
+// domain lookups. These bounds apply to one transfer, not the stored graph.
+const MAX_EDGES: usize = 48;
+const MAX_DOMAINS: usize = 16;
+pub(crate) const PATH_SCOPE: &str = "human_endorsement_path";
+
+fn verified_answer(edge: &HumanEdge, signed: &SignedHumanAnswer) -> Result<VerifiedAnswer> {
+    Ok(VerifiedAnswer {
+        ticket: edge.request_id.clone(),
+        summary: codec::encode_human_edge(edge).map_err(internal)?,
+        evidence: codec::encode_signed_human_answer(signed).map_err(internal)?,
+    })
+}
+
+fn export(pool: &DbPool, subject: &str) -> Result<HumanProof> {
+    let state = State::load(pool)?;
+    let mut incoming: BTreeMap<&str, Vec<&HumanEdge>> = BTreeMap::new();
+    for edge in &state.graph.edges {
+        incoming.entry(&edge.subject).or_default().push(edge);
+    }
+    let mut endorsements = Vec::new();
+    let mut pending = vec![subject];
+    let mut seen = Set::new();
+    while let Some(who) = pending.pop() {
+        if !seen.insert(who.to_owned()) {
+            continue;
+        }
+        for edge in incoming.get(who).into_iter().flatten() {
+            let bytes = pool.human_evidence(&edge.request_id).map_err(internal)?;
+            let signed = codec::decode_signed_human_answer(&bytes).map_err(internal)?;
+            if signed.answer.portable != Some(true) {
+                continue;
+            }
+            if endorsements.len() == MAX_EDGES {
+                return Err(err(413, "The endorsement path is too large"));
+            }
+            endorsements.push(signed);
+            pending.push(&edge.signer);
+        }
+    }
+    Ok(HumanProof { endorsements })
+}
+
+pub(crate) fn release_path(
+    pool: &DbPool,
+    assertion: &IdentityAssertion,
+) -> Result<Option<HumanProof>> {
+    if enabled()
+        && assertion.authorized_claims.iter().any(|t| t == PATH_SCOPE)
+        && assertion.audience != get_domain_name()
+    {
+        return export(pool, &local(&assertion.user_id)).map(Some);
+    }
+    Ok(None)
+}
+
+// Only accept edges on a reverse walk from the authenticated subject. A
+// presenting domain cannot introduce a response for one of our own users:
+// that requires the original open invitation and the local deposit gate.
+fn validate_path(
+    pool: &DbPool,
+    out: &OutboundCtx<'_>,
+    state: &State,
+    subject: &str,
+    proof: HumanProof,
+) -> Result<Vec<VerifiedAnswer>> {
+    account(subject)?;
+    if proof.endorsements.len() > MAX_EDGES {
+        return Err(invalid(()));
+    }
+    let mut by_subject: BTreeMap<&str, Vec<&SignedHumanAnswer>> = BTreeMap::new();
+    let mut domains = Set::new();
+    let mut ids = Set::new();
+    for signed in &proof.endorsements {
+        let a = &signed.answer;
+        domains.insert(account(&a.signer)?.to_owned());
+        if a.portable != Some(true)
+            || domains.len() > MAX_DOMAINS
+            || !ids.insert(a.request.request_id.clone())
+            || state.pending.contains_key(&a.request.request_id)
+        {
+            return Err(invalid(()));
+        }
+        by_subject
+            .entry(&a.request.subject)
+            .or_default()
+            .push(signed);
+    }
+    let mut pending = vec![subject];
+    let mut imported = Vec::new();
+    while let Some(who) = pending.pop() {
+        for signed in by_subject.remove(who).into_iter().flatten() {
+            let r = &signed.answer.request;
+            if let Some(known) = state
+                .graph
+                .edges
+                .iter()
+                .find(|e| e.request_id == r.request_id)
+            {
+                if known.subject != who
+                    || pool.human_evidence(&r.request_id).map_err(internal)?
+                        != codec::encode_signed_human_answer(signed).map_err(invalid)?
+                {
+                    return Err(invalid(()));
+                }
+            } else {
+                // Never reuse the evidence key of an expired answer.
+                if account(who)? == get_domain_name() || state.answered.contains(&r.request_id) {
+                    return Err(invalid(()));
+                }
+                let edge = verify_answer(pool, out, signed)?;
+                imported.push(verified_answer(&edge, signed)?);
+            }
+            pending.push(&signed.answer.signer);
+        }
+    }
+    if !by_subject.is_empty() {
+        return Err(invalid(()));
+    }
+    Ok(imported)
+}
+
+fn grant_bytes(grant: &HumanRefreshGrant) -> Result<Vec<u8>> {
+    Ok([
+        b"linkkeys-rp-human-refresh-v1\0".as_slice(),
+        &codec::encode_human_refresh_grant(grant).map_err(invalid)?,
+    ]
+    .concat())
+}
+
+// Only issue a ticket after a verified assertion, user consent and a positive
+// local decision. No API accepts an arbitrary subject for refresh.
+pub(crate) fn evaluate_login(
+    pool: &DbPool,
+    out: &OutboundCtx<'_>,
+    assertion: &IdentityAssertion,
+    proof: Option<HumanProof>,
+) -> Result<Option<(Claim, HumanRefreshTicket)>> {
+    if !enabled()
+        || assertion.audience != get_domain_name()
+        || !assertion.authorized_claims.iter().any(|t| t == PATH_SCOPE)
+    {
+        return Ok(None);
+    }
+    let subject = format!("{}@{}", assertion.user_id, assertion.domain);
+    account(&subject)?;
+    let mut state = State::load(pool)?;
+    if let Some(proof) = proof {
+        let path = validate_path(pool, out, &state, &subject, proof)?;
+        if !path.is_empty() {
+            pool.record_answers(state.graph.revision, &path, None)
+                .map_err(conflict)?;
+            state = State::load(pool)?;
+        }
+    }
+    let Some(claim) = decision(pool, &state, &subject)? else {
+        return Ok(None);
+    };
+    let grant = HumanRefreshGrant {
+        subject,
+        application: assertion.application.clone(),
+        nonce: assertion.nonce.clone(),
+        expires_at: now() + Duration::hours(24),
+    };
+    let (key_id, signature) = sign_domain(pool, &grant_bytes(&grant)?)?;
+    Ok(Some((
+        claim,
+        HumanRefreshTicket {
+            grant,
+            key_id,
+            signature,
+        },
+    )))
+}
+
+pub(crate) fn refresh(
+    pool: &DbPool,
+    out: &OutboundCtx<'_>,
+    caller: &User,
+    ticket: HumanRefreshTicket,
+) -> std::result::Result<Claim, rp::CoreError> {
+    let refused = || {
+        rp::core_refused(
+            RpErrorCode::RequiredClaimUnverified,
+            "Human trust expired or unavailable",
+        )
+    };
+    let grant = &ticket.grant;
+    let application = rp::caller_application(caller)?;
+    if !enabled() || grant.expires_at <= now() || application != grant.application {
+        return Err(refused());
+    }
+    verify_domain(
+        pool,
+        out,
+        &get_domain_name(),
+        &ticket.key_id,
+        &grant_bytes(grant).map_err(|_| refused())?,
+        &ticket.signature,
+    )
+    .map_err(|_| refused())?;
+    let state = State::load(pool).map_err(|_| refused())?;
+    decision(pool, &state, &grant.subject)
+        .map_err(|_| refused())?
+        .ok_or_else(refused)
 }

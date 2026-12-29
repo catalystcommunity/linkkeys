@@ -1700,18 +1700,21 @@ pub struct GetUserClaimsResponse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VerifyingParty {
     HomeDomain,
+    RpDomain,
 }
 
 impl VerifyingParty {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::HomeDomain => "home_domain",
+            Self::RpDomain => "rp_domain",
         }
     }
 
     pub fn from_label(label: &str) -> Option<Self> {
         match label {
             "home_domain" => Some(Self::HomeDomain),
+            "rp_domain" => Some(Self::RpDomain),
             _ => None,
         }
     }
@@ -1719,12 +1722,14 @@ impl VerifyingParty {
     pub fn to_number(self) -> i64 {
         match self {
             Self::HomeDomain => 1,
+            Self::RpDomain => 2,
         }
     }
 
     pub fn from_number(number: i64) -> Option<Self> {
         match number {
             1 => Some(Self::HomeDomain),
+            2 => Some(Self::RpDomain),
             _ => None,
         }
     }
@@ -1860,6 +1865,8 @@ pub struct UserInfo {
     pub domain: String,
     pub display_name: String,
     pub claims: Vec<Claim>,
+    pub human_evidence: Option<HumanProof>,
+    pub human_refresh: Option<HumanRefreshTicket>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4474,6 +4481,7 @@ pub struct HumanAnswer {
     pub signed_at: time::OffsetDateTime,
     pub expires_at: time::OffsetDateTime,
     pub validated_human: bool,
+    pub portable: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4495,6 +4503,32 @@ pub struct HumanInvitation {
     pub request: HumanRequest,
     pub domain_key_id: String,
     pub domain_signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanProof {
+    pub endorsements: Vec<SignedHumanAnswer>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanDeposit {
+    pub direct: SignedHumanAnswer,
+    pub proof: HumanProof,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanRefreshGrant {
+    pub subject: String,
+    pub application: ApplicationRef,
+    pub nonce: String,
+    pub expires_at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HumanRefreshTicket {
+    pub grant: HumanRefreshGrant,
+    pub key_id: String,
+    pub signature: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

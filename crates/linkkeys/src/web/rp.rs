@@ -159,9 +159,12 @@ pub(crate) fn sign_request_core(
         application: caller_application(&caller)?,
         display_name: caller.display_name,
     };
-    let claim_request = req
+    let mut claim_request = req
         .requested_claims
         .or_else(|| rp_config.to_claim_request());
+    if let Some(request) = claim_request.as_mut() {
+        crate::services::rp_claim_check::prepare_request(request)?;
+    }
     // `userinfo-fetch` enforces the claims that must be verified. The RP
     // keeps its own copy, because the IDP is not trusted to enforce them.
     let requirements = claim_request
@@ -445,6 +448,11 @@ pub(crate) async fn fetch_userinfo_core(
         .map_err(|_| core_bad_request("userinfo-fetch: the token is not a signed assertion"))?;
     let assertion = liblinkkeys::generated::decode_identity_assertion(&signed.assertion)
         .map_err(|_| core_bad_request("userinfo-fetch: the token is not a signed assertion"))?;
+    if assertion.domain != domain || assertion.audience != get_domain_name() {
+        return Err(core_bad_request(
+            "userinfo-fetch: wrong identity domain or audience",
+        ));
+    }
     check_assertion_application(&assertion, &application)?;
 
     // Single-instance IDP+RP: when the IDP API we'd call is our own published

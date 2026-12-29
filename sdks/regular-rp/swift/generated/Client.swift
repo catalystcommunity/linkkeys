@@ -1627,6 +1627,22 @@ public struct RpClient {
     return try UserInfo.fromCbor(csilResp)
   }
 
+  public func refreshHuman(_ request: HumanRefreshTicket) throws -> Claim {
+    let csilRequest = try request.toCbor()
+    let csilReply = try transport.callReply(
+      service: "Rp",
+      op: "refresh-human",
+      request: csilRequest
+    )
+    let csilResp = try resolveRpcReply(
+      service: "Rp",
+      op: "refresh-human",
+      variant: csilReply.variant,
+      payload: csilReply.payload
+    )
+    return try Claim.fromCbor(csilResp)
+  }
+
   public func issueAttestation(
     _ request: RpIssueAttestationRequest
   ) throws -> RpIssueAttestationResponse {
@@ -1867,6 +1883,16 @@ public struct HumanEndorsementClient {
     return try EmptyRequest.fromCbor(csilResp)
   }
 
+  public func depositPath(_ request: HumanDeposit) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "HumanEndorsement",
+      op: "deposit-path",
+      request: csilRequest
+    )
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
 }
 
 /// TrustAdministrationClient is a typed client for the TrustAdministration service. The client owns
@@ -1954,6 +1980,16 @@ public struct BrowserHumanClient {
   public func confirm(_ request: HumanRequest) throws -> EmptyRequest {
     let csilRequest = try request.toCbor()
     let csilResp = try transport.call(service: "BrowserHuman", op: "confirm", request: csilRequest)
+    return try EmptyRequest.fromCbor(csilResp)
+  }
+
+  public func confirmPortable(_ request: HumanRequest) throws -> EmptyRequest {
+    let csilRequest = try request.toCbor()
+    let csilResp = try transport.call(
+      service: "BrowserHuman",
+      op: "confirm-portable",
+      request: csilRequest
+    )
     return try EmptyRequest.fromCbor(csilResp)
   }
 

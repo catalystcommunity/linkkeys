@@ -2639,7 +2639,10 @@ fn dec_SignedUserInfoRequest(alloc: std.mem.Allocator, m: Value, out: *types.Sig
 }
 
 fn enc_UserInfo(out: *std.ArrayList(u8), v: *const types.UserInfo) CodecError!void {
-    try w_map_head(out, 4);
+    var csil_n: usize = 4;
+    if (v.human_refresh != null) csil_n += 1;
+    if (v.human_evidence != null) csil_n += 1;
+    try w_map_head(out, csil_n);
     try w_text(out, "claims");
     try w_array_head(out, v.claims.len);
     for (v.claims) |csil_it| {
@@ -2651,6 +2654,14 @@ fn enc_UserInfo(out: *std.ArrayList(u8), v: *const types.UserInfo) CodecError!vo
     try w_text(out, v.user_id);
     try w_text(out, "display_name");
     try w_text(out, v.display_name);
+    if (v.human_refresh) |csil_x| {
+        try w_text(out, "human_refresh");
+        try enc_HumanRefreshTicket(out, &(csil_x));
+    }
+    if (v.human_evidence) |csil_x| {
+        try w_text(out, "human_evidence");
+        try enc_HumanProof(out, &(csil_x));
+    }
 }
 
 fn dec_UserInfo(alloc: std.mem.Allocator, m: Value, out: *types.UserInfo) CodecError!void {
@@ -2674,6 +2685,24 @@ fn dec_UserInfo(alloc: std.mem.Allocator, m: Value, out: *types.UserInfo) CodecE
     {
         const csil_fv = try csil_required_field(m, "display_name");
         out.display_name = try as_text(csil_fv);
+    }
+    {
+        if (mget(m, "human_refresh")) |csil_fv| {
+            var csil_tmp: types.HumanRefreshTicket = undefined;
+            try dec_HumanRefreshTicket(alloc, csil_fv, &(csil_tmp));
+            out.human_refresh = csil_tmp;
+        } else {
+            out.human_refresh = null;
+        }
+    }
+    {
+        if (mget(m, "human_evidence")) |csil_fv| {
+            var csil_tmp: types.HumanProof = undefined;
+            try dec_HumanProof(alloc, csil_fv, &(csil_tmp));
+            out.human_evidence = csil_tmp;
+        } else {
+            out.human_evidence = null;
+        }
     }
 }
 
@@ -14064,11 +14093,17 @@ fn dec_HumanRequest(alloc: std.mem.Allocator, m: Value, out: *types.HumanRequest
 }
 
 fn enc_HumanAnswer(out: *std.ArrayList(u8), v: *const types.HumanAnswer) CodecError!void {
-    try w_map_head(out, 7);
+    var csil_n: usize = 7;
+    if (v.portable != null) csil_n += 1;
+    try w_map_head(out, csil_n);
     try w_text(out, "signer");
     try w_text(out, v.signer);
     try w_text(out, "request");
     try enc_HumanRequest(out, &(v.request));
+    if (v.portable) |csil_x| {
+        try w_text(out, "portable");
+        try w_bool(out, csil_x);
+    }
     try w_text(out, "signed_at");
     try csil_w_timestamp(out, (v.signed_at).rfc3339);
     try w_text(out, "expires_at");
@@ -14090,6 +14125,13 @@ fn dec_HumanAnswer(alloc: std.mem.Allocator, m: Value, out: *types.HumanAnswer) 
     {
         const csil_fv = try csil_required_field(m, "request");
         try dec_HumanRequest(alloc, csil_fv, &(out.request));
+    }
+    {
+        if (mget(m, "portable")) |csil_fv| {
+            out.portable = try as_bool(csil_fv);
+        } else {
+            out.portable = null;
+        }
     }
     {
         const csil_fv = try csil_required_field(m, "signed_at");
@@ -14195,6 +14237,108 @@ fn dec_HumanInvitation(alloc: std.mem.Allocator, m: Value, out: *types.HumanInvi
     {
         const csil_fv = try csil_required_field(m, "domain_signature");
         out.domain_signature = try as_bytes(csil_fv);
+    }
+}
+
+fn enc_HumanProof(out: *std.ArrayList(u8), v: *const types.HumanProof) CodecError!void {
+    try w_map_head(out, 1);
+    try w_text(out, "endorsements");
+    try w_array_head(out, v.endorsements.len);
+    for (v.endorsements) |csil_it| {
+        try enc_SignedHumanAnswer(out, &(csil_it));
+    }
+}
+
+fn dec_HumanProof(alloc: std.mem.Allocator, m: Value, out: *types.HumanProof) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "endorsements");
+        if (csil_fv != .array) return error.WrongType;
+        out.endorsements = try alloc.alloc(types.SignedHumanAnswer, csil_fv.array.len);
+        for (csil_fv.array, 0..) |csil_it, csil_i| {
+            try dec_SignedHumanAnswer(alloc, csil_it, &(out.endorsements[csil_i]));
+        }
+    }
+}
+
+fn enc_HumanDeposit(out: *std.ArrayList(u8), v: *const types.HumanDeposit) CodecError!void {
+    try w_map_head(out, 2);
+    try w_text(out, "proof");
+    try enc_HumanProof(out, &(v.proof));
+    try w_text(out, "direct");
+    try enc_SignedHumanAnswer(out, &(v.direct));
+}
+
+fn dec_HumanDeposit(alloc: std.mem.Allocator, m: Value, out: *types.HumanDeposit) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "proof");
+        try dec_HumanProof(alloc, csil_fv, &(out.proof));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "direct");
+        try dec_SignedHumanAnswer(alloc, csil_fv, &(out.direct));
+    }
+}
+
+fn enc_HumanRefreshGrant(out: *std.ArrayList(u8), v: *const types.HumanRefreshGrant) CodecError!void {
+    try w_map_head(out, 4);
+    try w_text(out, "nonce");
+    try w_text(out, v.nonce);
+    try w_text(out, "subject");
+    try w_text(out, v.subject);
+    try w_text(out, "expires_at");
+    try csil_w_timestamp(out, (v.expires_at).rfc3339);
+    try w_text(out, "application");
+    try enc_ApplicationRef(out, &(v.application));
+}
+
+fn dec_HumanRefreshGrant(alloc: std.mem.Allocator, m: Value, out: *types.HumanRefreshGrant) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "nonce");
+        out.nonce = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "subject");
+        out.subject = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "expires_at");
+        {
+            const csil_ts = try csil_as_timestamp(alloc, csil_fv);
+            out.expires_at = .{ .rfc3339 = csil_ts.rfc3339, .epoch_seconds = csil_ts.epoch_seconds };
+        }
+    }
+    {
+        const csil_fv = try csil_required_field(m, "application");
+        try dec_ApplicationRef(alloc, csil_fv, &(out.application));
+    }
+}
+
+fn enc_HumanRefreshTicket(out: *std.ArrayList(u8), v: *const types.HumanRefreshTicket) CodecError!void {
+    try w_map_head(out, 3);
+    try w_text(out, "grant");
+    try enc_HumanRefreshGrant(out, &(v.grant));
+    try w_text(out, "key_id");
+    try w_text(out, v.key_id);
+    try w_text(out, "signature");
+    try w_bytes(out, v.signature);
+}
+
+fn dec_HumanRefreshTicket(alloc: std.mem.Allocator, m: Value, out: *types.HumanRefreshTicket) CodecError!void {
+    if (m != .map) return error.WrongType;
+    {
+        const csil_fv = try csil_required_field(m, "grant");
+        try dec_HumanRefreshGrant(alloc, csil_fv, &(out.grant));
+    }
+    {
+        const csil_fv = try csil_required_field(m, "key_id");
+        out.key_id = try as_text(csil_fv);
+    }
+    {
+        const csil_fv = try csil_required_field(m, "signature");
+        out.signature = try as_bytes(csil_fv);
     }
 }
 
@@ -21726,6 +21870,70 @@ pub fn decode_HumanInvitation(alloc: std.mem.Allocator, bytes: []const u8, out: 
     try dec_HumanInvitation(alloc, root, out);
 }
 
+/// Encode a HumanProof to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanProof(alloc: std.mem.Allocator, v: *const types.HumanProof) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanProof(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanProof. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanProof(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanProof) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanProof(alloc, root, out);
+}
+
+/// Encode a HumanDeposit to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanDeposit(alloc: std.mem.Allocator, v: *const types.HumanDeposit) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanDeposit(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanDeposit. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanDeposit(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanDeposit) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanDeposit(alloc, root, out);
+}
+
+/// Encode a HumanRefreshGrant to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanRefreshGrant(alloc: std.mem.Allocator, v: *const types.HumanRefreshGrant) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanRefreshGrant(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanRefreshGrant. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanRefreshGrant(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanRefreshGrant) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanRefreshGrant(alloc, root, out);
+}
+
+/// Encode a HumanRefreshTicket to CBOR. The returned slice is owned by the caller
+/// (free it with alloc.free).
+pub fn encode_HumanRefreshTicket(alloc: std.mem.Allocator, v: *const types.HumanRefreshTicket) CodecError![]u8 {
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try enc_HumanRefreshTicket(&out, v);
+    return out.toOwnedSlice();
+}
+
+/// Decode CBOR into a HumanRefreshTicket. Every string/slice/map inside `out` is
+/// allocated from `alloc`; pass an arena and free it all at once.
+pub fn decode_HumanRefreshTicket(alloc: std.mem.Allocator, bytes: []const u8, out: *types.HumanRefreshTicket) CodecError!void {
+    const root = try decode(alloc, bytes);
+    try dec_HumanRefreshTicket(alloc, root, out);
+}
+
 /// Encode a HumanQuorum to CBOR. The returned slice is owned by the caller
 /// (free it with alloc.free).
 pub fn encode_HumanQuorum(alloc: std.mem.Allocator, v: *const types.HumanQuorum) CodecError![]u8 {
@@ -21997,6 +22205,40 @@ pub fn decode_RpUserinfoFetchReply(alloc: std.mem.Allocator, variant: ?[]const u
         var v: types.UserInfo = undefined;
         try dec_UserInfo(alloc, src, &(v));
         out.* = .{ .user_info = v };
+        return;
+    }
+    if (std.mem.eql(u8, name, "RpError")) {
+        var v: types.RpError = undefined;
+        try dec_RpError(alloc, src, &(v));
+        out.* = .{ .rp_error = v };
+        return;
+    }
+    return error.WrongType;
+}
+
+pub fn encode_RpRefreshHumanReply(alloc: std.mem.Allocator, value: types.RpRefreshHumanReply) CodecError!RpcReply {
+    var buf = std.ArrayList(u8).init(alloc);
+    errdefer buf.deinit();
+    const out = &buf;
+    switch (value) {
+        .claim => |v| {
+            try enc_Claim(out, &(v));
+            return .{ .variant = "Claim", .payload = try buf.toOwnedSlice() };
+        },
+        .rp_error => |v| {
+            try enc_RpError(out, &(v));
+            return .{ .variant = "RpError", .payload = try buf.toOwnedSlice() };
+        },
+    }
+}
+
+pub fn decode_RpRefreshHumanReply(alloc: std.mem.Allocator, variant: ?[]const u8, payload: []const u8, out: *types.RpRefreshHumanReply) CodecError!void {
+    const name = variant orelse return error.WrongType;
+    const src = try decode(alloc, payload);
+    if (std.mem.eql(u8, name, "Claim")) {
+        var v: types.Claim = undefined;
+        try dec_Claim(alloc, src, &(v));
+        out.* = .{ .claim = v };
         return;
     }
     if (std.mem.eql(u8, name, "RpError")) {

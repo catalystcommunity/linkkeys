@@ -32,4 +32,8 @@ public final class BrowserHumanClient {
     public EmptyRequest confirm(HumanRequest req) throws ClientException {
         return CsilCbor.decodeEmptyRequest(transport.call("BrowserHuman", "confirm", CsilCbor.encodeHumanRequest(req)));
     }
+
+    public EmptyRequest confirmPortable(HumanRequest req) throws ClientException {
+        return CsilCbor.decodeEmptyRequest(transport.call("BrowserHuman", "confirm-portable", CsilCbor.encodeHumanRequest(req)));
+    }
 }

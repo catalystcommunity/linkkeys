@@ -1803,6 +1803,8 @@ fun UserInfo.toCborValue(): CborValue {
     csilEntries.add(CborValue.CText("domain") to CborValue.CText(this.domain))
     csilEntries.add(CborValue.CText("user_id") to CborValue.CText(this.userId))
     csilEntries.add(CborValue.CText("display_name") to CborValue.CText(this.displayName))
+    this.humanRefresh?.let { csilV -> csilEntries.add(CborValue.CText("human_refresh") to csilV.toCborValue()) }
+    this.humanEvidence?.let { csilV -> csilEntries.add(CborValue.CText("human_evidence") to csilV.toCborValue()) }
     return CborValue.CMap(csilEntries)
 }
 
@@ -1815,7 +1817,9 @@ fun userInfoFromCborValue(cbor: CborValue): UserInfo {
     val domain = CsilCbor.asText(CsilCbor.require(cbor, "domain"))
     val displayName = CsilCbor.asText(CsilCbor.require(cbor, "display_name"))
     val claims = CsilCbor.asArray(CsilCbor.require(cbor, "claims")).map { csilE -> claimFromCborValue(csilE) }
-    return UserInfo(userId = userId, domain = domain, displayName = displayName, claims = claims)
+    val humanEvidence = CsilCbor.mapGet(cbor, "human_evidence")?.let { csilV -> humanProofFromCborValue(csilV) }
+    val humanRefresh = CsilCbor.mapGet(cbor, "human_refresh")?.let { csilV -> humanRefreshTicketFromCborValue(csilV) }
+    return UserInfo(userId = userId, domain = domain, displayName = displayName, claims = claims, humanEvidence = humanEvidence, humanRefresh = humanRefresh)
 }
 
 /** Decode CSIL CBOR bytes into a UserInfo. */
@@ -9874,6 +9878,7 @@ fun HumanAnswer.toCborValue(): CborValue {
     val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
     csilEntries.add(CborValue.CText("signer") to CborValue.CText(this.signer))
     csilEntries.add(CborValue.CText("request") to this.request.toCborValue())
+    this.portable?.let { csilV -> csilEntries.add(CborValue.CText("portable") to CborValue.CBool(csilV)) }
     csilEntries.add(CborValue.CText("signed_at") to CsilCbor.encTimestamp(this.signedAt))
     csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
     csilEntries.add(CborValue.CText("signer_key") to CborValue.CBytes(this.signerKey))
@@ -9894,7 +9899,8 @@ fun humanAnswerFromCborValue(cbor: CborValue): HumanAnswer {
     val signedAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "signed_at"))
     val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
     val validatedHuman = CsilCbor.asBoolean(CsilCbor.require(cbor, "validated_human"))
-    return HumanAnswer(request = request, signer = signer, signerKeyId = signerKeyId, signerKey = signerKey, signedAt = signedAt, expiresAt = expiresAt, validatedHuman = validatedHuman)
+    val portable = CsilCbor.mapGet(cbor, "portable")?.let { csilV -> CsilCbor.asBoolean(csilV) }
+    return HumanAnswer(request = request, signer = signer, signerKeyId = signerKeyId, signerKey = signerKey, signedAt = signedAt, expiresAt = expiresAt, validatedHuman = validatedHuman, portable = portable)
 }
 
 /** Decode CSIL CBOR bytes into a HumanAnswer. */
@@ -9968,6 +9974,94 @@ fun humanInvitationFromCborValue(cbor: CborValue): HumanInvitation {
 
 /** Decode CSIL CBOR bytes into a HumanInvitation. */
 fun humanInvitationFromCbor(bytes: ByteArray): HumanInvitation = humanInvitationFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanProof (deep, canonical key order). */
+fun HumanProof.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("endorsements") to CborValue.CArray((this.endorsements).map { csilE -> csilE.toCborValue() }))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanProof to canonical CSIL CBOR bytes. */
+fun HumanProof.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanProof from a decoded CBOR value tree. */
+fun humanProofFromCborValue(cbor: CborValue): HumanProof {
+    val endorsements = CsilCbor.asArray(CsilCbor.require(cbor, "endorsements")).map { csilE -> signedHumanAnswerFromCborValue(csilE) }
+    return HumanProof(endorsements = endorsements)
+}
+
+/** Decode CSIL CBOR bytes into a HumanProof. */
+fun humanProofFromCbor(bytes: ByteArray): HumanProof = humanProofFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanDeposit (deep, canonical key order). */
+fun HumanDeposit.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("proof") to this.proof.toCborValue())
+    csilEntries.add(CborValue.CText("direct") to this.direct.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanDeposit to canonical CSIL CBOR bytes. */
+fun HumanDeposit.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanDeposit from a decoded CBOR value tree. */
+fun humanDepositFromCborValue(cbor: CborValue): HumanDeposit {
+    val direct = signedHumanAnswerFromCborValue(CsilCbor.require(cbor, "direct"))
+    val proof = humanProofFromCborValue(CsilCbor.require(cbor, "proof"))
+    return HumanDeposit(direct = direct, proof = proof)
+}
+
+/** Decode CSIL CBOR bytes into a HumanDeposit. */
+fun humanDepositFromCbor(bytes: ByteArray): HumanDeposit = humanDepositFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanRefreshGrant (deep, canonical key order). */
+fun HumanRefreshGrant.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("nonce") to CborValue.CText(this.nonce))
+    csilEntries.add(CborValue.CText("subject") to CborValue.CText(this.subject))
+    csilEntries.add(CborValue.CText("expires_at") to CsilCbor.encTimestamp(this.expiresAt))
+    csilEntries.add(CborValue.CText("application") to this.application.toCborValue())
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanRefreshGrant to canonical CSIL CBOR bytes. */
+fun HumanRefreshGrant.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanRefreshGrant from a decoded CBOR value tree. */
+fun humanRefreshGrantFromCborValue(cbor: CborValue): HumanRefreshGrant {
+    val subject = CsilCbor.asText(CsilCbor.require(cbor, "subject"))
+    val application = applicationRefFromCborValue(CsilCbor.require(cbor, "application"))
+    val nonce = CsilCbor.asText(CsilCbor.require(cbor, "nonce"))
+    val expiresAt = CsilCbor.asTimestamp(CsilCbor.require(cbor, "expires_at"))
+    return HumanRefreshGrant(subject = subject, application = application, nonce = nonce, expiresAt = expiresAt)
+}
+
+/** Decode CSIL CBOR bytes into a HumanRefreshGrant. */
+fun humanRefreshGrantFromCbor(bytes: ByteArray): HumanRefreshGrant = humanRefreshGrantFromCborValue(CsilCbor.decode(bytes))
+
+/** The CBOR value tree for a HumanRefreshTicket (deep, canonical key order). */
+fun HumanRefreshTicket.toCborValue(): CborValue {
+    val csilEntries = ArrayList<Pair<CborValue, CborValue>>()
+    csilEntries.add(CborValue.CText("grant") to this.grant.toCborValue())
+    csilEntries.add(CborValue.CText("key_id") to CborValue.CText(this.keyId))
+    csilEntries.add(CborValue.CText("signature") to CborValue.CBytes(this.signature))
+    return CborValue.CMap(csilEntries)
+}
+
+/** Encode a HumanRefreshTicket to canonical CSIL CBOR bytes. */
+fun HumanRefreshTicket.toCbor(): ByteArray = CsilCbor.encode(this.toCborValue())
+
+/** Reconstruct a HumanRefreshTicket from a decoded CBOR value tree. */
+fun humanRefreshTicketFromCborValue(cbor: CborValue): HumanRefreshTicket {
+    val grant = humanRefreshGrantFromCborValue(CsilCbor.require(cbor, "grant"))
+    val keyId = CsilCbor.asText(CsilCbor.require(cbor, "key_id"))
+    val signature = CsilCbor.asBytes(CsilCbor.require(cbor, "signature"))
+    return HumanRefreshTicket(grant = grant, keyId = keyId, signature = signature)
+}
+
+/** Decode CSIL CBOR bytes into a HumanRefreshTicket. */
+fun humanRefreshTicketFromCbor(bytes: ByteArray): HumanRefreshTicket = humanRefreshTicketFromCborValue(CsilCbor.decode(bytes))
 
 /** The CBOR value tree for a HumanQuorum (deep, canonical key order). */
 fun HumanQuorum.toCborValue(): CborValue {
@@ -10609,6 +10703,10 @@ private fun csilToCborValue(value: Any?): CborValue = when (value) {
     is SignedHumanAnswer -> value.toCborValue()
     is HumanTicket -> value.toCborValue()
     is HumanInvitation -> value.toCborValue()
+    is HumanProof -> value.toCborValue()
+    is HumanDeposit -> value.toCborValue()
+    is HumanRefreshGrant -> value.toCborValue()
+    is HumanRefreshTicket -> value.toCborValue()
     is HumanQuorum -> value.toCborValue()
     is HumanPolicy -> value.toCborValue()
     is HumanEdge -> value.toCborValue()
@@ -11030,6 +11128,10 @@ fun csilFromCborValue(type: kotlin.reflect.KClass<*>, cbor: CborValue): Any = wh
     SignedHumanAnswer::class -> signedHumanAnswerFromCborValue(cbor)
     HumanTicket::class -> humanTicketFromCborValue(cbor)
     HumanInvitation::class -> humanInvitationFromCborValue(cbor)
+    HumanProof::class -> humanProofFromCborValue(cbor)
+    HumanDeposit::class -> humanDepositFromCborValue(cbor)
+    HumanRefreshGrant::class -> humanRefreshGrantFromCborValue(cbor)
+    HumanRefreshTicket::class -> humanRefreshTicketFromCborValue(cbor)
     HumanQuorum::class -> humanQuorumFromCborValue(cbor)
     HumanPolicy::class -> humanPolicyFromCborValue(cbor)
     HumanEdge::class -> humanEdgeFromCborValue(cbor)
@@ -11080,6 +11182,14 @@ fun encodeRpUserinfoFetchReply(handler: () -> UserInfo): RpcReply =
         RpcReply("RpError", CsilCbor.encode(refusal.value.toCborValue()))
     }
 
+fun encodeRpRefreshHumanReply(handler: () -> Claim): RpcReply =
+    try {
+        val value = handler()
+        RpcReply("Claim", CsilCbor.encode(value.toCborValue()))
+    } catch (refusal: RpErrorRefusal) {
+        RpcReply("RpError", CsilCbor.encode(refusal.value.toCborValue()))
+    }
+
 class DeviceAuthorizeRefusalRefusal(val value: DeviceAuthorizeRefusal) : RuntimeException("DeviceAuthorizeRefusal")
 
 fun encodeDeviceAuthorizeReply(handler: () -> DeviceAuthorizeResponse): RpcReply =
@@ -11115,6 +11225,13 @@ fun resolveRpcReply(service: String, op: String, variant: String?, payload: Byte
     if (service == "Rp" && op == "userinfo-fetch") {
         return when (variant) {
             "UserInfo" -> payload
+            "RpError" -> throw RpErrorRefusal(rpErrorFromCborValue(CsilCbor.decode(payload)))
+            else -> throw CborError("invalid RPC reply variant: $variant")
+        }
+    }
+    if (service == "Rp" && op == "refresh-human") {
+        return when (variant) {
+            "Claim" -> payload
             "RpError" -> throw RpErrorRefusal(rpErrorFromCborValue(CsilCbor.decode(payload)))
             else -> throw CborError("invalid RPC reply variant: $variant")
         }

@@ -1513,16 +1513,19 @@ public struct GetUserClaimsResponse: Equatable, Sendable {
 /// VerifyingParty is a generated CSIL string enum (a closed set of wire values).
 public enum VerifyingParty: String, Equatable, Sendable, CaseIterable, Codable {
   case homeDomain = "home_domain"
+  case rpDomain = "rp_domain"
 
   public var wireNumber: Int64 {
     switch self {
     case .homeDomain: return 1
+    case .rpDomain: return 2
     }
   }
 
   public init?(wireNumber: Int64) {
     switch wireNumber {
     case 1: self = .homeDomain
+    case 2: self = .rpDomain
     default: return nil
     }
   }
@@ -1966,12 +1969,25 @@ public struct UserInfo: Equatable, Sendable {
   /// wire key: display_name
   public let displayName: String
   public let claims: [Claim]
+  /// wire key: human_evidence
+  public let humanEvidence: HumanProof?
+  /// wire key: human_refresh
+  public let humanRefresh: HumanRefreshTicket?
 
-  public init(userId: String, domain: String, displayName: String, claims: [Claim]) {
+  public init(
+    userId: String,
+    domain: String,
+    displayName: String,
+    claims: [Claim],
+    humanEvidence: HumanProof? = nil,
+    humanRefresh: HumanRefreshTicket? = nil
+  ) {
     self.userId = userId
     self.domain = domain
     self.displayName = displayName
     self.claims = claims
+    self.humanEvidence = humanEvidence
+    self.humanRefresh = humanRefresh
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -1980,6 +1996,8 @@ public struct UserInfo: Equatable, Sendable {
     "domain": "domain",
     "displayName": "display_name",
     "claims": "claims",
+    "humanEvidence": "human_evidence",
+    "humanRefresh": "human_refresh",
   ]
 }
 
@@ -10328,6 +10346,7 @@ public struct HumanAnswer: Equatable, Sendable {
   public let expiresAt: String
   /// wire key: validated_human
   public let validatedHuman: Bool
+  public let portable: Bool?
 
   public init(
     request: HumanRequest,
@@ -10336,7 +10355,8 @@ public struct HumanAnswer: Equatable, Sendable {
     signerKey: [UInt8],
     signedAt: String,
     expiresAt: String,
-    validatedHuman: Bool
+    validatedHuman: Bool,
+    portable: Bool? = nil
   ) {
     self.request = request
     self.signer = signer
@@ -10345,6 +10365,7 @@ public struct HumanAnswer: Equatable, Sendable {
     self.signedAt = signedAt
     self.expiresAt = expiresAt
     self.validatedHuman = validatedHuman
+    self.portable = portable
   }
 
   /// CBOR wire keys (verbatim) keyed by Swift property name.
@@ -10356,6 +10377,7 @@ public struct HumanAnswer: Equatable, Sendable {
     "signedAt": "signed_at",
     "expiresAt": "expires_at",
     "validatedHuman": "validated_human",
+    "portable": "portable",
   ]
 }
 
@@ -10427,6 +10449,82 @@ public struct HumanInvitation: Equatable, Sendable {
     "request": "request",
     "domainKeyId": "domain_key_id",
     "domainSignature": "domain_signature",
+  ]
+}
+
+/// HumanProof is a generated CSIL record type.
+public struct HumanProof: Equatable, Sendable {
+  public let endorsements: [SignedHumanAnswer]
+
+  public init(endorsements: [SignedHumanAnswer]) {
+    self.endorsements = endorsements
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "endorsements": "endorsements"
+  ]
+}
+
+/// HumanDeposit is a generated CSIL record type.
+public struct HumanDeposit: Equatable, Sendable {
+  public let direct: SignedHumanAnswer
+  public let proof: HumanProof
+
+  public init(direct: SignedHumanAnswer, proof: HumanProof) {
+    self.direct = direct
+    self.proof = proof
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "direct": "direct",
+    "proof": "proof",
+  ]
+}
+
+/// HumanRefreshGrant is a generated CSIL record type.
+public struct HumanRefreshGrant: Equatable, Sendable {
+  public let subject: String
+  public let application: ApplicationRef
+  public let nonce: String
+  /// wire key: expires_at
+  public let expiresAt: String
+
+  public init(subject: String, application: ApplicationRef, nonce: String, expiresAt: String) {
+    self.subject = subject
+    self.application = application
+    self.nonce = nonce
+    self.expiresAt = expiresAt
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "subject": "subject",
+    "application": "application",
+    "nonce": "nonce",
+    "expiresAt": "expires_at",
+  ]
+}
+
+/// HumanRefreshTicket is a generated CSIL record type.
+public struct HumanRefreshTicket: Equatable, Sendable {
+  public let grant: HumanRefreshGrant
+  /// wire key: key_id
+  public let keyId: String
+  public let signature: [UInt8]
+
+  public init(grant: HumanRefreshGrant, keyId: String, signature: [UInt8]) {
+    self.grant = grant
+    self.keyId = keyId
+    self.signature = signature
+  }
+
+  /// CBOR wire keys (verbatim) keyed by Swift property name.
+  public static let wireKeys: [String: String] = [
+    "grant": "grant",
+    "keyId": "key_id",
+    "signature": "signature",
   ]
 }
 

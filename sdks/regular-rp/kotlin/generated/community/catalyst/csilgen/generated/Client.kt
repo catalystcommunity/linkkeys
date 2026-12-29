@@ -559,6 +559,10 @@ class RpClient(private val transport: Transport) {
         val reply = transport.callReply("Rp", "userinfo-fetch", encode(request))
         return decode<UserInfo>(resolveRpcReply("Rp", "userinfo-fetch", reply.variant, reply.payload))
     }
+    fun refreshHuman(request: HumanRefreshTicket): Claim {
+        val reply = transport.callReply("Rp", "refresh-human", encode(request))
+        return decode<Claim>(resolveRpcReply("Rp", "refresh-human", reply.variant, reply.payload))
+    }
     fun issueAttestation(request: RpIssueAttestationRequest): RpIssueAttestationResponse {
         return decode<RpIssueAttestationResponse>(transport.call("Rp", "issue-attestation", encode(request)))
     }
@@ -639,6 +643,9 @@ class HumanEndorsementClient(private val transport: Transport) {
     fun deposit(request: SignedHumanAnswer): EmptyRequest {
         return decode<EmptyRequest>(transport.call("HumanEndorsement", "deposit", encode(request)))
     }
+    fun depositPath(request: HumanDeposit): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("HumanEndorsement", "deposit-path", encode(request)))
+    }
 }
 
 /** Typed client for the TrustAdministration service. The client owns (de)serialization;
@@ -675,6 +682,9 @@ class BrowserHumanClient(private val transport: Transport) {
     }
     fun confirm(request: HumanRequest): EmptyRequest {
         return decode<EmptyRequest>(transport.call("BrowserHuman", "confirm", encode(request)))
+    }
+    fun confirmPortable(request: HumanRequest): EmptyRequest {
+        return decode<EmptyRequest>(transport.call("BrowserHuman", "confirm-portable", encode(request)))
     }
 }
 

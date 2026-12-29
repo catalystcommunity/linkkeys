@@ -993,6 +993,10 @@ public static class Codec
         SignedHumanAnswer csilTyped => SignedHumanAnswerToCborValue(csilTyped),
         HumanTicket csilTyped => HumanTicketToCborValue(csilTyped),
         HumanInvitation csilTyped => HumanInvitationToCborValue(csilTyped),
+        HumanProof csilTyped => HumanProofToCborValue(csilTyped),
+        HumanDeposit csilTyped => HumanDepositToCborValue(csilTyped),
+        HumanRefreshGrant csilTyped => HumanRefreshGrantToCborValue(csilTyped),
+        HumanRefreshTicket csilTyped => HumanRefreshTicketToCborValue(csilTyped),
         HumanQuorum csilTyped => HumanQuorumToCborValue(csilTyped),
         HumanPolicy csilTyped => HumanPolicyToCborValue(csilTyped),
         HumanEdge csilTyped => HumanEdgeToCborValue(csilTyped),
@@ -1447,6 +1451,10 @@ public static class Codec
         if (csilType == typeof(SignedHumanAnswer)) return SignedHumanAnswerFromCborValue(value);
         if (csilType == typeof(HumanTicket)) return HumanTicketFromCborValue(value);
         if (csilType == typeof(HumanInvitation)) return HumanInvitationFromCborValue(value);
+        if (csilType == typeof(HumanProof)) return HumanProofFromCborValue(value);
+        if (csilType == typeof(HumanDeposit)) return HumanDepositFromCborValue(value);
+        if (csilType == typeof(HumanRefreshGrant)) return HumanRefreshGrantFromCborValue(value);
+        if (csilType == typeof(HumanRefreshTicket)) return HumanRefreshTicketFromCborValue(value);
         if (csilType == typeof(HumanQuorum)) return HumanQuorumFromCborValue(value);
         if (csilType == typeof(HumanPolicy)) return HumanPolicyFromCborValue(value);
         if (csilType == typeof(HumanEdge)) return HumanEdgeFromCborValue(value);
@@ -3050,6 +3058,14 @@ public static class Codec
         csilEntries.Add((new CborValue.Text("domain"), new CborValue.Text(value.Domain)));
         csilEntries.Add((new CborValue.Text("user_id"), new CborValue.Text(value.UserId)));
         csilEntries.Add((new CborValue.Text("display_name"), new CborValue.Text(value.DisplayName)));
+        if (value.HumanRefresh is { } csilV4)
+        {
+            csilEntries.Add((new CborValue.Text("human_refresh"), HumanRefreshTicketToCborValue(csilV4)));
+        }
+        if (value.HumanEvidence is { } csilV5)
+        {
+            csilEntries.Add((new CborValue.Text("human_evidence"), HumanProofToCborValue(csilV5)));
+        }
         return new CborValue.Map(csilEntries);
     }
 
@@ -3060,12 +3076,16 @@ public static class Codec
         var csilField1 = Cbor.AsText(Cbor.Require(value, "domain"));
         var csilField2 = Cbor.AsText(Cbor.Require(value, "display_name"));
         var csilField3 = Cbor.AsArray(Cbor.Require(value, "claims")).Select(csilElem => ClaimFromCborValue(csilElem)).ToList();
+        HumanProof? csilField4 = Cbor.MapGet(value, "human_evidence") is { } csilRaw4 ? HumanProofFromCborValue(csilRaw4) : null;
+        HumanRefreshTicket? csilField5 = Cbor.MapGet(value, "human_refresh") is { } csilRaw5 ? HumanRefreshTicketFromCborValue(csilRaw5) : null;
         return new UserInfo
         {
             UserId = csilField0,
             Domain = csilField1,
             DisplayName = csilField2,
             Claims = csilField3,
+            HumanEvidence = csilField4,
+            HumanRefresh = csilField5,
         };
     }
 
@@ -11930,6 +11950,10 @@ public static class Codec
         var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
         csilEntries.Add((new CborValue.Text("signer"), new CborValue.Text(value.Signer)));
         csilEntries.Add((new CborValue.Text("request"), HumanRequestToCborValue(value.Request)));
+        if (value.Portable is { } csilV2)
+        {
+            csilEntries.Add((new CborValue.Text("portable"), new CborValue.Bool(csilV2)));
+        }
         csilEntries.Add((new CborValue.Text("signed_at"), Cbor.EncTimestamp(value.SignedAt)));
         csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
         csilEntries.Add((new CborValue.Text("signer_key"), new CborValue.Bytes(value.SignerKey)));
@@ -11948,6 +11972,7 @@ public static class Codec
         var csilField4 = Cbor.AsTimestamp(Cbor.Require(value, "signed_at"));
         var csilField5 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
         var csilField6 = Cbor.AsBool(Cbor.Require(value, "validated_human"));
+        bool? csilField7 = Cbor.MapGet(value, "portable") is { } csilRaw7 ? Cbor.AsBool(csilRaw7) : null;
         return new HumanAnswer
         {
             Request = csilField0,
@@ -11957,6 +11982,7 @@ public static class Codec
             SignedAt = csilField4,
             ExpiresAt = csilField5,
             ValidatedHuman = csilField6,
+            Portable = csilField7,
         };
     }
 
@@ -12029,6 +12055,96 @@ public static class Codec
             Request = csilField0,
             DomainKeyId = csilField1,
             DomainSignature = csilField2,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanProof.</summary>
+    public static CborValue HumanProofToCborValue(HumanProof value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("endorsements"), new CborValue.Array(value.Endorsements.Select(csilElem => (CborValue)SignedHumanAnswerToCborValue(csilElem)).ToList())));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanProof from a decoded CBOR value tree.</summary>
+    public static HumanProof HumanProofFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsArray(Cbor.Require(value, "endorsements")).Select(csilElem => SignedHumanAnswerFromCborValue(csilElem)).ToList();
+        return new HumanProof
+        {
+            Endorsements = csilField0,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanDeposit.</summary>
+    public static CborValue HumanDepositToCborValue(HumanDeposit value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("proof"), HumanProofToCborValue(value.Proof)));
+        csilEntries.Add((new CborValue.Text("direct"), SignedHumanAnswerToCborValue(value.Direct)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanDeposit from a decoded CBOR value tree.</summary>
+    public static HumanDeposit HumanDepositFromCborValue(CborValue value)
+    {
+        var csilField0 = SignedHumanAnswerFromCborValue(Cbor.Require(value, "direct"));
+        var csilField1 = HumanProofFromCborValue(Cbor.Require(value, "proof"));
+        return new HumanDeposit
+        {
+            Direct = csilField0,
+            Proof = csilField1,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanRefreshGrant.</summary>
+    public static CborValue HumanRefreshGrantToCborValue(HumanRefreshGrant value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("nonce"), new CborValue.Text(value.Nonce)));
+        csilEntries.Add((new CborValue.Text("subject"), new CborValue.Text(value.Subject)));
+        csilEntries.Add((new CborValue.Text("expires_at"), Cbor.EncTimestamp(value.ExpiresAt)));
+        csilEntries.Add((new CborValue.Text("application"), ApplicationRefToCborValue(value.Application)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanRefreshGrant from a decoded CBOR value tree.</summary>
+    public static HumanRefreshGrant HumanRefreshGrantFromCborValue(CborValue value)
+    {
+        var csilField0 = Cbor.AsText(Cbor.Require(value, "subject"));
+        var csilField1 = ApplicationRefFromCborValue(Cbor.Require(value, "application"));
+        var csilField2 = Cbor.AsText(Cbor.Require(value, "nonce"));
+        var csilField3 = Cbor.AsTimestamp(Cbor.Require(value, "expires_at"));
+        return new HumanRefreshGrant
+        {
+            Subject = csilField0,
+            Application = csilField1,
+            Nonce = csilField2,
+            ExpiresAt = csilField3,
+        };
+    }
+
+    /// <summary>The canonical CBOR value tree for a HumanRefreshTicket.</summary>
+    public static CborValue HumanRefreshTicketToCborValue(HumanRefreshTicket value)
+    {
+        var csilEntries = new System.Collections.Generic.List<(CborValue, CborValue)>();
+        csilEntries.Add((new CborValue.Text("grant"), HumanRefreshGrantToCborValue(value.Grant)));
+        csilEntries.Add((new CborValue.Text("key_id"), new CborValue.Text(value.KeyId)));
+        csilEntries.Add((new CborValue.Text("signature"), new CborValue.Bytes(value.Signature)));
+        return new CborValue.Map(csilEntries);
+    }
+
+    /// <summary>Reconstruct a HumanRefreshTicket from a decoded CBOR value tree.</summary>
+    public static HumanRefreshTicket HumanRefreshTicketFromCborValue(CborValue value)
+    {
+        var csilField0 = HumanRefreshGrantFromCborValue(Cbor.Require(value, "grant"));
+        var csilField1 = Cbor.AsText(Cbor.Require(value, "key_id"));
+        var csilField2 = Cbor.AsBytes(Cbor.Require(value, "signature"));
+        return new HumanRefreshTicket
+        {
+            Grant = csilField0,
+            KeyId = csilField1,
+            Signature = csilField2,
         };
     }
 
@@ -12347,6 +12463,19 @@ public static class Codec
         }
     }
 
+    public static (string Variant, byte[] Payload) EncodeRpRefreshHumanReply(System.Func<Claim> handler)
+    {
+        try
+        {
+            var value = handler();
+            return ("Claim", Cbor.Encode(ClaimToCborValue(value)));
+        }
+        catch (RpErrorRefusal refusal)
+        {
+            return ("RpError", Cbor.Encode(RpErrorToCborValue(refusal.Value)));
+        }
+    }
+
     public sealed class DeviceAuthorizeRefusalRefusal(DeviceAuthorizeRefusal value) : System.Exception("DeviceAuthorizeRefusal")
     {
         public DeviceAuthorizeRefusal Value { get; } = value;
@@ -12399,6 +12528,15 @@ public static class Codec
             return variant switch
             {
                 "UserInfo" => payload,
+                "RpError" => throw new RpErrorRefusal(RpErrorFromCborValue(Cbor.Decode(payload))),
+                _ => throw new CborException("invalid RPC reply variant: " + variant),
+            };
+        }
+        if (service == "Rp" && op == "refresh-human")
+        {
+            return variant switch
+            {
+                "Claim" => payload,
                 "RpError" => throw new RpErrorRefusal(RpErrorFromCborValue(Cbor.Decode(payload))),
                 _ => throw new CborException("invalid RPC reply variant: " + variant),
             };

@@ -1500,6 +1500,7 @@ public sealed record GetUserClaimsResponse
 public enum VerifyingParty : long
 {
     HomeDomain = 1,
+    RpDomain = 2,
 }
 
 public static class VerifyingPartyNumbers
@@ -1516,12 +1517,14 @@ public sealed class VerifyingPartyJsonConverter : System.Text.Json.Serialization
     public override VerifyingParty Read(ref System.Text.Json.Utf8JsonReader reader, System.Type type, System.Text.Json.JsonSerializerOptions options) => reader.GetString() switch
     {
         "home_domain" => VerifyingParty.HomeDomain,
+        "rp_domain" => VerifyingParty.RpDomain,
         _ => throw new System.Text.Json.JsonException("unknown VerifyingParty label"),
     };
 
     public override void Write(System.Text.Json.Utf8JsonWriter writer, VerifyingParty value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value switch
     {
         VerifyingParty.HomeDomain => "home_domain",
+        VerifyingParty.RpDomain => "rp_domain",
         _ => throw new System.Text.Json.JsonException("unknown VerifyingParty value"),
     });
 }
@@ -1720,6 +1723,10 @@ public sealed record UserInfo
     public required string DisplayName { get; init; }
     // CBOR key: claims
     public required System.Collections.Generic.List<Claim> Claims { get; init; }
+    // CBOR key: human_evidence
+    public HumanProof? HumanEvidence { get; init; }
+    // CBOR key: human_refresh
+    public HumanRefreshTicket? HumanRefresh { get; init; }
 }
 
 public sealed record RelyingPartyApplication
@@ -5322,6 +5329,8 @@ public sealed record HumanAnswer
     public required System.DateTimeOffset ExpiresAt { get; init; }
     // CBOR key: validated_human
     public required bool ValidatedHuman { get; init; }
+    // CBOR key: portable
+    public bool? Portable { get; init; }
 }
 
 public sealed record SignedHumanAnswer
@@ -5352,6 +5361,42 @@ public sealed record HumanInvitation
     public required string DomainKeyId { get; init; }
     // CBOR key: domain_signature
     public required byte[] DomainSignature { get; init; }
+}
+
+public sealed record HumanProof
+{
+    // CBOR key: endorsements
+    public required System.Collections.Generic.List<SignedHumanAnswer> Endorsements { get; init; }
+}
+
+public sealed record HumanDeposit
+{
+    // CBOR key: direct
+    public required SignedHumanAnswer Direct { get; init; }
+    // CBOR key: proof
+    public required HumanProof Proof { get; init; }
+}
+
+public sealed record HumanRefreshGrant
+{
+    // CBOR key: subject
+    public required string Subject { get; init; }
+    // CBOR key: application
+    public required ApplicationRef Application { get; init; }
+    // CBOR key: nonce
+    public required string Nonce { get; init; }
+    // CBOR key: expires_at
+    public required System.DateTimeOffset ExpiresAt { get; init; }
+}
+
+public sealed record HumanRefreshTicket
+{
+    // CBOR key: grant
+    public required HumanRefreshGrant Grant { get; init; }
+    // CBOR key: key_id
+    public required string KeyId { get; init; }
+    // CBOR key: signature
+    public required byte[] Signature { get; init; }
 }
 
 public sealed record HumanQuorum

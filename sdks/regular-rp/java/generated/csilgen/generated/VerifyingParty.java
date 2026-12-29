@@ -5,7 +5,8 @@ package csilgen.generated;
 import java.util.Map;
 
 public enum VerifyingParty {
-    HOME_DOMAIN("home_domain", 1L);
+    HOME_DOMAIN("home_domain", 1L),
+    RP_DOMAIN("rp_domain", 2L);
 
     private final String value;
 

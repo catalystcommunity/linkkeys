@@ -115,6 +115,18 @@ pub fn resolve_rpc_reply(
                 "invalid reply variant {variant:?}"
             ))),
         },
+        ("Rp", "refresh-human") => match variant {
+            Some("Claim") => Ok(payload),
+            Some("RpError") => {
+                let value = decode_rp_error(&payload)?;
+                let value = Box::new(value);
+                let error = ClientError::ApplicationRpError(value);
+                Err(error)
+            }
+            _ => Err(ClientError::Decode(format!(
+                "invalid reply variant {variant:?}"
+            ))),
+        },
         ("Device", "authorize") => match variant {
             Some("DeviceAuthorizeResponse") => Ok(payload),
             Some("DeviceAuthorizeRefusal") => {
@@ -2442,6 +2454,24 @@ impl<T: Transport> RpClient<T> {
         decode_user_info(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
 
+    /// refresh-human (request/response).
+    pub fn refresh_human(&self, req: HumanRefreshTicket) -> Result<Claim, ClientError> {
+        let csil_req = match encode_human_refresh_ticket(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_reply = self
+            .transport
+            .call_reply("Rp", "refresh-human", &csil_req)?;
+        let csil_resp = resolve_rpc_reply(
+            "Rp",
+            "refresh-human",
+            csil_reply.variant.as_deref(),
+            csil_reply.payload,
+        )?;
+        decode_claim(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
     /// issue-attestation (request/response).
     pub fn issue_attestation(
         &self,
@@ -2769,6 +2799,18 @@ impl<T: Transport> HumanEndorsementClient<T> {
             .call("HumanEndorsement", "deposit", &csil_req)?;
         decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
+
+    /// deposit-path (request/response).
+    pub fn deposit_path(&self, req: HumanDeposit) -> Result<EmptyRequest, ClientError> {
+        let csil_req = match encode_human_deposit(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("HumanEndorsement", "deposit-path", &csil_req)?;
+        decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
 }
 
 /// Typed client for the TrustAdministration service.
@@ -2889,6 +2931,18 @@ impl<T: Transport> BrowserHumanClient<T> {
             Err(e) => return Err(ClientError::Encode(e.to_string())),
         };
         let csil_resp = self.transport.call("BrowserHuman", "confirm", &csil_req)?;
+        decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
+    }
+
+    /// confirm-portable (request/response).
+    pub fn confirm_portable(&self, req: HumanRequest) -> Result<EmptyRequest, ClientError> {
+        let csil_req = match encode_human_request(&req) {
+            Ok(csil_bytes) => csil_bytes,
+            Err(e) => return Err(ClientError::Encode(e.to_string())),
+        };
+        let csil_resp = self
+            .transport
+            .call("BrowserHuman", "confirm-portable", &csil_req)?;
         decode_empty_request(&csil_resp).map_err(|e| ClientError::Decode(e.to_string()))
     }
 }

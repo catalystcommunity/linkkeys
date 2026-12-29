@@ -1720,8 +1720,9 @@ class GetUserClaimsResponse
 final class VerifyingParty
 {
     const HOME_DOMAIN = 'home_domain';
+    const RP_DOMAIN = 'rp_domain';
 
-    private static $byNumber = array(1 => self::HOME_DOMAIN);
+    private static $byNumber = array(1 => self::HOME_DOMAIN, 2 => self::RP_DOMAIN);
 
     public static function toNumber($member)
     {
@@ -2294,6 +2295,12 @@ class UserInfo
     /** @var mixed */
     public $claims;
 
+    /** @var mixed */
+    public $humanEvidence;
+
+    /** @var mixed */
+    public $humanRefresh;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
@@ -2301,6 +2308,8 @@ class UserInfo
         $this->domain = array_key_exists('domain', $values) ? $values['domain'] : null;
         $this->displayName = array_key_exists('display_name', $values) ? $values['display_name'] : null;
         $this->claims = array_key_exists('claims', $values) ? $values['claims'] : null;
+        $this->humanEvidence = array_key_exists('human_evidence', $values) ? $values['human_evidence'] : null;
+        $this->humanRefresh = array_key_exists('human_refresh', $values) ? $values['human_refresh'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -2311,6 +2320,8 @@ class UserInfo
             'domain' => $this->domain,
             'display_name' => $this->displayName,
             'claims' => $this->claims,
+            'human_evidence' => $this->humanEvidence,
+            'human_refresh' => $this->humanRefresh,
         );
     }
 }
@@ -12821,6 +12832,9 @@ class HumanAnswer
     /** @var mixed */
     public $validatedHuman;
 
+    /** @var mixed */
+    public $portable;
+
     /** @param array<string,mixed> $values */
     public function __construct(array $values = array())
     {
@@ -12831,6 +12845,7 @@ class HumanAnswer
         $this->signedAt = array_key_exists('signed_at', $values) ? $values['signed_at'] : null;
         $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
         $this->validatedHuman = array_key_exists('validated_human', $values) ? $values['validated_human'] : null;
+        $this->portable = array_key_exists('portable', $values) ? $values['portable'] : null;
     }
 
     /** @return array<string,mixed> */
@@ -12844,6 +12859,7 @@ class HumanAnswer
             'signed_at' => $this->signedAt,
             'expires_at' => $this->expiresAt,
             'validated_human' => $this->validatedHuman,
+            'portable' => $this->portable,
         );
     }
 }
@@ -12934,6 +12950,116 @@ class HumanInvitation
             'request' => $this->request,
             'domain_key_id' => $this->domainKeyId,
             'domain_signature' => $this->domainSignature,
+        );
+    }
+}
+
+class HumanProof
+{
+    /** @var mixed */
+    public $endorsements;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->endorsements = array_key_exists('endorsements', $values) ? $values['endorsements'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'endorsements' => $this->endorsements,
+        );
+    }
+}
+
+class HumanDeposit
+{
+    /** @var mixed */
+    public $direct;
+
+    /** @var mixed */
+    public $proof;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->direct = array_key_exists('direct', $values) ? $values['direct'] : null;
+        $this->proof = array_key_exists('proof', $values) ? $values['proof'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'direct' => $this->direct,
+            'proof' => $this->proof,
+        );
+    }
+}
+
+class HumanRefreshGrant
+{
+    /** @var mixed */
+    public $subject;
+
+    /** @var mixed */
+    public $application;
+
+    /** @var mixed */
+    public $nonce;
+
+    /** @var mixed */
+    public $expiresAt;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->subject = array_key_exists('subject', $values) ? $values['subject'] : null;
+        $this->application = array_key_exists('application', $values) ? $values['application'] : null;
+        $this->nonce = array_key_exists('nonce', $values) ? $values['nonce'] : null;
+        $this->expiresAt = array_key_exists('expires_at', $values) ? $values['expires_at'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'subject' => $this->subject,
+            'application' => $this->application,
+            'nonce' => $this->nonce,
+            'expires_at' => $this->expiresAt,
+        );
+    }
+}
+
+class HumanRefreshTicket
+{
+    /** @var mixed */
+    public $grant;
+
+    /** @var mixed */
+    public $keyId;
+
+    /** @var mixed */
+    public $signature;
+
+    /** @param array<string,mixed> $values */
+    public function __construct(array $values = array())
+    {
+        $this->grant = array_key_exists('grant', $values) ? $values['grant'] : null;
+        $this->keyId = array_key_exists('key_id', $values) ? $values['key_id'] : null;
+        $this->signature = array_key_exists('signature', $values) ? $values['signature'] : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray()
+    {
+        return array(
+            'grant' => $this->grant,
+            'key_id' => $this->keyId,
+            'signature' => $this->signature,
         );
     }
 }

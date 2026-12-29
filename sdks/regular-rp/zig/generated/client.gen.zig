@@ -1779,6 +1779,19 @@ pub const RpClient = struct {
         try codec.decode_RpUserinfoFetchReply(alloc, reply.variant, reply.payload, out);
     }
 
+    /// Invoke Rp/refresh-human with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn refresh_human(self: RpClient, alloc: std.mem.Allocator, req: *const types.HumanRefreshTicket, out: *types.RpRefreshHumanReply) anyerror!void {
+        const csil_reqb = try codec.encode_HumanRefreshTicket(alloc, req);
+        defer alloc.free(csil_reqb);
+        const call = self.transport.call_reply orelse return error.MissingRpcReplyCarrier;
+        const reply = try call(self.transport.ptr, alloc, "Rp", "refresh-human", csil_reqb);
+        defer if (reply.variant) |variant| alloc.free(variant);
+        defer alloc.free(reply.payload);
+        try codec.decode_RpRefreshHumanReply(alloc, reply.variant, reply.payload, out);
+    }
+
     /// Invoke Rp/issue-attestation with a typed request, returning the decoded
     /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
     /// and free it once when done.
@@ -2023,6 +2036,17 @@ pub const HumanEndorsementClient = struct {
         defer alloc.free(csil_respb);
         try codec.decode_EmptyRequest(alloc, csil_respb, out);
     }
+
+    /// Invoke HumanEndorsement/deposit-path with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn deposit_path(self: HumanEndorsementClient, alloc: std.mem.Allocator, req: *const types.HumanDeposit, out: *types.EmptyRequest) anyerror!void {
+        const csil_reqb = try codec.encode_HumanDeposit(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "HumanEndorsement", "deposit-path", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_EmptyRequest(alloc, csil_respb, out);
+    }
 };
 
 /// TrustAdministrationClient is a typed client for the TrustAdministration service over a CsilgenTransport.
@@ -2137,6 +2161,17 @@ pub const BrowserHumanClient = struct {
         const csil_reqb = try codec.encode_HumanRequest(alloc, req);
         defer alloc.free(csil_reqb);
         const csil_respb = try self.transport.call(self.transport.ptr, alloc, "BrowserHuman", "confirm", csil_reqb);
+        defer alloc.free(csil_respb);
+        try codec.decode_EmptyRequest(alloc, csil_respb, out);
+    }
+
+    /// Invoke BrowserHuman/confirm-portable with a typed request, returning the decoded
+    /// typed response. Everything in `out` is allocated from `alloc`; pass an arena
+    /// and free it once when done.
+    pub fn confirm_portable(self: BrowserHumanClient, alloc: std.mem.Allocator, req: *const types.HumanRequest, out: *types.EmptyRequest) anyerror!void {
+        const csil_reqb = try codec.encode_HumanRequest(alloc, req);
+        defer alloc.free(csil_reqb);
+        const csil_respb = try self.transport.call(self.transport.ptr, alloc, "BrowserHuman", "confirm-portable", csil_reqb);
         defer alloc.free(csil_respb);
         try codec.decode_EmptyRequest(alloc, csil_respb, out);
     }

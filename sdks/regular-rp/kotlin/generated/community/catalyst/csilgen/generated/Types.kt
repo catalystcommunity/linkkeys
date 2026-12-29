@@ -782,7 +782,8 @@ data class GetUserClaimsResponse(
 )
 
 enum class VerifyingParty(val label: String, val wireNumber: Long) {
-    HomeDomain("home_domain", 1L);
+    HomeDomain("home_domain", 1L),
+    RpDomain("rp_domain", 2L);
 
     companion object {
         private val byNumber = values().associateBy { it.wireNumber }
@@ -1066,7 +1067,11 @@ data class UserInfo(
     val domain: String,
     // wire key: display_name
     val displayName: String,
-    val claims: List<Claim>
+    val claims: List<Claim>,
+    // wire key: human_evidence
+    val humanEvidence: HumanProof? = null,
+    // wire key: human_refresh
+    val humanRefresh: HumanRefreshTicket? = null
 )
 
 /** RelyingPartyApplication record. */
@@ -5144,7 +5149,8 @@ data class HumanAnswer(
     // wire key: expires_at
     val expiresAt: java.time.Instant,
     // wire key: validated_human
-    val validatedHuman: Boolean
+    val validatedHuman: Boolean,
+    val portable: Boolean? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -5156,6 +5162,7 @@ data class HumanAnswer(
         if (signedAt != other.signedAt) return false
         if (expiresAt != other.expiresAt) return false
         if (validatedHuman != other.validatedHuman) return false
+        if (portable != other.portable) return false
         return true
     }
 
@@ -5167,6 +5174,7 @@ data class HumanAnswer(
         result = 31 * result + signedAt.hashCode()
         result = 31 * result + expiresAt.hashCode()
         result = 31 * result + validatedHuman.hashCode()
+        result = 31 * result + portable.hashCode()
         return result
     }
 }
@@ -5228,6 +5236,50 @@ data class HumanInvitation(
         var result = request.hashCode()
         result = 31 * result + domainKeyId.hashCode()
         result = 31 * result + domainSignature.contentHashCode()
+        return result
+    }
+}
+
+/** HumanProof record. */
+data class HumanProof(
+    val endorsements: List<SignedHumanAnswer>
+)
+
+/** HumanDeposit record. */
+data class HumanDeposit(
+    val direct: SignedHumanAnswer,
+    val proof: HumanProof
+)
+
+/** HumanRefreshGrant record. */
+data class HumanRefreshGrant(
+    val subject: String,
+    val application: ApplicationRef,
+    val nonce: String,
+    // wire key: expires_at
+    val expiresAt: java.time.Instant
+)
+
+/** HumanRefreshTicket record. */
+data class HumanRefreshTicket(
+    val grant: HumanRefreshGrant,
+    // wire key: key_id
+    val keyId: String,
+    val signature: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is HumanRefreshTicket) return false
+        if (grant != other.grant) return false
+        if (keyId != other.keyId) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = grant.hashCode()
+        result = 31 * result + keyId.hashCode()
+        result = 31 * result + signature.contentHashCode()
         return result
     }
 }
