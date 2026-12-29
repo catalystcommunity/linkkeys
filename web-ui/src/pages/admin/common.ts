@@ -172,6 +172,7 @@ export class Busy {
 
 const TABS: { path: string; label: () => string; current: (path: string) => boolean }[] = [
   { path: "/app/admin", label: () => t("app.admin_nav.accounts"), current: (path) => path === "/app/admin" || path === "/app/admin/" || path.startsWith("/app/admin/users/") },
+  { path: "/app/admin/apps", label: () => t("app.apps.title"), current: (path) => path === "/app/admin/apps" || path.startsWith("/app/admin/apps/") },
   { path: "/app/admin/policy", label: () => t("app.admin_nav.policy"), current: (path) => path === "/app/admin/policy" },
   { path: "/app/admin/access", label: () => t("app.admin_nav.access"), current: (path) => path === "/app/admin/access" },
   { path: "/app/admin/approvals", label: () => t("app.admin_nav.approvals"), current: (path) => path === "/app/admin/approvals" },

@@ -134,6 +134,7 @@ export class AdminAccountsPage extends AdminPage {
   private row(user: AdminUser): HTMLTableRowElement {
     let action: Child;
     if (user.id === this.context.session?.user.id) action = h("span", { class: "muted" }, t("app.admin.current_account"));
+    else if (user.kind === AccountKind.APPLICATION) action = link(`/app/admin/apps/${encodeURIComponent(user.id)}`, t("app.apps.manage"));
     else if (user.isActive) action = this.rowControl(textButton(t("app.admin.disable"), () => void this.deactivate(user.id, user.username), { "aria-label": t("app.admin.disable_label", { username: user.username }) }));
     else action = reactivateForm({
       userId: user.id, username: user.username, configuration: this.context.configuration,
@@ -383,6 +384,10 @@ export class AdminUserPage extends AdminPage {
   private renderStatusAction(user: AdminUser): void {
     if (this.self || this.statusActive === user.isActive) return;
     this.statusActive = user.isActive;
+    if (user.kind === AccountKind.APPLICATION) {
+      this.statusSlot.set(link(`/app/admin/apps/${encodeURIComponent(user.id)}`, t("app.apps.manage")));
+      return;
+    }
     if (user.isActive) {
       this.statusSlot.set(h("div", { class: "button-row" }, this.busy.region("status")(textButton(t("app.admin.disable"), () => this.deactivate()))));
       return;
@@ -396,7 +401,7 @@ export class AdminUserPage extends AdminPage {
   }
 
   private renderPassword(user: AdminUser): void {
-    const shown = user.isActive && !this.self;
+    const shown = user.kind !== AccountKind.APPLICATION && user.isActive && !this.self;
     if (shown && this.passwordUsername !== user.username) this.passwordSlot.set(this.passwordCard(user));
     if (!shown && this.passwordUsername) { this.passwordSlot.set(); this.busy.region("password"); this.lock = undefined; }
     this.passwordUsername = shown ? user.username : undefined;

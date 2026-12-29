@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { h } from "../dom";
 import { createPage } from "../page";
 import { unavailable } from "../shared";
+import { ApplicationsPage, ApplicationPage } from "./admin/applications";
 import { AdminAccountsPage, AdminUserPage } from "./admin/accounts";
 import { AdminPolicyPage } from "./admin/policy";
 import { AdminAccessPage } from "./admin/access";
@@ -11,7 +12,8 @@ import { AdminIssuePage } from "./admin/issue";
 import { AdminSettingsPage } from "./admin/settings";
 import type { AdminContext } from "./admin/common";
 
-const ADMIN_PATHS = ["/app/admin", "/app/admin/policy", "/app/admin/access", "/app/admin/approvals", "/app/admin/issue", "/app/admin/settings"];
+const ADMIN_PATHS = ["/app/admin", "/app/admin/apps", "/app/admin/policy", "/app/admin/access", "/app/admin/approvals", "/app/admin/issue", "/app/admin/settings"];
+const APP_PREFIX = "/app/admin/apps/";
 const USER_PREFIX = "/app/admin/users/";
 
 function notFound(): HTMLElement {
@@ -19,11 +21,13 @@ function notFound(): HTMLElement {
 }
 
 function adminPage(path: string, context: AdminContext): Element | undefined {
-  if (path.startsWith(USER_PREFIX)) {
+  if (path === "/app/admin/apps") return createPage("lk-admin-apps", ApplicationsPage, context);
+  if (path.startsWith(APP_PREFIX) || path.startsWith(USER_PREFIX)) {
+    const application = path.startsWith(APP_PREFIX);
     let userId: string;
-    try { userId = decodeURIComponent(path.slice(USER_PREFIX.length)); }
+    try { userId = decodeURIComponent(path.slice((application ? APP_PREFIX : USER_PREFIX).length)); }
     catch { return undefined; }
-    const page = createPage("lk-admin-user", AdminUserPage, context);
+    const page = application ? createPage("lk-admin-app", ApplicationPage, context) : createPage("lk-admin-user", AdminUserPage, context);
     page.userId = userId;
     return page;
   }
@@ -38,7 +42,7 @@ function adminPage(path: string, context: AdminContext): Element | undefined {
 /** The admin page for `context.path`, or "not found" for an unknown admin path. */
 export function adminAreaPage(context: AdminContext): Element {
   const path = context.path.replace(/\/$/, "");
-  const known = ADMIN_PATHS.includes(path) || path.startsWith(USER_PREFIX);
+  const known = ADMIN_PATHS.includes(path) || path.startsWith(APP_PREFIX) || path.startsWith(USER_PREFIX);
   const page = known ? adminPage(path, context) : undefined;
   return page ? h("main", { class: "wrap wide" }, page) : notFound();
 }

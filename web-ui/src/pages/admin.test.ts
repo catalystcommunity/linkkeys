@@ -10,6 +10,13 @@ import { t } from "../i18n";
 const admin = vi.hoisted(() => ({
   listUsers: vi.fn(),
   createUser: vi.fn(),
+  setApplicationId: vi.fn(),
+  listApiKeys: vi.fn(),
+  createApiKey: vi.fn(),
+  revokeApiKey: vi.fn(),
+  removeRelation: vi.fn(),
+  getAccountLimits: vi.fn(),
+  setAccountLimits: vi.fn(),
   createAdministrator: vi.fn(),
   deactivateUser: vi.fn(),
   activateUser: vi.fn(),
@@ -880,5 +887,138 @@ describe("application claim types", () => {
     const page = await mount("/app/admin/policy");
     expect(page.querySelector('#application-claim-types [role="alert"]')?.textContent).toBe(t("app.policy.app_types_load_failed"));
     expect(page.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
+  });
+});
+
+describe("application management", () => {
+  const path = "/app/admin/apps/u4";
+  const key = { keyId: "k1", name: "primary", hint: "abcd", createdAt: new Date() };
+
+  beforeEach(() => {
+    admin.getUser.mockResolvedValue({ user: service });
+    admin.listApiKeys.mockResolvedValue({ keys: [key] });
+    admin.getAccountLimits.mockResolvedValue({ limits: { distinctUserWindowDays: 30 } });
+  });
+
+  it("finds applications after a full page of human accounts and filters the results", async () => {
+    admin.listUsers.mockResolvedValueOnce({ users: Array(1000).fill(human) }).mockResolvedValueOnce({ users: [service] });
+    const page = await mount("/app/admin/apps");
+    expect(admin.listUsers).toHaveBeenLastCalledWith({ offset: 1000, limit: 1000 });
+    expect(page.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(page.querySelector("tbody a")?.getAttribute("href")).toBe(path);
+    const search = field(page, t("app.apps.search"));
+    search.value = "other";
+    search.dispatchEvent(new Event("input"));
+    expect(page.querySelector("tbody")).toBeNull();
+  });
+
+  it("creates a passwordless app without granting API access and erases the default token on close", async () => {
+    admin.createUser.mockResolvedValue({ user: service, apiKey: "test-default" });
+    const page = await mount("/app/admin/apps");
+    const id = field(page, t("app.apps.id"));
+    id.value = "weather";
+    field(page, t("app.admin.display_name")).value = "Weather";
+    submit(id.closest("form")!);
+    await settle();
+    expect(admin.createUser).toHaveBeenCalledWith({ username: "weather", applicationId: "weather", displayName: "Weather" });
+    expect(admin.grantRelation).not.toHaveBeenCalled();
+    expect(id.value).toBe("");
+    const area = page.querySelector("dialog textarea") as HTMLTextAreaElement;
+    expect(area.value).toBe("test-default");
+    expect(page.innerHTML).not.toContain("test-default");
+    page.querySelector("dialog")!.close();
+    await settle();
+    expect(area.value).toBe("");
+    expect(page.querySelector("textarea")).toBeNull();
+  });
+
+  it("retains the name on failure and clears the new token when leaving the page", async () => {
+    const page = await mount(path);
+    const name = field(page, t("app.apps.token_name"));
+    name.value = "replacement";
+    admin.createApiKey.mockRejectedValueOnce(new Error()).mockResolvedValue({ apiKey: "test-secret", key: { ...key, name: "replacement", keyId: "k2" } });
+    submit(name.closest("form")!);
+    await settle();
+    expect(name.value).toBe("replacement");
+    expect(alertText(page)).toContain(t("app.apps.issue_error"));
+    submit(name.closest("form")!);
+    await settle();
+    expect(admin.createApiKey).toHaveBeenCalledWith({ userId: "u4", name: "replacement" });
+    expect(name.value).toBe("");
+    expect(page.querySelectorAll(".token-list li")).toHaveLength(2);
+    const area = page.querySelector<HTMLTextAreaElement>("dialog textarea")!;
+    expect(area.value).toBe("test-secret");
+    page.remove();
+    expect(area.value).toBe("");
+  });
+
+  it("requires confirmation and revokes only the selected key by ID", async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    const page = await mount(path);
+    const revoke = buttonNamed(page, t("app.apps.revoke"));
+    revoke.click();
+    expect(admin.revokeApiKey).not.toHaveBeenCalled();
+    admin.revokeApiKey.mockResolvedValue({ revoked: true });
+    admin.listApiKeys.mockResolvedValue({ keys: [] });
+    revoke.click();
+    await settle();
+    expect(admin.revokeApiKey).toHaveBeenCalledWith({ userId: "u4", keyId: "k1" });
+    expect(page.textContent).toContain(t("app.apps.no_tokens"));
+  });
+
+  it("manages API access separately from other permissions", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const page = await mount(path);
+    const grant = { subjectType: "user", subjectId: "u4", relation: "api_access", objectType: "domain", objectId: "example.test" };
+    admin.listRelations.mockResolvedValue({ relations: [{ ...grant, id: "wrong", objectId: "other.test" }, { ...grant, id: "correct" }] });
+    buttonNamed(page, t("app.apps.allow")).click();
+    await settle();
+    expect(admin.grantRelation).toHaveBeenCalledWith(grant);
+    buttonNamed(page, t("app.apps.deny")).click();
+    await settle();
+    expect(admin.removeRelation).toHaveBeenCalledWith({ relationId: "correct" });
+  });
+
+  it("checks rate and window limits and sends empty limits as unlimited", async () => {
+    const page = await mount(path);
+    const rate = field(page, t("app.apps.rate"));
+    const limits = rate.closest("form")!;
+    field(page, t("app.apps.burst")).value = "20";
+    submit(limits);
+    expect(admin.setAccountLimits).not.toHaveBeenCalled();
+    rate.value = "300";
+    const days = field(page, t("app.apps.days"));
+    days.value = "367";
+    submit(limits);
+    expect(admin.setAccountLimits).not.toHaveBeenCalled();
+    days.value = "30";
+    submit(limits);
+    await settle();
+    expect(admin.setAccountLimits).toHaveBeenCalledWith({ userId: "u4", limits: {
+      distinctUserWindowDays: 30, requestsPerMinute: 300, requestBurst: 20, maxApiKeys: undefined, maxDistinctUsers: undefined,
+    } });
+  });
+
+  it("does not expose token management for a personal account", async () => {
+    admin.getUser.mockResolvedValue({ user: human });
+    const page = await mount("/app/admin/apps/u2");
+    expect(admin.listApiKeys).not.toHaveBeenCalled();
+    expect(alertText(page)).toContain(t("app.apps.not_app"));
+  });
+
+  it("enables a disabled application without a password or any automatic token", async () => {
+    vi.stubGlobal("confirm", () => true);
+    admin.getUser.mockResolvedValue({ user: { ...service, isActive: false } });
+    const account = await mount("/app/admin/users/u4");
+    expect(account.querySelector('text-field[type="password"]')).toBeNull();
+    expect(account.querySelector('a[href="/app/admin/apps/u4"]')).not.toBeNull();
+    const page = await mount(path);
+    expect(page.textContent).not.toContain(t("app.apps.issue"));
+    buttonNamed(page, t("app.apps.enable")).click();
+    await settle();
+    expect(admin.activateUser).toHaveBeenCalledWith({ userId: "u4" });
+    expect(admin.resetPassword).not.toHaveBeenCalled();
+    expect(admin.createApiKey).not.toHaveBeenCalled();
   });
 });

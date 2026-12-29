@@ -83,3 +83,12 @@ fieldset { margin: 0; padding: 0; border: 0; } legend { padding: 0; font-weight:
 .trust-matches { display: flex; gap: .5rem; flex-wrap: wrap; }
 .trust pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .trust [hidden] { display: none; }
+
+.app-token { width: min(92vw, 34rem); background: var(--panel); color: var(--ink); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.app-token::backdrop { background: rgb(0 0 0 / 65%); }
+.app-token textarea { width: 100%; resize: vertical; padding: 12px; color: var(--ink); background: var(--control-bg); border: 1px solid var(--line); border-radius: var(--control-radius); }
+.application-sections { display: contents; }
+.application-sections .row, .application-sections .button-row { flex-wrap: wrap; }
+.application-sections h2 { overflow-wrap: anywhere; }
+.token-list { margin: 0; padding: 0; overflow-wrap: anywhere; }
+.token-list small { display: block; margin-top: 4px; }
