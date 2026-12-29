@@ -1,5 +1,5 @@
 // The account list, and the page for one account.
-import { api } from "../../transport";
+import { api, CsilTransportError } from "../../transport";
 import { claimTypeLabel, listText, t } from "../../i18n";
 import { button, checkBox, comboBox, fill, form, resetFields, h, hiddenUsername, keepFocusIn, link, nodes, textButton, textField, type Child } from "../../dom";
 import { checkPassword, claimText, passwordRule, type PageProps } from "../../shared";
@@ -224,7 +224,7 @@ export class AdminUserPage extends AdminPage {
   private readonly statusSlot = new Slot();
   private statusActive?: boolean;
   private readonly passwordSlot = new Slot();
-  private passwordShown = false;
+  private passwordUsername?: string;
   private readonly claimTable = new Slot();
   private readonly relationTable = new Slot();
 
@@ -262,6 +262,7 @@ export class AdminUserPage extends AdminPage {
   private readonly appTypeSelect = comboBox(t("app.account.field_detail"), [], { required: true, on: { change: () => this.chooseAppType(this.appTypeSelect.value, true) } });
   private readonly appValue = new ClaimValueInput(t("app.account.field_value"), "application-claim-value");
 
+  private readonly username = textField(t("app.admin.username"), { autocomplete: "off", required: true, "aria-describedby": "username-rule" });
   private readonly displayName = textField(t("app.admin.display_name"), { maxlength: 254, required: true });
   private readonly claimType = suggestField(t("app.account.field_detail"), [], { required: true });
   private readonly claimValue = textField(t("app.account.field_value"), { required: true });
@@ -311,12 +312,21 @@ export class AdminUserPage extends AdminPage {
       api.admin.listRelations({ subjectType: "user", subjectId: userId }),
     ]);
     if (!this.isActive()) return;
-    this.user = found.user;
+    this.setUser(found.user);
     this.activity = seen.activity;
     this.claims = held.claims;
     this.relations = granted.relations.filter((entry) => !entry.removedAt);
     this.displayName.value = found.user.displayName;
     this.renderSections();
+  }
+
+  private setUser(user: AdminUser): void {
+    if (this.user?.username !== user.username) {
+      this.username.value = user.username;
+      // The restore form includes the username in its field labels.
+      this.statusActive = undefined;
+    }
+    this.user = user;
   }
 
   private renderSections(): void {
@@ -335,9 +345,11 @@ export class AdminUserPage extends AdminPage {
 
   private buildSections(): void {
     this.sectionsBuilt = true;
+    const usernameForm = this.busy.form(form({ class: "inline-form", onSubmit: () => void this.renameUser() },
+      this.username, this.busy.control(button(t("app.admin_user.rename"), { type: "submit" }))));
     const nameForm = this.busy.form(form({ class: "inline-form", onSubmit: () => void this.saveName() },
       this.displayName, this.busy.control(button(t("app.admin_user.save_name"), { type: "submit" }))));
-    const summary = h("section", { class: "card" }, h("h2", null, t("app.admin_user.summary")), this.facts, nameForm, this.statusSlot.anchor, this.messages.element);
+    const summary = h("section", { class: "card" }, h("h2", null, t("app.admin_user.summary")), this.facts, h("p", { id: "username-rule" }, t("app.admin_user.username_rule")), usernameForm, nameForm, this.statusSlot.anchor, this.messages.element);
     const claimForm = this.busy.form(form({ class: "account-form", onSubmit: () => void this.addClaim() },
       this.claimType, this.claimValue,
       h("label", null, h("span", null, t("app.admin_user.expires_optional")), this.expires),
@@ -367,7 +379,7 @@ export class AdminUserPage extends AdminPage {
   }
 
   /** The disable button, or the restore form for a disabled account. It is
-   * made again only when the account turns on or off. */
+   * made again when the username or active state changes. */
   private renderStatusAction(user: AdminUser): void {
     if (this.self || this.statusActive === user.isActive) return;
     this.statusActive = user.isActive;
@@ -385,9 +397,9 @@ export class AdminUserPage extends AdminPage {
 
   private renderPassword(user: AdminUser): void {
     const shown = user.isActive && !this.self;
-    if (shown && !this.passwordShown) this.passwordSlot.set(this.passwordCard(user));
-    if (!shown && this.passwordShown) { this.passwordSlot.set(); this.busy.region("password"); this.lock = undefined; }
-    this.passwordShown = shown;
+    if (shown && this.passwordUsername !== user.username) this.passwordSlot.set(this.passwordCard(user));
+    if (!shown && this.passwordUsername) { this.passwordSlot.set(); this.busy.region("password"); this.lock = undefined; }
+    this.passwordUsername = shown ? user.username : undefined;
     if (this.lock) this.lock.checked = user.passwordLocked === true;
   }
 
@@ -729,6 +741,37 @@ export class AdminUserPage extends AdminPage {
         messages.fail(failed(cause));
       }
       return false;
+    } finally {
+      if (this.isActive()) this.busy.set(false);
+    }
+  }
+
+  private async renameUser(): Promise<void> {
+    if (this.busy.active) return;
+    const username = this.username.value.trim();
+    this.messages.clear();
+    if (!username || [...username].length > 128 || /[\s@/\p{Cc}]/u.test(username)) {
+      this.messages.fail(t("app.admin_user.username_rule"));
+      return;
+    }
+    if (username === this.user?.username) {
+      this.username.value = username;
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const { user } = await api.admin.renameUser({ userId: this.userId, username });
+      if (!this.isActive()) return;
+      this.setUser(user);
+      this.renderFacts(user);
+      this.renderStatusAction(user);
+      this.renderPassword(user);
+      this.messages.status(t("app.admin_user.renamed", { username: user.username }));
+      if (this.self) await this.context.refreshSession();
+    } catch (cause) {
+      if (!this.isActive()) return;
+      this.messages.fail(cause instanceof CsilTransportError && cause.message === "that username is taken"
+        ? t("app.admin_user.username_taken") : message(cause, t("app.admin_user.rename_failed")));
     } finally {
       if (this.isActive()) this.busy.set(false);
     }
