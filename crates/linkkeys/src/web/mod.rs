@@ -1079,11 +1079,11 @@ pub(super) fn consent_claims(
         .map(|row| {
             let default_granted = row.default_granted();
             let label = if path_scope(&row.claim_type) {
-                format!("Share portable human endorsements with {audience}. Its administrators can retain and verify the signed path, including account IDs and names.")
+                format!("Let {audience} see who vouched for you and who vouched for them.")
             } else {
                 pool.resolved_label(&row.claim_type, "en-US")
-                .map(|value| value.0)
-                .unwrap_or_else(|_| row.claim_type.clone())
+                    .map(|value| value.0)
+                    .unwrap_or_else(|_| row.claim_type.clone())
             };
             let claim_policy = pool.find_claim_policy(&row.claim_type).ok().flatten();
             let max_bytes = claim_policy.as_ref().map_or(0, |policy| policy.max_bytes);

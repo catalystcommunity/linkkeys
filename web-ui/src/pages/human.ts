@@ -58,11 +58,11 @@ class VouchPage extends TrustPage {
       fill(this.body, button("Dismiss invitation", { onClick: () => { clear(); void this.run(() => this.refresh()); } }));
       const req = await api.browserHuman.inspect({ domain: saved.get("domain") ?? "", requestId });
       if (!this.isActive()) return;
-      const portable = checkBox("Allow onward sharing of this signature and include my portable endorsements. Other domains can retain the signed path, including account IDs and names.");
+      const portable = checkBox("Let other sites see that I vouched for this person and who vouched for me.");
       fill(this.body, h("section", { class: "card" },
         h("h2", null, "Do you know the person who controls this account?"),
         h("strong", null, req.subjectName), h("code", null, req.subject),
-        h("p", null, "You are signing as ", h("strong", null, req.signerName), ". Your account identity and signature will be visible to the requester and their domain administrators."),
+        h("p", null, "You are signing as ", h("strong", null, req.signerName), ". This person and their site admins can see that you vouched for them."),
         h("p", null, "Only confirm if you know that a person controls this account. The request expires ", req.expiresAt.toLocaleString(), "."), portable,
         h("div", { class: "button-row" },
           button("Decline", { onClick: () => { clear(); void this.run(() => this.refresh()); } }),
@@ -95,7 +95,7 @@ class VouchPage extends TrustPage {
     const name = textField("Signer’s LinkKeys username and domain", { required: true, placeholder: "person@example.com", autocomplete: "off" });
     fill(this.body, h("section", { class: "card" },
       h("h2", null, status.trusted ? "You have a trusted endorsement" : "You need a trusted endorsement"),
-      h("p", null, "Ask someone who knows you to confirm that a person controls your account. Send the private link to that person. If they make the endorsement portable, other domains can store your account name, ID and signed path."),
+      h("p", null, "Ask someone who knows you to confirm that a person controls your account. Send the private link to that person. They can let other sites see that they vouched for you."),
       form({ class: "account-form", onSubmit: () => void this.run(async () => {
         await api.browserHuman.request({ signerName: name.value.trim() });
         await this.refresh();
