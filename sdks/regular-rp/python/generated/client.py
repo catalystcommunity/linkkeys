@@ -713,6 +713,11 @@ class RpClient:
         variant, payload = self._transport.call_reply("Rp", "userinfo-fetch", req.to_cbor())
         return UserInfo.from_cbor(resolve_rpc_reply("Rp", "userinfo-fetch", variant, payload))
 
+    def refresh_human(self, req: HumanRefreshTicket) -> Claim:
+        """refresh-human"""
+        variant, payload = self._transport.call_reply("Rp", "refresh-human", req.to_cbor())
+        return Claim.from_cbor(resolve_rpc_reply("Rp", "refresh-human", variant, payload))
+
     def issue_attestation(self, req: RpIssueAttestationRequest) -> RpIssueAttestationResponse:
         """issue-attestation"""
         return RpIssueAttestationResponse.from_cbor(self._transport.call("Rp", "issue-attestation", req.to_cbor()))
@@ -811,6 +816,10 @@ class HumanEndorsementClient:
         """deposit"""
         return EmptyRequest.from_cbor(self._transport.call("HumanEndorsement", "deposit", req.to_cbor()))
 
+    def deposit_path(self, req: HumanDeposit) -> EmptyRequest:
+        """deposit-path"""
+        return EmptyRequest.from_cbor(self._transport.call("HumanEndorsement", "deposit-path", req.to_cbor()))
+
 class TrustAdministrationClient:
     """Typed client for the TrustAdministration service."""
     def __init__(self, transport: Transport):
@@ -856,4 +865,8 @@ class BrowserHumanClient:
     def confirm(self, req: HumanRequest) -> EmptyRequest:
         """confirm"""
         return EmptyRequest.from_cbor(self._transport.call("BrowserHuman", "confirm", req.to_cbor()))
+
+    def confirm_portable(self, req: HumanRequest) -> EmptyRequest:
+        """confirm-portable"""
+        return EmptyRequest.from_cbor(self._transport.call("BrowserHuman", "confirm-portable", req.to_cbor()))
 

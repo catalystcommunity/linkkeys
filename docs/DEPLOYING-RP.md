@@ -179,6 +179,29 @@ Application ──HTTPS /csil/v1/rpc──► RP server ──TCP CSIL-RPC──
 - On a headless RP server, set `server.headlessApplicationRpc: true` (see
   "A relying party shared by many applications").
 
+### Human trust on the RP domain
+
+Enable human endorsements and [configure the seeds](social-trust.md) on the RP.
+Use a separate application account with API access. In `Rp/sign-request`,
+request one required Boolean `is_human` claim with `verified_by = "rp_domain"`.
+See [the configuration example](rp-claims.example.toml).
+Use this verifier only for this claim.
+
+The RP requests permission to receive the portable endorsement path.
+The home domain can send the signed path to the RP after approval.
+The RP checks the signatures and applies its own trust policy. A positive
+claim from the home domain alone is insufficient. The application receives
+a claim and a refresh ticket through `Rp/userinfo-fetch`. It gets no path.
+
+Check the claim with `Rp/verify-claims`. Use the verified user's ID and home
+domain as the subject. Require a valid RP domain signature, the value
+`true` and a future expiry. Keep the ticket on the server. Bind it to the
+application, subject, login nonce and session. Before the claim expires
+(at most five minutes), call `Rp/refresh-human` with the ticket and the same
+application account. Check the new claim. Refuse access on failure.
+This operation checks the current RP graph. It does not fetch remote changes.
+After 24 hours, sign in again. Discard the ticket on sign-out.
+
 ### Claims that the home domain must verify
 
 To require a claim that the user's home domain verified, set `verified_by`

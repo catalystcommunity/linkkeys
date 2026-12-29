@@ -623,10 +623,12 @@ export interface GetUserClaimsResponse {
 
 export const VerifyingParty = {
   HOME_DOMAIN: "home_domain",
+  RP_DOMAIN: "rp_domain",
 } as const;
 export type VerifyingParty = (typeof VerifyingParty)[keyof typeof VerifyingParty];
 export const VerifyingPartyNumbers = makeEnumNumbers<VerifyingParty>([
   [VerifyingParty.HOME_DOMAIN, 1n],
+  [VerifyingParty.RP_DOMAIN, 2n],
 ]);
 
 export interface RequestedClaim {
@@ -742,6 +744,8 @@ export interface UserInfo {
   domain: string;
   displayName: string;
   claims: Claim[];
+  humanEvidence?: HumanProof;
+  humanRefresh?: HumanRefreshTicket;
 }
 
 export interface RelyingPartyApplication {
@@ -2888,6 +2892,7 @@ export interface HumanAnswer {
   signedAt: Date;
   expiresAt: Date;
   validatedHuman: boolean;
+  portable?: boolean;
 }
 
 export interface SignedHumanAnswer {
@@ -2906,6 +2911,28 @@ export interface HumanInvitation {
   request: HumanRequest;
   domainKeyId: string;
   domainSignature: Uint8Array;
+}
+
+export interface HumanProof {
+  endorsements: SignedHumanAnswer[];
+}
+
+export interface HumanDeposit {
+  direct: SignedHumanAnswer;
+  proof: HumanProof;
+}
+
+export interface HumanRefreshGrant {
+  subject: string;
+  application: ApplicationRef;
+  nonce: string;
+  expiresAt: Date;
+}
+
+export interface HumanRefreshTicket {
+  grant: HumanRefreshGrant;
+  keyId: string;
+  signature: Uint8Array;
 }
 
 export interface HumanQuorum {

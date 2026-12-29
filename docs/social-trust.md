@@ -112,3 +112,27 @@ Check the affected accounts and the changes in trust. Select **Confirm change**.
 If the graph changes first, refresh and repeat the preview.
 Use **Preview reinstatement** in the history to reverse one decision.
 Other exclusions stay in effect. The server keeps the decision history.
+
+## Follow a path across domains
+
+Use a compatible release on each domain. Enable human endorsements on each server.
+
+1. On Forge, add Tod's permanent account ID at `todandlorna.com` as a seed.
+   Leave both domain names out of the trusted domain list if only Tod is a seed.
+   Use the default policy for one path.
+2. On `catalystlinkkeys.com`, Foo requests a signature from Tod.
+   Tod selects **Allow onward sharing** before signing.
+3. On `forgeutah.tech`, Bar requests a signature from Foo.
+   Foo selects **Allow onward sharing**. This sends the signed path to Forge.
+4. On Forge, inspect the path from Tod through Foo to Bar.
+   Forge uses its own seeds, exclusions and quorum. Other accounts on
+   `catalystlinkkeys.com` need their own path.
+
+The default signature stays on the subject domain. To share an old signature,
+make a new request and sign again. A transfer can include up to 48 upstream
+signatures from up to 16 signer domains. A domain that receives the path can
+keep names, permanent IDs and signatures. A local exclusion changes local
+trust. It cannot recall copies on other domains.
+
+For an external account, the home domain can send the path during sign-in.
+See [RP claim checks](DEPLOYING-RP.md#human-trust-on-the-rp-domain).

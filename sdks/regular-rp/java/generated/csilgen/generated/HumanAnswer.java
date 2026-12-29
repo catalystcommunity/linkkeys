@@ -13,7 +13,8 @@ public record HumanAnswer(
     byte[] signerKey /* wire: "signer_key" */,
     Instant signedAt /* wire: "signed_at" */,
     Instant expiresAt /* wire: "expires_at" */,
-    boolean validatedHuman /* wire: "validated_human" */
+    boolean validatedHuman /* wire: "validated_human" */,
+    Boolean portable /* wire: "portable" */
 ) {
     @Override
     public boolean equals(Object obj) {
@@ -27,14 +28,15 @@ public record HumanAnswer(
             && Objects.equals(signedAt, o.signedAt)
             && Objects.equals(expiresAt, o.expiresAt)
             && Objects.equals(validatedHuman, o.validatedHuman)
+            && Objects.equals(portable, o.portable)
         ;
     }
     @Override
     public int hashCode() {
-        return Objects.hash(request, signer, signerKeyId, Arrays.hashCode(signerKey), signedAt, expiresAt, validatedHuman);
+        return Objects.hash(request, signer, signerKeyId, Arrays.hashCode(signerKey), signedAt, expiresAt, validatedHuman, portable);
     }
     @Override
     public String toString() {
-        return "HumanAnswer[" + "request=" + request + ", " + "signer=" + signer + ", " + "signerKeyId=" + signerKeyId + ", " + "signerKey=" + Arrays.toString(signerKey) + ", " + "signedAt=" + signedAt + ", " + "expiresAt=" + expiresAt + ", " + "validatedHuman=" + validatedHuman + "]";
+        return "HumanAnswer[" + "request=" + request + ", " + "signer=" + signer + ", " + "signerKeyId=" + signerKeyId + ", " + "signerKey=" + Arrays.toString(signerKey) + ", " + "signedAt=" + signedAt + ", " + "expiresAt=" + expiresAt + ", " + "validatedHuman=" + validatedHuman + ", " + "portable=" + portable + "]";
     }
 }

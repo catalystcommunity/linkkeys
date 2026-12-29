@@ -881,6 +881,11 @@ class RpClient
     UserInfo.from_cbor(CsilCbor.rpc_reply_payload(@transport, "Rp", "userinfo-fetch", req.to_cbor))
   end
 
+  # refresh-human: -> Claim
+  def refresh_human(req)
+    Claim.from_cbor(CsilCbor.rpc_reply_payload(@transport, "Rp", "refresh-human", req.to_cbor))
+  end
+
   # issue-attestation: -> RpIssueAttestationResponse
   def issue_attestation(req)
     RpIssueAttestationResponse.from_cbor(@transport.call("Rp", "issue-attestation", req.to_cbor))
@@ -1005,6 +1010,11 @@ class HumanEndorsementClient
   def deposit(req)
     EmptyRequest.from_cbor(@transport.call("HumanEndorsement", "deposit", req.to_cbor))
   end
+
+  # deposit-path: -> EmptyRequest
+  def deposit_path(req)
+    EmptyRequest.from_cbor(@transport.call("HumanEndorsement", "deposit-path", req.to_cbor))
+  end
 end
 
 # Typed client for the TrustAdministration service.
@@ -1063,5 +1073,10 @@ class BrowserHumanClient
   # confirm: -> EmptyRequest
   def confirm(req)
     EmptyRequest.from_cbor(@transport.call("BrowserHuman", "confirm", req.to_cbor))
+  end
+
+  # confirm-portable: -> EmptyRequest
+  def confirm_portable(req)
+    EmptyRequest.from_cbor(@transport.call("BrowserHuman", "confirm-portable", req.to_cbor))
   end
 end

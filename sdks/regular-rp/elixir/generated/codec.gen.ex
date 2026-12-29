@@ -439,6 +439,14 @@ defmodule Csilgen.Generated.Cbor do
     {"RpError", encode(Csilgen.Generated.RpError.to_cbor_value(value))}
   end
 
+  def encode_rp_refresh_human_reply({:ok, value}) do
+    {"Claim", encode(Csilgen.Generated.Claim.to_cbor_value(value))}
+  end
+
+  def encode_rp_refresh_human_reply({:error, value}) do
+    {"RpError", encode(Csilgen.Generated.RpError.to_cbor_value(value))}
+  end
+
   def encode_device_authorize_reply({:ok, value}) do
     {"DeviceAuthorizeResponse",
      encode(Csilgen.Generated.DeviceAuthorizeResponse.to_cbor_value(value))}
@@ -498,6 +506,19 @@ defmodule Csilgen.Generated.Cbor do
   end
 
   def resolve_rpc_reply("Rp", "userinfo-fetch", variant, _payload) do
+    raise ArgumentError, "invalid reply variant: #{inspect(variant)}"
+  end
+
+  def resolve_rpc_reply("Rp", "refresh-human", "Claim", payload) do
+    payload
+  end
+
+  def resolve_rpc_reply("Rp", "refresh-human", "RpError", payload) do
+    value = Csilgen.Generated.RpError.from_cbor_value(decode(payload))
+    raise Csilgen.Generated.RpErrorRefusal, value: value
+  end
+
+  def resolve_rpc_reply("Rp", "refresh-human", variant, _payload) do
     raise ArgumentError, "invalid reply variant: #{inspect(variant)}"
   end
 

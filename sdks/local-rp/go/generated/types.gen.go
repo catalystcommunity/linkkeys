@@ -1782,6 +1782,7 @@ type VerifyingParty int64
 
 const (
 	VerifyingPartyHomeDomain VerifyingParty = 1
+	VerifyingPartyRpDomain   VerifyingParty = 2
 )
 
 func (v VerifyingParty) ToNumber() int64 {
@@ -1791,7 +1792,7 @@ func (v VerifyingParty) ToNumber() int64 {
 func VerifyingPartyFromNumber(number int64) (VerifyingParty, error) {
 	v := VerifyingParty(number)
 	switch v {
-	case VerifyingPartyHomeDomain:
+	case VerifyingPartyHomeDomain, VerifyingPartyRpDomain:
 		return v, nil
 	}
 	return 0, fmt.Errorf("unknown VerifyingParty value %d", number)
@@ -1801,6 +1802,8 @@ func (v VerifyingParty) MarshalText() ([]byte, error) {
 	switch v {
 	case VerifyingPartyHomeDomain:
 		return []byte("home_domain"), nil
+	case VerifyingPartyRpDomain:
+		return []byte("rp_domain"), nil
 	}
 	return nil, fmt.Errorf("unknown VerifyingParty value %d", v)
 }
@@ -1809,6 +1812,8 @@ func (v *VerifyingParty) UnmarshalText(text []byte) error {
 	switch string(text) {
 	case "home_domain":
 		*v = VerifyingPartyHomeDomain
+	case "rp_domain":
+		*v = VerifyingPartyRpDomain
 	default:
 		return fmt.Errorf("unknown VerifyingParty label %q", text)
 	}
@@ -1941,10 +1946,12 @@ type SignedUserInfoRequest struct {
 
 // UserInfo represents a structured data type
 type UserInfo struct {
-	UserId      string  `json:"user_id" yaml:"user_id"`
-	Domain      string  `json:"domain" yaml:"domain"`
-	DisplayName string  `json:"display_name" yaml:"display_name"`
-	Claims      []Claim `json:"claims" yaml:"claims"`
+	UserId        string              `json:"user_id" yaml:"user_id"`
+	Domain        string              `json:"domain" yaml:"domain"`
+	DisplayName   string              `json:"display_name" yaml:"display_name"`
+	Claims        []Claim             `json:"claims" yaml:"claims"`
+	HumanEvidence *HumanProof         `json:"human_evidence,omitempty" yaml:"human_evidence,omitempty"`
+	HumanRefresh  *HumanRefreshTicket `json:"human_refresh,omitempty" yaml:"human_refresh,omitempty"`
 }
 
 // RelyingPartyApplication represents a structured data type
@@ -4554,6 +4561,7 @@ type HumanAnswer struct {
 	SignedAt       time.Time    `json:"signed_at" yaml:"signed_at"`
 	ExpiresAt      time.Time    `json:"expires_at" yaml:"expires_at"`
 	ValidatedHuman bool         `json:"validated_human" yaml:"validated_human"`
+	Portable       *bool        `json:"portable,omitempty" yaml:"portable,omitempty"`
 }
 
 // SignedHumanAnswer represents a structured data type
@@ -4575,6 +4583,32 @@ type HumanInvitation struct {
 	Request         HumanRequest `json:"request" yaml:"request"`
 	DomainKeyId     string       `json:"domain_key_id" yaml:"domain_key_id"`
 	DomainSignature []byte       `json:"domain_signature" yaml:"domain_signature"`
+}
+
+// HumanProof represents a structured data type
+type HumanProof struct {
+	Endorsements []SignedHumanAnswer `json:"endorsements" yaml:"endorsements"`
+}
+
+// HumanDeposit represents a structured data type
+type HumanDeposit struct {
+	Direct SignedHumanAnswer `json:"direct" yaml:"direct"`
+	Proof  HumanProof        `json:"proof" yaml:"proof"`
+}
+
+// HumanRefreshGrant represents a structured data type
+type HumanRefreshGrant struct {
+	Subject     string         `json:"subject" yaml:"subject"`
+	Application ApplicationRef `json:"application" yaml:"application"`
+	Nonce       string         `json:"nonce" yaml:"nonce"`
+	ExpiresAt   time.Time      `json:"expires_at" yaml:"expires_at"`
+}
+
+// HumanRefreshTicket represents a structured data type
+type HumanRefreshTicket struct {
+	Grant     HumanRefreshGrant `json:"grant" yaml:"grant"`
+	KeyId     string            `json:"key_id" yaml:"key_id"`
+	Signature []byte            `json:"signature" yaml:"signature"`
 }
 
 // HumanQuorum represents a structured data type

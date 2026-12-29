@@ -1140,11 +1140,13 @@ static inline bool csil_ChannelBindingRole_from_number(int64_t number, ChannelBi
 /* VerifyingParty is an enumeration. */
 typedef enum VerifyingParty {
     VERIFYING_PARTY_HOME_DOMAIN,
+    VERIFYING_PARTY_RP_DOMAIN,
 } VerifyingParty;
 
 static inline const char *csil_VerifyingParty_label(VerifyingParty value) {
     switch (value) {
     case VERIFYING_PARTY_HOME_DOMAIN: return "home_domain";
+    case VERIFYING_PARTY_RP_DOMAIN: return "rp_domain";
     default: return (const char *)0;
     }
 }
@@ -1152,6 +1154,7 @@ static inline const char *csil_VerifyingParty_label(VerifyingParty value) {
 static inline bool csil_VerifyingParty_to_number(VerifyingParty value, int64_t *out) {
     switch (value) {
     case VERIFYING_PARTY_HOME_DOMAIN: *out = 1; return true;
+    case VERIFYING_PARTY_RP_DOMAIN: *out = 2; return true;
     default: return false;
     }
 }
@@ -1159,6 +1162,7 @@ static inline bool csil_VerifyingParty_to_number(VerifyingParty value, int64_t *
 static inline bool csil_VerifyingParty_from_number(int64_t number, VerifyingParty *out) {
     switch (number) {
     case 1: *out = VERIFYING_PARTY_HOME_DOMAIN; return true;
+    case 2: *out = VERIFYING_PARTY_RP_DOMAIN; return true;
     default: return false;
     }
 }
@@ -1691,6 +1695,10 @@ typedef struct HumanAnswer HumanAnswer;
 typedef struct SignedHumanAnswer SignedHumanAnswer;
 typedef struct HumanTicket HumanTicket;
 typedef struct HumanInvitation HumanInvitation;
+typedef struct HumanProof HumanProof;
+typedef struct HumanDeposit HumanDeposit;
+typedef struct HumanRefreshGrant HumanRefreshGrant;
+typedef struct HumanRefreshTicket HumanRefreshTicket;
 typedef struct HumanQuorum HumanQuorum;
 typedef struct HumanPolicy HumanPolicy;
 typedef struct HumanEdge HumanEdge;
@@ -2072,6 +2080,8 @@ typedef struct UserInfo {
     char *display_name;
     Claim *claims;
     size_t claims_count;
+    HumanProof *human_evidence;
+    HumanRefreshTicket *human_refresh;
 } UserInfo;
 
 /* SignedAuthRequest is a structured data type. */
@@ -4620,6 +4630,7 @@ typedef struct HumanAnswer {
     CsilTimestamp signed_at;
     CsilTimestamp expires_at;
     bool validated_human;
+    bool *portable;
 } HumanAnswer;
 
 /* SignedHumanAnswer is a structured data type. */
@@ -4642,6 +4653,33 @@ typedef struct HumanInvitation {
     char *domain_key_id;
     CsilBytes domain_signature;
 } HumanInvitation;
+
+/* HumanProof is a structured data type. */
+typedef struct HumanProof {
+    SignedHumanAnswer *endorsements;
+    size_t endorsements_count;
+} HumanProof;
+
+/* HumanDeposit is a structured data type. */
+typedef struct HumanDeposit {
+    SignedHumanAnswer direct;
+    HumanProof proof;
+} HumanDeposit;
+
+/* HumanRefreshGrant is a structured data type. */
+typedef struct HumanRefreshGrant {
+    char *subject;
+    ApplicationRef application;
+    char *nonce;
+    CsilTimestamp expires_at;
+} HumanRefreshGrant;
+
+/* HumanRefreshTicket is a structured data type. */
+typedef struct HumanRefreshTicket {
+    HumanRefreshGrant grant;
+    char *key_id;
+    CsilBytes signature;
+} HumanRefreshTicket;
 
 /* HumanQuorum is a structured data type. */
 typedef struct HumanQuorum {
@@ -4815,6 +4853,17 @@ typedef struct RpUserinfoFetchReply {
         RpError as_rp_error;
     } value;
 } RpUserinfoFetchReply;
+
+typedef struct RpRefreshHumanReply {
+    enum {
+        RpRefreshHumanReply_as_claim,
+        RpRefreshHumanReply_as_rp_error,
+    } kind;
+    union {
+        Claim as_claim;
+        RpError as_rp_error;
+    } value;
+} RpRefreshHumanReply;
 
 typedef struct DeviceAuthorizeReply {
     enum {

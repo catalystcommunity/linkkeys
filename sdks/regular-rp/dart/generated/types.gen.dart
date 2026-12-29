@@ -3061,7 +3061,8 @@ final class GetUserClaimsResponse {
 }
 
 enum VerifyingParty {
-  homeDomain('home_domain', 1);
+  homeDomain('home_domain', 1),
+  rpDomain('rp_domain', 2);
 
   const VerifyingParty(this.wireValue, this.wireNumber);
   final String wireValue;
@@ -4348,12 +4349,16 @@ final class UserInfo {
   final String domain;
   final String displayName;
   final List<Claim> claims;
+  final HumanProof? humanEvidence;
+  final HumanRefreshTicket? humanRefresh;
 
   const UserInfo({
     required this.userId,
     required this.domain,
     required this.displayName,
     required this.claims,
+    this.humanEvidence,
+    this.humanRefresh,
   });
 
   Map<String, Object?> toMap() {
@@ -4362,6 +4367,8 @@ final class UserInfo {
     map['domain'] = domain;
     map['display_name'] = displayName;
     map['claims'] = claims;
+    if (humanEvidence != null) map['human_evidence'] = humanEvidence;
+    if (humanRefresh != null) map['human_refresh'] = humanRefresh;
     return map;
   }
 
@@ -4371,6 +4378,8 @@ final class UserInfo {
       domain: map['domain'] as String,
       displayName: map['display_name'] as String,
       claims: map['claims'] as List<Claim>,
+      humanEvidence: map['human_evidence'] as HumanProof?,
+      humanRefresh: map['human_refresh'] as HumanRefreshTicket?,
     );
   }
 
@@ -4380,11 +4389,20 @@ final class UserInfo {
     return userId == other.userId &&
         domain == other.domain &&
         displayName == other.displayName &&
-        claims == other.claims;
+        claims == other.claims &&
+        humanEvidence == other.humanEvidence &&
+        humanRefresh == other.humanRefresh;
   }
 
   @override
-  int get hashCode => Object.hashAll([userId, domain, displayName, claims]);
+  int get hashCode => Object.hashAll([
+    userId,
+    domain,
+    displayName,
+    claims,
+    humanEvidence,
+    humanRefresh,
+  ]);
 
   /// The CBOR-encodable dynamic tree for this record (deep).
   Map<String, Object?> toCborValue() {
@@ -4393,6 +4411,10 @@ final class UserInfo {
     map['domain'] = domain;
     map['display_name'] = displayName;
     map['claims'] = claims.map((csilE) => csilE.toCborValue()).toList();
+    if (humanEvidence != null)
+      map['human_evidence'] = humanEvidence!.toCborValue();
+    if (humanRefresh != null)
+      map['human_refresh'] = humanRefresh!.toCborValue();
     return map;
   }
 
@@ -4407,6 +4429,12 @@ final class UserInfo {
         map['claims'],
         (csilE) => Claim.fromCborValue(csilE),
       ),
+      humanEvidence: map['human_evidence'] == null
+          ? null
+          : HumanProof.fromCborValue(map['human_evidence']),
+      humanRefresh: map['human_refresh'] == null
+          ? null
+          : HumanRefreshTicket.fromCborValue(map['human_refresh']),
     );
   }
 
@@ -28261,6 +28289,7 @@ final class HumanAnswer {
   final DateTime signedAt;
   final DateTime expiresAt;
   final bool validatedHuman;
+  final bool? portable;
 
   const HumanAnswer({
     required this.request,
@@ -28270,6 +28299,7 @@ final class HumanAnswer {
     required this.signedAt,
     required this.expiresAt,
     required this.validatedHuman,
+    this.portable,
   });
 
   Map<String, Object?> toMap() {
@@ -28281,6 +28311,7 @@ final class HumanAnswer {
     map['signed_at'] = signedAt;
     map['expires_at'] = expiresAt;
     map['validated_human'] = validatedHuman;
+    if (portable != null) map['portable'] = portable;
     return map;
   }
 
@@ -28293,6 +28324,7 @@ final class HumanAnswer {
       signedAt: map['signed_at'] as DateTime,
       expiresAt: map['expires_at'] as DateTime,
       validatedHuman: map['validated_human'] as bool,
+      portable: map['portable'] as bool?,
     );
   }
 
@@ -28305,7 +28337,8 @@ final class HumanAnswer {
         _bytesEqual(signerKey, other.signerKey) &&
         signedAt == other.signedAt &&
         expiresAt == other.expiresAt &&
-        validatedHuman == other.validatedHuman;
+        validatedHuman == other.validatedHuman &&
+        portable == other.portable;
   }
 
   @override
@@ -28317,6 +28350,7 @@ final class HumanAnswer {
     signedAt,
     expiresAt,
     validatedHuman,
+    portable,
   ]);
 
   static bool _bytesEqual(Uint8List? a, Uint8List? b) {
@@ -28338,6 +28372,7 @@ final class HumanAnswer {
     map['signed_at'] = signedAt;
     map['expires_at'] = expiresAt;
     map['validated_human'] = validatedHuman;
+    if (portable != null) map['portable'] = portable!;
     return map;
   }
 
@@ -28352,6 +28387,7 @@ final class HumanAnswer {
       signedAt: map['signed_at'] as DateTime,
       expiresAt: map['expires_at'] as DateTime,
       validatedHuman: map['validated_human'] as bool,
+      portable: map['portable'] == null ? null : map['portable'] as bool,
     );
   }
 
@@ -28576,6 +28612,260 @@ final class HumanInvitation {
   /// Decode a CSIL CBOR byte payload into this record.
   factory HumanInvitation.fromCbor(List<int> bytes) =>
       HumanInvitation.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class HumanProof {
+  final List<SignedHumanAnswer> endorsements;
+
+  const HumanProof({required this.endorsements});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['endorsements'] = endorsements;
+    return map;
+  }
+
+  factory HumanProof.fromMap(Map<String, Object?> map) {
+    return HumanProof(
+      endorsements: map['endorsements'] as List<SignedHumanAnswer>,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! HumanProof) return false;
+    return endorsements == other.endorsements;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([endorsements]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['endorsements'] = endorsements
+        .map((csilE) => csilE.toCborValue())
+        .toList();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory HumanProof.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return HumanProof(
+      endorsements: CsilCbor.listOf(
+        map['endorsements'],
+        (csilE) => SignedHumanAnswer.fromCborValue(csilE),
+      ),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory HumanProof.fromCbor(List<int> bytes) =>
+      HumanProof.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class HumanDeposit {
+  final SignedHumanAnswer direct;
+  final HumanProof proof;
+
+  const HumanDeposit({required this.direct, required this.proof});
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['direct'] = direct;
+    map['proof'] = proof;
+    return map;
+  }
+
+  factory HumanDeposit.fromMap(Map<String, Object?> map) {
+    return HumanDeposit(
+      direct: map['direct'] as SignedHumanAnswer,
+      proof: map['proof'] as HumanProof,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! HumanDeposit) return false;
+    return direct == other.direct && proof == other.proof;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([direct, proof]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['direct'] = direct.toCborValue();
+    map['proof'] = proof.toCborValue();
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory HumanDeposit.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return HumanDeposit(
+      direct: SignedHumanAnswer.fromCborValue(map['direct']),
+      proof: HumanProof.fromCborValue(map['proof']),
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory HumanDeposit.fromCbor(List<int> bytes) =>
+      HumanDeposit.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class HumanRefreshGrant {
+  final String subject;
+  final ApplicationRef application;
+  final String nonce;
+  final DateTime expiresAt;
+
+  const HumanRefreshGrant({
+    required this.subject,
+    required this.application,
+    required this.nonce,
+    required this.expiresAt,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['subject'] = subject;
+    map['application'] = application;
+    map['nonce'] = nonce;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  factory HumanRefreshGrant.fromMap(Map<String, Object?> map) {
+    return HumanRefreshGrant(
+      subject: map['subject'] as String,
+      application: map['application'] as ApplicationRef,
+      nonce: map['nonce'] as String,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! HumanRefreshGrant) return false;
+    return subject == other.subject &&
+        application == other.application &&
+        nonce == other.nonce &&
+        expiresAt == other.expiresAt;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([subject, application, nonce, expiresAt]);
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['subject'] = subject;
+    map['application'] = application.toCborValue();
+    map['nonce'] = nonce;
+    map['expires_at'] = expiresAt;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory HumanRefreshGrant.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return HumanRefreshGrant(
+      subject: map['subject'] as String,
+      application: ApplicationRef.fromCborValue(map['application']),
+      nonce: map['nonce'] as String,
+      expiresAt: map['expires_at'] as DateTime,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory HumanRefreshGrant.fromCbor(List<int> bytes) =>
+      HumanRefreshGrant.fromCborValue(CsilCbor.decode(bytes));
+}
+
+final class HumanRefreshTicket {
+  final HumanRefreshGrant grant;
+  final String keyId;
+  final Uint8List signature;
+
+  const HumanRefreshTicket({
+    required this.grant,
+    required this.keyId,
+    required this.signature,
+  });
+
+  Map<String, Object?> toMap() {
+    final map = <String, Object?>{};
+    map['grant'] = grant;
+    map['key_id'] = keyId;
+    map['signature'] = signature;
+    return map;
+  }
+
+  factory HumanRefreshTicket.fromMap(Map<String, Object?> map) {
+    return HumanRefreshTicket(
+      grant: map['grant'] as HumanRefreshGrant,
+      keyId: map['key_id'] as String,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! HumanRefreshTicket) return false;
+    return grant == other.grant &&
+        keyId == other.keyId &&
+        _bytesEqual(signature, other.signature);
+  }
+
+  @override
+  int get hashCode => Object.hashAll([grant, keyId, Object.hashAll(signature)]);
+
+  static bool _bytesEqual(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// The CBOR-encodable dynamic tree for this record (deep).
+  Map<String, Object?> toCborValue() {
+    final map = <String, Object?>{};
+    map['grant'] = grant.toCborValue();
+    map['key_id'] = keyId;
+    map['signature'] = signature;
+    return map;
+  }
+
+  /// Reconstruct this record from a decoded CBOR dynamic tree.
+  factory HumanRefreshTicket.fromCborValue(Object? cbor) {
+    final map = cbor as Map;
+    return HumanRefreshTicket(
+      grant: HumanRefreshGrant.fromCborValue(map['grant']),
+      keyId: map['key_id'] as String,
+      signature: map['signature'] as Uint8List,
+    );
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  Uint8List toCbor() => CsilCbor.encodeValue(toCborValue());
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  factory HumanRefreshTicket.fromCbor(List<int> bytes) =>
+      HumanRefreshTicket.fromCborValue(CsilCbor.decode(bytes));
 }
 
 final class HumanQuorum {
@@ -29324,6 +29614,15 @@ final class RpErrorRefusal implements Exception {
   }
 }
 
+(String, Uint8List) encodeRpRefreshHumanReply(Claim Function() handler) {
+  try {
+    final value = handler();
+    return ('Claim', CsilCbor.encodeValue(value.toCborValue()));
+  } on RpErrorRefusal catch (refusal) {
+    return ('RpError', CsilCbor.encodeValue(refusal.value.toCborValue()));
+  }
+}
+
 final class DeviceAuthorizeRefusalRefusal implements Exception {
   final DeviceAuthorizeRefusal value;
   const DeviceAuthorizeRefusalRefusal(this.value);
@@ -29385,6 +29684,16 @@ Uint8List resolveRpcReply(
   if (service == 'Rp' && op == 'userinfo-fetch') {
     switch (variant) {
       case 'UserInfo':
+        return payload;
+      case 'RpError':
+        throw RpErrorRefusal(RpError.fromCborValue(CsilCbor.decode(payload)));
+      default:
+        throw FormatException('invalid RPC reply variant: $variant');
+    }
+  }
+  if (service == 'Rp' && op == 'refresh-human') {
+    switch (variant) {
+      case 'Claim':
         return payload;
       case 'RpError':
         throw RpErrorRefusal(RpError.fromCborValue(CsilCbor.decode(payload)));

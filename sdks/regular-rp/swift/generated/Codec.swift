@@ -3010,6 +3010,12 @@ extension UserInfo {
     csilEntries.append((.text("domain"), .text(self.domain)))
     csilEntries.append((.text("user_id"), .text(self.userId)))
     csilEntries.append((.text("display_name"), .text(self.displayName)))
+    if let csilV = self.humanRefresh {
+      csilEntries.append((.text("human_refresh"), try csilV.toCborValue()))
+    }
+    if let csilV = self.humanEvidence {
+      csilEntries.append((.text("human_evidence"), try csilV.toCborValue()))
+    }
     return .map(csilEntries)
   }
 
@@ -3021,7 +3027,26 @@ extension UserInfo {
     let claims = try CsilCbor.asArray(try CsilCbor.require(cborValue, "claims")).map {
       try Claim(cborValue: $0)
     }
-    self.init(userId: userId, domain: domain, displayName: displayName, claims: claims)
+    let humanEvidence: HumanProof? =
+      if let csilV = CsilCbor.mapGet(cborValue, "human_evidence") {
+        try HumanProof(cborValue: csilV)
+      } else {
+        nil
+      }
+    let humanRefresh: HumanRefreshTicket? =
+      if let csilV = CsilCbor.mapGet(cborValue, "human_refresh") {
+        try HumanRefreshTicket(cborValue: csilV)
+      } else {
+        nil
+      }
+    self.init(
+      userId: userId,
+      domain: domain,
+      displayName: displayName,
+      claims: claims,
+      humanEvidence: humanEvidence,
+      humanRefresh: humanRefresh
+    )
   }
 
   /// Encode this record to canonical CSIL CBOR bytes.
@@ -14851,6 +14876,7 @@ extension HumanAnswer {
     var csilEntries: [(CsilCborValue, CsilCborValue)] = []
     csilEntries.append((.text("signer"), .text(self.signer)))
     csilEntries.append((.text("request"), try self.request.toCborValue()))
+    if let csilV = self.portable { csilEntries.append((.text("portable"), .bool(csilV))) }
     csilEntries.append((.text("signed_at"), try CsilCbor.encodeTimestamp(self.signedAt)))
     csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
     csilEntries.append((.text("signer_key"), .bytes(self.signerKey)))
@@ -14868,6 +14894,12 @@ extension HumanAnswer {
     let signedAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "signed_at"))
     let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
     let validatedHuman = try CsilCbor.asBool(try CsilCbor.require(cborValue, "validated_human"))
+    let portable: Bool? =
+      if let csilV = CsilCbor.mapGet(cborValue, "portable") {
+        try CsilCbor.asBool(csilV)
+      } else {
+        nil
+      }
     self.init(
       request: request,
       signer: signer,
@@ -14875,7 +14907,8 @@ extension HumanAnswer {
       signerKey: signerKey,
       signedAt: signedAt,
       expiresAt: expiresAt,
-      validatedHuman: validatedHuman
+      validatedHuman: validatedHuman,
+      portable: portable
     )
   }
 
@@ -14971,6 +15004,117 @@ extension HumanInvitation {
   /// Decode a CSIL CBOR byte payload into this record.
   public static func fromCbor(_ bytes: [UInt8]) throws -> HumanInvitation {
     try HumanInvitation(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanProof {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append(
+      (
+        .text("endorsements"),
+        CsilCborValue.array(try self.endorsements.map { try $0.toCborValue() })
+      )
+    )
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let endorsements = try CsilCbor.asArray(try CsilCbor.require(cborValue, "endorsements")).map {
+      try SignedHumanAnswer(cborValue: $0)
+    }
+    self.init(endorsements: endorsements)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanProof {
+    try HumanProof(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanDeposit {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("proof"), try self.proof.toCborValue()))
+    csilEntries.append((.text("direct"), try self.direct.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let direct = try SignedHumanAnswer(cborValue: try CsilCbor.require(cborValue, "direct"))
+    let proof = try HumanProof(cborValue: try CsilCbor.require(cborValue, "proof"))
+    self.init(direct: direct, proof: proof)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanDeposit {
+    try HumanDeposit(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanRefreshGrant {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("nonce"), .text(self.nonce)))
+    csilEntries.append((.text("subject"), .text(self.subject)))
+    csilEntries.append((.text("expires_at"), try CsilCbor.encodeTimestamp(self.expiresAt)))
+    csilEntries.append((.text("application"), try self.application.toCborValue()))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let subject = try CsilCbor.asText(try CsilCbor.require(cborValue, "subject"))
+    let application = try ApplicationRef(cborValue: try CsilCbor.require(cborValue, "application"))
+    let nonce = try CsilCbor.asText(try CsilCbor.require(cborValue, "nonce"))
+    let expiresAt = try CsilCbor.decodeTimestamp(try CsilCbor.require(cborValue, "expires_at"))
+    self.init(subject: subject, application: application, nonce: nonce, expiresAt: expiresAt)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanRefreshGrant {
+    try HumanRefreshGrant(cborValue: CsilCbor.decode(bytes))
+  }
+}
+
+extension HumanRefreshTicket {
+  /// The CBOR value tree for this record (deep, canonical key order).
+  public func toCborValue() throws -> CsilCborValue {
+    var csilEntries: [(CsilCborValue, CsilCborValue)] = []
+    csilEntries.append((.text("grant"), try self.grant.toCborValue()))
+    csilEntries.append((.text("key_id"), .text(self.keyId)))
+    csilEntries.append((.text("signature"), .bytes(self.signature)))
+    return .map(csilEntries)
+  }
+
+  /// Reconstruct this record from a decoded CBOR value tree.
+  public init(cborValue: CsilCborValue) throws {
+    let grant = try HumanRefreshGrant(cborValue: try CsilCbor.require(cborValue, "grant"))
+    let keyId = try CsilCbor.asText(try CsilCbor.require(cborValue, "key_id"))
+    let signature = try CsilCbor.asBytes(try CsilCbor.require(cborValue, "signature"))
+    self.init(grant: grant, keyId: keyId, signature: signature)
+  }
+
+  /// Encode this record to canonical CSIL CBOR bytes.
+  public func toCbor() throws -> [UInt8] { CsilCbor.encode(try toCborValue()) }
+
+  /// Decode a CSIL CBOR byte payload into this record.
+  public static func fromCbor(_ bytes: [UInt8]) throws -> HumanRefreshTicket {
+    try HumanRefreshTicket(cborValue: CsilCbor.decode(bytes))
   }
 }
 
@@ -15373,6 +15517,20 @@ public func encodeRpUserinfoFetchReply(
   }
 }
 
+/// Runs the handler and encodes the reply arm it chose. A thrown error, from the
+/// handler or from a reply value that cannot be encoded, means there is no typed
+/// reply: answer with transport status 6 (internal).
+public func encodeRpRefreshHumanReply(
+  _ handler: () throws -> Claim
+) throws -> (variant: String, payload: [UInt8]) {
+  do {
+    let value = try handler()
+    return ("Claim", CsilCbor.encode(try value.toCborValue()))
+  } catch let refusal as RpErrorRefusal {
+    return ("RpError", CsilCbor.encode(try refusal.value.toCborValue()))
+  }
+}
+
 public struct DeviceAuthorizeRefusalRefusal: Swift.Error {
   public let value: DeviceAuthorizeRefusal
   public init(value: DeviceAuthorizeRefusal) { self.value = value }
@@ -15422,6 +15580,13 @@ public func resolveRpcReply(
   if service == "Rp" && op == "userinfo-fetch" {
     switch variant {
     case "UserInfo": return payload
+    case "RpError": throw RpErrorRefusal(value: try RpError(cborValue: CsilCbor.decode(payload)))
+    default: throw CsilCborError.typeMismatch
+    }
+  }
+  if service == "Rp" && op == "refresh-human" {
+    switch variant {
+    case "Claim": return payload
     case "RpError": throw RpErrorRefusal(value: try RpError(cborValue: CsilCbor.decode(payload)))
     default: throw CsilCborError.typeMismatch
     }

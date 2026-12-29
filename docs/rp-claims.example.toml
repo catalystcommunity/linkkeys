@@ -48,3 +48,10 @@ value      = "example-privacy-standard-v1"
 # `government_entity`) are NOT configured here — the RP doesn't hold the
 # signer's key. Instead, point RP_DOMAIN_CLAIMS_SIGNED at a file with one
 # base64url(CBOR(DomainClaim)) per line; they are attached verbatim.
+
+# To require a human trust path on the RP domain, enable human endorsements
+# on the RP and remove the comment marks from these four lines.
+# [[required]]
+# claim_type  = "is_human"
+# datatype    = "bool"
+# verified_by = "rp_domain"

@@ -20,4 +20,8 @@ public final class HumanEndorsementClient {
     public EmptyRequest deposit(SignedHumanAnswer req) throws ClientException {
         return CsilCbor.decodeEmptyRequest(transport.call("HumanEndorsement", "deposit", CsilCbor.encodeSignedHumanAnswer(req)));
     }
+
+    public EmptyRequest depositPath(HumanDeposit req) throws ClientException {
+        return CsilCbor.decodeEmptyRequest(transport.call("HumanEndorsement", "deposit-path", CsilCbor.encodeHumanDeposit(req)));
+    }
 }

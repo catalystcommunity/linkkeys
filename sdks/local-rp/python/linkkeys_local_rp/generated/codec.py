@@ -1916,6 +1916,12 @@ def _encode_user_info_value(v: "UserInfo") -> Dict[Any, Any]:
     csil_m["domain"] = v.domain
     csil_m["user_id"] = v.user_id
     csil_m["display_name"] = v.display_name
+    csil_x = v.human_refresh
+    if csil_x is not None:
+        csil_m["human_refresh"] = _encode_human_refresh_ticket_value(csil_x)
+    csil_x = v.human_evidence
+    if csil_x is not None:
+        csil_m["human_evidence"] = _encode_human_proof_value(csil_x)
     return csil_m
 
 def _decode_user_info_value(tree: Any) -> "UserInfo":
@@ -1925,6 +1931,8 @@ def _decode_user_info_value(tree: Any) -> "UserInfo":
         domain=_csil_expect_text(tree["domain"]),
         display_name=_csil_expect_text(tree["display_name"]),
         claims=[_decode_claim_value(csil_e) for csil_e in _csil_expect_array(tree["claims"])],
+        human_evidence=(None if tree.get("human_evidence") is None else _decode_human_proof_value(tree["human_evidence"])),
+        human_refresh=(None if tree.get("human_refresh") is None else _decode_human_refresh_ticket_value(tree["human_refresh"])),
     )
 
 
@@ -11700,6 +11708,9 @@ def _encode_human_answer_value(v: "HumanAnswer") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
     csil_m["signer"] = v.signer
     csil_m["request"] = _encode_human_request_value(v.request)
+    csil_x = v.portable
+    if csil_x is not None:
+        csil_m["portable"] = csil_x
     csil_m["signed_at"] = CborTag(0, _csil_ts_to_text(v.signed_at))
     csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
     csil_m["signer_key"] = v.signer_key
@@ -11717,6 +11728,7 @@ def _decode_human_answer_value(tree: Any) -> "HumanAnswer":
         signed_at=_csil_ts_from_tree(tree["signed_at"]),
         expires_at=_csil_ts_from_tree(tree["expires_at"]),
         validated_human=_csil_expect_bool(tree["validated_human"]),
+        portable=(None if tree.get("portable") is None else _csil_expect_bool(tree["portable"])),
     )
 
 
@@ -11811,6 +11823,110 @@ def _human_invitation_from_cbor(data: bytes) -> "HumanInvitation":
 
 HumanInvitation.to_cbor = _human_invitation_to_cbor
 HumanInvitation.from_cbor = staticmethod(_human_invitation_from_cbor)
+
+def _encode_human_proof_value(v: "HumanProof") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["endorsements"] = [_encode_signed_human_answer_value(csil_e) for csil_e in v.endorsements]
+    return csil_m
+
+def _decode_human_proof_value(tree: Any) -> "HumanProof":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanProof(
+        endorsements=[_decode_signed_human_answer_value(csil_e) for csil_e in _csil_expect_array(tree["endorsements"])],
+    )
+
+
+def _human_proof_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_proof_value(self))
+
+
+def _human_proof_from_cbor(data: bytes) -> "HumanProof":
+    return _decode_human_proof_value(cbor_decode(data))
+
+
+HumanProof.to_cbor = _human_proof_to_cbor
+HumanProof.from_cbor = staticmethod(_human_proof_from_cbor)
+
+def _encode_human_deposit_value(v: "HumanDeposit") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["proof"] = _encode_human_proof_value(v.proof)
+    csil_m["direct"] = _encode_signed_human_answer_value(v.direct)
+    return csil_m
+
+def _decode_human_deposit_value(tree: Any) -> "HumanDeposit":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanDeposit(
+        direct=_decode_signed_human_answer_value(tree["direct"]),
+        proof=_decode_human_proof_value(tree["proof"]),
+    )
+
+
+def _human_deposit_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_deposit_value(self))
+
+
+def _human_deposit_from_cbor(data: bytes) -> "HumanDeposit":
+    return _decode_human_deposit_value(cbor_decode(data))
+
+
+HumanDeposit.to_cbor = _human_deposit_to_cbor
+HumanDeposit.from_cbor = staticmethod(_human_deposit_from_cbor)
+
+def _encode_human_refresh_grant_value(v: "HumanRefreshGrant") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["nonce"] = v.nonce
+    csil_m["subject"] = v.subject
+    csil_m["expires_at"] = CborTag(0, _csil_ts_to_text(v.expires_at))
+    csil_m["application"] = _encode_application_ref_value(v.application)
+    return csil_m
+
+def _decode_human_refresh_grant_value(tree: Any) -> "HumanRefreshGrant":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanRefreshGrant(
+        subject=_csil_expect_text(tree["subject"]),
+        application=_decode_application_ref_value(tree["application"]),
+        nonce=_csil_expect_text(tree["nonce"]),
+        expires_at=_csil_ts_from_tree(tree["expires_at"]),
+    )
+
+
+def _human_refresh_grant_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_refresh_grant_value(self))
+
+
+def _human_refresh_grant_from_cbor(data: bytes) -> "HumanRefreshGrant":
+    return _decode_human_refresh_grant_value(cbor_decode(data))
+
+
+HumanRefreshGrant.to_cbor = _human_refresh_grant_to_cbor
+HumanRefreshGrant.from_cbor = staticmethod(_human_refresh_grant_from_cbor)
+
+def _encode_human_refresh_ticket_value(v: "HumanRefreshTicket") -> Dict[Any, Any]:
+    csil_m: Dict[Any, Any] = {}
+    csil_m["grant"] = _encode_human_refresh_grant_value(v.grant)
+    csil_m["key_id"] = v.key_id
+    csil_m["signature"] = v.signature
+    return csil_m
+
+def _decode_human_refresh_ticket_value(tree: Any) -> "HumanRefreshTicket":
+    tree = _CsilMap(_csil_expect_map(tree))
+    return HumanRefreshTicket(
+        grant=_decode_human_refresh_grant_value(tree["grant"]),
+        key_id=_csil_expect_text(tree["key_id"]),
+        signature=_csil_expect_bytes(tree["signature"]),
+    )
+
+
+def _human_refresh_ticket_to_cbor(self) -> bytes:
+    return _csil_encode_tree(lambda: _encode_human_refresh_ticket_value(self))
+
+
+def _human_refresh_ticket_from_cbor(data: bytes) -> "HumanRefreshTicket":
+    return _decode_human_refresh_ticket_value(cbor_decode(data))
+
+
+HumanRefreshTicket.to_cbor = _human_refresh_ticket_to_cbor
+HumanRefreshTicket.from_cbor = staticmethod(_human_refresh_ticket_from_cbor)
 
 def _encode_human_quorum_value(v: "HumanQuorum") -> Dict[Any, Any]:
     csil_m: Dict[Any, Any] = {}
@@ -12530,6 +12646,14 @@ def encode_rp_userinfo_fetch_reply(handler, *args, **kwargs):
     return "UserInfo", cbor_encode(_encode_user_info_value(value))
 
 
+def encode_rp_refresh_human_reply(handler, *args, **kwargs):
+    try:
+        value = handler(*args, **kwargs)
+    except RpErrorRefusal as refusal:
+        return "RpError", cbor_encode(_encode_rp_error_value(refusal.value))
+    return "Claim", cbor_encode(_encode_claim_value(value))
+
+
 class DeviceAuthorizeRefusalRefusal(Exception):
     def __init__(self, value):
         super().__init__(value)
@@ -12568,6 +12692,13 @@ def resolve_rpc_reply(service, op, variant, payload):
         raise CsilDecodeError(f'invalid RPC reply variant {variant!r}')
     if (service, op) == ("Rp", "userinfo-fetch"):
         if variant == "UserInfo":
+            return payload
+        if variant == "RpError":
+            tree = cbor_decode(payload)
+            raise RpErrorRefusal(_decode_rp_error_value(tree))
+        raise CsilDecodeError(f'invalid RPC reply variant {variant!r}')
+    if (service, op) == ("Rp", "refresh-human"):
+        if variant == "Claim":
             return payload
         if variant == "RpError":
             tree = cbor_decode(payload)

@@ -1946,11 +1946,17 @@ public final class CsilCbor {
     }
 
     static CborValue encUserInfo(UserInfo v) {
-        List<CborEntry> csilEntries = new ArrayList<>(4);
+        List<CborEntry> csilEntries = new ArrayList<>(6);
         csilEntries.add(new CborEntry(new CborText("claims"), encArray(v.claims(), csilElem0 -> encClaim(csilElem0))));
         csilEntries.add(new CborEntry(new CborText("domain"), new CborText(v.domain())));
         csilEntries.add(new CborEntry(new CborText("user_id"), new CborText(v.userId())));
         csilEntries.add(new CborEntry(new CborText("display_name"), new CborText(v.displayName())));
+        if (v.humanRefresh() != null) {
+            csilEntries.add(new CborEntry(new CborText("human_refresh"), encHumanRefreshTicket(v.humanRefresh())));
+        }
+        if (v.humanEvidence() != null) {
+            csilEntries.add(new CborEntry(new CborText("human_evidence"), encHumanProof(v.humanEvidence())));
+        }
         return new CborMap(csilEntries);
     }
 
@@ -1959,7 +1965,17 @@ public final class CsilCbor {
         String domain = asText(require(csilRoot, "domain"));
         String displayName = asText(require(csilRoot, "display_name"));
         List<Claim> claims = decArray(require(csilRoot, "claims"), csilE0 -> decClaim(csilE0));
-        return new UserInfo(userId, domain, displayName, claims);
+        HumanProof humanEvidence;
+        {
+            CborValue csilField = mapGet(csilRoot, "human_evidence");
+            humanEvidence = csilField != null ? decHumanProof(csilField) : null;
+        }
+        HumanRefreshTicket humanRefresh;
+        {
+            CborValue csilField = mapGet(csilRoot, "human_refresh");
+            humanRefresh = csilField != null ? decHumanRefreshTicket(csilField) : null;
+        }
+        return new UserInfo(userId, domain, displayName, claims, humanEvidence, humanRefresh);
     }
 
     public static byte[] encodeUserInfo(UserInfo v) {
@@ -10953,9 +10969,12 @@ public final class CsilCbor {
     }
 
     static CborValue encHumanAnswer(HumanAnswer v) {
-        List<CborEntry> csilEntries = new ArrayList<>(7);
+        List<CborEntry> csilEntries = new ArrayList<>(8);
         csilEntries.add(new CborEntry(new CborText("signer"), new CborText(v.signer())));
         csilEntries.add(new CborEntry(new CborText("request"), encHumanRequest(v.request())));
+        if (v.portable() != null) {
+            csilEntries.add(new CborEntry(new CborText("portable"), new CborBool(v.portable())));
+        }
         csilEntries.add(new CborEntry(new CborText("signed_at"), encTimestamp(v.signedAt())));
         csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
         csilEntries.add(new CborEntry(new CborText("signer_key"), new CborBytes(v.signerKey())));
@@ -10972,7 +10991,12 @@ public final class CsilCbor {
         Instant signedAt = asTimestamp(require(csilRoot, "signed_at"));
         Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
         boolean validatedHuman = asBool(require(csilRoot, "validated_human"));
-        return new HumanAnswer(request, signer, signerKeyId, signerKey, signedAt, expiresAt, validatedHuman);
+        Boolean portable;
+        {
+            CborValue csilField = mapGet(csilRoot, "portable");
+            portable = csilField != null ? asBool(csilField) : null;
+        }
+        return new HumanAnswer(request, signer, signerKeyId, signerKey, signedAt, expiresAt, validatedHuman, portable);
     }
 
     public static byte[] encodeHumanAnswer(HumanAnswer v) {
@@ -11050,6 +11074,94 @@ public final class CsilCbor {
 
     public static HumanInvitation decodeHumanInvitation(byte[] data) {
         return decHumanInvitation(decode(data));
+    }
+
+    static CborValue encHumanProof(HumanProof v) {
+        List<CborEntry> csilEntries = new ArrayList<>(1);
+        csilEntries.add(new CborEntry(new CborText("endorsements"), encArray(v.endorsements(), csilElem0 -> encSignedHumanAnswer(csilElem0))));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanProof decHumanProof(CborValue csilRoot) {
+        List<SignedHumanAnswer> endorsements = decArray(require(csilRoot, "endorsements"), csilE0 -> decSignedHumanAnswer(csilE0));
+        return new HumanProof(endorsements);
+    }
+
+    public static byte[] encodeHumanProof(HumanProof v) {
+        return encode(encHumanProof(v));
+    }
+
+    public static HumanProof decodeHumanProof(byte[] data) {
+        return decHumanProof(decode(data));
+    }
+
+    static CborValue encHumanDeposit(HumanDeposit v) {
+        List<CborEntry> csilEntries = new ArrayList<>(2);
+        csilEntries.add(new CborEntry(new CborText("proof"), encHumanProof(v.proof())));
+        csilEntries.add(new CborEntry(new CborText("direct"), encSignedHumanAnswer(v.direct())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanDeposit decHumanDeposit(CborValue csilRoot) {
+        SignedHumanAnswer direct = decSignedHumanAnswer(require(csilRoot, "direct"));
+        HumanProof proof = decHumanProof(require(csilRoot, "proof"));
+        return new HumanDeposit(direct, proof);
+    }
+
+    public static byte[] encodeHumanDeposit(HumanDeposit v) {
+        return encode(encHumanDeposit(v));
+    }
+
+    public static HumanDeposit decodeHumanDeposit(byte[] data) {
+        return decHumanDeposit(decode(data));
+    }
+
+    static CborValue encHumanRefreshGrant(HumanRefreshGrant v) {
+        List<CborEntry> csilEntries = new ArrayList<>(4);
+        csilEntries.add(new CborEntry(new CborText("nonce"), new CborText(v.nonce())));
+        csilEntries.add(new CborEntry(new CborText("subject"), new CborText(v.subject())));
+        csilEntries.add(new CborEntry(new CborText("expires_at"), encTimestamp(v.expiresAt())));
+        csilEntries.add(new CborEntry(new CborText("application"), encApplicationRef(v.application())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanRefreshGrant decHumanRefreshGrant(CborValue csilRoot) {
+        String subject = asText(require(csilRoot, "subject"));
+        ApplicationRef application = decApplicationRef(require(csilRoot, "application"));
+        String nonce = asText(require(csilRoot, "nonce"));
+        Instant expiresAt = asTimestamp(require(csilRoot, "expires_at"));
+        return new HumanRefreshGrant(subject, application, nonce, expiresAt);
+    }
+
+    public static byte[] encodeHumanRefreshGrant(HumanRefreshGrant v) {
+        return encode(encHumanRefreshGrant(v));
+    }
+
+    public static HumanRefreshGrant decodeHumanRefreshGrant(byte[] data) {
+        return decHumanRefreshGrant(decode(data));
+    }
+
+    static CborValue encHumanRefreshTicket(HumanRefreshTicket v) {
+        List<CborEntry> csilEntries = new ArrayList<>(3);
+        csilEntries.add(new CborEntry(new CborText("grant"), encHumanRefreshGrant(v.grant())));
+        csilEntries.add(new CborEntry(new CborText("key_id"), new CborText(v.keyId())));
+        csilEntries.add(new CborEntry(new CborText("signature"), new CborBytes(v.signature())));
+        return new CborMap(csilEntries);
+    }
+
+    static HumanRefreshTicket decHumanRefreshTicket(CborValue csilRoot) {
+        HumanRefreshGrant grant = decHumanRefreshGrant(require(csilRoot, "grant"));
+        String keyId = asText(require(csilRoot, "key_id"));
+        byte[] signature = asBytes(require(csilRoot, "signature"));
+        return new HumanRefreshTicket(grant, keyId, signature);
+    }
+
+    public static byte[] encodeHumanRefreshTicket(HumanRefreshTicket v) {
+        return encode(encHumanRefreshTicket(v));
+    }
+
+    public static HumanRefreshTicket decodeHumanRefreshTicket(byte[] data) {
+        return decHumanRefreshTicket(decode(data));
     }
 
     static CborValue encHumanQuorum(HumanQuorum v) {
@@ -11691,6 +11803,15 @@ public final class CsilCbor {
         }
     }
 
+    public static RpcReply encodeRpRefreshHumanReply(java.util.function.Supplier<Claim> handler) {
+        try {
+            Claim value = handler.get();
+            return new RpcReply("Claim", encode(encClaim(value)));
+        } catch (RpErrorRefusal refusal) {
+            return new RpcReply("RpError", encode(encRpError(refusal.value)));
+        }
+    }
+
     public static final class DeviceAuthorizeRefusalRefusal extends RuntimeException {
         private static final long serialVersionUID = 1L;
         public final DeviceAuthorizeRefusal value;
@@ -11728,6 +11849,11 @@ public final class CsilCbor {
         }
         if ("Rp".equals(service) && "userinfo-fetch".equals(op)) {
             if ("UserInfo".equals(variant)) return payload;
+            if ("RpError".equals(variant)) throw new RpErrorRefusal(decRpError(decode(payload)));
+            throw new CsilCborException("invalid RPC reply variant: " + variant);
+        }
+        if ("Rp".equals(service) && "refresh-human".equals(op)) {
+            if ("Claim".equals(variant)) return payload;
             if ("RpError".equals(variant)) throw new RpErrorRefusal(decRpError(decode(payload)));
             throw new CsilCborException("invalid RPC reply variant: " + variant);
         }

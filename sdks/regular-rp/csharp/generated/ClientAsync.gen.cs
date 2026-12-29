@@ -431,6 +431,11 @@ public sealed class RpAsyncClient(ICsilAsyncTransport transport)
         var reply = await transport.CallReply("Rp", "userinfo-fetch", Codec.Encode(rpUserInfoRequest));
         return Codec.Decode<UserInfo>(Codec.ResolveRpcReply("Rp", "userinfo-fetch", reply.Variant, reply.Payload));
     }
+    public async System.Threading.Tasks.Task<Claim> RefreshHumanAsync(HumanRefreshTicket humanRefreshTicket)
+    {
+        var reply = await transport.CallReply("Rp", "refresh-human", Codec.Encode(humanRefreshTicket));
+        return Codec.Decode<Claim>(Codec.ResolveRpcReply("Rp", "refresh-human", reply.Variant, reply.Payload));
+    }
     public async System.Threading.Tasks.Task<RpIssueAttestationResponse> IssueAttestationAsync(RpIssueAttestationRequest rpIssueAttestationRequest) =>
         Codec.Decode<RpIssueAttestationResponse>(await transport.Call("Rp", "issue-attestation", Codec.Encode(rpIssueAttestationRequest)));
     public async System.Threading.Tasks.Task<RpResolveDomainKeysResponse> ResolveDomainKeysAsync(RpResolveDomainKeysRequest rpResolveDomainKeysRequest) =>
@@ -500,6 +505,8 @@ public sealed class HumanEndorsementAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<HumanInvitation>(await transport.Call("HumanEndorsement", "invitation", Codec.Encode(humanTicket)));
     public async System.Threading.Tasks.Task<EmptyRequest> DepositAsync(SignedHumanAnswer signedHumanAnswer) =>
         Codec.Decode<EmptyRequest>(await transport.Call("HumanEndorsement", "deposit", Codec.Encode(signedHumanAnswer)));
+    public async System.Threading.Tasks.Task<EmptyRequest> DepositPathAsync(HumanDeposit humanDeposit) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("HumanEndorsement", "deposit-path", Codec.Encode(humanDeposit)));
 }
 
 /// <summary>Typed RPC client for the TrustAdministration service. The client owns
@@ -530,5 +537,7 @@ public sealed class BrowserHumanAsyncClient(ICsilAsyncTransport transport)
         Codec.Decode<HumanRequest>(await transport.Call("BrowserHuman", "inspect", Codec.Encode(humanTicket)));
     public async System.Threading.Tasks.Task<EmptyRequest> ConfirmAsync(HumanRequest humanRequest) =>
         Codec.Decode<EmptyRequest>(await transport.Call("BrowserHuman", "confirm", Codec.Encode(humanRequest)));
+    public async System.Threading.Tasks.Task<EmptyRequest> ConfirmPortableAsync(HumanRequest humanRequest) =>
+        Codec.Decode<EmptyRequest>(await transport.Call("BrowserHuman", "confirm-portable", Codec.Encode(humanRequest)));
 }
 

@@ -227,7 +227,7 @@ and get_user_claims_response = {
   claims : claim list;
 }
 
-and verifying_party = Home_domain
+and verifying_party = Home_domain | Rp_domain
 
 and requested_claim = {
   claim_type : string;
@@ -343,6 +343,8 @@ and user_info = {
   domain : string;
   display_name : string;
   claims : claim list;
+  human_evidence : human_proof option;
+  human_refresh : human_refresh_ticket option;
 }
 
 and relying_party_application = {
@@ -2127,6 +2129,7 @@ and human_answer = {
   (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
   expires_at : string;
   validated_human : bool;
+  portable : bool option;
 }
 
 and signed_human_answer = {
@@ -2142,6 +2145,23 @@ and human_invitation = {
   request : human_request;
   domain_key_id : string;
   domain_signature : bytes;
+}
+
+and human_proof = { endorsements : signed_human_answer list }
+and human_deposit = { direct : signed_human_answer; proof : human_proof }
+
+and human_refresh_grant = {
+  subject : string;
+  application : application_ref;
+  nonce : string;
+  (* wire: CBOR tag 0 RFC3339 UTC timestamp text *)
+  expires_at : string;
+}
+
+and human_refresh_ticket = {
+  grant : human_refresh_grant;
+  key_id : string;
+  signature : bytes;
 }
 
 and human_quorum = {
@@ -2849,14 +2869,17 @@ let channel_binding_role_of_number (n : int64) : channel_binding_role option =
 let verifying_party_label (v : verifying_party) =
   match v with
   | Home_domain -> "home_domain"
+  | Rp_domain -> "rp_domain"
 
 let verifying_party_to_number (v : verifying_party) =
   match v with
   | Home_domain -> 1L
+  | Rp_domain -> 2L
 
 let verifying_party_of_number (n : int64) : verifying_party option =
   match n with
   | 1L -> Some Home_domain
+  | 2L -> Some Rp_domain
   | _ -> None
 
 let claim_check_status_label (v : claim_check_status) =

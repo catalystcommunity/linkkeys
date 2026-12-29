@@ -8,6 +8,8 @@ public record UserInfo(
     String userId /* wire: "user_id" */,
     String domain /* wire: "domain" */,
     String displayName /* wire: "display_name" */,
-    List<Claim> claims /* wire: "claims" */
+    List<Claim> claims /* wire: "claims" */,
+    HumanProof humanEvidence /* wire: "human_evidence" */,
+    HumanRefreshTicket humanRefresh /* wire: "human_refresh" */
 ) {
 }

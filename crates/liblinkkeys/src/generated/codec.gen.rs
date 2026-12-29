@@ -3343,7 +3343,7 @@ pub fn decode_signed_user_info_request(
 
 /// Build the canonical CBOR value tree for a UserInfo.
 fn csil_enc_user_info(csil_v: &UserInfo) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(6);
     csil_entries.push((
         cbor_text("claims"),
         cbor_enc_array(&csil_v.claims, csil_enc_claim)?,
@@ -3351,6 +3351,18 @@ fn csil_enc_user_info(csil_v: &UserInfo) -> Result<CsilCborValue, CsilCborError>
     csil_entries.push((cbor_text("domain"), cbor_text(&csil_v.domain)));
     csil_entries.push((cbor_text("user_id"), cbor_text(&csil_v.user_id)));
     csil_entries.push((cbor_text("display_name"), cbor_text(&csil_v.display_name)));
+    if let Some(csil_inner) = &csil_v.human_refresh {
+        csil_entries.push((
+            cbor_text("human_refresh"),
+            csil_enc_human_refresh_ticket(csil_inner)?,
+        ));
+    }
+    if let Some(csil_inner) = &csil_v.human_evidence {
+        csil_entries.push((
+            cbor_text("human_evidence"),
+            csil_enc_human_proof(csil_inner)?,
+        ));
+    }
     Ok(CsilCborValue::Map(csil_entries))
 }
 
@@ -3377,11 +3389,27 @@ fn csil_dec_user_info(csil_root: &CsilCborValue) -> Result<UserInfo, CsilCborErr
         let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_claim);
         csil_decode(csil_field)?
     };
+    let human_evidence = match cbor_map_get(csil_root, "human_evidence") {
+        Some(csil_field) => {
+            let csil_decode = csil_dec_human_proof;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
+    let human_refresh = match cbor_map_get(csil_root, "human_refresh") {
+        Some(csil_field) => {
+            let csil_decode = csil_dec_human_refresh_ticket;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
     Ok(UserInfo {
         user_id,
         domain,
         display_name,
         claims,
+        human_evidence,
+        human_refresh,
     })
 }
 
@@ -23457,12 +23485,15 @@ pub fn decode_human_request(csil_data: &[u8]) -> Result<HumanRequest, CsilCborEr
 
 /// Build the canonical CBOR value tree for a HumanAnswer.
 fn csil_enc_human_answer(csil_v: &HumanAnswer) -> Result<CsilCborValue, CsilCborError> {
-    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(7);
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(8);
     csil_entries.push((cbor_text("signer"), cbor_text(&csil_v.signer)));
     csil_entries.push((
         cbor_text("request"),
         csil_enc_human_request(&csil_v.request)?,
     ));
+    if let Some(csil_inner) = &csil_v.portable {
+        csil_entries.push((cbor_text("portable"), cbor_bool(*csil_inner)));
+    }
     csil_entries.push((
         cbor_text("signed_at"),
         csil_rt_enc_timestamp(&csil_v.signed_at)?,
@@ -23518,6 +23549,13 @@ fn csil_dec_human_answer(csil_root: &CsilCborValue) -> Result<HumanAnswer, CsilC
         let csil_decode = cbor_as_bool;
         csil_decode(csil_field)?
     };
+    let portable = match cbor_map_get(csil_root, "portable") {
+        Some(csil_field) => {
+            let csil_decode = cbor_as_bool;
+            Some(csil_decode(csil_field)?)
+        }
+        None => None,
+    };
     Ok(HumanAnswer {
         request,
         signer,
@@ -23526,6 +23564,7 @@ fn csil_dec_human_answer(csil_root: &CsilCborValue) -> Result<HumanAnswer, CsilC
         signed_at,
         expires_at,
         validated_human,
+        portable,
     })
 }
 
@@ -23690,6 +23729,194 @@ pub fn encode_human_invitation(csil_v: &HumanInvitation) -> Result<Vec<u8>, Csil
 pub fn decode_human_invitation(csil_data: &[u8]) -> Result<HumanInvitation, CsilCborError> {
     let csil_root = cbor_decode(csil_data)?;
     csil_dec_human_invitation(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a HumanProof.
+fn csil_enc_human_proof(csil_v: &HumanProof) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(1);
+    csil_entries.push((
+        cbor_text("endorsements"),
+        cbor_enc_array(&csil_v.endorsements, csil_enc_signed_human_answer)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a HumanProof from a decoded CBOR value tree.
+fn csil_dec_human_proof(csil_root: &CsilCborValue) -> Result<HumanProof, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let endorsements = {
+        let csil_field = cbor_require(csil_root, "endorsements")?;
+        let csil_decode = |csil_v| cbor_dec_array(csil_v, csil_dec_signed_human_answer);
+        csil_decode(csil_field)?
+    };
+    Ok(HumanProof { endorsements })
+}
+
+/// Encode a HumanProof to canonical CSIL CBOR bytes.
+pub fn encode_human_proof(csil_v: &HumanProof) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_human_proof(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a HumanProof.
+pub fn decode_human_proof(csil_data: &[u8]) -> Result<HumanProof, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_human_proof(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a HumanDeposit.
+fn csil_enc_human_deposit(csil_v: &HumanDeposit) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(2);
+    csil_entries.push((cbor_text("proof"), csil_enc_human_proof(&csil_v.proof)?));
+    csil_entries.push((
+        cbor_text("direct"),
+        csil_enc_signed_human_answer(&csil_v.direct)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a HumanDeposit from a decoded CBOR value tree.
+fn csil_dec_human_deposit(csil_root: &CsilCborValue) -> Result<HumanDeposit, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let direct = {
+        let csil_field = cbor_require(csil_root, "direct")?;
+        let csil_decode = csil_dec_signed_human_answer;
+        csil_decode(csil_field)?
+    };
+    let proof = {
+        let csil_field = cbor_require(csil_root, "proof")?;
+        let csil_decode = csil_dec_human_proof;
+        csil_decode(csil_field)?
+    };
+    Ok(HumanDeposit { direct, proof })
+}
+
+/// Encode a HumanDeposit to canonical CSIL CBOR bytes.
+pub fn encode_human_deposit(csil_v: &HumanDeposit) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_human_deposit(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a HumanDeposit.
+pub fn decode_human_deposit(csil_data: &[u8]) -> Result<HumanDeposit, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_human_deposit(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a HumanRefreshGrant.
+fn csil_enc_human_refresh_grant(
+    csil_v: &HumanRefreshGrant,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(4);
+    csil_entries.push((cbor_text("nonce"), cbor_text(&csil_v.nonce)));
+    csil_entries.push((cbor_text("subject"), cbor_text(&csil_v.subject)));
+    csil_entries.push((
+        cbor_text("expires_at"),
+        csil_rt_enc_timestamp(&csil_v.expires_at)?,
+    ));
+    csil_entries.push((
+        cbor_text("application"),
+        csil_enc_application_ref(&csil_v.application)?,
+    ));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a HumanRefreshGrant from a decoded CBOR value tree.
+fn csil_dec_human_refresh_grant(
+    csil_root: &CsilCborValue,
+) -> Result<HumanRefreshGrant, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let subject = {
+        let csil_field = cbor_require(csil_root, "subject")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let application = {
+        let csil_field = cbor_require(csil_root, "application")?;
+        let csil_decode = csil_dec_application_ref;
+        csil_decode(csil_field)?
+    };
+    let nonce = {
+        let csil_field = cbor_require(csil_root, "nonce")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let expires_at = {
+        let csil_field = cbor_require(csil_root, "expires_at")?;
+        let csil_decode = csil_as_timestamp;
+        csil_decode(csil_field)?
+    };
+    Ok(HumanRefreshGrant {
+        subject,
+        application,
+        nonce,
+        expires_at,
+    })
+}
+
+/// Encode a HumanRefreshGrant to canonical CSIL CBOR bytes.
+pub fn encode_human_refresh_grant(csil_v: &HumanRefreshGrant) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_human_refresh_grant(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a HumanRefreshGrant.
+pub fn decode_human_refresh_grant(csil_data: &[u8]) -> Result<HumanRefreshGrant, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_human_refresh_grant(&csil_root)
+}
+
+/// Build the canonical CBOR value tree for a HumanRefreshTicket.
+fn csil_enc_human_refresh_ticket(
+    csil_v: &HumanRefreshTicket,
+) -> Result<CsilCborValue, CsilCborError> {
+    let mut csil_entries: Vec<(CsilCborValue, CsilCborValue)> = Vec::with_capacity(3);
+    csil_entries.push((
+        cbor_text("grant"),
+        csil_enc_human_refresh_grant(&csil_v.grant)?,
+    ));
+    csil_entries.push((cbor_text("key_id"), cbor_text(&csil_v.key_id)));
+    csil_entries.push((cbor_text("signature"), cbor_bytes(&csil_v.signature)));
+    Ok(CsilCborValue::Map(csil_entries))
+}
+
+/// Reconstruct a HumanRefreshTicket from a decoded CBOR value tree.
+fn csil_dec_human_refresh_ticket(
+    csil_root: &CsilCborValue,
+) -> Result<HumanRefreshTicket, CsilCborError> {
+    cbor_check_record(csil_root)?;
+    let grant = {
+        let csil_field = cbor_require(csil_root, "grant")?;
+        let csil_decode = csil_dec_human_refresh_grant;
+        csil_decode(csil_field)?
+    };
+    let key_id = {
+        let csil_field = cbor_require(csil_root, "key_id")?;
+        let csil_decode = cbor_as_text;
+        csil_decode(csil_field)?
+    };
+    let signature = {
+        let csil_field = cbor_require(csil_root, "signature")?;
+        let csil_decode = cbor_as_bytes;
+        csil_decode(csil_field)?
+    };
+    Ok(HumanRefreshTicket {
+        grant,
+        key_id,
+        signature,
+    })
+}
+
+/// Encode a HumanRefreshTicket to canonical CSIL CBOR bytes.
+pub fn encode_human_refresh_ticket(csil_v: &HumanRefreshTicket) -> Result<Vec<u8>, CsilCborError> {
+    let csil_tree = csil_enc_human_refresh_ticket(csil_v)?;
+    Ok(cbor_encode(&csil_tree))
+}
+
+/// Decode canonical CSIL CBOR bytes into a HumanRefreshTicket.
+pub fn decode_human_refresh_ticket(csil_data: &[u8]) -> Result<HumanRefreshTicket, CsilCborError> {
+    let csil_root = cbor_decode(csil_data)?;
+    csil_dec_human_refresh_ticket(&csil_root)
 }
 
 /// Build the canonical CBOR value tree for a HumanQuorum.
@@ -25290,6 +25517,15 @@ pub fn encode_rp_userinfo_fetch_reply(
 ) -> Result<(&'static str, Vec<u8>), CsilCborError> {
     Ok(match reply {
         Ok(value) => ("UserInfo", encode_user_info(&value)?),
+        Err(value) => ("RpError", encode_rp_error(&value)?),
+    })
+}
+
+pub fn encode_rp_refresh_human_reply(
+    reply: Result<Claim, RpError>,
+) -> Result<(&'static str, Vec<u8>), CsilCborError> {
+    Ok(match reply {
+        Ok(value) => ("Claim", encode_claim(&value)?),
         Err(value) => ("RpError", encode_rp_error(&value)?),
     })
 }

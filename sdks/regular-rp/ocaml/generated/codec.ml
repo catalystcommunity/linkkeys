@@ -557,6 +557,8 @@ and encode_user_info (v : user_info) : Cbor.t =
          Some (Cbor.Text "domain", (Cbor.Text v.domain));
          Some (Cbor.Text "user_id", (Cbor.Text v.user_id));
          Some (Cbor.Text "display_name", (Cbor.Text v.display_name));
+         (match v.human_refresh with Some csil_x -> Some (Cbor.Text "human_refresh", (encode_human_refresh_ticket csil_x)) | None -> None);
+         (match v.human_evidence with Some csil_x -> Some (Cbor.Text "human_evidence", (encode_human_proof csil_x)) | None -> None);
        ])
 
 and encode_relying_party_application (v : relying_party_application) : Cbor.t =
@@ -4037,6 +4039,7 @@ and encode_human_answer (v : human_answer) : Cbor.t =
        [
          Some (Cbor.Text "signer", (Cbor.Text v.signer));
          Some (Cbor.Text "request", (encode_human_request v.request));
+         (match v.portable with Some csil_x -> Some (Cbor.Text "portable", (Cbor.Bool csil_x)) | None -> None);
          Some (Cbor.Text "signed_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.signed_at))));
          Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
          Some (Cbor.Text "signer_key", (Cbor.Bytes v.signer_key));
@@ -4072,6 +4075,44 @@ and encode_human_invitation (v : human_invitation) : Cbor.t =
          Some (Cbor.Text "request", (encode_human_request v.request));
          Some (Cbor.Text "domain_key_id", (Cbor.Text v.domain_key_id));
          Some (Cbor.Text "domain_signature", (Cbor.Bytes v.domain_signature));
+       ])
+
+and encode_human_proof (v : human_proof) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "endorsements", (Cbor.Array (List.map (fun csil_e -> (encode_signed_human_answer csil_e)) v.endorsements)));
+       ])
+
+and encode_human_deposit (v : human_deposit) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "proof", (encode_human_proof v.proof));
+         Some (Cbor.Text "direct", (encode_signed_human_answer v.direct));
+       ])
+
+and encode_human_refresh_grant (v : human_refresh_grant) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "nonce", (Cbor.Text v.nonce));
+         Some (Cbor.Text "subject", (Cbor.Text v.subject));
+         Some (Cbor.Text "expires_at", (Cbor.Tag (0, Cbor.Text (Cbor.canonical_timestamp v.expires_at))));
+         Some (Cbor.Text "application", (encode_application_ref v.application));
+       ])
+
+and encode_human_refresh_ticket (v : human_refresh_ticket) : Cbor.t =
+  Cbor.Map
+    (List.filter_map
+       (fun x -> x)
+       [
+         Some (Cbor.Text "grant", (encode_human_refresh_grant v.grant));
+         Some (Cbor.Text "key_id", (Cbor.Text v.key_id));
+         Some (Cbor.Text "signature", (Cbor.Bytes v.signature));
        ])
 
 and encode_human_quorum (v : human_quorum) : Cbor.t =
@@ -4996,6 +5037,8 @@ and decode_user_info (csil_c : Cbor.t) : user_info =
         domain = (Cbor.to_text (csil_req "domain"));
         user_id = (Cbor.to_text (csil_req "user_id"));
         display_name = (Cbor.to_text (csil_req "display_name"));
+        human_refresh = (match csil_field "human_refresh" with Some csil_v -> Some (decode_human_refresh_ticket csil_v) | None -> None);
+        human_evidence = (match csil_field "human_evidence" with Some csil_v -> Some (decode_human_proof csil_v) | None -> None);
       }
   | _ -> failwith "csilgen: expected map for user_info"
 
@@ -10223,6 +10266,7 @@ and decode_human_answer (csil_c : Cbor.t) : human_answer =
       {
         signer = (Cbor.to_text (csil_req "signer"));
         request = (decode_human_request (csil_req "request"));
+        portable = (match csil_field "portable" with Some csil_v -> Some (Cbor.to_bool csil_v) | None -> None);
         signed_at = (match (csil_req "signed_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
         expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
         signer_key = (Cbor.to_bytes (csil_req "signer_key"));
@@ -10275,6 +10319,64 @@ and decode_human_invitation (csil_c : Cbor.t) : human_invitation =
         domain_signature = (Cbor.to_bytes (csil_req "domain_signature"));
       }
   | _ -> failwith "csilgen: expected map for human_invitation"
+
+and decode_human_proof (csil_c : Cbor.t) : human_proof =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        endorsements = (match (csil_req "endorsements") with Cbor.Array csil_xs -> List.map (fun csil_e -> (decode_signed_human_answer csil_e)) csil_xs | _ -> failwith "csilgen: expected array");
+      }
+  | _ -> failwith "csilgen: expected map for human_proof"
+
+and decode_human_deposit (csil_c : Cbor.t) : human_deposit =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        proof = (decode_human_proof (csil_req "proof"));
+        direct = (decode_signed_human_answer (csil_req "direct"));
+      }
+  | _ -> failwith "csilgen: expected map for human_deposit"
+
+and decode_human_refresh_grant (csil_c : Cbor.t) : human_refresh_grant =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        nonce = (Cbor.to_text (csil_req "nonce"));
+        subject = (Cbor.to_text (csil_req "subject"));
+        expires_at = (match (csil_req "expires_at") with Cbor.Tag (0, Cbor.Text csil_s) -> Cbor.canonical_timestamp csil_s | _ -> failwith "csilgen: bad timestamp");
+        application = (decode_application_ref (csil_req "application"));
+      }
+  | _ -> failwith "csilgen: expected map for human_refresh_grant"
+
+and decode_human_refresh_ticket (csil_c : Cbor.t) : human_refresh_ticket =
+  match csil_c with
+  | Cbor.Map csil_kvs ->
+      let csil_field k = List.assoc_opt (Cbor.Text k) csil_kvs in
+      let csil_req k =
+        match csil_field k with Some v -> v | None -> failwith ("csilgen: missing field " ^ k)
+      in
+      ignore csil_req;
+      {
+        grant = (decode_human_refresh_grant (csil_req "grant"));
+        key_id = (Cbor.to_text (csil_req "key_id"));
+        signature = (Cbor.to_bytes (csil_req "signature"));
+      }
+  | _ -> failwith "csilgen: expected map for human_refresh_ticket"
 
 and decode_human_quorum (csil_c : Cbor.t) : human_quorum =
   match csil_c with
@@ -12183,6 +12285,22 @@ let encode_human_invitation_bytes (v : human_invitation) : bytes = Cbor.encode (
 let decode_human_invitation_bytes (b : bytes) : human_invitation =
   match Cbor.decode b with Ok c -> decode_human_invitation c | Error e -> failwith e
 
+let encode_human_proof_bytes (v : human_proof) : bytes = Cbor.encode (encode_human_proof v)
+let decode_human_proof_bytes (b : bytes) : human_proof =
+  match Cbor.decode b with Ok c -> decode_human_proof c | Error e -> failwith e
+
+let encode_human_deposit_bytes (v : human_deposit) : bytes = Cbor.encode (encode_human_deposit v)
+let decode_human_deposit_bytes (b : bytes) : human_deposit =
+  match Cbor.decode b with Ok c -> decode_human_deposit c | Error e -> failwith e
+
+let encode_human_refresh_grant_bytes (v : human_refresh_grant) : bytes = Cbor.encode (encode_human_refresh_grant v)
+let decode_human_refresh_grant_bytes (b : bytes) : human_refresh_grant =
+  match Cbor.decode b with Ok c -> decode_human_refresh_grant c | Error e -> failwith e
+
+let encode_human_refresh_ticket_bytes (v : human_refresh_ticket) : bytes = Cbor.encode (encode_human_refresh_ticket v)
+let decode_human_refresh_ticket_bytes (b : bytes) : human_refresh_ticket =
+  match Cbor.decode b with Ok c -> decode_human_refresh_ticket c | Error e -> failwith e
+
 let encode_human_quorum_bytes (v : human_quorum) : bytes = Cbor.encode (encode_human_quorum v)
 let decode_human_quorum_bytes (b : bytes) : human_quorum =
   match Cbor.decode b with Ok c -> decode_human_quorum c | Error e -> failwith e
@@ -12265,6 +12383,17 @@ let encode_rp_userinfo_fetch_reply = function
   | Ok value -> ("UserInfo", Cbor.encode (encode_user_info value))
   | Error (`Rp_error value) -> ("RpError", Cbor.encode (encode_rp_error value))
 
+let encode_rp_refresh_human_request value = Cbor.encode (encode_human_refresh_ticket value)
+let decode_rp_refresh_human_request bytes =
+  match Cbor.decode bytes with Ok root -> (decode_human_refresh_ticket root) | Error e -> failwith e
+
+let decode_rp_refresh_human_success bytes =
+  match Cbor.decode bytes with Ok root -> (decode_claim root) | Error e -> failwith e
+
+let encode_rp_refresh_human_reply = function
+  | Ok value -> ("Claim", Cbor.encode (encode_claim value))
+  | Error (`Rp_error value) -> ("RpError", Cbor.encode (encode_rp_error value))
+
 let decode_device_authorize_success bytes =
   match Cbor.decode bytes with Ok root -> (decode_device_authorize_response root) | Error e -> failwith e
 
@@ -12292,6 +12421,10 @@ let resolve_rpc_reply ~service ~op ~variant payload =
   | "Rp", "userinfo-fetch", Some "RpError" ->
       (match Cbor.decode payload with Ok root -> raise (Rp_error_refusal ((decode_rp_error root))) | Error e -> failwith e)
   | "Rp", "userinfo-fetch", _ -> failwith "invalid RPC reply variant"
+  | "Rp", "refresh-human", Some "Claim" -> payload
+  | "Rp", "refresh-human", Some "RpError" ->
+      (match Cbor.decode payload with Ok root -> raise (Rp_error_refusal ((decode_rp_error root))) | Error e -> failwith e)
+  | "Rp", "refresh-human", _ -> failwith "invalid RPC reply variant"
   | "Device", "authorize", Some "DeviceAuthorizeResponse" -> payload
   | "Device", "authorize", Some "DeviceAuthorizeRefusal" ->
       (match Cbor.decode payload with Ok root -> raise (Device_authorize_refusal_refusal ((decode_device_authorize_refusal root))) | Error e -> failwith e)

@@ -1721,7 +1721,13 @@ fn dispatch(
                 claims.iter().map(Into::into).collect();
             let scoped =
                 liblinkkeys::consent::scope_claims(&all_claims, &assertion.authorized_claims);
+            let human_evidence = match crate::services::human::release_path(db_pool, &assertion) {
+                Ok(proof) => proof,
+                Err(e) => return service_error_response(e),
+            };
             ok_response(liblinkkeys::generated::encode_user_info(&UserInfo {
+                human_evidence,
+                human_refresh: None,
                 user_id: user.id,
                 domain: get_domain_name(),
                 display_name: user.display_name,
@@ -3086,6 +3092,20 @@ fn dispatch_rp_op(
                 )),
                 "RpVerifyResponse",
                 codec::encode_rp_verify_response,
+            )
+        }
+        "refresh-human" => {
+            let ticket = match codec::decode_human_refresh_ticket(payload) {
+                Ok(ticket) => ticket,
+                Err(e) => return invalid(e),
+            };
+            let Some(ctx) = outbound else {
+                return no_carrier();
+            };
+            rp_typed_reply(
+                crate::services::human::refresh(db_pool, ctx, caller, ticket),
+                "Claim",
+                codec::encode_claim,
             )
         }
         "userinfo-fetch" => {

@@ -33,6 +33,11 @@ public final class RpClient {
         return CsilCbor.decodeUserInfo(CsilCbor.resolveRpcReply("Rp", "userinfo-fetch", reply.variant(), reply.payload()));
     }
 
+    public Claim refreshHuman(HumanRefreshTicket req) throws ClientException {
+        WireReply reply = transport.callReply("Rp", "refresh-human", CsilCbor.encodeHumanRefreshTicket(req));
+        return CsilCbor.decodeClaim(CsilCbor.resolveRpcReply("Rp", "refresh-human", reply.variant(), reply.payload()));
+    }
+
     public RpIssueAttestationResponse issueAttestation(RpIssueAttestationRequest req) throws ClientException {
         return CsilCbor.decodeRpIssueAttestationResponse(transport.call("Rp", "issue-attestation", CsilCbor.encodeRpIssueAttestationRequest(req)));
     }

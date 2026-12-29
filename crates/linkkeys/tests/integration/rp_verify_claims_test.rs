@@ -53,8 +53,11 @@ fn domain(name: &str) -> Domain {
 
 /// A net that serves the keys of each domain in `domains`.
 fn net_for(domains: &[&Domain]) -> Net {
+    net_for_rpc(domains, CannedRpc::new())
+}
+
+fn net_for_rpc(domains: &[&Domain], mut rpc: CannedRpc) -> Net {
     let mut dns = StaticDns::new();
-    let mut rpc = CannedRpc::new();
     for d in domains {
         dns = dns
             .with(
@@ -63,7 +66,7 @@ fn net_for(domains: &[&Domain]) -> Net {
             )
             .with(
                 &liblinkkeys::dns::linkkeys_apis_dns_name(&d.name),
-                &[&format!("v=lk1 tcp={}", d.name)],
+                &[&format!("v=lk1 tcp={0} https=https://{0}", d.name)],
             );
         rpc = rpc.with(
             &d.name,
@@ -685,4 +688,374 @@ fn sign_in_without_verified_by_is_unchanged() {
     // No requirement was recorded, so the RP passes the IDP's reply through.
     let info = userinfo(&login, token).expect("the login passes");
     assert_eq!(types_of(&info), vec!["display_name", "email"]);
+}
+
+mod human {
+    use super::*;
+    use liblinkkeys::generated::{self as codec, types::*};
+    use linkkeys::tcp::{dispatch_for_test_with_net as dispatch, TestReply};
+
+    const PATH: &str = "human_endorsement_path";
+    fn request_human() -> ClaimRequest {
+        ClaimRequest {
+            required: vec![RequestedClaim {
+                claim_type: "is_human".into(),
+                datatype: ClaimValueType::Bool,
+                verified_by: Some(VerifyingParty::RpDomain),
+            }],
+            optional: vec![],
+        }
+    }
+
+    fn settings(login: &Login, change: TrustChange) {
+        let admin = login
+            .pool
+            .find_user_by_username("operator")
+            .unwrap_or_else(|_| {
+                login
+                    .pool
+                    .create_admin_account("operator", "Operator", "fakehash")
+                    .unwrap()
+            });
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let out = linkkeys::tcp::OutboundCtx {
+            net: &common::net::offline_net(),
+            rt: runtime.handle(),
+        };
+        let call = |op: &str, payload: Vec<u8>| {
+            use csilgen_transport::rpc::{RpcRequest, RpcResponse};
+            let request = RpcRequest::new("TrustAdministration", op, payload)
+                .encode()
+                .unwrap();
+            let response = RpcResponse::decode(&linkkeys::tcp::dispatch_web_envelope(
+                &request,
+                &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                &login.pool,
+                Some(&admin),
+                "localhost",
+                &out,
+            ))
+            .unwrap();
+            assert_eq!(response.status.code(), 0);
+            response.payload
+        };
+        let preview = call("preview", codec::encode_trust_change(&change).unwrap());
+        call("apply", preview);
+    }
+
+    fn seed(login: &Login, account: &str) {
+        std::env::set_var("ENABLE_HUMAN_ENDORSEMENTS", "true");
+        std::env::set_var("ENABLE_TRUST_ADMIN", "true");
+        settings(
+            login,
+            TrustChange {
+                action: "policy".into(),
+                target: String::new(),
+                reason: "Seed".into(),
+                policy: Some(HumanPolicy {
+                    accounts: vec![account.into()],
+                    domains: vec![],
+                    quorum: None,
+                }),
+            },
+        );
+    }
+    fn refresh(login: &Login, ticket: &HumanRefreshTicket) -> TestReply {
+        dispatch(
+            "Rp",
+            "refresh-human",
+            codec::encode_human_refresh_ticket(ticket).unwrap(),
+            Some(&login.api_key),
+            &login.pool,
+            &common::net::offline_net(),
+        )
+    }
+
+    #[test]
+    fn rp_decision_requires_consent_and_refresh_checks_live_policy_and_application() {
+        let login = local_login();
+        let subject = format!("{}@{RP_DOMAIN}", login.user_id);
+        seed(&login, &subject);
+        let denied = start(&login, request_human(), &[]);
+        assert_eq!(
+            userinfo(&login, denied),
+            Err(RpErrorCode::RequiredClaimUnverified)
+        );
+        let token = start(&login, request_human(), &[PATH]);
+        let info = userinfo(&login, token).unwrap();
+        assert_eq!(types_of(&info), ["is_human"]);
+        let claim = &info.claims[0];
+        assert_eq!(claim.claim_value, b"true");
+        assert!(claim.expires_at.unwrap() <= claim.attested_at + Duration::minutes(5));
+        let ticket = info.human_refresh.unwrap();
+        assert_eq!(refresh(&login, &ticket).variant.as_deref(), Some("Claim"));
+        let mut altered = ticket.clone();
+        altered.grant.subject = format!("{USER_ID}@{RP_DOMAIN}");
+        assert_eq!(
+            refresh(&login, &altered).variant.as_deref(),
+            Some("RpError")
+        );
+        let other = login
+            .pool
+            .create_account("other", "Other", Some("other"))
+            .unwrap();
+        let (key, hash) = auth::generate_api_key(&other.id);
+        create_auth_credential(&login.pool, &other.id, auth::CREDENTIAL_TYPE_API_KEY, &hash);
+        create_relation(
+            &login.pool,
+            "user",
+            &other.id,
+            "api_access",
+            "domain",
+            RP_DOMAIN,
+        );
+        let result = dispatch(
+            "Rp",
+            "refresh-human",
+            codec::encode_human_refresh_ticket(&ticket).unwrap(),
+            Some(&key),
+            &login.pool,
+            &common::net::offline_net(),
+        );
+        assert_eq!(result.variant.as_deref(), Some("RpError"));
+        settings(
+            &login,
+            TrustChange {
+                action: "remove".into(),
+                target: subject,
+                reason: "No longer trusted".into(),
+                policy: None,
+            },
+        );
+        assert_eq!(refresh(&login, &ticket).variant.as_deref(), Some("RpError"));
+    }
+
+    fn endorse(issuer: &Domain, signer: &str, request: HumanRequest) -> SignedHumanAnswer {
+        let (signer_key, secret) = crypto::generate_keypair(SigningAlgorithm::MlDsa65);
+        let signed_at = liblinkkeys::timestamp::now_whole_seconds();
+        let answer = HumanAnswer {
+            request,
+            signer: signer.into(),
+            signer_key_id: uuid::Uuid::now_v7().to_string(),
+            signer_key,
+            signed_at,
+            expires_at: signed_at + Duration::days(1),
+            validated_human: false,
+            portable: Some(true),
+        };
+        let bytes = [
+            b"linkkeys-is-human-true-v1\0".as_slice(),
+            &codec::encode_human_answer(&answer).unwrap(),
+        ]
+        .concat();
+        let user_signature =
+            crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &bytes, &secret).unwrap();
+        let vouch = [
+            b"linkkeys-human-key-vouch-v1\0".as_slice(),
+            &bytes,
+            &user_signature,
+        ]
+        .concat();
+        let domain_signature =
+            crypto::sign_with_algorithm(SigningAlgorithm::MlDsa65, &vouch, &issuer.private_key)
+                .unwrap();
+        SignedHumanAnswer {
+            answer,
+            user_signature,
+            domain_key_id: issuer.key.key_id.clone(),
+            domain_signature,
+        }
+    }
+    fn invitation_for(subject: &str, signer: &str) -> HumanRequest {
+        let issued_at = liblinkkeys::timestamp::now_whole_seconds();
+        HumanRequest {
+            subject: subject.into(),
+            subject_name: subject.into(),
+            signer_name: signer.into(),
+            signer_origin: "https://example.test".into(),
+            issued_at,
+            expires_at: issued_at + Duration::days(2),
+            request_id: uuid::Uuid::now_v7().to_string(),
+        }
+    }
+
+    #[test]
+    fn remote_vouch_imports_only_the_connected_portable_path_for_a_local_user() {
+        use csilgen_transport::rpc::{RpcRequest, RpcResponse};
+        let login = local_login();
+        let tod = domain("first.test");
+        let foo = domain("second.test");
+        let seed_id = format!("{}@{}", uuid::Uuid::now_v7(), tod.name);
+        let middle = format!("{}@{}", uuid::Uuid::now_v7(), foo.name);
+        seed(&login, &seed_id);
+        let net = net_for(&[&tod, &foo]);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let out = linkkeys::tcp::OutboundCtx {
+            net: &net,
+            rt: runtime.handle(),
+        };
+        let person = login.pool.find_user_by_id(&login.user_id).unwrap();
+        let invitation = RpcRequest::new(
+            "BrowserHuman",
+            "request",
+            codec::encode_human_request_target(&HumanRequestTarget {
+                signer_name: "foo@second.test".into(),
+            })
+            .unwrap(),
+        )
+        .encode()
+        .unwrap();
+        let response = RpcResponse::decode(&linkkeys::tcp::dispatch_web_envelope(
+            &invitation,
+            &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            &login.pool,
+            Some(&person),
+            "localhost",
+            &out,
+        ))
+        .unwrap();
+        assert_eq!(response.status.code(), 0);
+        let request = codec::decode_human_request(&response.payload).unwrap();
+        let direct = endorse(&foo, &middle, request);
+        let upstream = endorse(&tod, &seed_id, invitation_for(&middle, &seed_id));
+        let deposit = |endorsements| {
+            dispatch(
+                "HumanEndorsement",
+                "deposit-path",
+                codec::encode_human_deposit(&HumanDeposit {
+                    direct: direct.clone(),
+                    proof: HumanProof { endorsements },
+                })
+                .unwrap(),
+                None,
+                &login.pool,
+                &net,
+            )
+        };
+        let other = format!("{}@other.test", uuid::Uuid::now_v7());
+        let unrelated = endorse(&tod, &seed_id, invitation_for(&other, &seed_id));
+        assert_ne!(deposit(vec![upstream.clone(), unrelated]).status, 0);
+        let trusted = || {
+            login
+                .pool
+                .list_active_claims(&login.user_id)
+                .unwrap()
+                .iter()
+                .any(|c| c.claim_type == "is_human")
+        };
+        assert!(!trusted());
+        assert_eq!(deposit(vec![upstream.clone()]).status, 0);
+        assert!(trusted());
+        assert_ne!(deposit(vec![upstream]).status, 0);
+        settings(
+            &login,
+            TrustChange {
+                action: "remove".into(),
+                target: middle,
+                reason: "Stop trust".into(),
+                policy: None,
+            },
+        );
+        assert!(!trusted());
+    }
+
+    #[test]
+    fn remote_login_uses_forge_policy_not_home_status() {
+        let login = local_login();
+        let tod = domain("seed.test");
+        let foo = domain("intermediate.test");
+        let bar = domain("subject.test");
+        let seed_id = format!("{}@{}", uuid::Uuid::now_v7(), tod.name);
+        let middle = format!("{}@{}", uuid::Uuid::now_v7(), foo.name);
+        let subject = format!("{USER_ID}@{}", bar.name);
+        seed(&login, &seed_id);
+        let first = endorse(&tod, &seed_id, invitation_for(&middle, &seed_id));
+        let second = endorse(&foo, &middle, invitation_for(&subject, &middle));
+        let attempt = |endorsements: Vec<SignedHumanAnswer>| {
+            let token = start(&login, request_human(), &[PATH]);
+            let decoded = liblinkkeys::encoding::assertion_from_url_param(&token).unwrap();
+            let mut assertion = codec::decode_identity_assertion(&decoded.assertion).unwrap();
+            assertion.domain = bar.name.clone();
+            assertion.user_id = USER_ID.into();
+            let signed = liblinkkeys::assertions::sign_assertion(
+                &assertion,
+                &bar.key.key_id,
+                SigningAlgorithm::MlDsa65,
+                &bar.private_key,
+            )
+            .unwrap();
+            let token = liblinkkeys::encoding::assertion_to_url_param(&signed).unwrap();
+            let reply = UserInfo {
+                user_id: USER_ID.into(),
+                domain: bar.name.clone(),
+                display_name: "Bar".into(),
+                claims: vec![claim("home", "is_human", b"true", &bar.name, &[&bar])],
+                human_evidence: Some(HumanProof { endorsements }),
+                human_refresh: None,
+            };
+            let net = net_for_rpc(
+                &[&tod, &foo, &bar],
+                CannedRpc::new().with(
+                    &bar.name,
+                    "Identity",
+                    "get-user-info",
+                    codec::encode_user_info(&reply).unwrap(),
+                ),
+            );
+            dispatch(
+                "Rp",
+                "userinfo-fetch",
+                codec::encode_rp_user_info_request(&RpUserInfoRequest {
+                    token,
+                    api_base: format!("https://{}", bar.name),
+                    domain: bar.name.clone(),
+                })
+                .unwrap(),
+                Some(&login.api_key),
+                &login.pool,
+                &net,
+            )
+        };
+        for invalid in [vec![], vec![first.clone()], vec![second.clone()]] {
+            assert_eq!(attempt(invalid).variant.as_deref(), Some("RpError"));
+        }
+        let mut tampered = first.clone();
+        tampered.user_signature[0] ^= 1;
+        assert_eq!(
+            attempt(vec![tampered, second.clone()]).variant.as_deref(),
+            Some("RpError")
+        );
+        let mut private = first.clone();
+        private.answer.portable = None;
+        assert_eq!(
+            attempt(vec![private, second.clone()]).variant.as_deref(),
+            Some("RpError")
+        );
+        let response = attempt(vec![first, second]);
+        assert_eq!(response.variant.as_deref(), Some("UserInfo"));
+        let info = codec::decode_user_info(&response.payload).unwrap();
+        assert!(info.human_evidence.is_none());
+        assert_eq!(info.claims.len(), 1);
+        assert_eq!(info.claims[0].signatures[0].domain, RP_DOMAIN);
+        let (_, checks) = verify(
+            &login.pool,
+            &login.api_key,
+            &common::net::offline_net(),
+            request(&bar.name, USER_ID, info.claims.clone()),
+        );
+        assert!(checks.unwrap().checks[0].verified);
+        let ticket = info.human_refresh.unwrap();
+        assert_eq!(ticket.grant.subject, subject);
+        assert_eq!(refresh(&login, &ticket).variant.as_deref(), Some("Claim"));
+        settings(
+            &login,
+            TrustChange {
+                action: "exclude".into(),
+                target: middle,
+                reason: "Cut the branch".into(),
+                policy: None,
+            },
+        );
+        assert_eq!(refresh(&login, &ticket).variant.as_deref(), Some("RpError"));
+    }
 }

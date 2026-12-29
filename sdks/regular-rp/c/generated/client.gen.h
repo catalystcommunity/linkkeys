@@ -2620,6 +2620,25 @@ static inline int csil_rp_userinfo_fetch(const CsilgenTransport *t, const RpUser
     return rc;
 }
 
+/* Invoke Rp/refresh-human with a typed request and decode the typed
+ * response. *resp_owner holds the response's backing storage; free it once
+ * with csil_codec_arena_free when done with *resp. Returns non-zero on failure. */
+static inline int csil_rp_refresh_human(const CsilgenTransport *t, const HumanRefreshTicket *req,
+                        RpRefreshHumanReply *resp, CsilCodecArena **resp_owner) {
+    uint8_t *csil_reqb = NULL;
+    size_t csil_reqn = 0;
+    if (csil_encode_HumanRefreshTicket(req, &csil_reqb, &csil_reqn)) return -1;
+    uint8_t *csil_respb = NULL;
+    size_t csil_respn = 0;
+    char *variant = NULL;
+    int rc = t->call_reply ? t->call_reply(t->self, "Rp", "refresh-human", csil_reqb, csil_reqn, &csil_respb, &csil_respn, &variant) : -1;
+    free(csil_reqb);
+    if (!rc) rc = csil_decode_RpRefreshHumanReply(variant, csil_respb, csil_respn, resp, resp_owner);
+    free(variant);
+    free(csil_respb);
+    return rc;
+}
+
 /* Invoke Rp/issue-attestation with a typed request and decode the typed
  * response. *resp_owner holds the response's backing storage; free it once
  * with csil_codec_arena_free when done with *resp. Returns non-zero on failure. */
@@ -2945,6 +2964,24 @@ static inline int csil_human_endorsement_deposit(const CsilgenTransport *t, cons
     return csil_drc;
 }
 
+/* Invoke HumanEndorsement/deposit-path with a typed request and decode the typed
+ * response. *resp_owner holds the response's backing storage; free it once
+ * with csil_codec_arena_free when done with *resp. Returns non-zero on failure. */
+static inline int csil_human_endorsement_deposit_path(const CsilgenTransport *t, const HumanDeposit *req,
+                        EmptyRequest *resp, CsilCodecArena **resp_owner) {
+    uint8_t *csil_reqb = NULL;
+    size_t csil_reqn = 0;
+    if (csil_encode_HumanDeposit(req, &csil_reqb, &csil_reqn)) return -1;
+    uint8_t *csil_respb = NULL;
+    size_t csil_respn = 0;
+    int csil_rc = t->call(t->self, "HumanEndorsement", "deposit-path", csil_reqb, csil_reqn, &csil_respb, &csil_respn);
+    free(csil_reqb);
+    if (csil_rc != 0) { free(csil_respb); return csil_rc; }
+    int csil_drc = csil_decode_EmptyRequest(csil_respb, csil_respn, resp, resp_owner);
+    free(csil_respb);
+    return csil_drc;
+}
+
 /* Invoke TrustAdministration/graph with a typed request and decode the typed
  * response. *resp_owner holds the response's backing storage; free it once
  * with csil_codec_arena_free when done with *resp. Returns non-zero on failure. */
@@ -3100,6 +3137,24 @@ static inline int csil_browser_human_confirm(const CsilgenTransport *t, const Hu
     uint8_t *csil_respb = NULL;
     size_t csil_respn = 0;
     int csil_rc = t->call(t->self, "BrowserHuman", "confirm", csil_reqb, csil_reqn, &csil_respb, &csil_respn);
+    free(csil_reqb);
+    if (csil_rc != 0) { free(csil_respb); return csil_rc; }
+    int csil_drc = csil_decode_EmptyRequest(csil_respb, csil_respn, resp, resp_owner);
+    free(csil_respb);
+    return csil_drc;
+}
+
+/* Invoke BrowserHuman/confirm-portable with a typed request and decode the typed
+ * response. *resp_owner holds the response's backing storage; free it once
+ * with csil_codec_arena_free when done with *resp. Returns non-zero on failure. */
+static inline int csil_browser_human_confirm_portable(const CsilgenTransport *t, const HumanRequest *req,
+                        EmptyRequest *resp, CsilCodecArena **resp_owner) {
+    uint8_t *csil_reqb = NULL;
+    size_t csil_reqn = 0;
+    if (csil_encode_HumanRequest(req, &csil_reqb, &csil_reqn)) return -1;
+    uint8_t *csil_respb = NULL;
+    size_t csil_respn = 0;
+    int csil_rc = t->call(t->self, "BrowserHuman", "confirm-portable", csil_reqb, csil_reqn, &csil_respb, &csil_respn);
     free(csil_reqb);
     if (csil_rc != 0) { free(csil_respb); return csil_rc; }
     int csil_drc = csil_decode_EmptyRequest(csil_respb, csil_respn, resp, resp_owner);

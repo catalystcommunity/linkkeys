@@ -1362,6 +1362,16 @@ class RpClient
         return Codec::decodeUserInfo(Codec::resolveRpcReply('Rp', 'userinfo-fetch', $reply['variant'], $reply['payload']));
     }
 
+    public function refreshHuman($request)
+    {
+        $payload = Codec::encodeHumanRefreshTicket($request);
+        $reply = $this->transport->callReply('Rp', 'refresh-human', $payload);
+        if (!is_array($reply) || !array_key_exists('variant', $reply) || !array_key_exists('payload', $reply)) {
+            throw new CodecException('callReply must return array(\'variant\' => ?string, \'payload\' => string)');
+        }
+        return Codec::decodeClaim(Codec::resolveRpcReply('Rp', 'refresh-human', $reply['variant'], $reply['payload']));
+    }
+
     public function issueAttestation($request)
     {
         $payload = Codec::encodeRpIssueAttestationRequest($request);
@@ -1576,6 +1586,13 @@ class HumanEndorsementClient
         return Codec::decodeEmptyRequest($reply);
     }
 
+    public function depositPath($request)
+    {
+        $payload = Codec::encodeHumanDeposit($request);
+        $reply = $this->transport->call('HumanEndorsement', 'deposit-path', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
 }
 
 /**
@@ -1670,6 +1687,13 @@ class BrowserHumanClient
     {
         $payload = Codec::encodeHumanRequest($request);
         $reply = $this->transport->call('BrowserHuman', 'confirm', $payload);
+        return Codec::decodeEmptyRequest($reply);
+    }
+
+    public function confirmPortable($request)
+    {
+        $payload = Codec::encodeHumanRequest($request);
+        $reply = $this->transport->call('BrowserHuman', 'confirm-portable', $payload);
         return Codec::decodeEmptyRequest($reply);
     }
 

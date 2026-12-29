@@ -2269,6 +2269,21 @@ defmodule Csilgen.Generated.RpClient do
     Csilgen.Generated.UserInfo.from_cbor(resp)
   end
 
+  @spec refresh_human(t(), Csilgen.Generated.HumanRefreshTicket.t()) ::
+          Csilgen.Generated.Claim.t()
+  def refresh_human(%__MODULE__{transport: transport}, req) do
+    {variant, payload} =
+      Csilgen.Generated.Transport.call_reply(
+        transport,
+        "Rp",
+        "refresh-human",
+        Csilgen.Generated.HumanRefreshTicket.to_cbor(req)
+      )
+
+    resp = Csilgen.Generated.Cbor.resolve_rpc_reply("Rp", "refresh-human", variant, payload)
+    Csilgen.Generated.Claim.from_cbor(resp)
+  end
+
   @spec issue_attestation(t(), Csilgen.Generated.RpIssueAttestationRequest.t()) ::
           Csilgen.Generated.RpIssueAttestationResponse.t()
   def issue_attestation(%__MODULE__{transport: transport}, req) do
@@ -2576,6 +2591,20 @@ defmodule Csilgen.Generated.HumanEndorsementClient do
 
     Csilgen.Generated.EmptyRequest.from_cbor(resp)
   end
+
+  @spec deposit_path(t(), Csilgen.Generated.HumanDeposit.t()) ::
+          Csilgen.Generated.EmptyRequest.t()
+  def deposit_path(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "HumanEndorsement",
+        "deposit-path",
+        Csilgen.Generated.HumanDeposit.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
 end
 
 defmodule Csilgen.Generated.TrustAdministrationClient do
@@ -2712,6 +2741,20 @@ defmodule Csilgen.Generated.BrowserHumanClient do
         transport,
         "BrowserHuman",
         "confirm",
+        Csilgen.Generated.HumanRequest.to_cbor(req)
+      )
+
+    Csilgen.Generated.EmptyRequest.from_cbor(resp)
+  end
+
+  @spec confirm_portable(t(), Csilgen.Generated.HumanRequest.t()) ::
+          Csilgen.Generated.EmptyRequest.t()
+  def confirm_portable(%__MODULE__{transport: transport}, req) do
+    resp =
+      Csilgen.Generated.Transport.call(
+        transport,
+        "BrowserHuman",
+        "confirm-portable",
         Csilgen.Generated.HumanRequest.to_cbor(req)
       )
 

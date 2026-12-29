@@ -1772,6 +1772,8 @@ class UserInfo
     csil_map["domain"] = domain
     csil_map["user_id"] = user_id
     csil_map["display_name"] = display_name
+    csil_map["human_refresh"] = (human_refresh).csil_to_tree unless human_refresh.nil?
+    csil_map["human_evidence"] = (human_evidence).csil_to_tree unless human_evidence.nil?
     csil_map
   end
 
@@ -1785,7 +1787,9 @@ class UserInfo
       user_id: CsilCbor.dec_text(CsilCbor.required(node, "user_id")),
       domain: CsilCbor.dec_text(CsilCbor.required(node, "domain")),
       display_name: CsilCbor.dec_text(CsilCbor.required(node, "display_name")),
-      claims: (CsilCbor.required(node, "claims")).map { |csil_e| Claim.csil_from_tree(csil_e) }
+      claims: (CsilCbor.required(node, "claims")).map { |csil_e| Claim.csil_from_tree(csil_e) },
+      human_evidence: (node.key?("human_evidence") ? HumanProof.csil_from_tree(node["human_evidence"]) : nil),
+      human_refresh: (node.key?("human_refresh") ? HumanRefreshTicket.csil_from_tree(node["human_refresh"]) : nil)
     )
   end
 end
@@ -11948,6 +11952,7 @@ class HumanAnswer
     csil_map = {}
     csil_map["signer"] = signer
     csil_map["request"] = (request).csil_to_tree
+    csil_map["portable"] = portable unless portable.nil?
     csil_map["signed_at"] = CsilCbor.enc_timestamp(signed_at)
     csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
     csil_map["signer_key"] = (signer_key).b
@@ -11969,7 +11974,8 @@ class HumanAnswer
       signer_key: CsilCbor.dec_bytes(CsilCbor.required(node, "signer_key")),
       signed_at: CsilCbor.as_timestamp(CsilCbor.required(node, "signed_at")),
       expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at")),
-      validated_human: CsilCbor.dec_bool(CsilCbor.required(node, "validated_human"))
+      validated_human: CsilCbor.dec_bool(CsilCbor.required(node, "validated_human")),
+      portable: (node.key?("portable") ? CsilCbor.dec_bool(node["portable"]) : nil)
     )
   end
 end
@@ -12057,6 +12063,118 @@ class HumanInvitation
       request: HumanRequest.csil_from_tree(CsilCbor.required(node, "request")),
       domain_key_id: CsilCbor.dec_text(CsilCbor.required(node, "domain_key_id")),
       domain_signature: CsilCbor.dec_bytes(CsilCbor.required(node, "domain_signature"))
+    )
+  end
+end
+
+# CBOR codec for HumanProof: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanProof
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["endorsements"] = (endorsements).map { |csil_e| (csil_e).csil_to_tree }
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanProof")
+    new(
+      endorsements: (CsilCbor.required(node, "endorsements")).map { |csil_e| SignedHumanAnswer.csil_from_tree(csil_e) }
+    )
+  end
+end
+
+# CBOR codec for HumanDeposit: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanDeposit
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["proof"] = (proof).csil_to_tree
+    csil_map["direct"] = (direct).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanDeposit")
+    new(
+      direct: SignedHumanAnswer.csil_from_tree(CsilCbor.required(node, "direct")),
+      proof: HumanProof.csil_from_tree(CsilCbor.required(node, "proof"))
+    )
+  end
+end
+
+# CBOR codec for HumanRefreshGrant: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanRefreshGrant
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["nonce"] = nonce
+    csil_map["subject"] = subject
+    csil_map["expires_at"] = CsilCbor.enc_timestamp(expires_at)
+    csil_map["application"] = (application).csil_to_tree
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanRefreshGrant")
+    new(
+      subject: CsilCbor.dec_text(CsilCbor.required(node, "subject")),
+      application: ApplicationRef.csil_from_tree(CsilCbor.required(node, "application")),
+      nonce: CsilCbor.dec_text(CsilCbor.required(node, "nonce")),
+      expires_at: CsilCbor.as_timestamp(CsilCbor.required(node, "expires_at"))
+    )
+  end
+end
+
+# CBOR codec for HumanRefreshTicket: a map keyed by the verbatim CSIL field names in
+# canonical RFC 8949 order.
+class HumanRefreshTicket
+  def to_cbor
+    CsilCbor.encode(csil_to_tree)
+  end
+
+  def csil_to_tree
+    csil_map = {}
+    csil_map["grant"] = (grant).csil_to_tree
+    csil_map["key_id"] = key_id
+    csil_map["signature"] = (signature).b
+    csil_map
+  end
+
+  def self.from_cbor(bytes)
+    csil_from_tree(CsilCbor.decode(bytes))
+  end
+
+  def self.csil_from_tree(node)
+    CsilCbor.record_map(node, "HumanRefreshTicket")
+    new(
+      grant: HumanRefreshGrant.csil_from_tree(CsilCbor.required(node, "grant")),
+      key_id: CsilCbor.dec_text(CsilCbor.required(node, "key_id")),
+      signature: CsilCbor.dec_bytes(CsilCbor.required(node, "signature"))
     )
   end
 end
@@ -12386,6 +12504,13 @@ module CsilCbor
     ["RpError", encode((refusal.value).csil_to_tree)]
   end
 
+  def encode_rp_refresh_human_reply
+    value = yield
+    ["Claim", encode((value).csil_to_tree)]
+  rescue RpErrorRefusal => refusal
+    ["RpError", encode((refusal.value).csil_to_tree)]
+  end
+
   class DeviceAuthorizeRefusalRefusal < StandardError
     attr_reader :value
 
@@ -12427,6 +12552,13 @@ module CsilCbor
     if service == "Rp" && op == "userinfo-fetch"
       case variant
       when "UserInfo" then return payload
+      when "RpError" then raise RpErrorRefusal.new(RpError.csil_from_tree(decode(payload)))
+      else raise ArgumentError, "invalid RPC reply variant: #{variant.inspect}"
+      end
+    end
+    if service == "Rp" && op == "refresh-human"
+      case variant
+      when "Claim" then return payload
       when "RpError" then raise RpErrorRefusal.new(RpError.csil_from_tree(decode(payload)))
       else raise ArgumentError, "invalid RPC reply variant: #{variant.inspect}"
       end

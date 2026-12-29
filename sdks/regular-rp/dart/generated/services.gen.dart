@@ -1548,6 +1548,21 @@ final class RpClient {
     return UserInfo.fromCborValue(CsilCbor.decode(csilResp));
   }
 
+  Claim refreshHuman(HumanRefreshTicket request) {
+    final (csilVariant, csilPayload) = transport.callReply(
+      'Rp',
+      'refresh-human',
+      request.toCbor(),
+    );
+    final csilResp = resolveRpcReply(
+      'Rp',
+      'refresh-human',
+      csilVariant,
+      csilPayload,
+    );
+    return Claim.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
   RpIssueAttestationResponse issueAttestation(
     RpIssueAttestationRequest request,
   ) {
@@ -1764,6 +1779,15 @@ final class HumanEndorsementClient {
     );
     return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
   }
+
+  EmptyRequest depositPath(HumanDeposit request) {
+    final csilResp = transport.call(
+      'HumanEndorsement',
+      'deposit-path',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
 }
 
 /// A typed, transport-agnostic client for the TrustAdministration service. The
@@ -1851,6 +1875,15 @@ final class BrowserHumanClient {
     final csilResp = transport.call(
       'BrowserHuman',
       'confirm',
+      request.toCbor(),
+    );
+    return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
+  }
+
+  EmptyRequest confirmPortable(HumanRequest request) {
+    final csilResp = transport.call(
+      'BrowserHuman',
+      'confirm-portable',
       request.toCbor(),
     );
     return EmptyRequest.fromCborValue(CsilCbor.decode(csilResp));
