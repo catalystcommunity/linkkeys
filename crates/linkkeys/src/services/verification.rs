@@ -18,8 +18,10 @@ use crate::services::{notification, self_service};
 
 const VERIFICATION_TTL_HOURS: i64 = 24;
 
+/// The stored and compared form of an email address: the whole address,
+/// folded (see `liblinkkeys::fold`).
 pub fn normalize_email(value: &str) -> Result<String, ServiceError> {
-    let value = value.trim().to_lowercase();
+    let value = liblinkkeys::fold::fold(value.trim());
     if value.len() > 320 || ValueType::Email.validate(value.as_bytes()).is_err() {
         return Err(svc_err(400, "The email address is invalid"));
     }

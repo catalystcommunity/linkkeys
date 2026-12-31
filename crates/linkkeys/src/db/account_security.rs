@@ -354,13 +354,11 @@ pub mod pg {
                         claims::table
                             .filter(claims::user_id.eq(user_id))
                             .filter(claims::revoked_at.is_null())
-                            .filter(
-                                claims::claim_type
-                                    .eq("email_verified")
-                                    .or(claims::claim_type.eq("email").and(
-                                        claims::claim_value.eq(contact.destination.into_bytes()),
-                                    )),
-                            ),
+                            .filter(claims::claim_type.eq("email_verified").or(
+                                claims::claim_type.eq("email").and(claims::unique_key.eq(
+                                    liblinkkeys::fold::fold_bytes(contact.destination.as_bytes()),
+                                )),
+                            )),
                     )
                     .set((claims::revoked_at.eq(Some(now)), claims::updated_at.eq(now)))
                     .execute(conn)?;
@@ -1374,13 +1372,11 @@ pub mod sqlite {
                         claims::table
                             .filter(claims::user_id.eq(user_id))
                             .filter(claims::revoked_at.is_null())
-                            .filter(
-                                claims::claim_type
-                                    .eq("email_verified")
-                                    .or(claims::claim_type.eq("email").and(
-                                        claims::claim_value.eq(contact.destination.into_bytes()),
-                                    )),
-                            ),
+                            .filter(claims::claim_type.eq("email_verified").or(
+                                claims::claim_type.eq("email").and(claims::unique_key.eq(
+                                    liblinkkeys::fold::fold_bytes(contact.destination.as_bytes()),
+                                )),
+                            )),
                     )
                     .set((
                         claims::revoked_at.eq(Some(&now)),

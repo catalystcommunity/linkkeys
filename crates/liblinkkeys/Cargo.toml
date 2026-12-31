@@ -44,6 +44,12 @@ rand = "0.8"
 # in the tree transitively via the dalek/RustCrypto stack; the standard,
 # audited choice for timing-safe byte comparison, and WASM-clean.
 subtle = "2"
+# Unicode NFKC and case folding for comparison keys (usernames, unique claim
+# values; see src/fold.rs). ICU4X, maintained by the Unicode Consortium, and
+# WASM-clean. icu_normalizer is already in the tree through `idna`;
+# icu_casemap is its sibling crate of the same release.
+icu_normalizer = "2.4"
+icu_casemap = "2.4"
 
 # Zero decrypted private-key material on drop (security review). Already in
 # the tree transitively via ed25519-dalek/x25519-dalek; promoted to a direct

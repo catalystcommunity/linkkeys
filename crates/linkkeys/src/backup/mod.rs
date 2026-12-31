@@ -338,12 +338,63 @@ mod sqlite_backend {
         revoked_at: Option<String>, updated_at: String, signed_by_key_id: Option<String>,
         key_signature: Option<Vec<u8>>,
     });
-    backup_row!(UserRow => users {
-        id: String, username: String, display_name: String, is_active: i32,
-        created_at: String, updated_at: String, is_admin_account: i32,
-        purged_at: Option<String>, purge_reason: Option<String>, password_locked: i32,
-        kind: String, application_id: Option<String>,
-    });
+    /// The user row. Not made with `backup_row!`: a restore computes the
+    /// username comparison key again from the username (see
+    /// `liblinkkeys::fold`), also for a backup from before the key existed.
+    #[derive(Queryable, Insertable, Serialize, Deserialize)]
+    #[diesel(table_name = crate::schema::sqlite::users)]
+    #[serde(from = "UserIn")]
+    struct UserRow {
+        id: String,
+        username: String,
+        display_name: String,
+        is_active: i32,
+        created_at: String,
+        updated_at: String,
+        is_admin_account: i32,
+        purged_at: Option<String>,
+        purge_reason: Option<String>,
+        password_locked: i32,
+        kind: String,
+        application_id: Option<String>,
+        username_key: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct UserIn {
+        id: String,
+        username: String,
+        display_name: String,
+        is_active: i32,
+        created_at: String,
+        updated_at: String,
+        is_admin_account: i32,
+        purged_at: Option<String>,
+        purge_reason: Option<String>,
+        password_locked: i32,
+        kind: String,
+        application_id: Option<String>,
+    }
+
+    impl From<UserIn> for UserRow {
+        fn from(row: UserIn) -> Self {
+            Self {
+                username_key: Some(liblinkkeys::fold::fold(&row.username)),
+                id: row.id,
+                username: row.username,
+                display_name: row.display_name,
+                is_active: row.is_active,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+                is_admin_account: row.is_admin_account,
+                purged_at: row.purged_at,
+                purge_reason: row.purge_reason,
+                password_locked: row.password_locked,
+                kind: row.kind,
+                application_id: row.application_id,
+            }
+        }
+    }
     backup_row!(AuthCredentialRow => auth_credentials {
         id: String, user_id: String, credential_type: String, credential_hash: String,
         created_at: String, expires_at: Option<String>, revoked_at: Option<String>, updated_at: String,
@@ -443,11 +494,54 @@ mod sqlite_backend {
         expires_at: String, revoked_at: Option<String>, updated_at: String,
         signed_by_key_id: Option<String>, key_signature: Option<Vec<u8>>,
     });
-    backup_row!(ClaimRow => claims {
-        id: String, user_id: String, claim_type: String, claim_value: Vec<u8>,
-        created_at: String, expires_at: Option<String>, revoked_at: Option<String>, updated_at: String,
+    /// The claim row. Not made with `backup_row!`: a restore computes the
+    /// comparison key again from the value (see `liblinkkeys::fold`), also
+    /// for a backup from before the key existed.
+    #[derive(Queryable, Insertable, Serialize, Deserialize)]
+    #[diesel(table_name = crate::schema::sqlite::claims)]
+    #[serde(from = "ClaimIn")]
+    struct ClaimRow {
+        id: String,
+        user_id: String,
+        claim_type: String,
+        claim_value: Vec<u8>,
+        created_at: String,
+        expires_at: Option<String>,
+        revoked_at: Option<String>,
+        updated_at: String,
         attested_at: String,
-    });
+        unique_key: Option<Vec<u8>>,
+    }
+
+    #[derive(Deserialize)]
+    struct ClaimIn {
+        id: String,
+        user_id: String,
+        claim_type: String,
+        claim_value: Vec<u8>,
+        created_at: String,
+        expires_at: Option<String>,
+        revoked_at: Option<String>,
+        updated_at: String,
+        attested_at: String,
+    }
+
+    impl From<ClaimIn> for ClaimRow {
+        fn from(row: ClaimIn) -> Self {
+            Self {
+                unique_key: Some(liblinkkeys::fold::fold_bytes(&row.claim_value)),
+                id: row.id,
+                user_id: row.user_id,
+                claim_type: row.claim_type,
+                claim_value: row.claim_value,
+                created_at: row.created_at,
+                expires_at: row.expires_at,
+                revoked_at: row.revoked_at,
+                updated_at: row.updated_at,
+                attested_at: row.attested_at,
+            }
+        }
+    }
     backup_row!(ClaimSignatureRow => claim_signatures {
         id: String, claim_id: String, domain: String, signed_by_key_id: String,
         signature: Vec<u8>, created_at: String,
@@ -1015,6 +1109,7 @@ mod sqlite_backend {
                     password_locked: 0,
                     kind: "human".to_string(),
                     application_id: None,
+                    username_key: Some("user-1".to_string()),
                 })
                 .execute(&mut conn)
                 .unwrap();

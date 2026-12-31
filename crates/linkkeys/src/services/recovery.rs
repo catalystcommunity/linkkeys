@@ -25,7 +25,7 @@ pub fn request(
     {
         return Ok(RequestPasswordRecoveryResponse {});
     }
-    let normalized = identifier.trim().to_lowercase();
+    let normalized = liblinkkeys::fold::fold(identifier.trim());
     let allowed = crate::services::ratelimit::RECOVERY_SOURCE.check(source_key);
     if !allowed || !password::dummy_verify_bounded(identifier) || !notification::email_available() {
         return Ok(RequestPasswordRecoveryResponse {});

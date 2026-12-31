@@ -7,6 +7,7 @@ These are permanent workflow guidelines for working in this codebase. They apply
 - **`liblinkkeys`** is a pure library. No I/O, no database, no network. Protocol types, crypto, serialization, claims logic only. It must remain viable as a WASM target. Other languages and non-server consumers depend on this boundary.
 - **`linkkeys`** is the server binary. CLI, database, network, HTTP, TCP all live here. It depends on `liblinkkeys`, never the reverse.
 - **CSIL is the source of truth** for types and service interfaces. Generated code goes into `crates/liblinkkeys/src/generated/`. Hand-written code must not duplicate what CSIL defines.
+- **Comparisons that ignore case**: usernames, `name@domain` addresses, unique claim values, and email addresses compare with `liblinkkeys::fold` (NFKC + Unicode case folding). The database stores the folded key in its own column (`users.username_key`, `claims.unique_key`); every writer sets it. Never compare these with SQL `lower()` (SQLite folds only ASCII) or with byte equality. Keep the typed value for display and signatures.
 - **SQLite compatibility** must be maintained alongside PostgreSQL. Use diesel's multi-backend support or feature-flag-switched builds. Never use Postgres-only SQL in migrations without a SQLite equivalent path. Migrations live in per-backend directories (`migrations/postgres/`, `migrations/sqlite/`).
 
 ## Trust-Critical Code

@@ -163,3 +163,58 @@ fn uniqueness_follows_claim_policy() {
     policy.unique_value = true;
     assert!(pool.upsert_claim_policy(policy).is_err());
 }
+
+/// A request names its signer as typed. The signer's domain matches the name
+/// by fold: a request to `ALICE@Trust.Test` is for the account `Alice`.
+#[test]
+fn a_request_reaches_its_signer_in_any_case() {
+    std::env::set_var("DOMAIN_NAME", "trust.test");
+    std::env::set_var("DOMAIN_KEY_PASSPHRASE", "test-passphrase");
+    std::env::set_var("ENABLE_HUMAN_ENDORSEMENTS", "true");
+    let pool = create_test_pool();
+    data_factory::create_domain_key(&pool);
+    let alice = pool.create_user("Alice", "Alice").unwrap();
+    let bob = pool.create_user("bob", "Bob").unwrap();
+    let carol = pool.create_user("carol", "Carol").unwrap();
+    domain_keys::create_user_keys(&pool, "test-passphrase", &alice.id).unwrap();
+    domain_keys::create_user_keys(&pool, "test-passphrase", &carol.id).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let net = linkkeys::net::Net::production();
+    let out = linkkeys::tcp::OutboundCtx {
+        net: &net,
+        rt: runtime.handle(),
+    };
+    let call = |user: &User, op: &str, payload: Vec<u8>| {
+        let env = RpcRequest::new("BrowserHuman", op, payload)
+            .encode()
+            .unwrap();
+        let reply = RpcResponse::decode(&linkkeys::tcp::dispatch_web_envelope(
+            &env,
+            &Arc::new(AtomicBool::new(true)),
+            &pool,
+            Some(user),
+            "localhost",
+            &out,
+        ))
+        .unwrap();
+        if reply.status.code() == 0 {
+            Ok(reply.payload)
+        } else {
+            Err(reply.error)
+        }
+    };
+    let target = |name: &str| {
+        codec::encode_human_request_target(&HumanRequestTarget {
+            signer_name: name.into(),
+        })
+        .unwrap()
+    };
+    // Bob cannot ask himself in another case.
+    assert!(call(&bob, "request", target("BOB@trust.test")).is_err());
+
+    let req = call(&bob, "request", target("aLICE@Trust.Test")).unwrap();
+    let request = codec::decode_human_request(&req).unwrap();
+    assert_eq!(request.signer_name, "aLICE@trust.test");
+    assert!(call(&carol, "confirm", req.clone()).is_err());
+    call(&alice, "confirm", req).unwrap();
+}

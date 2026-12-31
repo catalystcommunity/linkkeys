@@ -32,6 +32,7 @@ mod browser_csil_session_test;
 mod browser_issuer_test;
 mod browser_post_test;
 mod claim_policy_flow_test;
+mod comparison_keys_test;
 mod consent_grant_db_test;
 mod consent_http_e2e_test;
 mod consent_scope_test;

@@ -775,6 +775,7 @@ pub mod pg {
         pub password_locked: bool,
         pub kind: String,
         pub application_id: Option<String>,
+        pub username_key: Option<String>,
     }
 
     impl From<UserRow> for super::User {
@@ -804,6 +805,7 @@ pub mod pg {
         pub display_name: String,
         pub kind: String,
         pub application_id: Option<String>,
+        pub username_key: String,
     }
 
     // -- Auth Credentials --
@@ -919,6 +921,7 @@ pub mod pg {
         pub revoked_at: Option<time::OffsetDateTime>,
         pub updated_at: time::OffsetDateTime,
         pub attested_at: time::OffsetDateTime,
+        pub unique_key: Option<Vec<u8>>,
     }
 
     impl From<ClaimDbRow> for super::ClaimRow {
@@ -947,6 +950,7 @@ pub mod pg {
         pub claim_value: Vec<u8>,
         pub expires_at: Option<time::OffsetDateTime>,
         pub attested_at: time::OffsetDateTime,
+        pub unique_key: Vec<u8>,
     }
 
     #[derive(Queryable, Selectable)]
@@ -2175,6 +2179,7 @@ pub mod sqlite {
         pub password_locked: i32,
         pub kind: String,
         pub application_id: Option<String>,
+        pub username_key: Option<String>,
     }
 
     impl From<UserRow> for super::User {
@@ -2204,6 +2209,7 @@ pub mod sqlite {
         pub display_name: String,
         pub kind: String,
         pub application_id: Option<String>,
+        pub username_key: String,
     }
 
     // -- Auth Credentials --
@@ -2319,6 +2325,7 @@ pub mod sqlite {
         pub revoked_at: Option<String>,
         pub updated_at: String,
         pub attested_at: String,
+        pub unique_key: Option<Vec<u8>>,
     }
 
     impl From<ClaimDbRow> for super::ClaimRow {
@@ -2347,6 +2354,7 @@ pub mod sqlite {
         pub claim_value: Vec<u8>,
         pub expires_at: Option<String>,
         pub attested_at: String,
+        pub unique_key: Vec<u8>,
     }
 
     #[derive(Queryable, Selectable)]

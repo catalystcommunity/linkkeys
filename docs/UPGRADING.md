@@ -4,6 +4,34 @@ This file collects the steps an operator must do when they upgrade across the
 named versions. Put the applicable entries in the release notes of each
 release.
 
+## Comparisons that ignore case (the release after 0.18.7)
+
+Usernames, the values of unique claims, and email contact addresses now
+compare after NFKC normalization and Unicode case folding
+(`liblinkkeys::fold`). `Tod`, `tod` and `TOD` are one username. Sign-in, password
+recovery, human trust requests and claim uniqueness use this comparison. The
+stored username and the signed claim value stay as the user typed them.
+
+### Before you upgrade
+
+- Find usernames that differ only in case, and rename one account of each pair.
+  Do the same for active values of a unique claim type, and for email contact
+  addresses. If such a pair exists, the server does not start after the
+  upgrade. The log shows the account, claim or contact id.
+
+### Migrations
+
+| Migration | Change |
+| --- | --- |
+| `2026-12-30-000001_comparison_keys` | Adds `users.username_key` (unique) and `claims.unique_key`, with an index for the uniqueness trigger. The trigger compares `unique_key`. |
+
+### What the server does
+
+Right after the migrations, the server computes the keys of all existing rows
+and folds the stored email contact addresses. This step runs again at each
+start and changes only a key that is missing or different. A restore computes
+the keys again from the restored values, also for an earlier backup.
+
 ## Post-quantum cryptography (the release after 0.16.15)
 
 This release changes all asymmetric keys and signatures to post-quantum

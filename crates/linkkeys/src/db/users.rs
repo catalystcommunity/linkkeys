@@ -24,6 +24,7 @@ pub mod pg {
         let new_row = NewUserRow {
             id: uuid::Uuid::now_v7(),
             username: username.to_string(),
+            username_key: liblinkkeys::fold::fold(username),
             display_name: display_name.to_string(),
             kind: super::account_kind(application_id).to_string(),
             application_id: application_id.map(str::to_string),
@@ -44,7 +45,7 @@ pub mod pg {
 
     pub fn find_by_username(conn: &mut diesel::PgConnection, username: &str) -> QueryResult<User> {
         users::table
-            .filter(users::username.eq(username))
+            .filter(users::username_key.eq(liblinkkeys::fold::fold(username)))
             .first::<UserRow>(conn)
             .map(Into::into)
     }
@@ -156,6 +157,7 @@ pub mod sqlite {
         let new_row = NewUserRow {
             id: uuid::Uuid::now_v7().to_string(),
             username: username.to_string(),
+            username_key: liblinkkeys::fold::fold(username),
             display_name: display_name.to_string(),
             kind: super::account_kind(application_id).to_string(),
             application_id: application_id.map(str::to_string),
@@ -184,7 +186,7 @@ pub mod sqlite {
         username: &str,
     ) -> QueryResult<User> {
         users::table
-            .filter(users::username.eq(username))
+            .filter(users::username_key.eq(liblinkkeys::fold::fold(username)))
             .first::<UserRow>(conn)
             .map(Into::into)
     }
