@@ -117,6 +117,21 @@ pub fn display_name_max_chars() -> usize {
     *DISPLAY_NAME_MAX_CHARS
 }
 
+/// How the HTTP server listens: `DISABLE_TLS` and `HTTPS_PORT`. The default port
+/// is 8443, or 8080 without TLS.
+pub struct HttpListener {
+    pub tls: bool,
+    pub port: u16,
+}
+
+impl HttpListener {
+    pub fn from_env() -> Result<Self, String> {
+        let tls = env::var("DISABLE_TLS").unwrap_or_default() != "true";
+        let port = nonzero_u16_env("HTTPS_PORT", if tls { 8443 } else { 8080 })?;
+        Ok(Self { tls, port })
+    }
+}
+
 /// `HEADLESS=true`: a relying party that serves no person. The browser UI,
 /// the browser carrier (`/csil/v1/rpc`), and password authentication are off;
 /// the HTTPS server answers health checks only, and Admin is served over TCP

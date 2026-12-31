@@ -45,6 +45,7 @@ mod encrypt_token_test;
 mod finalize_retry_test;
 mod guestbook_test;
 mod headless_application_rpc_test;
+mod healthcheck_test;
 mod hello_test;
 mod human_trust_test;
 mod i18n_test;

@@ -60,20 +60,6 @@ fn fail(message: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-/// The `tcp=` endpoint of the `_linkkeys_apis` record of `domain`.
-async fn dns_tcp_endpoint(domain: &str) -> Option<String> {
-    let name = liblinkkeys::dns::linkkeys_apis_dns_name(domain);
-    let records = linkkeys::net::Net::production()
-        .dns
-        .txt_lookup(&name)
-        .await
-        .ok()?;
-    records
-        .iter()
-        .find_map(|t| liblinkkeys::dns::parse_linkkeys_apis_txt(t).ok())
-        .and_then(|apis| apis.tcp)
-}
-
 async fn connect(domain: &str, server: Option<&str>) -> PinnedTcp {
     let fingerprints = match std::env::var("LINKKEYS_FINGERPRINTS") {
         Ok(pinned) => pinned
@@ -89,10 +75,7 @@ async fn connect(domain: &str, server: Option<&str>) -> PinnedTcp {
     }
     let addr = match server {
         Some(s) => s.to_string(),
-        None => match dns_tcp_endpoint(domain).await {
-            Some(addr) => addr,
-            None => format!("{domain}:{}", liblinkkeys::dns::DEFAULT_TCP_PORT),
-        },
+        None => super::tcp_client::domain_server_addr(domain).await,
     };
     let hostname = linkkeys_rpc_client::extract_hostname(&addr).to_string();
     PinnedTcp {
