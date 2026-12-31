@@ -49,6 +49,8 @@ pub fn enabled() -> bool {
 pub fn administration() -> bool {
     enabled() && std::env::var("ENABLE_TRUST_ADMIN").as_deref() == Ok("true")
 }
+/// `id@domain` for this domain. A name compares with `liblinkkeys::fold`:
+/// a request addressed to `Tod@domain` is for the account `tod`.
 fn local(id: &str) -> String {
     format!("{id}@{}", get_domain_name())
 }
@@ -69,6 +71,14 @@ fn valid_domain(d: &str) -> bool {
         && liblinkkeys::app_access::normalize_pattern(d).as_deref() == Ok(d)
         && d.split('.')
             .all(|s| s.len() <= 63 && !s.starts_with('-') && !s.ends_with('-'))
+}
+/// The address of a requested signer with its domain in lowercase. The name
+/// before `@` stays as typed; the signer's domain compares it by fold.
+fn signer_address(name: String) -> String {
+    match name.split_once('@') {
+        Some((who, d)) => format!("{who}@{}", d.to_ascii_lowercase()),
+        None => name,
+    }
 }
 fn account(name: &str) -> Result<&str> {
     let d = domain(name)?;
@@ -417,7 +427,7 @@ fn inspect(
         || r.issued_at > now() + Duration::minutes(5)
         || account(&r.subject)? != t.domain
         || domain(&r.subject_name)? != t.domain
-        || r.signer_name != local(&user.username)
+        || !liblinkkeys::fold::same(&r.signer_name, &local(&user.username))
         || r.subject == local(&user.id)
     {
         return Err(err(
@@ -719,9 +729,11 @@ pub(crate) fn dispatch(
             if !REQUESTS.check(&user.id) {
                 return Err(err(429, "Too many requests"));
             }
-            let signer_name = codec::decode_human_request_target(bytes)
-                .map_err(invalid)?
-                .signer_name;
+            let signer_name = signer_address(
+                codec::decode_human_request_target(bytes)
+                    .map_err(invalid)?
+                    .signer_name,
+            );
             let d = domain(&signer_name)?;
             let signer_origin = if d == get_domain_name() {
                 super::verification::public_origin()
@@ -733,7 +745,7 @@ pub(crate) fn dispatch(
                     .ok_or_else(|| err(400, "No LinkKeys browser address for this domain"))?
             };
             let subject_name = local(&user.username);
-            if signer_name == subject_name {
+            if liblinkkeys::fold::same(&signer_name, &subject_name) {
                 return Err(err(400, "Select another person"));
             }
             let state = State::load(pool)?;

@@ -62,6 +62,7 @@ pub mod pg {
             password_locked -> Bool,
             kind -> Varchar,
             application_id -> Nullable<Varchar>,
+            username_key -> Nullable<Varchar>,
         }
     }
 
@@ -172,6 +173,7 @@ pub mod pg {
             revoked_at -> Nullable<Timestamptz>,
             updated_at -> Timestamptz,
             attested_at -> Timestamptz,
+            unique_key -> Nullable<Binary>,
         }
     }
 
@@ -904,6 +906,7 @@ pub mod sqlite {
             password_locked -> Integer,
             kind -> Text,
             application_id -> Nullable<Text>,
+            username_key -> Nullable<Text>,
         }
     }
 
@@ -1014,6 +1017,7 @@ pub mod sqlite {
             revoked_at -> Nullable<Text>,
             updated_at -> Text,
             attested_at -> Text,
+            unique_key -> Nullable<Binary>,
         }
     }
 

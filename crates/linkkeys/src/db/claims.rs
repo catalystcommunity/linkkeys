@@ -29,6 +29,7 @@ pub mod pg {
                 user_id,
                 claim_type: claim_type.to_string(),
                 claim_value: claim_value.to_vec(),
+                unique_key: liblinkkeys::fold::fold_bytes(claim_value),
                 expires_at,
                 attested_at,
             };
@@ -250,6 +251,7 @@ pub mod pg {
                 user_id,
                 claim_type: claim_type.to_string(),
                 claim_value: claim_value.to_vec(),
+                unique_key: liblinkkeys::fold::fold_bytes(claim_value),
                 expires_at,
                 attested_at,
             };
@@ -309,6 +311,7 @@ pub mod sqlite {
                 user_id: user_id.to_string(),
                 claim_type: claim_type.to_string(),
                 claim_value: claim_value.to_vec(),
+                unique_key: liblinkkeys::fold::fold_bytes(claim_value),
                 expires_at: expires_at.map(|s| s.to_string()),
                 attested_at: attested_at.to_string(),
             };
@@ -527,6 +530,7 @@ pub mod sqlite {
                 user_id: user_id.to_string(),
                 claim_type: claim_type.to_string(),
                 claim_value: claim_value.to_vec(),
+                unique_key: liblinkkeys::fold::fold_bytes(claim_value),
                 expires_at: expires_at.map(|s| s.to_string()),
                 attested_at: attested_at.to_string(),
             };

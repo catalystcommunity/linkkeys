@@ -22,8 +22,11 @@ Check the email policy before you open registration.
 
 In the claim type editor, select **Require a unique value** to reserve each active
 value for one account on this domain. The rule applies to all writers.
-The database compares the stored bytes within each claim type.
-Registration and email verification remove outer spaces and convert email to lowercase.
+The comparison ignores case: `Alice@Example.com` and `alice@example.com` are one value.
+Text values compare after NFKC normalization and Unicode case folding (`liblinkkeys::fold`).
+Values that are not UTF-8 text compare byte for byte.
+The claim keeps the value as the user typed it. The signature covers that value.
+Registration and email verification remove outer spaces and fold the complete email address.
 Revoke the active claim or wait for its expiry to release a value.
 
 The initial policies enable this rule for email and handle. You can change either rule.
@@ -53,7 +56,8 @@ or to vouch for someone. An authorized administrator can still sign for the doma
 ## Ask for an endorsement
 
 1. Open **Vouch**. Enter the other person's username and domain, such as
-   `tod@todandlorna.com`. Select **Create request**.
+   `tod@todandlorna.com`. Select **Create request**. Case is not important:
+   a request to `Tod@TodAndLorna.com` is for the account `tod`.
 2. Copy the private link. Send it to that person. The request expires after 48 hours.
    You can withdraw a pending request. The server does not send an invitation email.
 3. The signer opens the link on their own domain and signs in.

@@ -7,6 +7,7 @@ pub mod applications;
 pub mod auth_credentials;
 pub mod claim_policy;
 pub mod claims;
+pub mod comparison_keys;
 pub mod consent_grants;
 pub mod db_time;
 pub mod devices;
@@ -112,9 +113,12 @@ pub fn migrate_pg(conn: &mut diesel::PgConnection) -> Result<usize, String> {
             .map_err(|e| e.to_string())?;
         }
     }
-    conn.run_pending_migrations(PG_MIGRATIONS)
+    let applied = conn
+        .run_pending_migrations(PG_MIGRATIONS)
         .map(|v| v.len())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    comparison_keys::fill_pg(conn)?;
+    Ok(applied)
 }
 
 /// The embedded SQLite migrations, for tests that run them one at a time to
@@ -145,9 +149,12 @@ pub fn migrate_sqlite(conn: &mut diesel::SqliteConnection) -> Result<usize, Stri
             .map_err(|e| e.to_string())?;
         }
     }
-    conn.run_pending_migrations(SQLITE_MIGRATIONS)
+    let applied = conn
+        .run_pending_migrations(SQLITE_MIGRATIONS)
         .map(|v| v.len())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    comparison_keys::fill_sqlite(conn)?;
+    Ok(applied)
 }
 
 /// Fetch a pooled connection, mapping the r2d2 checkout error into a diesel

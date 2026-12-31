@@ -72,7 +72,7 @@ fn admin_user(user: &crate::db::models::User) -> AdminUser {
     crate::services::admin::user_to_admin_user(user)
 }
 
-fn is_unique_violation(e: &diesel::result::Error) -> bool {
+pub(crate) fn is_unique_violation(e: &diesel::result::Error) -> bool {
     matches!(
         e,
         diesel::result::Error::DatabaseError(diesel::result::DatabaseErrorKind::UniqueViolation, _)

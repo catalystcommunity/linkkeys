@@ -270,7 +270,16 @@ pub fn create_user(
         env::var("DOMAIN_KEY_PASSPHRASE").map_err(|_| svc_err("DOMAIN_KEY_PASSPHRASE not set"))?;
     let user = pool
         .create_account(&req.username, &display_name, req.application_id.as_deref())
-        .map_err(db_err)?;
+        .map_err(|e| {
+            if crate::services::applications::is_unique_violation(&e) {
+                ServiceError {
+                    code: 409,
+                    message: "that username is taken".to_string(),
+                }
+            } else {
+                db_err(e)
+            }
+        })?;
 
     let api_key = if let Some(ref pw) = req.password {
         // Store password credential

@@ -43,9 +43,9 @@ fn normalize_login_username_for_domain(input: &str, domain: &str) -> Option<Stri
 /// Bare and same-domain forms use one key. Invalid names still get a stable
 /// key, so callers can limit them without accepting them.
 pub fn login_rate_limit_key(input: &str) -> String {
-    normalize_login_username(input)
-        .unwrap_or_else(|| input.trim().to_string())
-        .to_lowercase()
+    liblinkkeys::fold::fold(
+        &normalize_login_username(input).unwrap_or_else(|| input.trim().to_string()),
+    )
 }
 
 /// Provider-owned metadata for one authentication method. RPs never select a

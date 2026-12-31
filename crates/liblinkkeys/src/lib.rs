@@ -20,6 +20,7 @@ pub mod display_text;
 pub mod dns;
 pub mod domain_claims;
 pub mod encoding;
+pub mod fold;
 pub mod generated;
 pub mod i18n;
 pub mod identity_input;

@@ -87,7 +87,10 @@ pub mod pg {
 
     pub fn rename(conn: &mut PgConnection, user_id: &str, username: &str) -> QueryResult<User> {
         diesel::update(users::table.find(uuid(user_id)?))
-            .set(users::username.eq(username))
+            .set((
+                users::username.eq(username),
+                users::username_key.eq(liblinkkeys::fold::fold(username)),
+            ))
             .get_result::<UserRow>(conn)
             .map(Into::into)
     }
@@ -469,7 +472,10 @@ pub mod sqlite {
 
     pub fn rename(conn: &mut SqliteConnection, user_id: &str, username: &str) -> QueryResult<User> {
         let n = diesel::update(users::table.find(user_id))
-            .set(users::username.eq(username))
+            .set((
+                users::username.eq(username),
+                users::username_key.eq(liblinkkeys::fold::fold(username)),
+            ))
             .execute(conn)?;
         if n == 0 {
             return Err(diesel::result::Error::NotFound);
