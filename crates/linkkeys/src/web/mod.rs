@@ -78,8 +78,8 @@ struct HelloResponse {
 }
 
 #[derive(Serialize, Deserialize)]
-struct CheckResultResponse {
-    result: bool,
+pub(crate) struct CheckResultResponse {
+    pub(crate) result: bool,
 }
 
 fn cbor_response(data: Vec<u8>) -> (ContentType, Vec<u8>) {
@@ -3203,14 +3203,13 @@ pub async fn launch_rocket(
     ready_flag: Arc<AtomicBool>,
     ui_configuration: crate::services::ui::LoadedUiConfiguration,
 ) {
-    let disable_tls = env::var("DISABLE_TLS").unwrap_or_default() == "true";
-    let default_port = if disable_tls { 8080 } else { 8443 };
-    let port = crate::config::nonzero_u16_env("HTTPS_PORT", default_port).unwrap_or_else(|error| {
+    let listener = crate::config::HttpListener::from_env().unwrap_or_else(|error| {
         eprintln!("HTTP server startup failed: {error}");
         std::process::exit(1);
     });
+    let port = listener.port;
 
-    let tls = if disable_tls {
+    let tls = if !listener.tls {
         log::info!(
             "Starting Rocket HTTP server on port {} (TLS disabled)",
             port

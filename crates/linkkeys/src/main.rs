@@ -89,6 +89,25 @@ async fn main() {
             linkkeys::web::launch_rocket(db_pool, ready_flag, ui_configuration).await;
         }
 
+        Commands::Healthcheck {
+            local_http,
+            http,
+            domain,
+            server,
+        } => {
+            let result = if local_http {
+                linkkeys::healthcheck::check_local_http().await
+            } else if http {
+                http_healthcheck(domain.as_deref(), server.as_deref()).await
+            } else {
+                tcp_healthcheck(domain.as_deref(), server.as_deref()).await
+            };
+            if let Err(error) = result {
+                eprintln!("Not ready: {error}");
+                std::process::exit(1);
+            }
+        }
+
         Commands::Domain(DomainCommands::Init) => domain_init(),
         Commands::Domain(DomainCommands::PqStatus { advance }) => domain_pq_status(advance),
         Commands::Domain(DomainCommands::DnsCheck) => domain_dns_check().await,
@@ -630,6 +649,48 @@ fn domain_verify_signatures() {
     } else {
         std::process::exit(1);
     }
+}
+
+/// The target that DOMAIN_NAME and LINKKEYS_SERVER (a host without a port) give
+/// to `healthcheck`. A flag replaces both, because DOMAIN_NAME says which keys to
+/// expect and a server from a flag can belong to another domain.
+fn healthcheck_env(domain: Option<&str>, server: Option<&str>) -> (Option<String>, Option<String>) {
+    if domain.is_some() || server.is_some() {
+        return (None, None);
+    }
+    let var = |name| std::env::var(name).ok();
+    (var("DOMAIN_NAME"), var("LINKKEYS_SERVER"))
+}
+
+async fn tcp_healthcheck(domain: Option<&str>, server: Option<&str>) -> Result<(), String> {
+    use cli::tcp_client;
+    let (env_domain, env_server) = healthcheck_env(domain, server);
+    let domain = domain.or(env_domain.as_deref());
+    let server = match domain {
+        Some(domain) if server.is_none() && env_server.is_none() => {
+            tcp_client::domain_server_addr(domain).await
+        }
+        _ => tcp_client::get_server_addr(server),
+    };
+    let domain = domain.unwrap_or_else(|| linkkeys_rpc_client::extract_hostname(&server));
+    tcp_client::send_request_without_identity(&server, domain, "Ops", "readiness", Vec::new())
+        .map_err(|error| error.to_string())
+        .and_then(|payload| linkkeys::healthcheck::check_result(&payload))
+        .map_err(|error| format!("{server}: {error}"))
+}
+
+async fn http_healthcheck(domain: Option<&str>, server: Option<&str>) -> Result<(), String> {
+    let (env_domain, env_server) = healthcheck_env(domain, server);
+    // The DNS record of the domain has the HTTPS port. LINKKEYS_SERVER does not.
+    let base = match (server, domain.or(env_domain.as_deref()), env_server) {
+        (Some(server), _, _) => format!("https://{server}"),
+        (None, Some(domain), _) => cli::tcp_client::domain_https_base(domain).await,
+        (None, None, Some(server)) => format!("https://{server}"),
+        (None, None, None) => {
+            return Err("no server to check. Use --domain, --server or --local-http".to_string())
+        }
+    };
+    linkkeys::healthcheck::check_http(&base).await
 }
 
 /// List the domain's keys (DB-direct) so an admin can find a key id to revoke.

@@ -71,6 +71,48 @@ pub fn send_request(
     )
 }
 
+/// The `_linkkeys_apis` DNS record of `domain`.
+async fn domain_apis(domain: &str) -> Option<liblinkkeys::dns::LinkKeysApis> {
+    let name = liblinkkeys::dns::linkkeys_apis_dns_name(domain);
+    let records = linkkeys::net::Net::production().dns.txt_lookup(&name).await;
+    records
+        .unwrap_or_default()
+        .iter()
+        .find_map(|t| liblinkkeys::dns::parse_linkkeys_apis_txt(t).ok())
+}
+
+/// The HTTPS base of the server of `domain`: the `https=` endpoint of its
+/// `_linkkeys_apis` DNS record, else `https://<domain>`.
+pub async fn domain_https_base(domain: &str) -> String {
+    domain_apis(domain)
+        .await
+        .and_then(|apis| apis.https_base)
+        .unwrap_or_else(|| format!("https://{domain}"))
+}
+
+/// The TCP address of the server of `domain`: the `tcp=` endpoint of its
+/// `_linkkeys_apis` DNS record, else `<domain>:<default port>`.
+pub async fn domain_server_addr(domain: &str) -> String {
+    domain_apis(domain)
+        .await
+        .and_then(|apis| apis.tcp)
+        .unwrap_or_else(|| format!("{domain}:{}", liblinkkeys::dns::DEFAULT_TCP_PORT))
+}
+
+/// [`send_request`] without an API key and without this domain's identity, for
+/// public operations. Does not open the database. The server must prove a key
+/// of `domain`.
+pub fn send_request_without_identity(
+    server: &str,
+    domain: &str,
+    service: &str,
+    op: &str,
+    payload: Vec<u8>,
+) -> Result<Vec<u8>, ClientError> {
+    let fingerprints = resolve_fingerprints(domain)?;
+    linkkeys_rpc_client::send_request(server, &fingerprints, None, service, op, payload, None)
+}
+
 /// Get the API key from the LINKKEYS_API_KEY environment variable or exit.
 pub fn get_api_key() -> String {
     std::env::var("LINKKEYS_API_KEY").unwrap_or_else(|_| {

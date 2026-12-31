@@ -7,6 +7,7 @@ pub mod config;
 pub mod conversions;
 pub mod db;
 pub mod dns;
+pub mod healthcheck;
 pub mod net;
 pub mod rp_config;
 pub mod schema;

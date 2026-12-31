@@ -16,6 +16,36 @@ pub enum Commands {
     /// Start the server with TCP and HTTP listeners
     Serve,
 
+    /// Check that a server is ready. Exit code 0 means ready, 1 means not ready.
+    ///
+    /// Asks over the LinkKeys protocol, or over HTTPS with --http. No API key is
+    /// necessary. For container health checks, use --local-http.
+    ///
+    /// --domain is whose keys to expect, and its DNS records give the address.
+    /// --server connects to a different address. With --server only, the host is
+    /// also the domain. Give both if they are different: for example,
+    /// --domain example.com --server linkkeys.example.com:4987.
+    ///
+    /// Without --domain and --server, uses DOMAIN_NAME and LINKKEYS_SERVER.
+    Healthcheck {
+        /// Check the server on this machine, over HTTP(S) with the same
+        /// DISABLE_TLS and HTTPS_PORT as `serve`. Does not verify the
+        /// certificate.
+        #[arg(long, conflicts_with_all = ["domain", "server"])]
+        local_http: bool,
+        /// Check over HTTPS instead of the LinkKeys protocol.
+        #[arg(long)]
+        http: bool,
+        /// Domain whose keys the server must prove, for example example.com.
+        /// Without --server, its DNS records also give the address.
+        #[arg(long)]
+        domain: Option<String>,
+        /// host:port to connect to: the LinkKeys protocol port, or the HTTPS port
+        /// with --http. Without --domain, the host is also the domain.
+        #[arg(long)]
+        server: Option<String>,
+    },
+
     /// Domain management commands
     #[command(subcommand)]
     Domain(DomainCommands),
