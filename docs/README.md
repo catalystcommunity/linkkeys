@@ -49,6 +49,8 @@ common configuration.
 ## Operations
 
 - [Deploy a relying party](DEPLOYING-RP.md)
+- [Configuration](configuration.md) lists each environment variable, its
+  format, and its default.
 - [Deploying at scale](deploying-at-scale.md) explains file-descriptor
   limits, the TCP listen backlog, connection tracking, and why the protocol
   port needs an L4 passthrough path, not an HTTP ingress.

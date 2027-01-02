@@ -1,0 +1,266 @@
+# LinkKeys server: the base file. Put your own settings in
+# docker-compose.override.yml, which Compose merges on top of this file.
+#
+# 1. cp docker-compose.override.example.yml docker-compose.override.yml
+#    chmod 600 docker-compose.override.yml
+#    Set the domain and secrets, and choose the database.
+# 2. docker compose up -d
+# 3. Create an admin, then print the DNS records to publish:
+#      docker compose exec linkkeys linkkeys user create admin "Admin" --admin
+#      docker compose exec linkkeys linkkeys domain dns-check
+
+name: linkkeys
+
+services:
+  linkkeys:
+    image: containers.catalystsquad.com/public/catalystcommunity/linkkeys:latest
+    restart: unless-stopped
+    # Creates the domain keys if they do not exist yet, then serves. Success is
+    # judged by the final message, not the exit code: with PostgreSQL the CLI can
+    # crash on exit, after its work is done.
+    command:
+      - bash
+      - -c
+      - |
+        : "$${DOMAIN_NAME:?set it in docker-compose.override.yml}"
+        : "$${DOMAIN_KEY_PASSPHRASE:?set it in docker-compose.override.yml}"
+        out=$$(linkkeys domain init 2>&1)
+        printf '%s\n' "$$out"
+        grep -qxF 'Domain init complete.' <<<"$$out" || exit 1
+        exec linkkeys serve
+    ports:
+      - "8443:8443"
+      - "4987:4987"
+    volumes:
+      # Optional UI and relying party files; must be readable by uid 2000.
+      - ./config:/config:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges
+    healthcheck:
+      test: ["CMD", "linkkeys", "healthcheck", "--local-http"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    environment:
+      # Ports inside the container; "ports" above publishes them.
+      TCP_PORT: "4987"
+      HTTPS_PORT: "8443"
+      # SQLite also needs a volume at /data: see docker-compose.override.example.yml.
+      DATABASE_BACKEND: "sqlite"
+      DATABASE_URL: "/data/linkkeys.db"
+      RUST_LOG: "warn,linkkeys=info,liblinkkeys=info"
+
+      # Every other setting, for reference. To use one, add it to "environment"
+      # in docker-compose.override.yml. Values shown are the server's defaults
+      # unless marked "example". Do not set anything to an empty value, and write
+      # a $ as $$. To turn a setting on, write exactly "true" in lowercase: any other
+      # value, such as "yes" or "1", turns it off.
+
+      # ==== Hostnames, proxy, and TLS ===============================================
+
+      # Host names without a port. Default to DOMAIN_NAME (examples)
+      # API_HOSTNAME: "linkkeys.example.com"
+      # TCP_HOSTNAME: "linkkeys.example.com"
+      # Public HTTPS port. Default 8443; use 443 behind a proxy (example)
+      # PUBLIC_PORT: "443"
+      # Browser-visible HTTPS origin, without a path. Include the port if it is not
+      # 443. Required for email (example)
+      # PUBLIC_ORIGIN: "https://linkkeys.example.com"
+      # Serve plain HTTP on 8443. Use only behind a TLS-terminating proxy (example)
+      # DISABLE_TLS: "true"
+      # Proxies whose X-Forwarded-For is trusted: comma-separated CIDRs. Write one
+      # address as 172.16.0.5/32: without the /32 it is ignored. Default none (example)
+      # TRUSTED_PROXY_CIDRS: "172.16.0.0/12"
+
+      # ==== Accounts and sign-in ====================================================
+
+      # ENABLE_PASSWORD_AUTH: "true"
+      # Public registration page. Needs password sign-in.
+      # ENABLE_SIGNUP: "false"
+      # DISPLAY_NAME_MAX_CHARS: "256"
+      # MAX_PROFILES_PER_ACCOUNT: "1"
+      # true for a relying party that serves no person: no browser UI or password sign-in
+      # HEADLESS: "false"
+      # With HEADLESS=true, also serve applications that can use only HTTPS
+      # HEADLESS_APPLICATION_RPC: "false"
+
+      # ==== Web UI ==================================================================
+
+      # Paths are inside the container; ./config is mounted at /config (examples)
+      # UI_CONFIG_FILE: "/config/ui.toml"
+      # Replaces the built-in UI. Must contain index.html.
+      # UI_DIST_DIR: "/config/ui-dist"
+
+      # ==== Consent =================================================================
+
+      # CONSENT_GRANT_TTL_SECONDS: "31536000"
+      # Claim types always or never released. Applied on every start:
+      # audience|claim_type|forced_allow or forced_deny, separated by semicolons (example)
+      # CONSENT_RELEASE_POLICIES: "*|over_21|forced_allow;app.example|address|forced_deny"
+      # Deleted on every start, before the line above: audience|claim_type (example)
+      # CONSENT_RELEASE_POLICY_DELETES: "*|email"
+
+      # ==== Attestation and trusted issuers =========================================
+
+      # claim_type|issuer_domain, separated by semicolons (example)
+      # TRUSTED_ISSUERS: "linkidspec_signed|linkidspec.com"
+      # Claim types the RP helper may issue. Default none (example)
+      # RP_ISSUE_CLAIMS: "member"
+      # Subjects this domain refuses to sign claims for. Default none (examples)
+      # ATTESTATION_DENY_SUBJECT_DOMAINS: "bad.example,worse.example"
+      # ATTESTATION_DENY_SUBJECT_TLDS: "test,invalid"
+      # ATTESTED_CLAIM_TTL_SECONDS: "31536000"
+      # SIGNING_REQUEST_TTL_SECONDS: "172800"
+
+      # ==== Human endorsements (the is_human claim) =================================
+
+      # Let people vouch that a person controls an account.
+      # ENABLE_HUMAN_ENDORSEMENTS: "false"
+      # Admin page for choosing trusted seeds. Nobody gets is_human until an admin adds
+      # a seed there. Needs the setting above.
+      # ENABLE_TRUST_ADMIN: "false"
+
+      # ==== Relying party ===========================================================
+
+      # Claims to request at login, and pre-signed claims about this domain. Paths are
+      # inside the container; ./config is mounted at /config (examples)
+      # RP_CLAIMS_CONFIG: "/config/rp-claims.toml"
+      # RP_DOMAIN_CLAIMS_SIGNED: "/config/rp-domain-claims.txt"
+      # RP_CACHE_MAX_AGE_SECONDS: "3600"
+      # RP_CACHE_REFRESH_AHEAD_SECONDS: "300"
+      # RP_CACHE_REVOCATION_CHECK_INTERVAL_SECONDS: "900"
+      # RP_CACHE_MAX_ENTRIES: "10000"
+
+      # ==== Outbound email ==========================================================
+
+      # Email is on when SMTP_HOST is set. It also needs SMTP_FROM, PUBLIC_ORIGIN, and
+      # OUTBOX_ENCRYPTION_KEY. (examples)
+      # SMTP_HOST: "smtp.example.com"
+      # SMTP_FROM: "LinkKeys <linkkeys@example.com>"
+      # Set both or neither (examples)
+      # SMTP_USERNAME: "linkkeys"
+      # SMTP_PASSWORD: "change-me"
+      # Make one with: openssl rand -hex 32
+      # OUTBOX_ENCRYPTION_KEY: "change-me"
+      # starttls, tls, or plaintext
+      # SMTP_SECURITY: "starttls"
+      # Default 587 for starttls, 465 for tls, 25 for plaintext
+      # SMTP_PORT: "587"
+      # native needs a custom server build
+      # SMTP_TLS_BACKEND: "rustls"
+      # Plaintext works only with a relay on the container's own loopback address
+      # SMTP_ALLOW_PLAINTEXT: "false"
+      # SMTP_TIMEOUT_SECONDS: "30"
+      # OUTBOX_MAX_ATTEMPTS: "8"
+      # At least twice SMTP_TIMEOUT_SECONDS
+      # OUTBOX_LEASE_SECONDS: "60"
+      # OUTBOX_POLL_MILLISECONDS: "1000"
+
+      # ==== Application keys ========================================================
+
+      # APPLICATION_KEY_ATTESTATION_LIFETIME_SECONDS: "86400"
+      # APPLICATION_KEY_MAX_LIFETIME_SECONDS: "31536000"
+      # APPLICATION_KEY_REVOCATION_WINDOW_SECONDS: "94608000"
+      # APPLICATION_KEY_CLOCK_SKEW_SECONDS: "300"
+      # APPLICATION_KEY_CHALLENGE_TTL_SECONDS: "300"
+      # APPLICATION_KEY_MAX_KEYS_PER_INSTANCE: "16"
+      # APPLICATION_KEY_MAX_REVOCATIONS: "1024"
+      # APPLICATION_KEY_MAX_RESPONSE_BYTES: "524288"
+      # APPLICATION_KEY_RENEWAL_QUOTA_PER_HOUR: "60"
+      # APPLICATION_KEY_ADDITION_QUOTA_PER_HOUR: "10"
+      # At least 10 times APPLICATION_KEY_CLOCK_SKEW_SECONDS, at most 2592000
+      # APPLICATION_CLAIM_LIFETIME_SECONDS: "86400"
+
+      # ==== Device enrollment =======================================================
+
+      # DEVICE_ENROLLMENT_TOKEN_TTL_SECONDS: "600"
+      # DEVICE_CLOCK_SKEW_SECONDS: "300"
+      # DEVICE_PROOF_MAX_LIFETIME_SECONDS: "120"
+      # 0 turns the renewal check off
+      # DEVICE_APPROVAL_RENEWAL_SECONDS: "2592000"
+      # DEVICE_MAX_PER_ACCOUNT: "50"
+
+      # ==== Act-as grants ===========================================================
+
+      # ACT_AS_GRANT_DEFAULT_LIFETIME_SECONDS: "3600"
+      # ACT_AS_GRANT_MAX_LIFETIME_SECONDS: "86400"
+      # ACT_AS_GRANT_MAX_RENEWAL_WINDOW_SECONDS: "2592000"
+      # ACT_AS_CLOCK_SKEW_SECONDS: "300"
+      # accept-before-revocation or refuse-revoked
+      # ACT_AS_REVOKED_KEY_POLICY: "accept-before-revocation"
+      # domain/application/scope, comma-separated; * matches any. Default none (example)
+      # ACT_AS_DENIED_SCOPES: "app.example/*/admin"
+
+      # ==== Key caches and revocation ===============================================
+
+      # WARM_SIGNER_TTL_SECONDS: "900"
+      # DOMAIN_KEY_SNAPSHOT_TTL_SECONDS: "60"
+      # PUBKEY_CACHE_TTL_SECONDS: "300"
+      # PUBKEY_CACHE_NEGATIVE_TTL_SECONDS: "10"
+      # PUBKEY_CACHE_MAX_ENTRIES: "10000"
+      # PUBKEY_CACHE_MAX_BYTES: "67108864"
+      # LINKKEYS_REVOCATION_RECENT_DAYS: "14"
+      # LINKKEYS_REVOCATION_FETCH_DEFAULT_DAYS: "180"
+
+      # ==== Rate limits: public reads ===============================================
+
+      # PUBLIC_READ_RATE_PER_MINUTE: "100"
+      # PUBLIC_READ_BURST: "100"
+      # PUBLIC_READ_GLOBAL_RATE_PER_SECOND: "2000"
+      # PUBLIC_READ_GLOBAL_BURST: "4000"
+      # PUBLIC_READ_OVERFLOW_RATE_PER_SECOND: "50"
+      # PUBLIC_READ_OVERFLOW_BURST: "100"
+      # PUBLIC_READ_DISTINCT_SOURCE_THRESHOLD: "10000"
+      # PUBLIC_READ_WINDOW_SECONDS: "60"
+      # PUBLIC_READ_IPV6_PREFIX: "64"
+
+      # ==== LinkKeys protocol port (4987) ===========================================
+
+      # TCP_MAX_CONNECTIONS: "200000"
+      # TCP_LISTEN_BACKLOG: "1024"
+      # TCP_IDLE_TIMEOUT_SECONDS: "1800"
+      # TCP_IO_TIMEOUT_SECONDS: "60"
+      # TCP_MAX_INFLIGHT_FRAMES: "8"
+      # TCP_WRITE_QUEUE_BOUND: "8"
+      # TCP_HANDSHAKE_TIMEOUT_SECONDS: "5"
+      # TCP_HANDSHAKE_CONCURRENCY: "512"
+      # TCP_HANDSHAKE_RATE_PER_MINUTE: "60"
+      # TCP_HANDSHAKE_BURST: "20"
+      # TCP_HANDSHAKE_GLOBAL_RATE_PER_SECOND: "500"
+      # TCP_HANDSHAKE_GLOBAL_BURST: "1000"
+      # TCP_HANDSHAKE_OVERFLOW_RATE_PER_SECOND: "20"
+      # TCP_HANDSHAKE_OVERFLOW_BURST: "40"
+      # TCP_HANDSHAKE_DISTINCT_SOURCE_THRESHOLD: "10000"
+      # TCP_HANDSHAKE_WINDOW_SECONDS: "60"
+      # TCP_HANDSHAKE_IPV6_PREFIX: "64"
+      # TCP_MTLS_DNS_PIN_POSITIVE_TTL_SECONDS: "300"
+      # TCP_MTLS_DNS_PIN_NEGATIVE_TTL_SECONDS: "30"
+      # TCP_MTLS_DNS_PIN_CACHE_MAX_ENTRIES: "10000"
+      # TCP_MTLS_DNS_PIN_MAX_CONCURRENT_REFRESHES: "16"
+      # TCP_MTLS_DNS_SYNC_FALLBACK_CONCURRENCY: "4"
+
+      # ==== Peers on private networks ===============================================
+
+      # host=address, comma-separated. Other private addresses stay refused (example)
+      # LINKKEYS_PRIVATE_PEER_ALLOWLIST: "linkkeys.example.com=10.20.1.10"
+      # Development only: allow every private address, or skip the certificate check in
+      # "linkkeys healthcheck --http"
+      # LINKKEYS_ALLOW_PRIVATE_PEERS: "false"
+      # ALLOW_INVALID_CERTS: "false"
+
+      # ==== linkkeys command line ===================================================
+
+      # Used only by commands run in the container, such as:
+      #   docker compose exec linkkeys linkkeys user list
+      # Server host without a port (default localhost), its pinned key fingerprints instead of
+      # a DNS lookup, an API key, and the 64-hex-character backup key. (examples)
+      # LINKKEYS_SERVER: "localhost"
+      # LINKKEYS_FINGERPRINTS: "fingerprint1,fingerprint2"
+      # LINKKEYS_API_KEY: "change-me"
+      # LINKKEYS_BACKUP_KEY: "change-me"
