@@ -1,0 +1,51 @@
+# Example overlay: your domain, secrets, and database choice.
+#
+# Copy this file to docker-compose.override.yml and edit the copy. Compose merges
+# it on top of docker-compose.yml.
+
+# Make one with: openssl rand -hex 32
+# It is applied only when the database is first created.
+x-postgres-password: &postgres-password "change-me"
+
+services:
+  linkkeys:
+    environment:
+      DOMAIN_NAME: "example.com"
+
+      # Make one with: openssl rand -hex 32
+      # Back it up: without it the domain keys cannot be decrypted. Do not change
+      # it after the first start.
+      DOMAIN_KEY_PASSPHRASE: "change-me"
+
+      # PostgreSQL. For SQLite, remove these three lines, "depends_on", the
+      # "postgres" service, its password and its volume. Then uncomment the
+      # "linkkeys-data" lines.
+      DATABASE_BACKEND: "postgres"
+      DATABASE_URL: "postgresql://linkkeys@postgres:5432/linkkeys?sslmode=disable"
+      PGPASSWORD: *postgres-password
+
+    # volumes:
+    #   - linkkeys-data:/data
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: linkkeys
+      POSTGRES_USER: linkkeys
+      POSTGRES_PASSWORD: *postgres-password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "linkkeys", "-d", "linkkeys"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:
+  # linkkeys-data:
