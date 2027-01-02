@@ -26,14 +26,16 @@ pub enum Commands {
     /// also the domain. Give both if they are different: for example,
     /// --domain example.com --server linkkeys.example.com:4987.
     ///
-    /// Without --domain and --server, uses DOMAIN_NAME and LINKKEYS_SERVER.
+    /// Without --domain and --server, uses DOMAIN_NAME, LINKKEYS_SERVER and
+    /// TCP_PORT. Either flag replaces all three.
     Healthcheck {
         /// Check the server on this machine, over HTTP(S) with the same
         /// DISABLE_TLS and HTTPS_PORT as `serve`. Does not verify the
         /// certificate.
         #[arg(long, conflicts_with_all = ["domain", "server"])]
         local_http: bool,
-        /// Check over HTTPS instead of the LinkKeys protocol.
+        /// Check over HTTPS instead of the LinkKeys protocol. For plain HTTP,
+        /// give --server with http://, for example http://192.0.2.10:8080.
         #[arg(long)]
         http: bool,
         /// Domain whose keys the server must prove, for example example.com.

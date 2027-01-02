@@ -683,6 +683,9 @@ async fn http_healthcheck(domain: Option<&str>, server: Option<&str>) -> Result<
     let (env_domain, env_server) = healthcheck_env(domain, server);
     // The DNS record of the domain has the HTTPS port. LINKKEYS_SERVER does not.
     let base = match (server, domain.or(env_domain.as_deref()), env_server) {
+        (Some(server), _, _) if server.starts_with("http://") || server.starts_with("https://") => {
+            server.to_string()
+        }
         (Some(server), _, _) => format!("https://{server}"),
         (None, Some(domain), _) => cli::tcp_client::domain_https_base(domain).await,
         (None, None, Some(server)) => format!("https://{server}"),

@@ -18,8 +18,8 @@ pub async fn check_local_http() -> Result<(), String> {
     check(client, &format!("{scheme}://127.0.0.1:{port}")).await
 }
 
-/// Ask the server at `base` (`https://host[:port][/path]`) and verify its
-/// certificate, unless `ALLOW_INVALID_CERTS=true`.
+/// Ask the server at `base` (`http[s]://host[:port][/path]`). Over HTTPS, verify
+/// its certificate, unless `ALLOW_INVALID_CERTS=true`.
 pub async fn check_http(base: &str) -> Result<(), String> {
     let accept_invalid = std::env::var("ALLOW_INVALID_CERTS").is_ok_and(|v| v == "true");
     let client =

@@ -49,6 +49,16 @@ fn https_healthcheck(port: u16, allow_invalid_certs: bool) -> Output {
         .unwrap()
 }
 
+/// `linkkeys healthcheck --http --server http://` for a plain HTTP port.
+fn plain_http_healthcheck(port: u16) -> Output {
+    let server = format!("http://127.0.0.1:{port}");
+    linkkeys(&["healthcheck", "--http", "--server", &server], 1, false)
+        .env("NO_PROXY", "127.0.0.1")
+        .env_remove("ALLOW_INVALID_CERTS")
+        .output()
+        .unwrap()
+}
+
 fn free_port() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.local_addr().unwrap().port()
@@ -122,6 +132,7 @@ fn assert_ready_server_passes(disable_tls: bool) {
             https_healthcheck(port, false),
         )
     });
+    let plain_http = plain_http_healthcheck(port);
     drop(server);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(result.status.success(), "{result:?}");
@@ -133,6 +144,8 @@ fn assert_ready_server_passes(disable_tls: bool) {
         assert!(accepted.status.success(), "{accepted:?}");
         assert_eq!(refused.status.code(), Some(1));
     }
+    // Plain HTTP passes only for a server without TLS.
+    assert_eq!(plain_http.status.success(), disable_tls, "{plain_http:?}");
     assert_eq!(wrong_key.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&wrong_key.stderr).contains("not DNS-pinned"));
 
@@ -299,6 +312,13 @@ fn healthcheck_over_http_uses_the_address_of_its_target() {
         assert!(
             error.contains(&format!("Not ready: {address}: ")),
             "{args:?} {linkkeys_server} {domain_name}: {error}"
+        );
+    }
+    for server in ["http://flag.invalid:1", "https://flag.invalid:1"] {
+        let error = target_error(&["--http", "--server", server], true, true);
+        assert!(
+            error.contains(&format!("Not ready: {server}/readiness: ")),
+            "{error}"
         );
     }
     let error = target_error(&["--http"], false, false);
